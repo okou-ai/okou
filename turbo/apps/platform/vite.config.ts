@@ -14,7 +14,6 @@ import {
   sameOriginAssetPath,
 } from "./scripts/message-pdf-worker.ts";
 import {
-  APPLICATION_LAZY_CHUNK,
   applicationJavaScriptBundlePlugin,
   singleWorkerJavaScriptBundlePlugin,
 } from "./scripts/single-bundle.ts";
@@ -119,17 +118,11 @@ export default defineConfig(({ command }) => ({
       preserveEntrySignatures: false,
       output: {
         strictExecutionOrder: true,
-        // Keep optional KaTeX lazy. Vendor membership is generated from the
+        // Load KaTeX and noVNC only when used. Vendor membership is generated from the
         // dependency graph and stays fixed between reviewed manifest updates.
         codeSplitting: {
           includeDependenciesRecursively: false,
-          groups: [
-            {
-              name: APPLICATION_LAZY_CHUNK.name,
-              test: APPLICATION_LAZY_CHUNK.modulePattern,
-            },
-            ...vendor.groups,
-          ],
+          groups: vendor.groups,
         },
       },
     },

@@ -4,10 +4,8 @@ import { chatEventSequences } from "@okouai/db/schema/chat-event-sequence";
 import { createHash, randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
-import { and, count, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
 import { orgMembersCache } from "@okouai/db/schema/org-members-cache";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
-import { usageEvent } from "@okouai/db/runtime/usage-event";
 import {
   chatEvents,
   type ChatEventUsagePayload,
@@ -15,21 +13,16 @@ import {
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { workflowUserAutomationThreads } from "@okouai/db/schema/workflow";
 
-import { createStore } from "ccstate";
-import { insertBenchmarkRunBatch$ } from "./benchmark-run-seed";
 import { closeDbPool, db } from "../lib/db";
 import { optionalEnv } from "../lib/env";
-import { normalizeRunMetadata } from "../signals/services/agent-run-metadata-write.service";
 import { webChatContextId } from "../signals/services/web-chat-queue-context.service";
 import { onRejection } from "../signals/utils";
 
-const store = createStore();
 const BULK_INSERT_CHUNK = 500;
 
 const ALLOW_NON_LOCAL_ENV = "DEV_BENCH_SEED_ALLOW_NON_LOCAL";
 
 type Database = ReturnType<typeof db>;
-type AgentRunInsert = typeof agentRuns.$inferInsert;
 type ChatEventInsert = typeof chatEvents.$inferInsert;
 type SeedChatEventRow = Omit<
   ChatEventInsert,
@@ -43,8 +36,8 @@ type SeedChatEventRow = Omit<
   orgId?: string;
 };
 
+/** Historical Runs keep no stored row; only their chat events remain. */
 export interface BuiltProfileRows {
-  readonly runRows: AgentRunInsert[];
   readonly eventRows: SeedChatEventRow[];
 }
 
@@ -505,31 +498,6 @@ async function cleanupExistingBenchThreads(
     return 0;
   }
 
-  const runRows = await database
-    .select({ id: agentRuns.id })
-    .from(agentRuns)
-    .where(
-      and(
-        inArray(agentRuns.chatThreadId, threadIds),
-        isNotNull(agentRuns.triggerSource),
-      ),
-    );
-  const runIds = runRows.map((row) => {
-    return row.id;
-  });
-  if (runIds.length > 0) {
-    // The winning parent set owns the cleanup; NO ACTION FKs are checked only
-    // after the child stream completes. No extra transaction or lock.
-    await database.execute(sql`WITH removed_runs AS (
-        DELETE FROM ${agentRuns}
-        WHERE ${agentRuns.id} = ANY(${sql.param(runIds)}::uuid[])
-        RETURNING ${agentRuns.id} AS id
-      ), detached_usage AS (
-        UPDATE ${usageEvent} SET ${sql.identifier(usageEvent.runId.name)} = NULL
-        WHERE ${usageEvent.runId} IN (SELECT id FROM removed_runs)
-        RETURNING ${usageEvent.id}
-      ) SELECT (SELECT count(*) FROM detached_usage) AS cleaned`);
-  }
   const detachedBindings = database
     .$with("detached_bindings")
     .as(
@@ -592,30 +560,6 @@ function appendRunEvents(
 
   args.runUserMessageRows.push(userMessageRow);
   args.rows.eventRows.push(userMessageRow);
-  const metadata = normalizeRunMetadata({
-    triggerSource: args.workflowAutomationBrief ? "automation-schedule" : "web",
-    selectedModel: args.profile.selectedModel,
-    chatThreadId: args.threadId,
-  });
-  args.rows.runRows.push({
-    id: runId,
-    userId: args.userId,
-    orgId: args.orgId,
-    status: failed ? "failed" : "completed",
-    prompt,
-    result: failed
-      ? null
-      : {
-          storageOutputs: [],
-        },
-    failureReason: failed ? "unknown" : null,
-    lastEventSequence: args.profile.sequenceMax,
-    createdAt: baseCreatedAt,
-    startedAt: addMs(baseCreatedAt, 1000),
-    completedAt: addMs(baseCreatedAt, 45_000 + eventCount * 100),
-    ...metadata,
-  });
-
   appendAssistantEvents({
     profile: args.profile,
     threadId: args.threadId,
@@ -813,7 +757,6 @@ export function buildProfileRows(args: BuildProfileRowsArgs): BuiltProfileRows {
   const runCounts = buildRunCounts(args.profile);
   const workflowAutomationBriefs = buildWorkflowAutomationBriefs(args.profile);
   const rows: BuiltProfileRows = {
-    runRows: [],
     eventRows: [],
   };
   const runUserMessageRows: SeedChatEventRow[] = [];
@@ -851,9 +794,6 @@ async function insertProfileRows(
   database: Database,
   rows: BuiltProfileRows,
 ): Promise<void> {
-  await chunkedInsert(rows.runRows, (chunk) => {
-    return store.set(insertBenchmarkRunBatch$, chunk);
-  });
   const eventRows = rows.eventRows.map((row) => {
     const { seqId, userId, orgId } = row;
     if (seqId === undefined || userId === undefined || orgId === undefined) {
@@ -962,7 +902,7 @@ async function seedDevBench(args: {
     seeded.push({ profile, ...result });
   }
 
-  await database.execute(sql`ANALYZE agent_runs, chat_threads, chat_events`);
+  await database.execute(sql`ANALYZE chat_threads, chat_events`);
 
   writeLine("Seeded prod-shaped chat benchmark threads:");
   for (const item of seeded) {

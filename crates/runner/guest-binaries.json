@@ -1,5 +1,12 @@
 [
   {
+    "package": "okou-node",
+    "binary": "okou-node",
+    "pathEnv": "GUEST_OKOU_NODE_PATH",
+    "bundledEnv": "BUNDLED_GUEST_OKOU_NODE",
+    "destination": "/usr/local/bin/okou-node"
+  },
+  {
     "package": "guest-agent",
     "binary": "guest-agent",
     "pathEnv": "GUEST_AGENT_PATH",

@@ -3,10 +3,7 @@ import {
   connectorAccountsContract,
   type ConnectorAccountSelection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import {
-  chatThreadByIdContract,
-  chatThreadConnectorSelectionContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadByIdContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   cronCheckMailBouncesContract,
   cronProcessGmailSendQueueContract,
@@ -29,7 +26,6 @@ import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
@@ -51,6 +47,7 @@ import {
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -66,10 +63,7 @@ const rawRequest = setupRawAppRequest({ context, routes: mailRoutes });
 const threads = setupApp({ context, routes: chatThreadDeleteRoutes })(
   chatThreadByIdContract,
 );
-const selections = setupApp({
-  context,
-  routes: chatThreadConnectorSelectionRoutes,
-})(chatThreadConnectorSelectionContract);
+const runSelections = createRunConnectorSelectionHelper(context);
 const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
@@ -377,23 +371,14 @@ async function selectAccount(
   threadId: string,
   selection: ConnectorAccountSelection,
 ) {
-  await accept(
-    selections.update({
-      headers: as(actor),
-      params: { id: threadId },
-      body: selection,
-    }),
-    [200],
-  );
+  await runSelections.select(actor, threadId, selection);
 }
 
-async function readSelections(actor: ApiTestUser, threadId: string) {
-  return (
-    await accept(
-      selections.get({ headers: as(actor), params: { id: threadId } }),
-      [200],
-    )
-  ).body;
+async function readCurrentAccounts(actor: ApiTestUser, threadId: string) {
+  const inventory = await runSelections.readInventory(actor, threadId);
+  return inventory.accounts.filter((account) => {
+    return account.isCurrent;
+  });
 }
 
 async function pinnedWithReplacementDefault() {
@@ -511,12 +496,41 @@ async function customSelection() {
     connectionId: account.connectionId,
     target: { kind: "custom" as const, customConnectorId: connector.id },
   };
-  await selectAccount(actor, thread.id, selection);
-  const before = await readSelections(actor, thread.id);
-  expect(before.selections).toStrictEqual([selection]);
-  expect(before.selectedConnections).toMatchObject([
-    { id: account.connectionId },
-  ]);
+  await runSelections.withThreadRun(
+    actor,
+    thread.id,
+    async ({ headers: runHeaders, api }) => {
+      await accept(api.select({ headers: runHeaders, body: selection }), [200]);
+      const before = (
+        await accept(api.list({ headers: runHeaders, query: {} }), [200])
+      ).body;
+      expect(
+        before.accounts.filter((entry) => {
+          return entry.isCurrent;
+        }),
+      ).toStrictEqual([
+        expect.objectContaining({
+          target: selection.target,
+          connectionId: account.connectionId,
+          enabled: true,
+          isCurrent: true,
+        }),
+      ]);
+    },
+  );
+  const impact = await accept(
+    accounts.deletionImpact({
+      headers: as(actor),
+      params: { connectionId: account.connectionId },
+      query: selection.target,
+    }),
+    [200],
+  );
+  expect(impact.body).toStrictEqual({
+    connectionId: account.connectionId,
+    explicitSelectionCount: 1,
+    hasSibling: false,
+  });
   return { actor, connector, thread };
 }
 
@@ -1082,19 +1096,17 @@ describe("POST /api/mail/drafts/link", () => {
   it("mail-034 clears the exact thread selection after custom connector disconnect", async () => {
     const { actor, connector, thread } = await customSelection();
     await connectors.deleteDefaultCustomConnectorAccount(actor, connector.id);
-    await expect(readSelections(actor, thread.id)).resolves.toStrictEqual({
-      selections: [],
-      selectedConnections: [],
-    });
+    await expect(readCurrentAccounts(actor, thread.id)).resolves.toStrictEqual(
+      [],
+    );
   });
 
   it("mail-035 clears the exact thread selection after custom connector delete", async () => {
     const { actor, connector, thread } = await customSelection();
     await connectors.deleteCustomConnector(actor, connector.id);
-    await expect(readSelections(actor, thread.id)).resolves.toStrictEqual({
-      selections: [],
-      selectedConnections: [],
-    });
+    await expect(readCurrentAccounts(actor, thread.id)).resolves.toStrictEqual(
+      [],
+    );
   });
   it("mail-023 uses the thread-selected Gmail account without probing the default", async () => {
     const { actor, thread } = await gmailMember();
@@ -1174,9 +1186,14 @@ describe("POST /api/mail/drafts/link", () => {
 
   it("mail-033 (1/3) keeps the pinned Gmail account selected before deletion", async () => {
     const { actor, gmail, thread } = await pinnedWithReplacementDefault();
-    const before = await readSelections(actor, thread.id);
-    expect(before.selections).toStrictEqual([
-      { connectionId: gmail.connectionId, target: GMAIL_TARGET },
+    const before = await readCurrentAccounts(actor, thread.id);
+    expect(before).toStrictEqual([
+      expect.objectContaining({
+        connectionId: gmail.connectionId,
+        target: GMAIL_TARGET,
+        isCurrent: true,
+        isDefault: false,
+      }),
     ]);
   });
 
@@ -1184,13 +1201,28 @@ describe("POST /api/mail/drafts/link", () => {
     const { actor, gmail, thread, replacement } =
       await pinnedWithReplacementDefault();
     await deleteAccount(actor, gmail.connectionId);
-    const after = await readSelections(actor, thread.id);
-    expect(after.selections).toStrictEqual([
-      { connectionId: replacement.connectionId, target: GMAIL_TARGET },
+    const after = await readCurrentAccounts(actor, thread.id);
+    expect(after).toStrictEqual([
+      expect.objectContaining({
+        connectionId: replacement.connectionId,
+        target: GMAIL_TARGET,
+        isCurrent: true,
+        isDefault: true,
+      }),
     ]);
-    expect(after.selectedConnections).toMatchObject([
-      { id: replacement.connectionId },
-    ]);
+    const impact = await accept(
+      accounts.deletionImpact({
+        headers: as(actor),
+        params: { connectionId: replacement.connectionId },
+        query: GMAIL_TARGET,
+      }),
+      [200],
+    );
+    expect(impact.body).toStrictEqual({
+      connectionId: replacement.connectionId,
+      explicitSelectionCount: 1,
+      hasSibling: false,
+    });
   });
 
   it("mail-033 (3/3) links a new draft with the surviving default account", async () => {

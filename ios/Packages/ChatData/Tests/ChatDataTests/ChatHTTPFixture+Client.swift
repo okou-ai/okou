@@ -6,11 +6,22 @@ import XCTest
 extension ChatHTTPFixture {
   convenience init(
     clientVersion: String = "1.2.3", file: StaticString = #filePath,
-    line: UInt = #line, handler: @escaping Handler
+    line: UInt = #line, onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil,
+    handler: @escaping Handler
   ) {
     self.init(
       clientVersion: clientVersion,
-      onUnhandledRequest: { XCTFail($0, file: file, line: line) }, handler: handler)
+      onUnhandledRequest: { XCTFail($0, file: file, line: line) },
+      onHandledRequest: onHandledRequest, handler: handler)
+  }
+
+  static func api(
+    clientVersion: String = "1.2.3", file: StaticString = #filePath, line: UInt = #line,
+    onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil, handler: @escaping Handler
+  ) -> ChatHTTPFixture {
+    ChatHTTPFixture(
+      clientVersion: clientVersion, file: file, line: line, onHandledRequest: onHandledRequest,
+      handler: scopedAPI(version: clientVersion, handler: handler))
   }
 
   var client: APIClient {
@@ -33,5 +44,12 @@ extension PermissionHTTPFixture {
     self.init(
       message: message, initial: initial,
       onUnhandledRequest: { XCTFail($0, file: file, line: line) }, beforeRequest: beforeRequest)
+  }
+}
+
+extension ChatHTTPFixture {
+  var commands: ChatCommands {
+    let api = client
+    return ChatCommands(client: api, sync: ChatSync(client: api))
   }
 }

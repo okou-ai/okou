@@ -30,7 +30,7 @@ export const chatResponseFeedback = pgTable(
         { onDelete: "cascade" },
       )
       .notNull(),
-    // Unconstrained correlation ID so historical feedback survives agent_runs deletion.
+    // Unconstrained correlation ID; no table retains ended Runs.
     // Thread deletion still cascades via threadId.
     runId: uuid("run_id").notNull(),
     rating: chatResponseFeedbackRating("rating").notNull(),

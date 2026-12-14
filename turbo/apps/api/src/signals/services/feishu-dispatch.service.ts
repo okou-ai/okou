@@ -26,7 +26,7 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishUserSignal } from "../external/realtime";
 import {
-  replyWithFeishuMessage$,
+  deliverFeishuMessage$,
   type FeishuHistoryMessage,
   type FeishuOutboundMessage,
 } from "../external/feishu-client";
@@ -108,8 +108,9 @@ const reply$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     await set(
-      replyWithFeishuMessage$,
+      deliverFeishuMessage$,
       {
+        kind: "reply",
         installationId: args.message.installationId,
         messageId: args.message.messageId,
         message: args.outbound,

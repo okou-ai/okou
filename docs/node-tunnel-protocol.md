@@ -1,0 +1,568 @@
+# Node Tunnel Protocol (v2)
+
+Okou Desktop, standalone Okou Node and the Sandbox Guest ship the same Rust
+binary. All three use v2 over WebSocket and Rust `yamux`. Browser clients use
+`@libp2p/yamux`. Both sides open a named service or a TCP stream
+with the same framing. The interop suite runs the client against a compiled
+Rust node. See `fixtures/node-tunnel/` for ticket and exec examples.
+
+Desktop and Okou Node advertise `node.tunnel.v2` at registration. The supported
+versions start at Desktop 1.9.1, Okou Node 1.7.1, Web 0.1265.1 and CLI 11.10.1.
+Before cutover, drain older Runner images and running guests, refresh cached
+Web clients and confirm the API rollback target supports v2. Pre-cutover
+App builds including 0.1265.1 and 0.1266.0 select v2 by reading the enabled-key
+list. App responses carry the fixed selection until the Web floor requires
+a v2-only build.
+
+## Layers
+
+| Layer | Responsibility                                                                  |
+| ----- | ------------------------------------------------------------------------------- |
+| L1    | Loopback WebSocket, Pipe relay WebSocket or direct WebRTC DataChannel           |
+| L2    | Yamux byte streams and per-stream flow control                                  |
+| L3    | Handshake, tickets, re-authentication and draining                              |
+| L4    | One target per stream, with a JSON request and reply                            |
+| L5    | Services: HTTP/1.1 + JSON on a tunnel stream (`svc:meta`, `svc:fs`, `svc:exec`) |
+
+## L1 Links
+
+### Loopback
+
+- The node listens on `127.0.0.1` only. It prefers port `43127`; when that port
+  is taken it binds an ephemeral port and reports the bound port to the API in
+  host registration (`localPort`).
+- `GET /v2/tunnel` with `Upgrade: websocket` opens a tunnel. When an `Origin`
+  header is present it must match the browser origin allowlist (`https`
+  `okou.ai`, `*.okou.ai`, `*.vm0.ai`, `*.vm0.dev`; `http` `localhost` or
+  `127.0.0.1`). Requests without `Origin` come from local non-browser
+  processes and still need a valid ticket in the handshake.
+- Binary WebSocket messages carry consecutive chunks of the Yamux byte stream.
+- The same port serves the services directly over HTTP (`/v1/meta`,
+  `/v1/fs/*`, `/v1/exec`) for local callers, with the same ticket rules.
+- The client must verify that `welcome.nodeId` equals the host ID it expected
+  from the API before using a loopback session; a mismatch means another
+  process owns the port, and the client must close the socket.
+
+### Relay
+
+- The client asks the API for a tunnel pipe for one Remote Device connection.
+  The API creates a relay pairing grant (the existing HMAC grant between API and
+  `pipe-worker`) and publishes Ably `pipeWake` with `mode: "tunnel"` on the
+  node's host channel. Only nodes that advertise the `node.tunnel.v2`
+  capability receive `mode: "tunnel"`.
+- The node dials `wss://pipe.okou.site/v1/pipes/{pipeId}?mode=tunnel&role=host&...`; the
+  client dials the same pipe with `role=client`. The relay pairs them and
+  forwards binary messages unchanged.
+- Both peers set `mode=tunnel`. The API and Worker authenticate the string
+  `v4:tunnel:{pipeId}:{sub}:{role}:{port}:{exp}` using the existing HMAC key.
+  Personal legacy hosts and Sandbox publications use port 1. Nodes advertising
+  `node.team.v1` require `v5:tunnel` and a signed service mask in the port field.
+  The mask is 16 plus a bit for each required service (exec 1, fs 2, forward 4,
+  desktop 8, resources 32) and bit 64 for a user session independent of agent grants. It never
+  describes an actual TCP destination. The ticket binds
+  the same subject and mask in its `relay:<org>:<user>:<mask>` link. A Worker
+  without v5 support refuses the grant during rollout.
+- The Worker sends a JSON text `{"type":"paired"}` before binary traffic.
+  Both endpoints send text `ping` every 10 seconds. The Worker answers `pong`.
+  A peer may request a close with `{"type":"close","reason":"..."}`.
+  When either paired socket drops, the relay immediately notifies the other
+  peer with `{"type":"closed","reason":"..."}` and closes the pipe.
+- A link failure ends that link’s session. A fresh wake may retry a missed
+  pairing or handshake on a fresh grant. Clients never replay data or retry
+  an issued command. A disconnected caller may not know a command's outcome.
+
+### Team access and revocation
+
+A standalone node is private until its owner explicitly selects the organization
+or specific current organization members. Each member approves their own agent
+per service. Desktop control remains owner-only. A managed rsync transfer opens
+a separate exec + fs pipe. All required services must be allowed, and the first
+expiry bounds the grant. Managed nodes do not offer a loopback port.
+
+Before waking a managed host, the API records the random pipe ID, organization,
+owner, caller, connection, service set and expiry, then checks access again.
+An owner session or an interactive member terminal has an empty grant set. Removing an agent permission leaves
+these pipes open. Removing the device or membership still revokes them.
+Managed nodes must advertise `node.resources.v1` before the API uses the
+new owner mask. Recipients cannot subscribe to host resource data.
+A removal, departure, deletion or service revocation selects affected unexpired
+pipes. The API sends each Worker object a DELETE to `/v1/pipes/{pipeId}?exp={exp}`
+with an `X-Pipe-Revocation` HMAC over `v5:revoke:{pipeId}:{exp}`. The object
+persists refusal before acknowledging, including for a grant that has never
+connected. It stops forwarding and closes both sockets. A missing acknowledgement
+returns `REVOCATION_PENDING` with HTTP 409 for device deletion and HTTP 503 for
+sharing or service changes. Retrying the change retries unconfirmed IDs.
+An interrupted stream cannot recall data or guarantee a remote process stopped.
+
+### Optional direct WebRTC link
+
+Desktop and standalone Node advertise `node.webrtc.v1`. Ordinary sessions on
+`node.team.v1` also require `node.webrtc.managed.v1` because older managed
+hosts reject the entire wake if it carries a signaling token. The host
+derives the same signed member and service binding from the private wake for
+both links. Hello, reauthentication and HTTP bearer checks enforce it. The
+managed direct link ends at the grant deadline. No loopback is available,
+including before a device is shared. When the host advertises the required
+capabilities, the API includes a different short-lived Ably JWT in each
+half of the authorized pipe grant. Loopback-only authorization cannot obtain a grant.
+Old clients ignore the extra field. Old hosts receive ordinary relay wakes.
+
+After the loopback attempt, Web and CLI dial Pipe and WebRTC concurrently.
+The client publishes one SDP offer to `okou-rtc-{pipeId}-offer` and reads
+the latest answer from `okou-rtc-{pipeId}-answer` using Ably REST history.
+The host has the inverse permissions. Both tokens expire within 30 seconds.
+SDP includes ICE candidates and DTLS fingerprints. Peers can learn each
+other's network addresses. ICE uses host candidates and Cloudflare STUN,
+with no TURN. A failed or timed-out negotiation leaves Pipe usable.
+
+The ordered, reliable `okou-node-v2` DataChannel carries Yamux chunks up to
+16 KiB. Each link authenticates independently with the same remote ticket.
+Use the first authenticated link immediately. Prefer direct for new streams
+while available, keep the relay ready, and renew both sessions. An existing
+stream stays on its original link even if the preferred route changes.
+Disabling the switch affects future grants.
+
+Revocation prevents new grants and renewals. Worker confirmation covers Pipe
+only. An ordinary direct channel can remain open until expiry or local
+cancellation. There is no extra Worker polling or lease refresh. Delegated
+pipes retain their existing dependency on a paired relay and close the
+associated direct link when it closes.
+
+## L2 Yamux
+
+The client opens the first stream for session control and keeps it open.
+Up to 128 more client streams carry independent requests or TCP connections.
+Yamux owns stream identifiers, flow control, half-close and reset. Socket
+message boundaries have no meaning to the decoder.
+
+Each control message and target header is a 4-byte unsigned big-endian length
+followed by that many bytes of UTF-8 JSON, at most 65,536 bytes. A reader
+preserves bytes after a header for the next message or the service body.
+
+## L3 Session
+
+### Handshake
+
+The client sends `hello` on the control stream and waits for `welcome` before
+opening target streams. On failure the node sends `error` and closes the link.
+
+```json
+{
+  "type": "hello",
+  "versions": [2, 2],
+  "ticket": "<node ticket>",
+  "client": { "kind": "web", "version": "8.943.1" }
+}
+```
+
+`versions` is the inclusive `[min, max]` protocol range the client speaks;
+`client.kind` is `web` or `cli`.
+
+```json
+{
+  "type": "welcome",
+  "version": 2,
+  "nodeId": "<host id>",
+  "kind": "desktop",
+  "nodeVersion": "1.8.0",
+  "services": ["svc:meta", "svc:fs", "svc:exec", "tcp"],
+  "limits": {
+    "maxStreams": 128
+  },
+  "sessionId": "<uuid>",
+  "ticketExp": 1767225600
+}
+```
+
+`kind` is `desktop`, `gateway` (the v2 wire value for a standalone node) or `sandbox`. `services` lists the targets this session's
+ticket allows and the node offers.
+
+```json
+{ "type": "error", "code": "ticket_expired", "message": "Ticket expired" }
+```
+
+Handshake error codes: `unsupported_version`, `ticket_invalid`,
+`ticket_expired`, `wrong_audience`, `protocol_error`.
+
+### Re-authentication
+
+Before `ticketExp`, the client may send
+`{"type":"reauth","ticket":"<new ticket>"}`. The new ticket must have the same
+`aud` and `sub`. For a temporary grant the signed subject includes the absolute
+access deadline, since the session keeps its initial deadline on renewal.
+The node answers `{"type":"reauthOk","ticketExp":n}` or an
+`error` (the session stays usable until the old ticket expires). After
+`ticketExp` the node rejects new target streams with `unauthorized`; open streams
+continue.
+
+### Revocation
+
+An Ably `accessRevoked` message with data `"agents"` closes non-owner sessions,
+including WebRTC sessions. All other payloads (including legacy null) close
+all sessions and clear pending desktop pairings. Old nodes close all sessions
+for both messages. The signed owner claim, never the client's kind, controls
+this distinction. Re-authentication cannot change it.
+
+### Draining
+
+Before an upgrade or restart, the node sends a control message
+`{"type":"goaway","reason":"upgrade"}`. It rejects new target requests
+with `going_away`, lets existing streams finish and closes the link after
+the last stream ends or 30 seconds elapse.
+
+## Tickets
+
+Tickets are compact JWS strings signed with Ed25519 by the API:
+
+```text
+base64url(header) "." base64url(payload) "." base64url(signature)
+```
+
+- Header: `{"alg":"EdDSA","typ":"okou-node-ticket","kid":"<key id>"}`.
+- Payload:
+
+| Field        | Meaning                                                                   |
+| ------------ | ------------------------------------------------------------------------- |
+| `iss`        | Always `okou-api`                                                         |
+| `aud`        | Host ID or context audience bound to one Sandbox pipe                     |
+| `sub`        | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
+| `owner`      | Optional true for device-owner sessions. Also adds `:owner` to `sub`.     |
+| `access_exp` | Optional absolute grant deadline in Unix seconds                          |
+| `scope`      | Granted device services or the built-in context stream                    |
+| `iat`        | Issued-at, Unix seconds                                                   |
+| `exp`        | Expiry, Unix seconds; the API issues 5-minute tickets                     |
+| `jti`        | Unique ticket ID                                                          |
+| `link`       | Optional. `loopback` limits the ticket to the loopback link               |
+
+- The signing key is derived by the API with HKDF-SHA256 from
+  `SECRETS_ENCRYPTION_KEY` and the info string `okou-node-ticket-ed25519-<kid>`.
+  Rotating the key means adding a new `kid`; the API publishes every active
+  public key.
+- Nodes fetch `GET /api/node-tunnel/keys` from their API origin
+  (`{"keys":[{"kid":"v1","publicKey":"<base64url raw 32 bytes>"}]}`), cache it,
+  and refetch at most once per minute when a ticket names an unknown `kid`.
+- A node accepts a ticket only when the signature verifies, `typ` and `alg`
+  match, `iss` is `okou-api`, `aud` equals its node ID, `exp` is later than the
+  current time, and `link` matches the transport and any managed binding. The node does not check
+  `iat`.
+- A `link: "loopback"` ticket opens a session only on the loopback link. The
+  node rejects it with `ticket_invalid` in both `hello` and `reauth` on
+  relay and WebRTC sessions.
+- On the generic ticket route, browser sessions may request `svc:meta`,
+  `svc:fs` and, on capable nodes, `svc:resources`. The API
+  verifies the Clerk session against the registered owner
+  and organization for tickets, relay wakes and screen sharing. Agent grants
+  do not affect that decision. Shared devices retain service-specific grants.
+- Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
+  device authorized for the run, and may request device scopes.
+
+## L4 Device Targets
+
+| Target                | Scope           | Who                                      |
+| --------------------- | --------------- | ---------------------------------------- |
+| `svc:resources`       | `svc:resources` | web, cli                                 |
+| `svc:meta`            | `svc:meta`      | web, cli                                 |
+| `svc:fs`              | `svc:fs`        | web, cli                                 |
+| `svc:terminal`        | `svc:terminal`  | paired web member or exec-authorized run |
+| `svc:vnc`             | `svc:vnc`       | paired web session only                  |
+| `svc:exec`            | `svc:exec`      | cli                                      |
+| `tcp://<host>:<port>` | `tcp`           | cli (`okou remote pipe`)                 |
+
+The `forward` permission grants `tcp` access to any TCP port reachable from
+the device, including local, private network and public destinations. This also
+applies to existing grants once the device upgrades. The CLI listens only on
+`127.0.0.1`. For example, `okou remote pipe 8080 --remote-host printer.local
+--remote-port 80 --connection-id <id> --reason "Preview printer status"`
+asks the device to resolve `printer.local` and connect to port 80. The target
+uses an IPv4 address, a DNS name or a bracketed IPv6 address and a decimal
+port from 1 to 65535. Omitting the host keeps the original `127.0.0.1` target.
+Older devices reject other targets when the stream opens. Sandbox publications
+remain restricted to their registered targets.
+
+Each target stream begins with a request such as
+`{"target":"svc:fs","reason":"Browse files"}`. Optional labels include
+`reason`, `threadId` and `threadTitle`. The node answers with
+`{"type":"opened"}` or `{"type":"error","code":"refused","message":"..."}`.
+After acceptance both sides send raw bytes. A Yamux FIN closes one direction.
+A reset terminates the stream. The client and node use these error codes.
+
+| Code               | Meaning                                               |
+| ------------------ | ----------------------------------------------------- |
+| `refused`          | Target connection refused or unknown target           |
+| `timeout`          | Target did not accept within 10 s                     |
+| `policy_denied`    | Ticket scope or client kind does not allow the target |
+| `unauthorized`     | Ticket expired; re-authenticate                       |
+| `too_many_streams` | More than 128 open streams                            |
+| `going_away`       | Session is draining after GOAWAY                      |
+| `internal`         | Unexpected node failure                               |
+
+Except for `svc:vnc`, device service streams carry exactly one HTTP/1.1 request and its response; the node
+sends FIN after the response. `tcp://` streams carry raw bytes.
+
+### Paired screen sharing
+
+`POST /api/node-tunnel/desktop` accepts a web session and a single
+`connectionId`. Both loopback and relay require the owner session or the legacy approval described above.
+The no-store response includes a dedicated `svc:vnc` ticket, client relay
+grant and a fresh 32-byte base64url pairing key. Only the corresponding private
+host wake carries `desktop: {ticketId, pairingKey}`. The key never appears in a
+JWS, relay URL or control frame. The node consumes the pairing by ticket
+`jti` within 45 seconds and clears pending pairings on revocation. The open
+stream ends on revocation, link loss, or ticket expiry (at most 15 minutes).
+Reconnect requires a fresh grant. Unsupported nodes have no fallback.
+
+After `opened`, the browser and node exchange ephemeral uncompressed P-256
+public keys (65 bytes each, client first). HKDF-SHA256 takes the ECDH secret
+as input, the decoded pairing key as salt and the concatenation of ASCII
+`okou-vnc-v1`, client public key and node public key as info. Split its 64
+output bytes into client-to-node and node-to-client AES-256-GCM keys in order.
+Each direction starts at sequence zero. A record has a big-endian u16 byte
+length followed by ciphertext and a 16-byte tag. Use at most 16 KiB plaintext,
+empty AAD and a big-endian 96-bit counter nonce. Reject invalid records and
+close on EOF. Each side first sends an authenticated empty record, client
+first. Only after verifying the client does the node dial `127.0.0.1:5900`
+and confirm readiness. Subsequent records carry RFB directly.
+
+The endpoints trust the HTTPS API and authenticated host wake for pairing.
+The pipe relay sees routing metadata, sizes and timing. The browser runs
+noVNC and prompts for credentials locally. The API never receives the login
+form. The view-only toggle governs browser input and grants no authorization.
+
+## L5 HTTP Services
+
+Every request needs `Authorization: Bearer <ticket>` whose scope covers the
+service, also on tunnel streams. `X-Okou-Reason`, `X-Okou-Thread-Id` and
+`X-Okou-Thread-Title` label the Desktop Logs record (see Activity Log);
+`traceparent` is propagated to logs. Errors use
+`{"error":{"code":string,"message":string}}` with codes `bad_request`,
+`unauthorized`, `policy_denied`, `not_found`, `permission_denied`, `conflict`,
+`internal`.
+
+### `svc:meta`
+
+- `GET /v1/meta` → `200`
+  `{"nodeId","kind","os","arch","versions":{"node":string,"desktop":string|null},"services":[...],"permissions":{"accessibility":bool,"screenRecording":bool}|null,"workspaces":[{"id":string,"path":string}]}`
+- `PUT /v1/meta/workspaces` with `{"workspaces":[{"id","path"}]}` → `204`.
+
+### `svc:resources`
+
+Nodes advertising `node.resources.v1` serve `GET /v1/resources` on this
+read-only tunnel target. A single JSON snapshot is the default. With
+`Accept: text/event-stream`, the node sends an initial JSON data event,
+then changed samples or keepalive comments every second. Disk and GPU
+readings refresh every five seconds. Readers share a machine sample.
+The node keeps no history and sampling stops when there are no readers.
+File access and legacy grants do not imply the agent's `resources` permission.
+The directory returns its action and expiry in the optional `resourcePolicy`
+field alongside `services`, keeping the service names understood by installed
+clients stable.
+
+Capacity and memory fields are bytes. The device reports upload (`tx`) and
+download (`rx`) in bytes per second across interfaces, excluding loopback.
+Idle percentages are 0–100. Node process CPU uses one core as 100%. Disk
+figures refer to the home volume. GPU and disk data
+can be missing. Per-stream `link` describes Loopback, WebRTC or Relay. When
+available, the worker returns its edge code and the host's egress country
+on the host upgrade only. Direct transports omit them.
+
+### `svc:fs`
+
+- `GET /v1/fs/list?path=` → the directory listing shape of the legacy
+  `/directories` endpoint.
+- `GET /v1/fs/search?workspace=&q=&limit=` → the result shape of the legacy
+  `/files/search` endpoint. `workspace` is the absolute workspace root path (a
+  chat thread workspace is `{connectionId, path}`), so search works on nodes
+  without a workspace mapping. Ignore rules and ranking match the Desktop `@`
+  search.
+- `GET /v1/fs/read?path=` → streamed file body; supports a single
+  `Range: bytes=a-b` (`206`).
+- `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
+  directory and atomically renames it; `204`.
+
+Directory archives are intentionally not part of `svc:fs`; directory transfer
+uses rsync over `svc:exec`.
+
+### `svc:terminal`
+
+`POST /api/node-tunnel/terminal` accepts only a connection ID on hosts with
+`node.tunnel.v2` and `node.terminal.v1`, gated by `webTerminal`. A signed-in
+owner or current sharing recipient may connect without approving an agent.
+Here the signed `owner` bit identifies a user action, including a recipient.
+The subject and pipe still identify the actual caller. An agent requires
+the shell capability, a running Run and a current exec grant. Neither generic
+browser tickets nor delegated grants expose terminal access. There are no
+per-terminal permissions. Sharing gives full access to every local shell.
+
+The response and private wake use the single-use pairing and encrypted
+records described for VNC, with HKDF label `okou-terminal-v1`. One stream
+represents one viewer. It expires with its ticket (at most 15 minutes).
+Reconnect with a fresh pairing. Never resend input or repeat an operation
+after an uncertain outcome.
+
+Inside the encrypted stream, frames use a big-endian u32 length and at most
+64 KiB of UTF-8 JSON with a `type` discriminator. Send `list` for `ids`,
+`create` for a new controlling view or `attach` with an `id` to watch.
+The host atomically subscribes and sends `snapshot` (id, cols, rows),
+base64 `output` frames (data) for the current screen, then `control`
+(control boolean) and live output. The current view may `take` control.
+Only the controller can send `input` (data string) or `resize` (cols, rows).
+All three requests include the attached id. Viewers receive `control` and
+`size` changes. Any viewer can `end` an id and receive `ended`. A missing
+session or failed create returns `unavailable`. Shell exit or falling behind
+the bounded output queue sends `detached`. Attach again to resynchronize.
+
+The resident Rust process owns up to 16 PTYs using its user's interactive
+login shell. Sessions survive transport loss, not process restart, unbinding
+or full local revocation. There is no SSH configuration, transcript store,
+input history replay or chat metadata in the terminal protocol.
+
+### `svc:exec`
+
+`POST /v1/exec` with `Upgrade: okou-exec/1`, `Connection: Upgrade`,
+`Content-Type: application/json`, a `Content-Length` body
+`{"argv":[...]}` or `{"script":"..."}` plus optional `cwd` (default: the home
+directory), `env` (object), `timeoutMs`, and for a script `maxTransferBytes`.
+The node answers `101 Switching Protocols` and then both sides exchange exec
+messages on the same byte stream:
+
+```text
+type (u8) | length (u32, big-endian) | payload (length ≤ 65536)
+```
+
+| Type | Direction     | Payload                                                                                   |
+| ---- | ------------- | ----------------------------------------------------------------------------------------- |
+| 0x01 | client → node | STDIN bytes                                                                               |
+| 0x02 | client → node | STDIN_EOF (empty)                                                                         |
+| 0x03 | client → node | SIGNAL, UTF-8 name: `INT`, `TERM`, `KILL`; sent to the whole process group                |
+| 0x11 | node → client | STDOUT bytes                                                                              |
+| 0x12 | node → client | STDERR bytes                                                                              |
+| 0x13 | node → client | EXIT, JSON `{"code":number\|null,"signal":string\|null,"timedOut":bool}`                  |
+| 0x14 | node → client | ERROR, JSON `{"code":string,"message":string}` (spawn failure)                            |
+| 0x15 | node → client | STARTED (script), JSON `{"pid":number,"stdoutPath":string,"stderrPath":string}`           |
+| 0x16 | node → client | TRUNCATED (script), JSON `{"stream":"stdout"\|"stderr","bytesSent":number,"path":string}` |
+
+EXIT (or ERROR) is the last message; the node then ends the stream. There is
+no PTY.
+
+A `script` runs like one command typed into a new terminal window, which is
+what `okou remote exec` expects:
+
+- It runs as `$SHELL -c <script>` (default `/bin/zsh` on macOS, `/bin/sh`
+  elsewhere) with the environment the login shell sets up. The node reads that
+  environment once per process by running `$SHELL -l -i -c` without a
+  terminal; if that fails, scripts use the node's own environment. `env`
+  entries override it.
+- It runs in its own session, with stdout and stderr written to private files
+  under `$TMPDIR/okou-remote-host-<uid>/<id>/`. STARTED reports the process
+  and these files. The node relays each file up to `maxTransferBytes`; past
+  that it sends TRUNCATED once and the rest stays in the file. EXIT adds
+  `stdoutBytes` and `stderrBytes`, the totals the script wrote.
+- Closing or resetting the stream only stops the relay. The command keeps
+  running, as with the legacy remote exec, and the node still records its
+  exit. Send SIGNAL to stop it.
+- Files are removed after the exit unless output was cut by
+  `maxTransferBytes` or exceeds the activity log preview; those stay for an
+  hour.
+
+An `argv` command (rsync) is attached to its stream:
+
+- Its stdout and stderr are pipes the node reads only while the stream has
+  send credit, and it stops reading the stream while the child stdin pipe is
+  full, so backpressure reaches the child pipes.
+- Closing or resetting the stream before EXIT cancels it: the node sends
+  SIGTERM to the process group, then SIGKILL after 2 s.
+- rsync runs as `rsync --server ...`; the CLI points `rsync -e` at a bridge
+  that opens `svc:exec`.
+
+### Activity Log
+
+Desktop records local activity and cannot be shared. Standalone `okou-node run`
+supports independent `--no-shareable` and `--activity-log` switches. Activity
+logging is off by default. On shareable nodes, even before the first share,
+the API omits thread IDs and titles and the CLI omits reasons. Enabled logs
+at `~/.okou/pipe/activity.jsonl` can still include sensitive paths, commands
+and output. Local machine access is not a credential isolation boundary.
+
+- `exec`: `running` with `pid`, `cwd`, the labels, and for a script the output
+  files (Desktop shows live output from them), then `succeeded`/`failed` with
+  the exit status and the first 64 KiB of stdout and stderr.
+  `stdoutTruncated`/`stderrTruncated` mark longer output, whose files a script
+  record keeps. An `argv` command whose client ends the stream first is
+  `cancelled`.
+- rsync `upload`/`download`: `running`, then `succeeded`/`failed`/`cancelled`
+  with `bytesTransferred` instead of output.
+- `upload` through `PUT /v1/fs/write`: one `succeeded` record.
+- `pipe`: one record per host, port and session, `running` at the first
+  `tcp` stream to that destination and `succeeded` when the session ends.
+
+## Sandbox nodes
+
+The Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
+its stdin and process handle. CLI exit or cancellation closes the pipe. The
+Guest waits for the child and kills it if it fails to exit. A fresh instance
+and socket are created for every Run, including reuse of a warm Guest.
+This ephemeral node never enters the personal device directory.
+
+CLI clients use a local Unix socket to register services or ask the node to
+dial an outbound relay. The Rust process owns both sides' Yamux sessions.
+The Guest provides its ordinary Run token placeholder. The existing MITM
+proxy resolves it only for the bound API origin. No interactive login or
+long-lived node credential is involved. Only the Run's `OKOU_TOKEN` with `sandbox-node:publish`
+can register, rotate or release that node. No Desktop enrollment or device approval is needed.
+
+Manual publications receive only a host grant. Neither browser sessions nor
+personal API tokens can connect to a registered loopback port, including
+`--agent-port`, even for the Run owner.
+
+### Read-only agent context
+
+A turn-scoped
+publisher owns the single Sandbox lease for the Run. Manual publication
+cannot run concurrently. The exact offer marker `svc:agent:context` identifies
+the built-in producer. It opens no port. A session-only
+`POST /api/node-tunnel/sandbox/context` claims that offer once after checking
+Run ownership, assignment, generation and lease. Its `svc:agent` ticket uses
+a separate audience bound to the Run, publisher and pipe. The relay expires
+after five minutes. Reconnection requires another authorized claim.
+
+Each newline-delimited JSON frame carries the runtime name, token usage
+(`input`), window size (`window`) and visible UTF-8 byte counts by category
+(`bytes`). Unknown token values are null. The browser validates these frames
+as untrusted Sandbox data. The relay can observe the counts. The publisher
+sends no messages, tool payloads or session files and stops with the turn.
+
+- Codex reports last input tokens and model window from the thread rollout.
+  Replacement history resets the text counts after compaction.
+- Pi supplies an SDK estimate and window alongside its active messages.
+  Usage can be unknown after compaction.
+- Claude Code adds input, cache reads and cache writes from the latest
+  assistant usage. The live transcript lacks a window size, so the panel
+  omits the percentage.
+- Antigravity reports ACP `usage_update.used` and `size`. Text counts cover
+  only visible events in this Run, excluding any restored session history.
+
+Category percentages measure shares of visible text bytes, independently
+of the runtime's token usage. They exclude hidden reasoning and images.
+
+### Check registration inside a Sandbox
+
+1. Start an Agent on `127.0.0.1:9010` and an HTTP server on `127.0.0.1:3000`.
+2. Run `okou remote publish --agent-port 9010 --port 3000 --json` and keep
+   the process running. After the relay connects, check the Run ID and the
+   targets `svc:agent` and `tcp://127.0.0.1:3000`. The Agent port has no
+   separate TCP target unless explicitly specified with `--port`.
+3. Stop the publisher with Ctrl+C to disconnect and release the lease.
+
+Registration confirms the outbound connection. It does not test the local
+listeners or make them reachable from outside the Sandbox.
+
+### Assignment and lifecycle
+
+- `POST /api/node-tunnel/sandbox/offer` derives the Run and owner from the
+  agent token and checks that the Run is active and has a Runner. Only one
+  publisher can hold the lease. Role signatures stay out of storage.
+- The publisher rotates idle offers after 40 seconds. Replacement requires
+  the previous pipe ID, publisher instance and matching Runner assignment
+  and generation. An unreachable publisher loses its lease after 60 seconds.
+- `POST /api/node-tunnel/sandbox/release` removes the matching instance.
+  Run completion also deletes the registration.

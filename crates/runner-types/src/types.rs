@@ -79,14 +79,15 @@ pub struct SubscriptionUsageIdentity {
 #[serde(rename_all = "camelCase")]
 pub struct ExecutionContext {
     pub run_id: RunId,
-    /// Rollout fallback (surface: new Runner -> old API): optional while older
-    /// API builds predating `subscriptionUsageIdentity` remain serving or
-    /// retained for rollback (also `None` for local/benchmark fixtures).
+    /// Always sent by the API; `None` only for local and benchmark contexts.
     #[serde(default)]
     pub subscription_usage_identity: Option<SubscriptionUsageIdentity>,
     #[serde(default)]
     pub reuse_key: Option<String>,
     pub prompt: String,
+    /// Ordered audio accompanying the user prompt.
+    #[serde(default)]
+    pub voice: Option<guest_contracts::env::VoiceInput>,
     #[serde(default)]
     pub append_system_prompt: Option<String>,
     /// Managed-file application metadata supplied by the publication normalizer.
@@ -298,12 +299,6 @@ fn validate_firewall_shape(name: &str, apis: &[FirewallApi]) -> Result<(), Strin
 pub enum CustomConnectorNetworkIntent {
     #[serde(rename = "direct")]
     Direct,
-    #[serde(rename = "cloudflare_access")]
-    CloudflareAccess {
-        #[serde(rename = "configId")]
-        config_id: String,
-        generation: u32,
-    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

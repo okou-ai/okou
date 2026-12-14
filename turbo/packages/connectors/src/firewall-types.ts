@@ -571,6 +571,7 @@ const PERCENT_DECODED_BOUNDARY_CHARS = new Set(["/", ":", "?", "#", "@", "\\"]);
 const BASE_URL_VAR_PARAMETER_CHARS = new Set(["{", "}"]);
 const PATH_VAR_STRUCTURE_CHARS = new Set(["/", "?", "#", "\\"]);
 const PORT_VAR_PATTERN = /^[0-9]+$/;
+const MAX_PATH_CHARACTERS = 65_536;
 const MAX_PATH_PERCENT_DECODE_PASSES = 5;
 
 /**
@@ -654,14 +655,17 @@ function pathSegmentContainsDotPathPart(segment: string): boolean {
   });
 }
 
+type PathSyntaxContext = "request" | "declaration" | "variable";
+
 function pathSegmentHasUnsafeSyntaxParts(
   segment: string,
-  rejectPathStructure: boolean,
+  context: PathSyntaxContext,
 ): boolean {
   if (hasUnsafeUrlCodepoint(segment)) return true;
   if (segment.includes("\\")) return true;
   if (pathSegmentContainsDotPathPart(segment)) return true;
-  if (!rejectPathStructure) return false;
+  if (context === "request") return /[?#]/.test(segment);
+  if (context !== "variable") return false;
   for (const char of segment) {
     if (PATH_VAR_STRUCTURE_CHARS.has(char)) return true;
   }
@@ -670,12 +674,12 @@ function pathSegmentHasUnsafeSyntaxParts(
 
 function normalizedPathSegmentHasUnsafeSyntax(
   segment: string,
-  rejectPathStructure: boolean,
+  context: PathSyntaxContext,
 ): boolean {
   const normalized = segment.normalize("NFKC");
   if (normalized === segment) return false;
   if (normalized.includes("%")) return true;
-  return pathSegmentHasUnsafeSyntaxParts(normalized, rejectPathStructure);
+  return pathSegmentHasUnsafeSyntaxParts(normalized, context);
 }
 
 function percentDecodePathSegment(
@@ -716,35 +720,42 @@ function percentDecodePathSegment(
 
 function pathSegmentHasUnsafeSyntax(
   segment: string,
-  rejectPathStructure: boolean,
+  context: PathSyntaxContext,
 ): boolean {
   let current = segment;
   for (let pass = 0; pass < MAX_PATH_PERCENT_DECODE_PASSES; pass += 1) {
     if (
-      pathSegmentHasUnsafeSyntaxParts(current, rejectPathStructure) ||
-      normalizedPathSegmentHasUnsafeSyntax(current, rejectPathStructure)
+      pathSegmentHasUnsafeSyntaxParts(current, context) ||
+      normalizedPathSegmentHasUnsafeSyntax(current, context)
     ) {
       return true;
     }
-    const decoded = percentDecodePathSegment(current, rejectPathStructure);
+    const decoded = percentDecodePathSegment(current, context === "variable");
     if (decoded === null) return true;
     if (decoded === current) return false;
     current = decoded;
   }
 
   if (
-    pathSegmentHasUnsafeSyntaxParts(current, rejectPathStructure) ||
-    normalizedPathSegmentHasUnsafeSyntax(current, rejectPathStructure)
+    pathSegmentHasUnsafeSyntaxParts(current, context) ||
+    normalizedPathSegmentHasUnsafeSyntax(current, context)
   ) {
     return true;
   }
-  const decoded = percentDecodePathSegment(current, rejectPathStructure);
+  const decoded = percentDecodePathSegment(current, context === "variable");
   return decoded === null || decoded !== current;
 }
 
-export function hasUnsafeFirewallPath(path: string): boolean {
+export function hasUnsafeFirewallPath(
+  path: string,
+  context: "request" | "declaration" = "declaration",
+): boolean {
+  let length = 0;
+  for (const _char of path) {
+    if (++length > MAX_PATH_CHARACTERS) return true;
+  }
   return path.split("/").some((segment) => {
-    return pathSegmentHasUnsafeSyntax(segment, false);
+    return pathSegmentHasUnsafeSyntax(segment, context);
   });
 }
 
@@ -841,7 +852,7 @@ function validateBaseUrlPathSegment({
   readonly name: string;
   readonly segment: string;
 }): void {
-  if (pathSegmentHasUnsafeSyntax(segment, true)) {
+  if (pathSegmentHasUnsafeSyntax(segment, "variable")) {
     throw baseUrlVariableError(
       base,
       serviceName,
@@ -901,7 +912,7 @@ function validateResolvedBaseUrlPathSafety(
 ): void {
   const rawPath = rawPathFromBaseUrl(resolved);
   for (const segment of rawPath.split("/")) {
-    if (pathSegmentHasUnsafeSyntax(segment, false)) {
+    if (pathSegmentHasUnsafeSyntax(segment, "declaration")) {
       throw new Error(
         errMsg(
           templateBase,

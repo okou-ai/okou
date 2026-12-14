@@ -48,12 +48,15 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -227,7 +230,6 @@ internal fun WorkspaceListSearchToolbar(
     field: @Composable (Modifier, Boolean) -> Unit,
     actions: @Composable () -> Unit,
     liveSearch: Boolean = transition.targetState,
-    previews: WorkspaceSearchPreviews? = null,
 ) {
     val reducedMotion = rememberReducedMotion()
     val expansion =
@@ -242,7 +244,7 @@ internal fun WorkspaceListSearchToolbar(
         listWidth = listWidth,
         expansion = { if (reducedMotion) (if (liveSearch) 1f else 0f) else expansion.value },
         leading = {
-            WorkspaceTransitionSnapshotHost(
+            LiveTransitionContent(
                 transition = transition,
                 enterMillis = 150,
                 enterDelayMillis = 60,
@@ -252,7 +254,6 @@ internal fun WorkspaceListSearchToolbar(
                         .testTag("workspace_search_leading"),
                 contentAlignment = Alignment.Center,
                 liveState = liveSearch,
-                homePreview = previews?.leading,
             ) { search ->
                 if (search) searchBack()
                 else if (avatar != null) avatar()
@@ -267,7 +268,7 @@ internal fun WorkspaceListSearchToolbar(
             }
         },
         field = { modifier ->
-            WorkspaceTransitionSnapshotHost(
+            LiveTransitionContent(
                 transition = transition,
                 enterMillis = 150,
                 enterDelayMillis = 60,
@@ -278,23 +279,19 @@ internal fun WorkspaceListSearchToolbar(
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                 contentAlignment = Alignment.CenterStart,
-                fillMaxSize = false,
                 liveState = liveSearch,
-                homePreview = previews?.entryField,
             ) { search ->
                 field(Modifier.fillMaxWidth(), search)
             }
         },
         actions = { modifier ->
-            WorkspaceTransitionVisibilitySnapshotHost(
+            LiveTransitionVisibility(
                 transition = transition,
-                visible = { !it },
                 enterMillis = 150,
                 enterDelayMillis = 100,
                 exitMillis = WorkspacePageExitMillis,
                 modifier = modifier,
                 liveVisible = !liveSearch,
-                homePreview = previews?.actions,
             ) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -349,7 +346,7 @@ internal fun WorkspaceSearchEntry(
 @Composable
 internal fun WorkspaceToolbarActions(
     showFilter: Boolean,
-    list: ChatListUiState,
+    listState: State<ChatListUiState>,
     selectFilter: ((ChatListFilter) -> Unit)?,
     markAllRead: (() -> Unit)?,
     update: UpdateToolbarAction?,
@@ -370,7 +367,11 @@ internal fun WorkspaceToolbarActions(
             anchorFocused = it.isFocused
         }
     val colors = MaterialTheme.colorScheme
-    val currentFilter = stringResource(list.filter.label())
+    val filter by
+        remember(listState) {
+            derivedStateOf(structuralEqualityPolicy()) { listState.value.filter }
+        }
+    val currentFilter = stringResource(filter.label())
     val activeMenu = menu?.takeIf {
         when (it) {
             WorkspaceMenuPage.Filter -> showFilter && canOpenFilter
@@ -384,12 +385,15 @@ internal fun WorkspaceToolbarActions(
             else filterFocus
         menu = null
     }
-    LaunchedEffect(menu, activeMenu, showFilter, hasUpdate) {
+    LaunchedEffect(menu, activeMenu) {
         if (menu != null && activeMenu == null) {
             if (menu == WorkspaceMenuPage.Overflow && restoreMenuAnchor)
                 restoreMenuFocus = settingsFocus
             menu = null
-        } else if (menu == null && restoreMenuFocus != null) {
+        }
+    }
+    LaunchedWhenInteractive(menu, showFilter, hasUpdate, restoreMenuFocus) {
+        if (menu == null && restoreMenuFocus != null) {
             val target =
                 if (restoreMenuFocus === filterFocus && (!showFilter || hasUpdate)) settingsFocus
                 else restoreMenuFocus
@@ -430,7 +434,13 @@ internal fun WorkspaceToolbarActions(
                                 stringResource(R.string.chat_mark_all_read),
                                 R.drawable.ic_done_all,
                                 enabled =
-                                    markAllRead != null && remember(list) { list.canMarkAllRead() },
+                                    markAllRead != null &&
+                                        remember(listState) {
+                                                derivedStateOf(structuralEqualityPolicy()) {
+                                                    listState.value.canMarkAllRead()
+                                                }
+                                            }
+                                            .value,
                             ) {
                                 closeMenu()
                                 markAllRead?.invoke()
@@ -441,7 +451,7 @@ internal fun WorkspaceToolbarActions(
                                 WorkspaceMenuItem(
                                     stringResource(choice.label()),
                                     icon = choice.icon(),
-                                    selected = list.filter == choice,
+                                    selected = filter == choice,
                                     enabled = selectFilter != null,
                                 ) {
                                     selectFilter?.invoke(choice)
@@ -616,7 +626,7 @@ internal fun WorkspaceToolFilterButton(
             )
         }
     }
-    LaunchedEffect(menu, restoreFocus, enabled) {
+    LaunchedWhenInteractive(menu, restoreFocus, enabled) {
         if (!menu && restoreFocus) {
             restoreFocus = false
             if (enabled) focusRequester.requestFocus()
@@ -633,7 +643,7 @@ internal fun WorkspaceMenu(
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
-    if (items.isEmpty()) return
+    if (items.isEmpty() || !LocalDestinationInteractive.current) return
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =

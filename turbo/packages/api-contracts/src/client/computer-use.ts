@@ -11,19 +11,6 @@ import type { ClientDescriptor } from "./types";
 export const computerUseAuthorizationRequestsContract: ClientDescriptor<
   typeof OriginalComputerUseAuthorizationRequestsContract
 > = {
-  create: {
-    method: "POST",
-    path: "/api/computer-use/authorization-requests",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
   get: {
     method: "GET",
     path: "/api/computer-use/authorization-requests/:requestToken",

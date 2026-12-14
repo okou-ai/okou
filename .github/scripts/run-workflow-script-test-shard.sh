@@ -76,7 +76,6 @@ if [[ -z "${WORKFLOW_SCRIPT_TESTS_DIR:-}" ]]; then
     find crates/runner/tests/behavior/tests \
       crates/sandbox-firecracker/tests/native/tests \
       crates/nbd-cow/tests/infrastructure \
-      crates/kerberos-worker/tests/infrastructure \
       -maxdepth 1 -type f -name '*.sh' -print
   ) >> "$ACTUAL_TESTS"
 fi
@@ -108,8 +107,7 @@ while read -r shard test_script extra; do
       case "$native_directory" in
         crates/runner/tests/behavior/tests | \
         crates/sandbox-firecracker/tests/native/tests | \
-        crates/nbd-cow/tests/infrastructure | \
-        crates/kerberos-worker/tests/infrastructure) ;;
+        crates/nbd-cow/tests/infrastructure) ;;
         *) fail "manifest line ${line_number} has invalid native test path: ${test_script}" ;;
       esac
       ;;

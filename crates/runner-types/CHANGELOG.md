@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.25.4](https://github.com/okou-ai/okou/compare/runner-types-v0.25.3...runner-types-v0.25.4) (2026-12-13)
+
+## [0.25.3](https://github.com/okou-ai/okou/compare/runner-types-v0.25.2...runner-types-v0.25.3) (2026-12-13)
+
+## [0.25.2](https://github.com/okou-ai/okou/compare/runner-types-v0.25.1...runner-types-v0.25.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+## [0.25.1](https://github.com/okou-ai/okou/compare/runner-types-v0.25.0...runner-types-v0.25.1) (2026-12-13)
+
+## [0.25.0](https://github.com/okou-ai/okou/compare/runner-types-v0.24.5...runner-types-v0.25.0) (2026-12-13)
+
+
+### Features
+
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
+## [0.24.5](https://github.com/okou-ai/okou/compare/runner-types-v0.24.4...runner-types-v0.24.5) (2026-12-12)
+
+## [0.24.4](https://github.com/okou-ai/okou/compare/runner-types-v0.24.3...runner-types-v0.24.4) (2026-12-11)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#55750](https://github.com/okou-ai/okou/issues/55750)) ([9bc5a02](https://github.com/okou-ai/okou/commit/9bc5a023a8d1300f6a3692607a26f031af4d54d9))
+
+## [0.24.3](https://github.com/okou-ai/okou/compare/runner-types-v0.24.2...runner-types-v0.24.3) (2026-12-11)
+
+## [0.24.2](https://github.com/okou-ai/okou/compare/runner-types-v0.24.1...runner-types-v0.24.2) (2026-12-11)
+
 ## [0.24.1](https://github.com/okou-ai/okou/compare/runner-types-v0.24.0...runner-types-v0.24.1) (2026-12-11)
 
 ## [0.24.0](https://github.com/okou-ai/okou/compare/runner-types-v0.23.7...runner-types-v0.24.0) (2026-12-11)

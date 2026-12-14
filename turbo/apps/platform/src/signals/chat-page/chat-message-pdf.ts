@@ -2,6 +2,7 @@ import { chatThreadPdfFilenameContract } from "@okouai/api-contracts/client/chat
 import { command } from "ccstate";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { accept } from "../../lib/accept.ts";
@@ -11,6 +12,7 @@ import { createObjectUrlResource } from "../object-url-resource.ts";
 import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { eventBodyPlan } from "./parse-body-blocks.ts";
 import { onRef } from "../utils.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 
 /** Pass the committed DOM owner's lifetime directly to the click action. */
 export class GenerateMessagePdfEvent extends Event {
@@ -74,7 +76,7 @@ const requestPdfFilename$ = command(
 
 const generatePdfContent$ = command(
   async (
-    { set },
+    { get, set },
     input: Pick<MessagePdfInput, "contents" | "trees">,
     signal: AbortSignal,
   ): Promise<Blob> => {
@@ -104,9 +106,13 @@ const generatePdfContent$ = command(
     const sources = input.contents.map((content) => {
       return eventBodyPlan(content).treeSource;
     });
+    const footnotes = (await get(featureSwitches$))[
+      FeatureSwitchKey.MarkdownFootnotes
+    ];
+    signal.throwIfAborted();
     return await generateMessagePdfBlob(
       sources,
-      { imageUrls, fileCards },
+      { imageUrls, fileCards, footnotes },
       signal,
     );
   },

@@ -142,6 +142,13 @@
     <string name="conversation_action_unavailable_title">Aktion nicht verfügbar</string>
     <string name="conversation_action_unavailable_description">Diese Aktion gehört nicht zu diesem Chat oder ist nicht mehr gültig.</string>
     <string name="chat_remote_access">Fernzugriff auf Geräte</string>
+    <string name="chat_remote_service_exec">Befehle ausführen</string>
+    <string name="chat_remote_service_fs">Dateizugriff</string>
+    <string name="chat_remote_service_forward">Alle erreichbaren TCP-Ports weiterleiten</string>
+    <string name="chat_remote_service_desktop">Remotedesktop</string>
+    <string name="chat_remote_service_resources">Ressourcen</string>
+    <string name="chat_remote_mac_access_scope">In allen deinen Chats kann der Agent Befehle ausführen, auf Dateien und das Netzwerk zugreifen, diesen Mac steuern und die Ressourcennutzung anzeigen.</string>
+    <string name="chat_remote_authorization_unavailable">Dieser Fernzugriffslink ist nicht mehr gültig. Bitte Okou, den Fernzugriff auf das Gerät anzufordern.</string>
     <string name="chat_remote_allow">Für 1 Stunde erlauben</string>
     <string name="chat_remote_checking">Anfrage wird geprüft…</string>
     <string name="chat_remote_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>
@@ -152,6 +159,8 @@
     <string name="chat_remote_sending_followup">Zugriff erlaubt. Folgenachricht wird gesendet…</string>
     <string name="chat_remote_followup_unconfirmed">Zugriff erlaubt. Die Folgenachricht konnte nicht bestätigt werden.</string>
     <string name="chat_remote_followup_sent">Folgenachricht gesendet</string>
+    <string name="chat_followup_rejected">Folgenachricht abgelehnt</string>
+    <string name="chat_followup_revoked">Folgenachricht zurückgezogen</string>
     <string name="chat_remote_cancelled">Anfrage abgebrochen</string>
     <string name="chat_remote_browser_handoff">Autorisiere %1$s in deinem Browser.</string>
     <string name="chat_continue_authorization">Autorisierung fortsetzen</string>

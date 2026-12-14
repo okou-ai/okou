@@ -2,7 +2,6 @@ import { eraseOnboardingDrafts$ } from "./onboarding-draft.service";
 import { deletePersonalInstructions$ } from "./personal-instructions.service";
 import { deleteWechatOwnerData$ } from "./wechat-owner-cleanup.service";
 import { deleteEmailOwnerData$ } from "./email-channel-maintenance.service";
-import { eraseRemoteOwnerData$ } from "./remote-owner-erasure.service";
 import { usagePackUsdSchema } from "@okouai/api-contracts/contracts/billing";
 import {
   orgRoleSchema,
@@ -661,11 +660,6 @@ export const deleteOrg$ = command(
     signal.throwIfAborted();
     await set(
       deletePersonalInstructions$,
-      { kind: "organization", orgId: args.orgId },
-      signal,
-    );
-    await set(
-      eraseRemoteOwnerData$,
       { kind: "organization", orgId: args.orgId },
       signal,
     );

@@ -137,6 +137,7 @@ make_manifest() {
       runnerDir: $runner_dir,
       runnerSha256: $runner_sha,
       guestSha256: {
+        "okou-node": "okou-node-sha",
         "guest-agent": "guest-agent-sha",
         "guest-storage-apply": "guest-storage-apply-sha",
         "guest-init": "guest-init-sha",

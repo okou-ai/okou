@@ -3,14 +3,18 @@ package ai.okou.android.artifacts
 import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LatestCopyJob
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.ShareLinkCurrentAccess
+import ai.okou.android.ShareLinkAccess
+import ai.okou.android.ShareLinkChoice
+import ai.okou.android.ShareLinkChoiceGroup
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.shareLinkScopeLabel
 import android.content.ActivityNotFoundException
@@ -22,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -71,13 +74,20 @@ internal fun ArtifactLinkControls(
     onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     content: @Composable (ArtifactLinkActions?) -> Unit,
 ) {
-    val editor = remember(model, previewId, source) { source?.let(model::linkEditor) }
+    val editor = remember(model, source) { source?.let(model::linkEditor) }
     val state = editor?.state?.collectAsStateWithLifecycle()?.value
-    var panel by remember(editor) { mutableStateOf<LinkPanel?>(null) }
-    val scope = key(editor) { rememberCoroutineScope() }
-    val copyJob = remember(editor) { LatestCopyJob() }
+    var panel by remember(previewId, editor) { mutableStateOf<LinkPanel?>(null) }
+    val scope = key(previewId, editor) { rememberCoroutineScope() }
+    val copyJob = remember(previewId, editor) { LatestCopyJob() }
+    var visitPrefetchConsumed by remember(previewId, editor) { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
     val reportCopyFeedback by rememberUpdatedState(onLinkCopyFeedback)
+    if (editor != null) {
+        LaunchedWhenInteractive(previewId, editor) { editor.refresh() }
+        LifecycleResumeEffect(previewId, editor) {
+            onPauseOrDispose { visitPrefetchConsumed = true }
+        }
+    }
     fun copy(link: ArtifactLink) {
         copyJob.launch(scope) {
             val notice = clipboard.copyArtifactLink(link)
@@ -92,7 +102,14 @@ internal fun ArtifactLinkControls(
             ArtifactLinkActions(
                 state,
                 panelOpen = panel != null,
-                refresh = editor::refresh,
+                refresh = {
+                    if (!visitPrefetchConsumed && editor.state.value.usable != null) {
+                        visitPrefetchConsumed = true
+                    } else {
+                        visitPrefetchConsumed = true
+                        editor.refresh()
+                    }
+                },
                 copy = { editor.state.value.usable?.let(::copy) },
                 share = {
                     copyJob.cancel()
@@ -100,6 +117,7 @@ internal fun ArtifactLinkControls(
                 },
                 manage = {
                     copyJob.cancel()
+                    editor.resetDraft()
                     panel = LinkPanel.Manage
                 },
                 openWebsiteLink =
@@ -107,7 +125,7 @@ internal fun ArtifactLinkControls(
                     else {
                         {
                             copyJob.cancel()
-                            editor.refresh()
+                            if (editor.state.value.usable == null) editor.refresh()
                             panel = LinkPanel.Share
                         }
                     },
@@ -115,19 +133,23 @@ internal fun ArtifactLinkControls(
     )
     val activePanel = panel
     if (activePanel != null && editor != null && state != null) {
-        LifecycleResumeEffect(editor, activePanel) {
+        LifecycleResumeEffect(previewId, editor, activePanel) {
             if (editor.state.value.phase == ArtifactLinkPhase.ReadFailed) editor.refresh()
             onPauseOrDispose {}
         }
-        key(editor, activePanel) {
+        key(previewId, editor, activePanel) {
             ArtifactLinkPanel(
                 activePanel,
                 title,
                 state,
                 select = editor::select,
+                selectRole = editor::selectRole,
                 save = editor::save,
                 onLinkCopyFeedback = { reportCopyFeedback(it) },
-                dismiss = { panel = null },
+                dismiss = {
+                    if (activePanel == LinkPanel.Manage) editor.resetDraft()
+                    panel = null
+                },
             )
         }
     }
@@ -154,7 +176,7 @@ internal fun ArtifactOverflowMenu(
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by remember { mutableStateOf(false) }
     val panelOpen = links?.panelOpen == true
-    LaunchedEffect(expanded, panelOpen) {
+    LaunchedWhenInteractive(expanded, panelOpen, restoreFocus) {
         if (!expanded && !panelOpen && restoreFocus) {
             restoreFocus = false
             focus.requestFocus()
@@ -249,6 +271,7 @@ private fun ArtifactLinkPanel(
     artifactTitle: String,
     state: ArtifactLinkState,
     select: (ArtifactAudience) -> Unit,
+    selectRole: (ArtifactVisibilityAudienceRole) -> Unit,
     save: () -> Unit,
     onLinkCopyFeedback: (CopyFeedbackNotice) -> Unit,
     dismiss: () -> Unit,
@@ -272,12 +295,13 @@ private fun ArtifactLinkPanel(
             ArtifactLinkPhase.Saving -> R.string.settings_saving
             else -> normalAction
         }
-    val shareTitle = usable?.let { audienceLabel(it.audience, it.organization) }
+    val shareTitle = usable?.accessLabel()
     val message =
         when {
             state.phase == ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
             state.phase == ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
             state.phase == ArtifactLinkPhase.SaveFailed -> R.string.artifact_link_save_failed
+            state.phase == ArtifactLinkPhase.AccessChanged -> R.string.artifact_access_changed
             else -> actionFailure
         }
     fun submit() {
@@ -344,11 +368,14 @@ private fun ArtifactLinkPanel(
                 enabled = if (manage) state.canSave else usable != null && !copying,
                 pending = state.busy || state.phase == ArtifactLinkPhase.Loading || copying,
                 status = message,
+                statusIsError =
+                    state.phase != ArtifactLinkPhase.SaveFailed || !state.accessUnconfirmed,
                 statusLabels =
                     listOf(
                         R.string.artifact_link_unavailable,
                         R.string.artifact_link_load_failed,
                         R.string.artifact_link_save_failed,
+                        R.string.artifact_access_changed,
                         R.string.artifact_link_handoff_failed,
                         R.string.artifact_link_copy_failed,
                     ),
@@ -370,18 +397,9 @@ private fun ArtifactLinkPanel(
             else stringResource(R.string.artifact_metadata, artifactTitle, version),
         )
         if (confirmed != null) {
-            ShareLinkCurrentAccess(audienceLabel(confirmed.audience, confirmed.organization))
+            ShareLinkAccess(confirmed.accessLabel(), confirmed = !state.accessUnconfirmed)
             if (manage && confirmed.canManage) {
-                ShareLinkScopeChoices(
-                    onlyMe = ArtifactAudience.PRIVATE,
-                    workspaceMembers = ArtifactAudience.ORGANIZATION,
-                    anyoneWithLink = ArtifactAudience.PUBLIC,
-                    selected = state.draft,
-                    enabled = state.canEdit,
-                    workspaceName = confirmed.organization,
-                    privateHint = R.string.artifact_private_link_hint,
-                    onSelect = select,
-                )
+                ArtifactAccessChoices(confirmed, state, select, selectRole)
             }
             if (!manage && usable != null) {
                 ConfirmedShareLink(usable.address.toString())
@@ -392,11 +410,113 @@ private fun ArtifactLinkPanel(
 }
 
 @Composable
-private fun audienceLabel(audience: ArtifactAudience, organization: String?): String =
-    shareLinkScopeLabel(
-        audience.label(),
-        organization.takeIf { audience == ArtifactAudience.ORGANIZATION },
+private fun ArtifactAccessChoices(
+    confirmed: ArtifactLink,
+    state: ArtifactLinkState,
+    select: (ArtifactAudience) -> Unit,
+    selectRole: (ArtifactVisibilityAudienceRole) -> Unit,
+) {
+    val draft = state.draft ?: return
+    val privateHint =
+        if (
+            confirmed.audience == ArtifactAudience.PUBLIC &&
+                confirmed.audienceRole == ArtifactVisibilityAudienceRole.VIEWER
+        )
+            R.string.artifact_private_from_public_viewer_hint
+        else R.string.artifact_private_link_hint
+    val workspaceHint =
+        if (confirmed.organization.isNullOrBlank())
+            stringResource(R.string.artifact_workspace_unnamed_hint)
+        else stringResource(R.string.artifact_workspace_link_hint, confirmed.organization)
+    val workspaceNotice =
+        when {
+            confirmed.audience == ArtifactAudience.ORGANIZATION -> null
+            confirmed.audienceRole == null -> R.string.artifact_workspace_legacy_hint
+            else -> R.string.artifact_workspace_role_hint
+        }
+    val enteringPublic =
+        confirmed.audience != ArtifactAudience.PUBLIC && confirmed.audienceRole != null
+    ShareLinkScopeChoices(
+        heading = R.string.artifact_link_who_can_access,
+        choices =
+            listOf(
+                ShareLinkChoice(
+                    ArtifactAudience.PRIVATE,
+                    R.string.artifact_link_private,
+                    stringResource(privateHint),
+                ),
+                ShareLinkChoice(
+                    ArtifactAudience.ORGANIZATION,
+                    R.string.artifact_link_workspace,
+                    if (workspaceNotice == null) workspaceHint
+                    else "$workspaceHint ${stringResource(workspaceNotice)}",
+                ),
+                ShareLinkChoice(
+                    ArtifactAudience.PUBLIC,
+                    R.string.artifact_link_public,
+                    stringResource(
+                        if (enteringPublic) R.string.artifact_public_first_hint
+                        else R.string.artifact_public_link_hint,
+                    ),
+                ),
+            ),
+        selected = draft.audience,
+        enabled = state.canEdit,
+        onSelect = select,
     )
+    if (state.offersRoles) {
+        ShareLinkChoiceGroup(
+            title = draft.audience.roleHeading(),
+            choices =
+                listOf(
+                    ShareLinkChoice(
+                        ArtifactVisibilityAudienceRole.VIEWER,
+                        R.string.artifact_role_viewer,
+                        stringResource(
+                            if (draft.audience == ArtifactAudience.ORGANIZATION)
+                                R.string.artifact_workspace_viewer_hint
+                            else R.string.artifact_role_viewer_hint,
+                        ),
+                    ),
+                    ShareLinkChoice(
+                        ArtifactVisibilityAudienceRole.EDITOR,
+                        R.string.artifact_role_editor,
+                        stringResource(R.string.artifact_role_editor_hint),
+                    ),
+                ),
+            selected = draft.role,
+            enabled = state.canEdit,
+            onSelect = selectRole,
+        )
+    }
+}
+
+@Composable
+private fun ArtifactLink.accessLabel(): String {
+    val scope =
+        shareLinkScopeLabel(
+            audience.label(),
+            organization.takeIf { audience == ArtifactAudience.ORGANIZATION },
+        )
+    if (audience == ArtifactAudience.PRIVATE || audienceRole == null) return scope
+    val role =
+        when (audienceRole) {
+            ArtifactVisibilityAudienceRole.VIEWER -> R.string.artifact_role_viewer
+            ArtifactVisibilityAudienceRole.EDITOR -> R.string.artifact_role_editor
+        }
+    val roleLabel =
+        stringResource(
+            R.string.artifact_metadata,
+            stringResource(audience.roleHeading()),
+            stringResource(role),
+        )
+    return stringResource(R.string.artifact_metadata, scope, roleLabel)
+}
+
+@StringRes
+private fun ArtifactAudience.roleHeading() =
+    if (this == ArtifactAudience.ORGANIZATION) R.string.artifact_workspace_role
+    else R.string.artifact_public_role
 
 @StringRes
 private fun ArtifactAudience.label() =

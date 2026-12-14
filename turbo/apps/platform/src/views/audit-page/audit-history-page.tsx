@@ -53,7 +53,7 @@ import { ROUTES } from "../../signals/route-paths.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { Link } from "../router/link.tsx";
 import { AuditEventDetailPanel } from "./audit-event-detail.tsx";
-import { ChatThreadSidebarShell } from "../okou-page/chat-thread-sidebar-shell.tsx";
+import { PageLayout } from "../okou-page/sidebar-layout.tsx";
 import { AuditJourneyView } from "./audit-journey-view.tsx";
 import { AuditPaginationFooter, runAuditCommand } from "./audit-shared.tsx";
 import { AuditResourceView } from "./audit-resource-view.tsx";
@@ -471,20 +471,19 @@ export function AuditHistoryPage() {
     pageData.events.length > 0;
 
   return (
-    <ChatThreadSidebarShell
-      animateEntry
-      open={selectedEvent !== null}
-      widthKey="audit"
-      sidebar={
-        selectedEvent && (
+    <PageLayout
+      rightSidebar={{
+        open: selectedEvent !== null,
+        widthKey: "audit",
+        content: selectedEvent && (
           <AuditEventDetailPanel
             event={selectedEvent}
             formatters={formatters}
             onClose={closeDetail}
             onFilterByRun={handleFilterByRun}
           />
-        )
-      }
+        ),
+      }}
     >
       <div className="flex min-h-0 flex-1 flex-col">
         <AuditPageHeader orgName={org?.name} />
@@ -553,6 +552,6 @@ export function AuditHistoryPage() {
           <ScopeIndicator orgName={org?.name} />
         </div>
       </div>
-    </ChatThreadSidebarShell>
+    </PageLayout>
   );
 }

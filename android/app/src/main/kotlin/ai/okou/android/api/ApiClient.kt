@@ -5,7 +5,7 @@ import ai.okou.android.api.generated.ActivateModelAccountRequest
 import ai.okou.android.api.generated.AndroidUpgradeRequired
 import ai.okou.android.api.generated.ApiError
 import ai.okou.android.api.generated.ApiHeaders
-import ai.okou.android.api.generated.ApproveRemoteDeviceRequest
+import ai.okou.android.api.generated.ApproveRemoteConnectionRequest
 import ai.okou.android.api.generated.ArtifactCatalogQuery
 import ai.okou.android.api.generated.ArtifactDetailQuery
 import ai.okou.android.api.generated.CanonicalApi
@@ -51,7 +51,11 @@ import ai.okou.android.api.generated.SaveWorkspaceDraft
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SetMorningBriefPreference
 import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
+import ai.okou.android.api.generated.SetRemoteDeviceServiceAccessRequestVariant4
+import ai.okou.android.api.generated.SetRemoteDeviceServiceAccessRequestVariant4Action
+import ai.okou.android.api.generated.SetRemoteDeviceServiceAccessRequestVariant4Service
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
@@ -61,6 +65,7 @@ import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.UpdateWorkflowRequest
+import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.WorkflowsQuery
 import ai.okou.android.api.generated.artifactCatalog
@@ -69,6 +74,7 @@ import ai.okou.android.api.generated.forYouCards
 import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
 import ai.okou.android.api.generated.resolveArtifactReference
+import ai.okou.android.api.generated.subscriptionTokenUsage
 import ai.okou.android.api.generated.workflows
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.HistoryCursor
@@ -317,8 +323,26 @@ class ApiClient(
 
     suspend fun remoteDeviceDirectory() = read { remoteDeviceDirectory(it) }
 
-    suspend fun approveRemoteDevice(threadId: String, deviceId: String) = write {
-        approveRemoteDevice(it, threadId, ApproveRemoteDeviceRequest(deviceId))
+    suspend fun approveRemoteConnection(threadId: String, deviceId: String) = write {
+        approveRemoteConnection(it, threadId, ApproveRemoteConnectionRequest(deviceId))
+    }
+
+    suspend fun approveRemoteDeviceService(
+        deviceId: String,
+        target: RemoteDeviceAccessTarget,
+        threadId: String,
+    ) {
+        writeNoContent {
+            setRemoteDeviceServiceAccess(
+                it,
+                deviceId,
+                SetRemoteDeviceServiceAccessRequestVariant4(
+                    service = target.toApproveService(),
+                    action = SetRemoteDeviceServiceAccessRequestVariant4Action.APPROVE,
+                    threadId = threadId,
+                ),
+            )
+        }
     }
 
     suspend fun onboardingStatus() = read { onboardingStatus(it) }
@@ -354,6 +378,12 @@ class ApiClient(
     suspend fun recoveryBilling() = read { recoveryBilling(it) }
 
     suspend fun usagePackCredits() = read { usagePackCredits(it) }
+
+    suspend fun subscriptionTokenUsage(
+        query: SubscriptionTokenUsageQuery,
+    ): UsageSubscriptionTokens = read {
+        subscriptionTokenUsage(it, query)
+    }
 
     suspend fun activateModelAccount(accountId: String) = write {
         activateModelAccount(it, accountId, ActivateModelAccountRequest)
@@ -756,3 +786,43 @@ class ApiClient(
         }
     }
 }
+
+enum class RemoteDeviceService {
+    EXEC,
+    FS,
+    FORWARD,
+    DESKTOP,
+    RESOURCES;
+
+    fun toAccessTarget(): RemoteDeviceAccessTarget =
+        when (this) {
+            EXEC -> RemoteDeviceAccessTarget.EXEC
+            FS -> RemoteDeviceAccessTarget.FS
+            FORWARD -> RemoteDeviceAccessTarget.FORWARD
+            DESKTOP -> RemoteDeviceAccessTarget.DESKTOP
+            RESOURCES -> RemoteDeviceAccessTarget.RESOURCES
+        }
+}
+
+enum class RemoteDeviceAccessTarget {
+    EXEC,
+    FS,
+    FORWARD,
+    DESKTOP,
+    RESOURCES,
+    MAC,
+}
+
+private fun RemoteDeviceAccessTarget.toApproveService():
+    SetRemoteDeviceServiceAccessRequestVariant4Service =
+    when (this) {
+        RemoteDeviceAccessTarget.EXEC -> SetRemoteDeviceServiceAccessRequestVariant4Service.EXEC
+        RemoteDeviceAccessTarget.FS -> SetRemoteDeviceServiceAccessRequestVariant4Service.FS
+        RemoteDeviceAccessTarget.FORWARD ->
+            SetRemoteDeviceServiceAccessRequestVariant4Service.FORWARD
+        RemoteDeviceAccessTarget.DESKTOP ->
+            SetRemoteDeviceServiceAccessRequestVariant4Service.DESKTOP
+        RemoteDeviceAccessTarget.RESOURCES ->
+            SetRemoteDeviceServiceAccessRequestVariant4Service.RESOURCES
+        RemoteDeviceAccessTarget.MAC -> SetRemoteDeviceServiceAccessRequestVariant4Service.MAC
+    }

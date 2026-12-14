@@ -1,7 +1,14 @@
 import { syncBuiltinESMExports } from "node:module";
 import { resetApiTestMocks } from "./mocks";
+import { apiTestRewardCatalog } from "../test-fixtures/reward-catalog";
 import { installClerkAuthorityHttp } from "./clerk-authority-http";
-import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  onTestFinished,
+} from "vitest";
 
 import { clearMockedEnv, mockEnv } from "../lib/env";
 import { closeS3Clients } from "../lib/s3-client";
@@ -26,6 +33,9 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // Fixture teardown can reopen S3 after the environment resets in afterEach.
+  // Register first so these clients close after testContext drains waitUntil.
+  onTestFinished(closeS3Clients);
   installClerkAuthorityHttp();
   setSecretKmsClientForTests(createApiTestKmsClient());
   mockEnv(
@@ -33,6 +43,7 @@ beforeEach(() => {
     API_TEST_CONNECTOR_CATALOG_SOURCE.bucket,
   );
   mockEnv("SECRETS_KMS_KEY_ID", "alias/okou-secrets-test");
+  mockEnv("OKOU_REWARD_CATALOG_PRODUCT_ID", apiTestRewardCatalog.id);
   mockApiTestConnectorProviderConfiguration();
 });
 

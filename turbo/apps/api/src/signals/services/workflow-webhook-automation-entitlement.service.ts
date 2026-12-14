@@ -1,53 +1,10 @@
-import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
-import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { workflowWebhookAutomations } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
 import { and, eq, inArray } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
-import { db$, writeDb$ } from "../external/db";
-import {
-  orgPlanCapabilitiesFromRow,
-  type OrgPlanCapabilities,
-} from "./org-plan-entitlement-read.service";
-
-const readWorkflowWebhookAutomationCapabilities$ = command(
-  async ({ get }, orgId: string): Promise<OrgPlanCapabilities | null> => {
-    const db = get(db$);
-    const [row] = await db
-      .select({
-        planKey: orgPlanEntitlements.planKey,
-        status: orgPlanEntitlements.status,
-        baseConcurrencyLimit: orgPlanEntitlements.baseConcurrencyLimit,
-        canBuyConcurrency: orgPlanEntitlements.canBuyConcurrency,
-        canBuyCredits: orgPlanEntitlements.canBuyCredits,
-        showUsagePack: orgPlanEntitlements.showUsagePack,
-        autoRechargeAllowed: orgPlanEntitlements.autoRechargeAllowed,
-        restrictedBuiltInModels: orgPlanEntitlements.restrictedBuiltInModels,
-        workflowWebhookAutomationAllowed:
-          orgPlanEntitlements.workflowWebhookTriggerAllowed,
-        audioLifetimeLimit: orgPlanEntitlements.audioLifetimeLimit,
-        audioDailyRateLimit: orgPlanEntitlements.audioDailyRateLimit,
-        audioDailyDurationSeconds:
-          orgPlanEntitlements.audioDailyDurationSeconds,
-      })
-      .from(orgPlanEntitlements)
-      .where(eq(orgPlanEntitlements.orgId, orgId))
-      .limit(1);
-    if (row) {
-      return orgPlanCapabilitiesFromRow(row, orgId);
-    }
-    const [org] = await db
-      .select({ orgId: orgMetadata.orgId })
-      .from(orgMetadata)
-      .where(eq(orgMetadata.orgId, orgId))
-      .limit(1);
-    if (org) {
-      throw new Error(`Missing org plan entitlement for ${orgId}`);
-    }
-    return null;
-  },
-);
+import { writeDb$ } from "../external/db";
+import { loadOrgPlanCapabilities$ } from "./org-plan-entitlement-read.service";
 
 export const disableIneligibleWorkflowWebhookAutomationsForOrg$ = command(
   async (
@@ -56,10 +13,7 @@ export const disableIneligibleWorkflowWebhookAutomationsForOrg$ = command(
     signal: AbortSignal,
   ): Promise<number> => {
     // Keep complete entitlement validation ahead of the original Abort checkpoint.
-    const capabilities = await set(
-      readWorkflowWebhookAutomationCapabilities$,
-      args.orgId,
-    );
+    const capabilities = await set(loadOrgPlanCapabilities$, args.orgId);
     signal.throwIfAborted();
     if (capabilities?.workflowWebhookAutomationAllowed === true) {
       return 0;

@@ -242,19 +242,23 @@ impl HomePromotionFixture {
         reuse_key: &str,
     ) -> HomeCacheCheckoutResult {
         cache
-            .prepare(HomeImagePrepareRequest {
-                identity: HomeImageLeaseIdentity {
-                    run_id: RunId::new_v4(),
-                    sandbox_id: SandboxId::new_v4(),
-                    profile_name: "vm0/default",
-                    rootfs_hash: "test-rootfs",
-                    reuse_key: Some(reuse_key),
-                    working_dir: CANONICAL_WORKING_DIR,
-                    image_size_bytes: TEST_HOME_IMAGE_SIZE_BYTES,
-                },
-                home_drive_required: true,
-            })
+            .prepare(Self::checkout_request(reuse_key))
             .await
             .result()
+    }
+
+    pub(crate) fn checkout_request(reuse_key: &str) -> HomeImagePrepareRequest<'_> {
+        HomeImagePrepareRequest {
+            identity: HomeImageLeaseIdentity {
+                run_id: RunId::new_v4(),
+                sandbox_id: SandboxId::new_v4(),
+                profile_name: "vm0/default",
+                rootfs_hash: "test-rootfs",
+                reuse_key: Some(reuse_key),
+                working_dir: CANONICAL_WORKING_DIR,
+                image_size_bytes: TEST_HOME_IMAGE_SIZE_BYTES,
+            },
+            home_drive_required: true,
+        }
     }
 }

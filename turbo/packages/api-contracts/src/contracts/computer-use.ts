@@ -6,7 +6,6 @@ import {
   number,
   object,
   string,
-  url,
   uuid,
   enum as zEnum,
   type infer as zInfer,
@@ -79,7 +78,6 @@ const computerUseRuntimeBodySchema = object({
   supportedCapabilities: supportedCapabilitiesSchema.default([]),
   permissions: computerUsePermissionsSchema,
   localPort: number().int().min(1).max(65535).nullable().optional(),
-  localToken: string().min(1).max(256).nullable().optional(),
 });
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
@@ -87,31 +85,6 @@ const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
   livenessMode: literal("presence").optional(),
   presenceOnly: boolean().optional(),
 });
-
-/**
- * Screenshot pointer shape retained for Release 3 retention cleanup of existing
- * `computer_use_commands.result.screenshot` objects before the table is dropped.
- */
-export interface StoredScreenshotPointer {
-  readonly type: "s3";
-  readonly bucket: string;
-  readonly key: string;
-  readonly mimeType: string;
-  readonly sizeBytes: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-export function isStoredScreenshotPointer(
-  value: unknown,
-): value is StoredScreenshotPointer {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { readonly type?: unknown }).type === "s3" &&
-    typeof (value as { readonly key?: unknown }).key === "string"
-  );
-}
 
 export const computerUseHostSchema = object({
   id: string(),
@@ -122,6 +95,7 @@ export const computerUseHostSchema = object({
   supportedCapabilities: array(string()),
   permissions: computerUsePermissionsSchema,
   status: computerUseHostStatusSchema,
+  ablyLatencyMs: number().int().nonnegative().optional(),
   lastSeenAt: string(),
   createdAt: string(),
 });
@@ -145,14 +119,6 @@ export const computerUseAuthorizationSourceSchema = zEnum([
   "slack",
   "teams",
 ]);
-
-const computerUseAuthorizationRequestCreateBodySchema = object({});
-
-export const computerUseAuthorizationRequestCreateResponseSchema = object({
-  authorizationUrl: url(),
-  source: computerUseAuthorizationSourceSchema,
-  expiresAt: string(),
-});
 
 export const computerUseAuthorizationRequestResponseSchema = object({
   id: uuid(),
@@ -198,23 +164,6 @@ export const computerUseHostsContract = c.router({
 });
 
 export const computerUseAuthorizationRequestsContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/computer-use/authorization-requests",
-    headers: authHeadersSchema,
-    body: computerUseAuthorizationRequestCreateBodySchema,
-    responses: {
-      503: apiErrorSchema,
-      200: computerUseAuthorizationRequestCreateResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      409: apiErrorSchema,
-    },
-    summary:
-      "Create a short-lived Computer Use authorization request for the current run",
-  },
   get: {
     method: "GET",
     path: "/api/computer-use/authorization-requests/:requestToken",
@@ -252,9 +201,6 @@ export const computerUseAuthorizationRequestsContract = c.router({
 export type ComputerUseHost = zInfer<typeof computerUseHostSchema>;
 export type ComputerUseHostListResponse = zInfer<
   typeof computerUseHostListResponseSchema
->;
-export type ComputerUseAuthorizationRequestCreateResponse = zInfer<
-  typeof computerUseAuthorizationRequestCreateResponseSchema
 >;
 export type ComputerUseAuthorizationRequestResponse = zInfer<
   typeof computerUseAuthorizationRequestResponseSchema
@@ -296,7 +242,7 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary:
-      "Enroll a gateway host using Clerk OAuth and issue a per-host credential",
+      "Enroll a node host using Clerk OAuth and issue a per-host credential",
   },
   register: {
     method: "POST",
@@ -390,7 +336,7 @@ export const computerUseSessionHostsContract = c.router({
       200: computerUseHostStopResponseSchema,
       ...sessionHostResponses,
     },
-    summary: "Revoke a gateway host credential and take the host offline",
+    summary: "Revoke a node host credential and take the host offline",
   },
   next: {
     method: "POST",
@@ -406,7 +352,7 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary:
-      "Release 2 compatibility shim for Desktop 1.6.0 and Gateway 1.5.0: validates host authority/version floor and returns idle without reading the command queue",
+      "Release 2 compatibility shim for Desktop 1.6.0 and Node 1.5.0: validates host authority/version floor and returns idle without reading the command queue",
   },
   workspaces: {
     method: "GET",

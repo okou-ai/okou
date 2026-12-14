@@ -1,4 +1,4 @@
-import { command, state, type Command } from "ccstate";
+import { command, state, type Command, type State } from "ccstate";
 
 export interface SyncChatEventsOptions {
   readonly syncThroughSeqId?: number;
@@ -9,79 +9,66 @@ type SyncChatEventsCommand = Command<
   [SyncChatEventsOptions | undefined, AbortSignal]
 >;
 
-interface ActiveChatEventSignals {
-  readonly id: string;
-  readonly sync: (
-    options: SyncChatEventsOptions | undefined,
-    signal: AbortSignal,
-  ) => Promise<void>;
+interface Registration<Handler> {
+  readonly handler: Handler;
+  readonly owner: AbortSignal;
 }
 
-const activeChatEventSignals$ = state(
-  new Map<string, readonly ActiveChatEventSignals[]>(),
-);
+export type ChatEventRegistrations<Key, Handler> = ReadonlyMap<
+  Key,
+  readonly Registration<Handler>[]
+>;
 
-const unregisterActiveChatEventSignals$ = command(
-  ({ get, set }, threadId: string, id: string): void => {
-    const current = get(activeChatEventSignals$);
-    const registrations = current.get(threadId);
-    if (registrations === undefined) {
-      return;
-    }
-    const remaining = registrations.filter((registration) => {
-      return registration.id !== id;
-    });
-    const next = new Map(current);
-    if (remaining.length === 0) {
-      next.delete(threadId);
-    } else {
-      next.set(threadId, remaining);
-    }
-    set(activeChatEventSignals$, next);
-  },
-);
-
-export const registerActiveChatEventSignals$ = command(
-  (
-    { get, set },
-    threadId: string,
-    sync$: SyncChatEventsCommand,
-    signal: AbortSignal,
-  ): void => {
-    signal.throwIfAborted();
-    const id = crypto.randomUUID();
-    const current = get(activeChatEventSignals$);
-    const next = new Map(current);
-    next.set(threadId, [
-      ...(current.get(threadId) ?? []),
-      {
-        id,
-        sync: (options, syncSignal) => {
-          return set(sync$, options, AbortSignal.any([signal, syncSignal]));
+/** Each mount owns its registration, including repeated uses of the same handler. */
+export function createChatEventRegistration<Key, Handler>(
+  registrations$: State<ChatEventRegistrations<Key, Handler>>,
+) {
+  return command(
+    ({ get, set }, key: Key, handler: Handler, signal: AbortSignal): void => {
+      signal.throwIfAborted();
+      const registration = { handler, owner: signal };
+      const next = new Map(get(registrations$));
+      next.set(key, [...(next.get(key) ?? []), registration]);
+      set(registrations$, next);
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(registrations$, (current) => {
+            const remaining = current.get(key)!.filter((item) => {
+              return item !== registration;
+            });
+            const updated = new Map(current);
+            if (remaining.length) {
+              updated.set(key, remaining);
+            } else {
+              updated.delete(key);
+            }
+            return updated;
+          });
         },
-      },
-    ]);
-    set(activeChatEventSignals$, next);
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(unregisterActiveChatEventSignals$, threadId, id);
-      },
-      { once: true },
-    );
-  },
-);
+        { once: true },
+      );
+    },
+  );
+}
+
+const registrations$ = state<
+  ChatEventRegistrations<string, SyncChatEventsCommand>
+>(new Map());
+export const registerActiveChatEventSignals$ =
+  createChatEventRegistration(registrations$);
 
 export const syncActiveChatEvents$ = command(
   async (
-    { get },
+    { get, set },
     threadId: string,
     options: SyncChatEventsOptions | undefined,
     signal: AbortSignal,
   ): Promise<void> => {
+    const registrations = get(registrations$).get(threadId) ?? [];
     await Promise.all(
-      (get(activeChatEventSignals$).get(threadId) ?? []).map((registration) => {
-        return registration.sync(options, signal);
+      registrations.map(({ handler, owner }) => {
+        return set(handler, options, AbortSignal.any([owner, signal]));
       }),
     );
     signal.throwIfAborted();

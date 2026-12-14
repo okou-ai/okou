@@ -29,6 +29,7 @@ import {
   setProjectEditorName$,
   projectDialogSession$,
   projectEditorFolder$,
+  projectEditorFolderBrowser,
   projectEditorName$,
   openProjectEditor$,
   closeProjectDialog$,
@@ -37,7 +38,10 @@ import {
   setProjectSearch$,
   type ProjectDialog,
 } from "../../signals/projects/project-ui.ts";
-import { ProjectLocalFolderSection } from "./project-local-folder-picker.tsx";
+import {
+  ProjectFolderPicker,
+  ProjectLocalFolderSection,
+} from "./project-local-folder-picker.tsx";
 import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { eventDrivenChatThreads$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
@@ -79,6 +83,38 @@ function ProjectNameField() {
 }
 
 type EditorDialog = Extract<ProjectDialog, { kind: "editor" }>;
+function ProjectEditorHeader({ dialog }: { dialog: EditorDialog }) {
+  const { t } = useTranslation();
+  const step = useGet(projectEditorFolderBrowser.step$);
+  return (
+    <DialogHeader>
+      <DialogTitle className="pr-7">
+        {step !== "closed"
+          ? step === "devices"
+            ? t(($) => {
+                return $.chat.workspace.chooseComputer;
+              })
+            : t(($) => {
+                return $.projects.selectFolder;
+              })
+          : dialog.projectId
+            ? t(($) => {
+                return $.projects.renameProject;
+              })
+            : t(($) => {
+                return $.projects.create;
+              })}
+      </DialogTitle>
+      {dialog.projectId && (
+        <DialogDescription>
+          {t(($) => {
+            return $.projects.description;
+          })}
+        </DialogDescription>
+      )}
+    </DialogHeader>
+  );
+}
 function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   const { t } = useTranslation();
   const name = useGet(projectEditorName$);
@@ -87,6 +123,8 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   const navigateTo = useSet(detachedNavigateTo$);
   const close = useSet(closeProjectDialog$);
   const completeClose = useSet(completeProjectDialogClose$);
+  const cancelPicker = useSet(projectEditorFolderBrowser.reset$);
+  const picking = useGet(projectEditorFolderBrowser.step$) !== "closed";
   const [creation, create] = useLoadableSet(createProject$);
   const [renaming, rename] = useLoadableSet(renameProject$);
   const signal = useGet(pageSignal$);
@@ -118,8 +156,12 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
   return (
     <Dialog
       open={dialog.open}
-      onOpenChange={(open) => {
-        if (!open) {
+      onOpenChange={(open, details) => {
+        if (!open && picking) {
+          // Escape and the close button dismiss only the current picker step.
+          details.cancel();
+          cancelPicker();
+        } else if (!open) {
           close(dialog);
         }
       }}
@@ -129,71 +171,68 @@ function ProjectEditor({ dialog }: { dialog: EditorDialog }) {
         }
       }}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {dialog.projectId
-              ? t(($) => {
-                  return $.projects.renameProject;
-                })
-              : t(($) => {
-                  return $.projects.create;
-                })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.projects.description;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="flex flex-col gap-5"
-          onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              (event.nativeEvent.isComposing ||
-                event.nativeEvent.keyCode === 229)
-            ) {
+      <DialogContent contentClassName="grid-cols-1">
+        <ProjectEditorHeader dialog={dialog} />
+        {picking ? (
+          <ProjectFolderPicker />
+        ) : (
+          <form
+            className="flex min-w-0 flex-col gap-5"
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                (event.nativeEvent.isComposing ||
+                  event.nativeEvent.keyCode === 229)
+              ) {
+                event.preventDefault();
+              }
+            }}
+            onSubmit={(event) => {
               event.preventDefault();
-            }
-          }}
-          onSubmit={(event) => {
-            event.preventDefault();
-            detach(submit(), Reason.DomCallback);
-          }}
-        >
-          <ProjectNameField />
-          {!dialog.projectId && (
-            <ProjectLocalFolderSection
-              duplicateProject={duplicateProject}
-              onOpenExistingProject={(projectId) => {
-                close(dialog);
-                navigateTo(ROUTES.project, { pathParams: { projectId } });
-              }}
-            />
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {t(($) => {
-                return $.projects.saveError;
-              })}
-            </p>
-          )}
-          <DialogFooter>
-            <Button
-              type="submit"
-              disabled={pending || !name.trim() || duplicateProject !== null}
+              detach(submit(), Reason.DomCallback);
+            }}
+          >
+            <fieldset
+              disabled={pending}
+              className="flex min-w-0 flex-col gap-5"
             >
-              {pending
-                ? t(($) => {
-                    return $.projects.saving;
-                  })
-                : t(($) => {
-                    return $.projects.save;
-                  })}
-            </Button>
-          </DialogFooter>
-        </form>
+              <ProjectNameField />
+              {!dialog.projectId && (
+                <ProjectLocalFolderSection
+                  duplicateProject={duplicateProject}
+                  onOpenExistingProject={(projectId) => {
+                    close(dialog);
+                    navigateTo(ROUTES.project, { pathParams: { projectId } });
+                  }}
+                />
+              )}
+            </fieldset>
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {t(($) => {
+                  return $.projects.saveError;
+                })}
+              </p>
+            )}
+            {!duplicateProject && (
+              <DialogFooter>
+                <Button type="submit" disabled={pending || !name.trim()}>
+                  {pending
+                    ? t(($) => {
+                        return $.projects.saving;
+                      })
+                    : dialog.projectId
+                      ? t(($) => {
+                          return $.projects.save;
+                        })
+                      : t(($) => {
+                          return $.projects.createAction;
+                        })}
+                </Button>
+              </DialogFooter>
+            )}
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );

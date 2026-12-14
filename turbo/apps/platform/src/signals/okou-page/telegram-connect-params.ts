@@ -1,4 +1,3 @@
-import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/validators/integrations-telegram";
 import { i18n } from "../../i18n/index.ts";
 
@@ -21,54 +20,23 @@ type TelegramConnectParamErrorCode =
   | "invalid_username";
 
 interface TelegramConnectParamError {
-  code: TelegramConnectParamErrorCode;
   title: string;
   message: string;
 }
 
-type SearchParamValue = string | string[] | undefined;
-type SearchParams = URLSearchParams | Record<string, SearchParamValue>;
-
 type ParsedTelegramConnectParams =
-  | { ok: true; params: TelegramConnectParams; returnPath: string }
-  | { ok: false; error: TelegramConnectParamError; returnPath: string };
-
-function firstParam(
-  searchParams: SearchParams,
-  key: string,
-): string | undefined {
-  if (searchParams instanceof URLSearchParams) {
-    return searchParams.get(key)?.trim();
-  }
-  const value = searchParams[key];
-  return (Array.isArray(value) ? value[0] : value)?.trim();
-}
-
-function encodeReturnPath(params: TelegramConnectParams): string {
-  const search = new URLSearchParams({ bot: params.telegramBotId });
-  if (params.connectSignature) {
-    search.set("tgUser", params.connectSignature.telegramUserId);
-    search.set("ts", String(params.connectSignature.timestamp));
-    search.set("sig", params.connectSignature.signature);
-    if (params.connectSignature.telegramUsername) {
-      search.set("tgUserName", params.connectSignature.telegramUsername);
-    }
-    if (params.connectSignature.telegramDisplayName) {
-      search.set("tgDisplayName", params.connectSignature.telegramDisplayName);
-    }
-  }
-  return `${INTEGRATION_SETTINGS_PATHS.telegram}?${search.toString()}`;
-}
+  | { ok: true; params: TelegramConnectParams }
+  | { ok: false; error: TelegramConnectParamError };
 
 function normalizeTelegramUsernameParam(
-  value: string | undefined,
+  value: string | null,
 ): string | undefined {
   const username = value?.trim().replace(/^@+/, "");
   return username || undefined;
 }
 
 function normalizeTelegramDisplayNameParam(
-  value: string | undefined,
+  value: string | null,
 ): string | undefined {
   const displayName = value?.trim().replace(/\s+/g, " ");
   return displayName || undefined;
@@ -136,32 +104,26 @@ function telegramConnectParamError(
   })();
   return {
     ok: false,
-    returnPath: INTEGRATION_SETTINGS_PATHS.telegram,
-    error: { code, title, message },
+    error: { title, message },
   };
 }
 
-function hasDuplicateProofParams(searchParams: SearchParams): boolean {
+function hasDuplicateProofParams(searchParams: URLSearchParams): boolean {
   return ["bot", "tgUser", "ts", "sig"].some((key) => {
-    return searchParams instanceof URLSearchParams
-      ? searchParams.getAll(key).length > 1
-      : Array.isArray(searchParams[key]);
+    return searchParams.getAll(key).length > 1;
   });
 }
 
 export function parseTelegramConnectParams(
-  searchParams: SearchParams,
+  searchParams: URLSearchParams,
 ): ParsedTelegramConnectParams {
-  const bot = firstParam(searchParams, "bot") ?? OFFICIAL_TELEGRAM_BOT_ID;
-  const tgUser = firstParam(searchParams, "tgUser");
-  const telegramUsername = normalizeTelegramUsernameParam(
-    firstParam(searchParams, "tgUserName"),
-  );
-  const telegramDisplayName = normalizeTelegramDisplayNameParam(
-    firstParam(searchParams, "tgDisplayName"),
-  );
-  const tsRaw = firstParam(searchParams, "ts");
-  const sig = firstParam(searchParams, "sig");
+  const proof = (key: string) => {
+    return searchParams.get(key)?.trim();
+  };
+  const bot = proof("bot") ?? OFFICIAL_TELEGRAM_BOT_ID;
+  const tgUser = proof("tgUser");
+  const tsRaw = proof("ts");
+  const sig = proof("sig");
 
   if (
     hasDuplicateProofParams(searchParams) ||
@@ -175,7 +137,6 @@ export function parseTelegramConnectParams(
     return {
       ok: true,
       params,
-      returnPath: encodeReturnPath(params),
     };
   }
 
@@ -200,6 +161,12 @@ export function parseTelegramConnectParams(
     return telegramConnectParamError("invalid_signature");
   }
 
+  const telegramUsername = normalizeTelegramUsernameParam(
+    searchParams.get("tgUserName"),
+  );
+  const telegramDisplayName = normalizeTelegramDisplayNameParam(
+    searchParams.get("tgDisplayName"),
+  );
   if (telegramUsername && telegramUsername.length > 255) {
     return telegramConnectParamError("invalid_username");
   }
@@ -218,6 +185,5 @@ export function parseTelegramConnectParams(
   return {
     ok: true,
     params,
-    returnPath: encodeReturnPath(params),
   };
 }

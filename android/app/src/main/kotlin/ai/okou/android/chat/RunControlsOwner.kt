@@ -257,10 +257,7 @@ internal class RunControlsOwner {
         val connection = op.connection
         val intent = op.intent
         suspend fun read() =
-            connection.sync.synchronize(
-                intent.threadId,
-                connection.history.checkpoint(intent.threadId),
-            )
+            connection.history.readBackgroundHistory(intent.threadId, connection.sync)
         val checkpoint = ChatDependencyRetry().read(isCurrent = { current(op) }, fetch = ::read)
         requireCurrent(op)
         if (canResend && controlEvidence(intent, checkpoint) == RunControlEvidence.Eligible)
@@ -296,8 +293,6 @@ internal class RunControlsOwner {
         }
     }
 
-    fun hasPending(threadId: String) = mutable.value.pending.any { it.threadId == threadId }
-
     /** Read-only reconciliation; foreground/navigation/reconnect never call sendControl. */
     fun check(connection: Connection, threadId: String, unknownOnly: Boolean = false) {
         if (!current(connection) || threadId in reads) return
@@ -322,7 +317,8 @@ internal class RunControlsOwner {
             connection.scope.launch {
                 try {
                     val before = connection.history.checkpoint(threadId)
-                    val checkpoint = connection.sync.synchronize(threadId, before)
+                    val checkpoint =
+                        connection.history.readBackgroundHistory(threadId, connection.sync, before)
                     currentCoroutineContext().ensureActive()
                     if (!current(connection) || reads[threadId] !== reading) return@launch
                     reconcile(connection, checkpoint, checkedIds)

@@ -45,7 +45,7 @@ async fn shutdown_expiry_has_unknown_delivery_and_never_becomes_retryable() {
         let mut operation = Box::pin(forward(
             RunId::new_v4(),
             RunId::new_v4().to_string(),
-            "input".to_owned(),
+            ("input".to_owned(), None),
             mode,
             &control,
             &job_cancel,

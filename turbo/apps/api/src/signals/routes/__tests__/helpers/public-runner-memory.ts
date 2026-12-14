@@ -102,7 +102,10 @@ export function createPublicRunnerMemory(
       fixture.actor.orgRole === "org:member"
         ? bdd.user({ orgId: fixture.actor.orgId, orgRole: "org:admin" })
         : fixture.actor;
-    await Promise.all([api.configureRunnerGroup(), fixture.fund(admin)]);
+    const [group] = await Promise.all([
+      api.configureRunnerGroup(),
+      fixture.fund(admin),
+    ]);
     await api.ensurePersonalSubscriptionModel(fixture.actor, {
       model: "claude-fable-5-1",
     });
@@ -110,6 +113,7 @@ export function createPublicRunnerMemory(
     if (admin.userId !== fixture.actor.userId) {
       await bdd.completeOnboarding(fixture.actor);
     }
+    return group;
   }
   async function enqueue(prompt: string, model = "claude-fable-5-1") {
     const run = await api.createThreadRun(fixture.actor, {
@@ -192,11 +196,14 @@ export function createPublicRunnerMemory(
   async function completePublication(
     execution: Awaited<ReturnType<typeof startExecution>>,
     versionId: string,
+    error?: string,
+    signal?: AbortSignal,
   ) {
-    await webhooks.requestAgentComplete(
+    return await webhooks.requestAgentComplete(
       {
         runId: execution.run.runId,
-        exitCode: 0,
+        exitCode: error === undefined ? 0 : 1,
+        error,
         completion: {
           cliAgentType: "claude-code",
           cliAgentSessionId: `memory-writer-${execution.run.runId}`,
@@ -214,6 +221,7 @@ export function createPublicRunnerMemory(
       },
       execution.headers,
       [200],
+      signal,
     );
   }
   async function cancel(execution: Awaited<ReturnType<typeof startExecution>>) {

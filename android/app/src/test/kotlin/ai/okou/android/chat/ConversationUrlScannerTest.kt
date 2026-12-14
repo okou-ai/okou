@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.RemoteDeviceService
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
@@ -445,12 +446,6 @@ class ConversationUrlScannerTest {
                 classifyConversationActionUrl(url, context),
             )
         }
-        assertEquals(
-            listOf("/ssh/authorize/$requestId", "/vnc/authorize/$requestId"),
-            bareLinks("Approve /ssh/authorize/$requestId and /vnc/authorize/$requestId").map {
-                it.destination
-            },
-        )
         assertTrue(bareLinks("Path /banking/access-denied").isEmpty())
         assertEquals("/banking/access", bareLinks("Go to /banking/access.").single().destination)
     }
@@ -505,8 +500,8 @@ class ConversationUrlScannerTest {
 
     @Test
     fun remoteDeviceApprovalCarriesOnlyTheValidatedSameChatRequest() {
-        val query = "remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+SSH"
-        val callback = "$query&threadId=$threadId&callbackPrompt=Use+SSH+%2B+VNC"
+        val query = "remoteConnectionApproval=$deviceId&actionId=$actionId&reason=Diagnose+build"
+        val callback = "$query&threadId=$threadId&callbackPrompt=Use+build+%2B+logs"
         for (slash in listOf("", "/")) {
             val source = "/chats/$threadId$slash?$callback"
             assertEquals(
@@ -516,19 +511,34 @@ class ConversationUrlScannerTest {
                         threadId,
                         deviceId,
                         actionId,
-                        "Diagnose SSH",
-                        "Use SSH + VNC",
+                        "Diagnose build",
+                        "Use build + logs",
                     ),
                 ),
                 classifyConversationActionUrl(source, context),
             )
         }
+        val serviceSource = "/chats/$threadId?$query&remoteService=exec"
+        assertEquals(
+            ConversationActionBlock.RemoteDevice(
+                serviceSource,
+                RemoteDeviceRequest(
+                    threadId,
+                    deviceId,
+                    actionId,
+                    "Diagnose build",
+                    null,
+                    RemoteDeviceService.EXEC,
+                ),
+            ),
+            classifyConversationActionUrl(serviceSource, context),
+        )
         val source = "/chats/$threadId?$callback"
         val withoutCallback = "/chats/$threadId?$query"
         assertEquals(
             ConversationActionBlock.RemoteDevice(
                 withoutCallback,
-                RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose SSH", null),
+                RemoteDeviceRequest(threadId, deviceId, actionId, "Diagnose build", null),
             ),
             classifyConversationActionUrl(withoutCallback, context),
         )
@@ -542,6 +552,8 @@ class ConversationUrlScannerTest {
                 "$withoutCallback&callbackPrompt=Continue",
                 "$withoutCallback&threadId=$otherThreadId&callbackPrompt=Continue",
                 "/chats/$otherThreadId?$query",
+                "$withoutCallback&remoteService=ssh",
+                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+build",
             )) {
             assertEquals(
                 ConversationActionBlock.Unavailable(invalid),
@@ -551,29 +563,27 @@ class ConversationUrlScannerTest {
     }
 
     @Test
-    fun remoteAuthorizationCardsMatchTrustedRoutesAndKeepTheirHandoffParameters() {
+    fun retiredComputerUseAuthorizationRoutesBecomeUnavailableWithRemoteGuidance() {
         val token = "vm0_computer_use_authorization_request_${"A".repeat(43)}"
-        for (kind in RemoteAuthorizationKind.entries) {
-            val id = if (kind == RemoteAuthorizationKind.ComputerUse) token else requestId
-            val path = "${kind.pathPrefix}$id"
-            val source =
-                "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Resume+%2B+check"
+        val path = "/computer-use/authorize/$token"
+        val retiredUrls =
+            listOf(
+                path,
+                "https://app.okou.ai$path?threadId=$threadId&callbackPrompt=Resume+%2B+check",
+                "https://pr-42-app.vm7.ai$path/?callbackPrompt=Resume",
+                "$path?threadId=$otherThreadId&callbackPrompt=Resume",
+                "/computer-use/authorize/invalid-authorization",
+            )
+        for (source in retiredUrls) {
             assertEquals(
-                ConversationActionBlock.RemoteAuthorization(source, kind),
+                ConversationActionBlock.Unavailable(source, retiredRemoteAccess = true),
                 classifyConversationActionUrl(source, context),
             )
-            assertNull(classifyConversationActionUrl("https://example.org$path", context))
-            val crossChat = "$path?threadId=$otherThreadId&callbackPrompt=Resume"
-            assertEquals(
-                ConversationActionBlock.Unavailable(crossChat),
-                classifyConversationActionUrl(crossChat, context),
-            )
-            val malformed = "${kind.pathPrefix}invalid-authorization"
-            assertEquals(
-                ConversationActionBlock.Unavailable(malformed),
-                classifyConversationActionUrl(malformed, context),
-            )
+            assertNull(source, conversationLink(source))
         }
+        val external = "https://example.org$path"
+        assertNull(classifyConversationActionUrl(external, context))
+        assertTrue(conversationLink(external) is ConversationLink.Web)
     }
 
     @Test
@@ -599,8 +609,9 @@ class ConversationUrlScannerTest {
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=org_1&userId=user_1&expiresIn=30d",
                 "/connectors/permissions?connectorSlug=github&connectorSlug=slack&permission=read&orgId=org_1&userId=user_1",
                 "/connectors/permissions?permission=read&orgId=org_1&userId=user_1",
-                // Cross-chat remote device approval
-                "/chats/$otherThreadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=SSH",
+                // Cross-chat and legacy remote device approval
+                "/chats/$otherThreadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=build",
+                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=build",
                 // Missing idempotencyKey on subscription reset
                 "/subscriptions/$accountId/reset",
                 // Blank reason or form-encoded '+' whitespace on banking, callback, or member owner
@@ -609,7 +620,7 @@ class ConversationUrlScannerTest {
                 "/banking/access?reason=Check&threadId=$threadId&callbackPrompt=+",
                 "/connectors/github/connect?threadId=$threadId&callbackPrompt=++",
                 "/connectors/permissions?connectorSlug=github&permission=read&orgId=+org_1&userId=user_1",
-                "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=+",
+                "/chats/$threadId?remoteConnectionApproval=$deviceId&actionId=$actionId&reason=+",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=+",
                 // Extra query param or bad token on browser user action
                 "/browser/actions/bad-token?threadId=$threadId&callbackPrompt=Continue",

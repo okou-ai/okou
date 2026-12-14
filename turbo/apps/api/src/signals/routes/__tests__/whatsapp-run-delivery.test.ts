@@ -199,11 +199,16 @@ async function whatsappTask() {
     expect(prompt).toContain("/help");
     expect(prompt).not.toContain("The meeting is on Tuesday.");
     expect(prompt).not.toContain("Private SMS history");
+    const config = execution.integrationHeartbeat;
+    if (!config) {
+      throw new Error("Expected the Runner to receive a WhatsApp heartbeat");
+    }
+    expect(config).toStrictEqual({ type: "agentphone", intervalSeconds: 4 });
     for (let heartbeat = 1; heartbeat <= 8; heartbeat += 1) {
-      time += 4000;
+      time += config.intervalSeconds * 1000;
       mockNow(time);
       const receipt = await callbacks.requestIntegrationHeartbeat(
-        "agentphone",
+        config.type,
         { runId },
         headers,
         [200],
@@ -215,7 +220,7 @@ async function whatsappTask() {
       await flushWaitUntilForTest();
       expect(typing).toHaveLength(intake + heartbeat);
     }
-    time += 4000;
+    time += config.intervalSeconds * 1000;
     mockNow(time);
     await callbacks.requestAgentEvents(
       {

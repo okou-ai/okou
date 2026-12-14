@@ -240,7 +240,7 @@ async function cleanupSecondaryRuns(
           headers: actorSessionHeaders(entry.actor),
           params: { id: entry.runId },
         }),
-        [200, 400],
+        [200, 404],
       );
       if (cancelled.status === 200) {
         await accept(

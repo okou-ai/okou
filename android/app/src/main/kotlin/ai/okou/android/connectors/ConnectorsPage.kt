@@ -3,15 +3,20 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentEmpty
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LivePageHost
+import ai.okou.android.LivePredictiveBackSpec
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageHost
-import ai.okou.android.WorkspacePredictiveBackSpec
+import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
@@ -21,12 +26,14 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceHubListBottomPadding
+import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceToolListItemShapes
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,8 +98,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlin.time.Instant
@@ -130,6 +137,36 @@ internal fun connectorReturnRowPosition(
 }
 
 @Composable
+internal fun ConnectorVisibilityLifecycle(model: ConnectorModel?, open: Boolean) {
+    if (!open || model == null) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.pause()
+        var leftResumed = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (!model.isForeground) model.resume()
+                Lifecycle.Event.ON_PAUSE -> leftResumed = true
+                Lifecycle.Event.ON_RESUME -> {
+                    if (leftResumed) model.resume()
+                    leftResumed = false
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    leftResumed = false
+                    model.pause()
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            model.pause()
+        }
+    }
+}
+
+@Composable
 internal fun DirectConnectorDetailScreen(
     model: ConnectorModel?,
     slug: String,
@@ -148,18 +185,14 @@ internal fun DirectConnectorDetailScreen(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
-    if (ownsVisibility) {
+    if (ownsVisibility && LocalDestinationInteractive.current) {
+        ConnectorVisibilityLifecycle(model, open = true)
         DisposableEffect(model) {
             model?.setFilter(null)
             model?.setOpen(true, loadBrowse = false)
             onDispose { model?.setOpen(false) }
         }
-        LifecycleStartEffect(model) {
-            model?.resume()
-            onStopOrDispose { model?.pause() }
-        }
         LaunchedEffect(model, slug) { model?.select(slug) }
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model?.resume() }
     }
 
     fun closeDetail() {
@@ -169,7 +202,7 @@ internal fun DirectConnectorDetailScreen(
         close()
     }
 
-    BackHandler(enabled = handleSystemBack, onBack = ::closeDetail)
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = ::closeDetail)
     ConnectorDetailHost(
         model = model,
         state = state,
@@ -214,17 +247,23 @@ internal fun ConnectorDetailHost(
     viewport: IntSize = currentWindowSizeDp(),
     permissionTime: Instant? = null,
 ) {
+    val interactive = LocalDestinationInteractive.current
     SideEffect {
-        detailAnnouncements.retain(
-            listOfNotNull(
-                state.detail.failureRound,
-                state.accounts.failureRound,
-            ),
-        )
+        if (interactive) {
+            detailAnnouncements.retain(
+                listOfNotNull(
+                    state.detail.failureRound,
+                    state.accounts.failureRound,
+                ),
+            )
+        }
     }
     if (selected != null) {
         key(selected) {
-            val matchingState = state.takeIf { it.slug == selected }
+            val matchingState =
+                retainLivePageContent(interactive || state.slug == selected, state).takeIf {
+                    it.slug == selected
+                }
             val entry =
                 remember(
                     state.browse.data,
@@ -267,7 +306,7 @@ internal fun ConnectorDetailHost(
                     restorePermissionsFocus = true
                 }
             }
-            if (showPermissions && model != null && matchingState != null) {
+            if (interactive && showPermissions && model != null && matchingState != null) {
                 DisposableEffect(model, selected) {
                     model.showPermissions()
                     onDispose { model.hidePermissions(selected, discardDraft = false) }
@@ -276,7 +315,12 @@ internal fun ConnectorDetailHost(
             val detailResolved =
                 matchingState?.detail?.data != null || matchingState?.detail?.failure != null
             val showsEntry = matchingState?.detail?.data?.hasPermissions == true
-            LaunchedEffect(model, selected, showPermissions, matchingState?.permissionSave) {
+            LaunchedWhenInteractive(
+                model,
+                selected,
+                showPermissions,
+                matchingState?.permissionSave,
+            ) {
                 if (
                     !showPermissions &&
                         matchingState != null &&
@@ -285,7 +329,12 @@ internal fun ConnectorDetailHost(
                     model?.hidePermissions(selected)
                 }
             }
-            LaunchedEffect(showPermissions, showsEntry, detailResolved, restorePermissionsFocus) {
+            LaunchedWhenInteractive(
+                showPermissions,
+                showsEntry,
+                detailResolved,
+                restorePermissionsFocus,
+            ) {
                 if (!showPermissions && restorePermissionsFocus && detailResolved) {
                     if (showsEntry) {
                         withFrameNanos {}
@@ -294,27 +343,28 @@ internal fun ConnectorDetailHost(
                     restorePermissionsFocus = false
                 }
             }
-            WorkspacePageHost(
+            LivePageHost(
                 target = showPermissions,
                 viewport = viewport,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                 enabled = !initialPermissions,
-                retainBackPreviews = !initialPermissions,
-                captureBackPreview = !showPermissions,
                 predictiveBack =
                     if (showPermissions && !initialPermissions && !guardedBack) {
-                        WorkspacePredictiveBackSpec(false, ::closePermissions)
+                        LivePredictiveBackSpec(false, ::closePermissions)
                     } else null,
-                direction = { _, opening ->
-                    if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
+                transition = { _, opening ->
+                    WorkspacePageTransition(
+                        if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
+                    )
                 },
-            ) {
-                if (showPermissions) {
+            ) { permissions ->
+                if (permissions) {
+                    val displayedTime = retainLivePageContent(showPermissions, now)
                     ConnectorPermissionsScreen(
                         model,
                         current,
                         actionsEnabled,
-                        now = checkNotNull(now),
+                        now = checkNotNull(displayedTime),
                         canApply = canApply,
                         onClose = ::closePermissions,
                         pendingExit = pendingPermissionExit,
@@ -346,16 +396,7 @@ internal fun ConnectorDetailHost(
             }
         }
     } else if (wide) {
-        Box(
-            modifier.fillMaxSize().padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                stringResource(R.string.connector_choose),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = connectorFeedbackType(),
-            )
-        }
+        WorkspaceDetailEmptyPlaceholder(R.string.connector_choose, modifier)
     }
 }
 
@@ -382,14 +423,17 @@ internal fun ConnectorCatalogBody(
     filterFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
+    val interactive = LocalDestinationInteractive.current
     SideEffect {
-        announcements.retain(
-            listOfNotNull(
-                state.browse.failureRound,
-                state.connected.failureRound,
-                state.matches?.entries?.failureRound,
-            ),
-        )
+        if (interactive) {
+            announcements.retain(
+                listOfNotNull(
+                    state.browse.failureRound,
+                    state.connected.failureRound,
+                    state.matches?.entries?.failureRound,
+                ),
+            )
+        }
     }
     val restoreRow = returnFocus.pending?.rowKey
     val directory =
@@ -523,7 +567,10 @@ internal fun ConnectorCatalogBody(
             return@directoryContent
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val bodyHeight = (maxHeight - 16.dp).coerceAtLeast(0.dp)
+            val bottomPadding =
+                if (sections?.isEmpty == true) workspaceSearchEmptyBottomPadding
+                else workspaceHubListBottomPadding
+            val bodyHeight = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             @Composable
             fun rowModifier(slug: String): Modifier {
                 val rowKey = "connector-$slug"
@@ -550,7 +597,7 @@ internal fun ConnectorCatalogBody(
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("connector-directory"),
                 state = position,
-                contentPadding = PaddingValues(bottom = 16.dp),
+                contentPadding = PaddingValues(bottom = bottomPadding),
             ) {
                 if (sections == null || sections.isEmpty) {
                     item {

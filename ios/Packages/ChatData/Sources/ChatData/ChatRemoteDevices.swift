@@ -3,7 +3,7 @@ import Foundation
 
 public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public struct Connection: Decodable, Sendable, Identifiable, Equatable {
-    public enum Kind: String, Decodable, Sendable { case desktop, ios, ssh, vnc }
+    public enum Kind: String, Decodable, Sendable { case desktop, ios }
 
     public let id: UUID
     public let kind: Kind
@@ -78,7 +78,7 @@ public struct ChatRemoteDevices: Sendable {
 
   public func approve(deviceID: UUID, threadID: UUID) async throws {
     try await client.data(
-      "/api/chat-threads/\(threadID.uuidString.lowercased())/remote-device-approval",
+      "/api/chat-threads/\(threadID.uuidString.lowercased())/remote-connection-approval",
       method: "POST",
       body: JSONEncoder().encode(Approval(deviceId: deviceID)))
   }
@@ -105,7 +105,7 @@ public struct ChatRemoteDeviceApprovalAction: Hashable, Sendable {
       of: "+", with: "%20")
     let queries = components.queryItems ?? []
     func query(_ name: String) -> String? { queries.first { $0.name == name }?.value }
-    guard let deviceID = query("remoteDeviceApproval").flatMap(UUID.init(uuidString:)),
+    guard let deviceID = query("remoteConnectionApproval").flatMap(UUID.init(uuidString:)),
       let actionID = query("actionId").flatMap(UUID.init(uuidString:)),
       let reason = query("reason")?.trimmingCharacters(in: .ecmaScriptWhitespace),
       !reason.isEmpty, reason.utf16.count <= 500

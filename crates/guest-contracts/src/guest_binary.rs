@@ -4,6 +4,9 @@
 //! delivery metadata. Its integration test requires every inventory entry to
 //! match these paths so runner and guest runtime consumers stay in lockstep.
 
+/// Run-scoped sandbox tunnel host.
+pub const OKOU_NODE_PATH: &str = "/usr/local/bin/okou-node";
+
 /// Production path of the Guest Agent executable.
 pub const AGENT_PATH: &str = "/usr/local/bin/guest-agent";
 

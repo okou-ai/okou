@@ -1,16 +1,21 @@
-import { createHmac, hkdfSync } from "node:crypto";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../mocks/server";
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
+import {
+  nodeTunnelContract,
+  type NodeTunnelService,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
-import { computerUseRoutes } from "../computer-use";
+import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
@@ -27,7 +32,6 @@ import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const PIPE_GRANT_TTL_SECONDS = 60 * 60;
-const TEST_PORT = 3000;
 
 function orgActor(actor: ApiTestUser) {
   if (!actor.orgId) {
@@ -40,7 +44,7 @@ function orgActor(actor: ApiTestUser) {
   };
 }
 
-describe("Desktop Shell pipe relay grant route", () => {
+describe("Node tunnel grants", () => {
   const context = testContext();
   const mocks = createRouteMocks(context);
   const bdd = createBddApi(context);
@@ -50,7 +54,7 @@ describe("Desktop Shell pipe relay grant route", () => {
   const authOrg = createAuthOrgBddApi(context);
   const hosts = createPublicComputerUseHosts(context);
 
-  it("mints role- and port-bound HKDF-signed 1-hour pipe grants only for authorized hosts and rejects unauthorized callers", async () => {
+  it("isolates Sandbox registration from user credentials and Remote Device approval across run and lease lifetimes", async () => {
     const member = bdd.user();
     let restoreExternal = captureConnectorExternalState(context);
     let acceptedTime = now();
@@ -67,7 +71,7 @@ describe("Desktop Shell pipe relay grant route", () => {
               const cancelResponse = await runs.requestCancelRun(
                 member,
                 runId,
-                [200, 400],
+                [200, 404],
               );
               if (cancelResponse.status === 200) {
                 await webhooks.requestAgentComplete(
@@ -118,46 +122,25 @@ describe("Desktop Shell pipe relay grant route", () => {
     ]);
     restoreExternal = captureConnectorExternalState(context);
 
-    const client = setupApp({ context, routes: computerUseRoutes })(
-      desktopShellContract,
-    );
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
+    const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
 
-    // 1. Unauthenticated caller -> 401
+    // Unauthenticated callers cannot wake nodes.
     await accept(
-      client.createPipe({ headers: {}, body: { port: TEST_PORT } }),
+      tunnel.createPipe({ headers: {}, body: { connectionId: randomUUID() } }),
       [401],
     );
 
-    // 2. Human Clerk session -> 403 (accept: ["agent"])
     const memberIdentity = orgActor(member);
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await accept(
-      client.createPipe({
-        headers: { authorization: "Bearer clerk-session" },
-        body: { port: TEST_PORT },
-      }),
-      [403],
-    );
-
-    // 3. CLI PAT token -> 403 (accept: ["agent"])
     const cliToken = await authOrg.createCliToken(member, (fn) => {
       return fn();
     });
-    await accept(
-      client.createPipe({
-        headers: { authorization: `Bearer ${cliToken.token}` },
-        body: { port: TEST_PORT },
-      }),
-      [403],
-    );
-
-    // 4. Agent Run without computer-use:shell:write capability -> 403
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.RemoteDevices]: false,
-    });
+    // A Sandbox publisher can run without Remote Device approval.
     const unprivilegedLaunch = await chatFixture.sendChatRun(member, {
       prompt: "No computer selected",
       model: null,
@@ -172,26 +155,127 @@ describe("Desktop Shell pipe relay grant route", () => {
     if (!unprivilegedOkouToken) {
       throw new Error("Expected unprivileged execution OKOU_TOKEN");
     }
-    const missingCapability = await accept(
-      client.createPipe({
+    const unapprovedDevice = await accept(
+      tunnel.createPipe({
         headers: { authorization: `Bearer ${unprivilegedOkouToken}` },
-        body: { port: TEST_PORT },
+        body: { connectionId: randomUUID() },
       }),
       [403],
     );
-    expect(missingCapability.body.error.code).toBe("FORBIDDEN");
-    expect(missingCapability.body.error.message).toBe(
-      "Missing required capability: computer-use:shell:write",
+    expect(unapprovedDevice.body.error.code).toBe(
+      "REMOTE_DEVICE_ACCESS_REQUIRED",
     );
     // Runner sandbox callback token (not agent OKOU_TOKEN) -> 403
     await accept(
-      client.createPipe({
+      tunnel.createPipe({
         headers: { authorization: `Bearer ${unprivilegedExec.sandboxToken}` },
-        body: { port: TEST_PORT },
+        body: { connectionId: randomUUID() },
       }),
       [403],
     );
 
+    const publisherHeaders = {
+      authorization: `Bearer ${unprivilegedOkouToken}`,
+    };
+    // A running Sandbox has its own identity, independent of device approval.
+    const runId = unprivilegedLaunch.runId;
+    const nodeId = randomUUID();
+    const targets = ["svc:agent", "tcp://127.0.0.1:8080"];
+    const offered = await accept(
+      tunnel.offerSandbox({
+        headers: publisherHeaders,
+        body: { nodeId, targets },
+      }),
+      [200],
+    );
+    expect(offered.body.runId).toBe(runId);
+    await accept(
+      tunnel.offerSandbox({
+        headers: publisherHeaders,
+        body: { nodeId: randomUUID(), targets },
+      }),
+      [409],
+    );
+    expect(offered.body.grant.hostSig).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(offered.body.grant).not.toHaveProperty("clientSig");
+
+    const replacement = {
+      nodeId,
+      targets,
+      previousPipeId: offered.body.grant.pipeId,
+    };
+    // Even the Run owner cannot take over or stop the publisher with user credentials.
+    for (const token of ["clerk-session", cliToken.token]) {
+      const headers = { authorization: "Bearer " + token };
+      await accept(tunnel.offerSandbox({ headers, body: replacement }), [403]);
+      await accept(tunnel.releaseSandbox({ headers, body: { nodeId } }), [403]);
+    }
+    const rotated = await accept(
+      tunnel.offerSandbox({ headers: publisherHeaders, body: replacement }),
+      [200],
+    );
+    expect(rotated.body.grant.pipeId).not.toBe(offered.body.grant.pipeId);
+    await accept(
+      tunnel.offerSandbox({ headers: publisherHeaders, body: replacement }),
+      [409],
+    );
+    await accept(
+      tunnel.releaseSandbox({ headers: publisherHeaders, body: { nodeId } }),
+      [200],
+    );
+
+    const contextHeaders = { authorization: "Bearer clerk-session" };
+    const openContext = (headers = contextHeaders) => {
+      return tunnel.openAgentContext({ headers, body: { runId } });
+    };
+    const contextOffer = await accept(
+      tunnel.offerSandbox({
+        headers: publisherHeaders,
+        body: { nodeId, targets: ["svc:agent:context"] },
+      }),
+      [200],
+    );
+    await accept(openContext(publisherHeaders), [403]);
+    await accept(
+      openContext({ authorization: "Bearer " + cliToken.token }),
+      [403],
+    );
+    const stream = await accept(openContext(), [200]);
+    expect(stream.body.authorization.ticketExp).toBeLessThanOrEqual(
+      stream.body.grant.exp,
+    );
+    expect(stream.body.grant.pipeId).toBe(contextOffer.body.grant.pipeId);
+    expect(stream.body.authorization.nodeId).toBe(
+      `context:${runId}:${nodeId}:${stream.body.grant.pipeId}`,
+    );
+    expect(stream.body.grant).not.toHaveProperty("hostSig");
+    await accept(openContext(), [404]);
+    await accept(
+      tunnel.releaseSandbox({ headers: publisherHeaders, body: { nodeId } }),
+      [200],
+    );
+
+    const latest = await accept(
+      tunnel.offerSandbox({
+        headers: publisherHeaders,
+        body: { nodeId: randomUUID(), targets },
+      }),
+      [200],
+    );
+    await accept(openContext(), [404]);
+    await withMockNowForTest(now() + 61_000, () => {
+      return accept(
+        tunnel.offerSandbox({
+          headers: publisherHeaders,
+          body: {
+            nodeId: latest.body.nodeId,
+            targets,
+            previousPipeId: latest.body.grant.pipeId,
+          },
+        }),
+        [409],
+      );
+    });
     await runs.requestCancelRun(member, unprivilegedLaunch.runId, [200]);
     await webhooks.requestAgentComplete(
       { runId: unprivilegedLaunch.runId, exitCode: 1, error: "Run cancelled" },
@@ -200,20 +284,6 @@ describe("Desktop Shell pipe relay grant route", () => {
     );
     activeRuns.delete(unprivilegedLaunch.runId);
 
-    // 5. Authorized agent Run with RemoteDevices (grants computer-use:shell:write)
-    await updateFeatureSwitchesForUser(context, memberIdentity, {
-      [FeatureSwitchKey.RemoteDevices]: true,
-    });
-    const unsupportedHost = await hosts.start(
-      member,
-      (fn) => {
-        return fn();
-      },
-      {
-        hostName: "No Direct Pipe Mac",
-        supportedCapabilities: ["directories.pipe"],
-      },
-    );
     const directHost = await hosts.start(
       member,
       (fn) => {
@@ -221,7 +291,13 @@ describe("Desktop Shell pipe relay grant route", () => {
       },
       {
         hostName: "Direct Pipe Mac",
-        supportedCapabilities: ["pipe.direct", "directories.pipe"],
+        supportedCapabilities: [
+          "node.tunnel.v2",
+          "node.delegate.v1",
+          "node.resources.v1",
+          "node.terminal.v1",
+          "node.webrtc.v1",
+        ],
       },
     );
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
@@ -242,7 +318,6 @@ describe("Desktop Shell pipe relay grant route", () => {
       }
       return device;
     };
-    const unsupportedDevice = findDevice(unsupportedHost.hostId);
     const directDevice = findDevice(directHost.hostId);
 
     const authorizedLaunch = await chatFixture.sendChatRun(member, {
@@ -254,9 +329,9 @@ describe("Desktop Shell pipe relay grant route", () => {
     activeRuns.set(authorizedLaunch.runId, authorizedExec.sandboxToken);
     // Even on an authorized Run, the Runner sandbox callback token is rejected.
     await accept(
-      client.createPipe({
+      tunnel.createPipe({
         headers: { authorization: `Bearer ${authorizedExec.sandboxToken}` },
-        body: { hostId: directHost.hostId, port: TEST_PORT },
+        body: { connectionId: directHost.hostId },
       }),
       [403],
     );
@@ -265,193 +340,330 @@ describe("Desktop Shell pipe relay grant route", () => {
       throw new Error("Expected authorized execution OKOU_TOKEN");
     }
 
-    // Without active Remote Device authorization, pipe grant creation is rejected with 403.
-    await accept(
-      client.createPipe({
-        headers: { authorization: `Bearer ${authorizedToken}` },
-        body: { hostId: directHost.hostId, port: TEST_PORT },
+    // The node tunnel routes follow the same rule: before approval an agent
+    // gets neither a ticket nor a relay pipe.
+    const agentHeaders = { authorization: `Bearer ${authorizedToken}` };
+    const tunnelTicketBody: {
+      readonly connectionId: string;
+      readonly services: NodeTunnelService[];
+    } = { connectionId: directHost.hostId, services: ["svc:exec", "tcp"] };
+    const tunnelPipeBody = { connectionId: directHost.hostId };
+    for (const token of [
+      cliToken.token,
+      authorizedToken,
+      authorizedExec.sandboxToken,
+    ]) {
+      const denied = await accept(
+        tunnel.openDesktop({
+          headers: { authorization: `Bearer ${token}` },
+          body: tunnelPipeBody,
+        }),
+        [403],
+      );
+      expect(denied.body.error.code).toBe("FORBIDDEN");
+    }
+    for (const unapproved of await Promise.all([
+      accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [403],
+      ),
+      accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [403],
+      ),
+    ])) {
+      expect(unapproved.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+    }
+
+    const grant = async (expiresIn: "always" | "1h" | null) => {
+      await accept(
+        remoteDevices.setServiceAccess({
+          headers: { authorization: "Bearer clerk-session" },
+          params: { deviceId: directDevice.id },
+          body: expiresIn
+            ? { service: "mac", action: "allow", expiresIn }
+            : { service: "mac", action: "deny" },
+        }),
+        [204],
+      );
+    };
+    await grant("always");
+    // A connection the user does not have is refused like an unapproved one.
+    const unknownConnection = await accept(
+      tunnel.createTicket({
+        headers: agentHeaders,
+        body: { ...tunnelTicketBody, connectionId: randomUUID() },
       }),
       [403],
     );
-
-    // Grant access to both devices.
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await Promise.all([
-      accept(
-        remoteDevices.setAccess({
-          headers: { authorization: "Bearer clerk-session" },
-          params: { deviceId: unsupportedDevice.id },
-          body: { mode: "always" },
-        }),
-        [200],
-      ),
-      accept(
-        remoteDevices.setAccess({
-          headers: { authorization: "Bearer clerk-session" },
-          params: { deviceId: directDevice.id },
-          body: { mode: "always" },
-        }),
-        [200],
-      ),
-    ]);
-
-    // A host without pipe.direct is rejected with 409 and receives no pipeWake.
-    await accept(
-      client.createPipe({
-        headers: { authorization: `Bearer ${authorizedToken}` },
-        body: { hostId: unsupportedHost.hostId, port: TEST_PORT },
+    expect(unknownConnection.body.error.code).toBe(
+      "REMOTE_DEVICE_ACCESS_REQUIRED",
+    );
+    // The routes take a browser session or an agent token only. On the
+    // approved host, with a service a browser may use, a CLI PAT and the
+    // Runner sandbox callback token are still refused.
+    await Promise.all(
+      [cliToken.token, authorizedExec.sandboxToken].flatMap((bearer) => {
+        const refused = { authorization: `Bearer ${bearer}` };
+        return [
+          accept(
+            tunnel.createTicket({
+              headers: refused,
+              body: { connectionId: directHost.hostId, services: ["svc:fs"] },
+            }),
+            [403],
+          ),
+          accept(
+            tunnel.createPipe({ headers: refused, body: tunnelPipeBody }),
+            [403],
+          ),
+        ];
       }),
-      [409],
     );
     expect(
       publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
     ).toHaveLength(0);
 
-    // A host advertising pipe.direct receives role- and port-bound HKDF-signed
-    // 1-hour grants and a stateless Ably pipeWake.
     const grantTimeMs = now();
     acceptedTime = grantTimeMs;
-    const portRequest = {
-      headers: { authorization: `Bearer ${authorizedToken}` },
-      body: { hostId: directHost.hostId, port: TEST_PORT },
-    };
-    const first = await withMockNowForTest(grantTimeMs, () => {
-      return accept(client.createPipe(portRequest), [200]);
-    });
-    const second = await accept(client.createPipe(portRequest), [200]);
-
-    expect(first.headers.get("cache-control")).toBe("private, no-store");
-    expect(first.body.pipeId).toMatch(/^[A-Za-z0-9_-]{43}$/u);
-    expect(second.body.pipeId).not.toBe(first.body.pipeId);
-    expect(first.body.sub).toBe(
-      `${memberIdentity.orgId}:${memberIdentity.userId}`,
-    );
-    expect(first.body.port).toBe(TEST_PORT);
-    expect(first.body.threadId).toBe(authorizedLaunch.threadId);
-    expect(first.body.exp).toBe(
-      Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
-    );
-
-    const expectedKey = Buffer.from(
-      hkdfSync(
-        "sha256",
-        Buffer.from(env("SECRETS_ENCRYPTION_KEY"), "hex"),
-        "",
-        "okou-pipe-signing-v1",
-        32,
-      ),
-    );
-    const expectedClientSig = createHmac("sha256", expectedKey)
-      .update(
-        `v3:${first.body.pipeId}:${first.body.sub}:client:${TEST_PORT}:${first.body.exp}`,
-      )
-      .digest("base64url");
-    const expectedHostSig = createHmac("sha256", expectedKey)
-      .update(
-        `v3:${first.body.pipeId}:${first.body.sub}:host:${TEST_PORT}:${first.body.exp}`,
-      )
-      .digest("base64url");
-    expect(first.body.clientSig).toBe(expectedClientSig);
-    expect(first.body.hostSig).toBe(expectedHostSig);
-    expect(first.body.clientSig).not.toBe(first.body.hostSig);
-    expect(first.body.wakeMode).toBe("direct");
-    expect(first.body.relayUrl).toBe("wss://pipe.okou.site");
-
-    const directGrant = await withMockNowForTest(grantTimeMs, () => {
-      return accept(
-        client.createPipe({
-          headers: { authorization: `Bearer ${authorizedToken}` },
-          body: { hostId: directHost.hostId, port: 1, mode: "remote" },
-        }),
-        [200],
-      );
-    });
-    expect(directGrant.body.wakeMode).toBe("direct");
-    expect(directGrant.body.relayUrl).toBe("wss://pipe.okou.site");
-
-    const initialWakes = publishedChannelMessages(
-      context.mocks,
-      computerUsePipeWakeEvent,
-    );
-    expect(initialWakes).toHaveLength(1);
-    expect(initialWakes[0]?.payload).toStrictEqual({
-      pipeId: directGrant.body.pipeId,
-      sub: directGrant.body.sub,
-      port: 1,
-      exp: directGrant.body.exp,
-      hostSig: directGrant.body.hostSig,
-      mode: "remote",
-      relayUrl: "wss://pipe.okou.site",
-    });
-
-    // Idempotent wake retry re-publishes Ably pipeWake after verifying clientSig.
-    await withMockNowForTest(grantTimeMs, () => {
-      return accept(
-        client.wakePipe({
-          headers: { authorization: `Bearer ${authorizedToken}` },
-          body: {
-            hostId: directHost.hostId,
-            pipeId: directGrant.body.pipeId,
-            port: 1,
-            exp: directGrant.body.exp,
-            clientSig: directGrant.body.clientSig,
-            mode: "remote",
-          },
-        }),
-        [200],
-      );
-    });
-    expect(
-      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
-    ).toHaveLength(2);
-
-    // Tampered clientSig is rejected without publishing another wake.
-    await withMockNowForTest(grantTimeMs, () => {
-      return accept(
-        client.wakePipe({
-          headers: { authorization: `Bearer ${authorizedToken}` },
-          body: {
-            hostId: directHost.hostId,
-            pipeId: directGrant.body.pipeId,
-            port: 1,
-            exp: directGrant.body.exp,
-            clientSig: "A".repeat(43),
-            mode: "remote",
-          },
-        }),
-        [403],
-      );
-    });
-    expect(
-      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
-    ).toHaveLength(2);
-
-    // Revoking Remote Device access immediately blocks subsequent pipe grants and wakes.
-    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
-    await accept(
-      remoteDevices.setAccess({
-        headers: { authorization: "Bearer clerk-session" },
-        params: { deviceId: directDevice.id },
-        body: { mode: "denied" },
+    // A node tunnel ticket names the same thread, which the CLI passes on so
+    // the Desktop activity log links its commands to the chat.
+    const tunnelTicket = await accept(
+      tunnel.createTicket({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId, services: ["svc:exec"] },
       }),
       [200],
     );
-    await accept(client.createPipe(portRequest), [403]);
-    await withMockNowForTest(grantTimeMs, () => {
+    expect(tunnelTicket.body.threadId).toBe(authorizedLaunch.threadId);
+    // An approved agent's relay pipe wakes the node in tunnel mode and keeps
+    // the one-hour grant: the 15-minute cap is for browser sessions.
+    const tunnelPipe = await withMockNowForTest(grantTimeMs, () => {
       return accept(
-        client.wakePipe({
-          headers: { authorization: `Bearer ${authorizedToken}` },
-          body: {
-            hostId: directHost.hostId,
-            pipeId: directGrant.body.pipeId,
-            port: 1,
-            exp: directGrant.body.exp,
-            clientSig: directGrant.body.clientSig,
-            mode: "remote",
-          },
-        }),
-        [403],
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [200],
       );
     });
+    expect(tunnelPipe.body).toMatchObject({
+      mode: "tunnel",
+      sub: `${memberIdentity.orgId}:${memberIdentity.userId}`,
+      port: 1,
+      exp: Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
+      relayUrl: "wss://pipe.okou.site",
+    });
+    const tunnelWakes = publishedChannelMessages(
+      context.mocks,
+      computerUsePipeWakeEvent,
+    );
+    expect(tunnelWakes).toHaveLength(1);
+    expect(tunnelWakes[0]?.payload).toMatchObject({
+      pipeId: tunnelPipe.body.pipeId,
+      exp: tunnelPipe.body.exp,
+      mode: "tunnel",
+    });
+
+    // A time-limited approval caps both lifetimes, so neither a ticket nor a
+    // relay pipe outlives it.
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    await withMockNowForTest(grantTimeMs - 3_480_000, () => {
+      return grant("1h");
+    });
+    const cappedTicket = await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [200],
+      );
+    });
+    const cappedPipe = await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [200],
+      );
+    });
+    expect(cappedTicket.body.ticketExp).toBe(
+      Math.floor(grantTimeMs / 1000) + 120,
+    );
+    expect(cappedPipe.body.exp).toBe(Math.floor(grantTimeMs / 1000) + 120);
+
+    const delegated = await withMockNowForTest(grantTimeMs, () => {
+      return accept(
+        tunnel.delegate({ headers: agentHeaders, body: tunnelTicketBody }),
+        [200],
+      );
+    });
+    expect(delegated.body.ticketExp).toBe(cappedTicket.body.ticketExp);
+    server.use(
+      http.delete("*/v1/pipes/:pipeId", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    // Revoking Remote Device access immediately blocks subsequent pipe grants and wakes.
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    await grant(null);
+    // The same revocation ends the agent's node tunnel access.
+    for (const revoked of await Promise.all([
+      accept(
+        tunnel.delegate({ headers: agentHeaders, body: tunnelTicketBody }),
+        [403],
+      ),
+      accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [403],
+      ),
+      accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [403],
+      ),
+    ])) {
+      expect(revoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+    }
+
+    await updateFeatureSwitchesForUser(context, memberIdentity, {
+      [FeatureSwitchKey.WebTerminal]: true,
+    });
+    const request = {
+      headers: { authorization: "Bearer clerk-session" },
+      params: { deviceId: directDevice.id },
+    };
+    // Reset the denied Mac to ask before approving it from the chat.
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "mac", action: "ask" },
+      }),
+      [204],
+    );
+    const directory = await accept(
+      remoteDevices.list({ headers: request.headers }),
+      [200],
+    );
+    expect(
+      directory.body.devices.find((device) => {
+        return device.id === directDevice.id;
+      }),
+    ).toMatchObject({ unifiedAccess: true, accessAllowed: false });
+    const openTerminal = () => {
+      return tunnel.openTerminal({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId },
+      });
+    };
+    await accept(openTerminal(), [403]);
+    await accept(
+      tunnel.openTerminal({
+        headers: request.headers,
+        body: { connectionId: directHost.hostId },
+      }),
+      [200],
+    );
+    await accept(
+      tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
+      [403],
+    );
+    const approval = {
+      ...request,
+      body: {
+        service: "mac",
+        action: "approve",
+        threadId: authorizedLaunch.threadId,
+      },
+    } as const;
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...approval,
+        body: { ...approval.body, threadId: randomUUID() },
+      }),
+      [404],
+    );
+    await accept(remoteDevices.setServiceAccess(approval), [204]);
+    await accept(
+      tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
+      [200],
+    );
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "mac", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(remoteDevices.setServiceAccess(approval), [404]);
+    await accept(openTerminal(), [403]);
+    await accept(
+      tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
+      [403],
+    );
+    mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
+    const resources = () => {
+      return tunnel.createTicket({
+        headers: agentHeaders,
+        body: { connectionId: directHost.hostId, services: ["svc:resources"] },
+      });
+    };
+    // Resource access follows the same Mac permission.
+    await accept(resources(), [403]);
+    await accept(
+      remoteDevices.setServiceAccess({
+        ...request,
+        body: { service: "mac", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    await accept(resources(), [200]);
+    const authorizedTerminal = (await accept(openTerminal(), [200])).body;
+    expect(authorizedTerminal.authorization).not.toHaveProperty("threadId");
+    const terminalClaims: unknown = JSON.parse(
+      Buffer.from(
+        authorizedTerminal.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(terminalClaims).toMatchObject({
+      scope: ["svc:terminal"],
+      aud: directHost.hostId,
+      access_exp: expect.any(Number),
+    });
+    expect(terminalClaims).not.toHaveProperty("owner");
+
+    await accept(
+      tunnel.createTicket({ headers: agentHeaders, body: tunnelTicketBody }),
+      [200],
+    );
+    await hosts.stop(directHost, (fn) => {
+      return fn();
+    });
+    for (const offline of await Promise.all([
+      accept(
+        tunnel.createTicket({
+          headers: agentHeaders,
+          body: { ...tunnelTicketBody },
+        }),
+        [409],
+      ),
+      accept(
+        tunnel.createPipe({ headers: agentHeaders, body: tunnelPipeBody }),
+        [409],
+      ),
+    ])) {
+      expect(offline.body.error.code).toBe("HOST_OFFLINE");
+    }
+    await runs.requestCancelRun(member, authorizedLaunch.runId, [200]);
+    await webhooks.requestAgentComplete(
+      { runId: authorizedLaunch.runId, exitCode: 1, error: "Run cancelled" },
+      { authorization: `Bearer ${authorizedExec.sandboxToken}` },
+      [200],
+    );
+    activeRuns.delete(authorizedLaunch.runId);
+    await accept(openTerminal(), [403]);
   });
 });

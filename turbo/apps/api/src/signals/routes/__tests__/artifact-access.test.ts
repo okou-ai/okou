@@ -319,6 +319,69 @@ async function publishPrivateSiteArtifact(
 }
 
 describe("Unified artifact access API", () => {
+  it.each(["file", "hosted-site"])(
+    "preserves the current audience and saved workspace role after a stale %s edit",
+    async (kind) => {
+      const owner = await seedMember();
+      const { artifactId } =
+        kind === "file"
+          ? await uploadPrivateFileArtifact(owner, installFileStorage())
+          : await publishPrivateSiteArtifact(owner);
+      const target = { headers: signIn(owner), params: { artifactId } };
+      const workspace = await accept(
+        accessClient.updateVisibility({
+          ...target,
+          body: {
+            visibility: "organization",
+            expectedVisibility: "private",
+            audienceRole: "editor",
+          },
+        }),
+        [200],
+      );
+      expect(workspace.body.audienceRole).toBe("editor");
+
+      const published = await accept(
+        accessClient.updateVisibility({
+          ...target,
+          body: {
+            visibility: "public",
+            expectedVisibility: "organization",
+            audienceRole: "editor",
+          },
+        }),
+        [200],
+      );
+      expect(published.body.audienceRole).toBe("viewer");
+      await accept(
+        accessClient.updateVisibility({
+          ...target,
+          body: {
+            visibility: "organization",
+            expectedVisibility: "organization",
+            audienceRole: "viewer",
+          },
+        }),
+        [409],
+      );
+      const current = await accept(accessClient.getVisibility(target), [200]);
+      expect(current.body).toMatchObject({
+        visibility: "public",
+        audienceRole: "viewer",
+        shareUrl: published.body.shareUrl,
+      });
+
+      const restored = await accept(
+        accessClient.updateVisibility({
+          ...target,
+          body: { visibility: "organization", expectedVisibility: "public" },
+        }),
+        [200],
+      );
+      expect(restored.body.audienceRole).toBe("editor");
+    },
+  );
+
   it("pf-158 unified artifact visibility updates file artifacts across private, organization, and public", async () => {
     const storage = installFileStorage();
     const owner = await seedMember();
@@ -682,6 +745,18 @@ describe("Unified artifact access API", () => {
         body: { visibility: "private" },
       }),
       [200],
+    );
+    await accept(
+      accessClient.updateVisibility({
+        headers: signIn(owner),
+        params: { artifactId },
+        body: {
+          visibility: "public",
+          expectedVisibility: "public",
+          audienceRole: "editor",
+        },
+      }),
+      [409],
     );
     const privateCatalog = await accept(
       catalogClient.list({ headers: signIn(owner), query: {} }),

@@ -40,6 +40,19 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.core.graphics.scale
 import kotlin.math.roundToInt
 
+internal val workspaceSearchEmptyBottomPadding = 24.dp
+internal val workspaceHubListBottomPadding = 20.dp
+
+@Composable
+internal fun ContentReadFeedback(@StringRes message: Int, modifier: Modifier = Modifier) {
+    Text(
+        stringResource(message),
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
 internal enum class ContentIllustrationLayout {
     Viewport,
     Section,

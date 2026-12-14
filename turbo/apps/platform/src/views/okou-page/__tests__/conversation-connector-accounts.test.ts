@@ -1,8 +1,4 @@
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { mockChatLifecycle } from "./chat-test-helpers.ts";
-import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
-import { chatRemoteAccessContract } from "@okouai/api-contracts/contracts/chat-remote-access";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -25,7 +21,6 @@ const work = "cf790000-0000-4000-a000-000000000001";
 async function openChat(
   options: {
     path?: string;
-    remoteHost?: string;
   } = {},
 ) {
   const accounts = [
@@ -72,48 +67,9 @@ async function openChat(
       ]);
     },
   );
-  if (options.remoteHost) {
-    mockChatLifecycle(context, {
-      threadId: SCOUT_THREAD_ID,
-      cloudBrowserEnabled: true,
-    });
-    const host = {
-      connectionId: crypto.randomUUID(),
-      displayName: options.remoteHost,
-      defaultEnabled: true,
-    };
-    context.mocks.api(remotesContract.overview, ({ respond }) => {
-      return respond(200, {
-        computerUseHosts: [],
-        cloudBrowserAvailable: true,
-        cloudBrowserEnabledByDefault: true,
-        sshHosts: [host],
-        vncHosts: [],
-      });
-    });
-    context.mocks.api(
-      chatRemoteAccessContract.listThreadAccess,
-      ({ respond }) => {
-        return respond(200, {
-          ssh: [
-            {
-              ...host,
-              enabled: true,
-              source: "default",
-              overrideEnabled: null,
-            },
-          ],
-          vnc: [],
-        });
-      },
-    );
-  }
   await setupPage({
     context,
     path: options.path ?? "/chats/" + SCOUT_THREAD_ID,
-    ...(options.remoteHost
-      ? { featureSwitches: { [FeatureSwitchKey.RemoteDevices]: false } }
-      : {}),
   });
 }
 const openConnectors = (root: ParentNode = document.body) => {
@@ -186,22 +142,11 @@ test("chat-composer-chat-connector-access-013 Each pane opens and dismisses its 
     });
   }
 });
-test("chat-composer-chat-connector-access-003 the same composer opens its enabled remote host and connector discovery", async () => {
-  await openChat({ remoteHost: "Build host" });
-  const { panel, trigger } = await choices();
+test("chat-composer-chat-connector-access-003 the same composer opens account controls and connector discovery", async () => {
+  await openChat();
+  const { panel } = await choices();
   await findFastControl("button", "Work access, Allow, Always", panel);
   await userEvent.keyboard("{Escape}");
-  const menu = await screen.findByRole("dialog", { name: "Connectors" });
-  click(await findFastControl("button", /^Remote access/, menu));
-  const remote = await screen.findByRole("dialog", { name: "Remote access" });
-  await expect(
-    within(remote).findByRole("combobox", { name: "SSH Build host" }),
-  ).resolves.toHaveTextContent(/On/);
-  click(await findFastControl("button", "Close", remote));
-  await waitFor(() => {
-    expect(trigger).toHaveFocus();
-  });
-  click(trigger);
   click(await findFastControl("button", "Add connectors"));
   const directory = await screen.findByRole("dialog", { name: "Connectors" });
   await expect(

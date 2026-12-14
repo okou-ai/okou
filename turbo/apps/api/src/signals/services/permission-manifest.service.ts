@@ -21,10 +21,7 @@ import {
   type ConnectorSlug,
   connectorSlugSchema,
 } from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  getModelProviderFirewall,
-  getStrictDeniedModelProviderPermissions,
-} from "../../lib/model-provider-firewalls";
+import { getModelProviderFirewall } from "../../lib/model-provider-firewalls";
 import {
   canonicalizeFirewallBaseUrlVarsForExecution,
   FirewallBaseUrlResolutionError,
@@ -192,9 +189,6 @@ function applyConnectorPolicies<T extends ExpandedFirewallConfig>(
 export function modelProviderPermissionManifest(
   modelProvider: ResolvedModelProviderEnvironment | null,
   vars: Record<string, string> | undefined,
-  options?: {
-    readonly strictAllowlist?: boolean;
-  },
 ): PermissionManifest | undefined {
   if (!modelProvider) {
     return undefined;
@@ -207,12 +201,7 @@ export function modelProviderPermissionManifest(
   }
 
   const permissionNames = collectPermissionNames(firewall.apis);
-  const denySet = new Set([
-    ...(firewall.defaultPolicies?.deny ?? []),
-    ...(options?.strictAllowlist === true
-      ? getStrictDeniedModelProviderPermissions(providerType)
-      : []),
-  ]);
+  const denySet = new Set(firewall.defaultPolicies?.deny ?? []);
   const askSet = new Set(firewall.defaultPolicies?.ask ?? []);
   return {
     firewalls: [builtinFirewallEntry(firewall, vars)],

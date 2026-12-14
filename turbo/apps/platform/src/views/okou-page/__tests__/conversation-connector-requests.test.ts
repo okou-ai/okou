@@ -8,6 +8,7 @@ import { setupPage, click } from "../../../__tests__/page-helper.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
   RUN_PATH,
+  type CapturedChatSend,
   createChatCapabilityHelpers,
   completedConversation,
 } from "./chat-capability-test-helpers.ts";
@@ -88,8 +89,12 @@ test("chat-capability-connectors-013 Enabling public data from the conversation 
     link.pathname +
     link.search +
     ")";
+  const sends: CapturedChatSend[] = [];
   createChatCapabilityHelpers(context).installCapabilityChat({
     events: completedConversation(message),
+    onSend(send) {
+      sends.push(send);
+    },
   });
   await setupPage({ context, path: RUN_PATH });
   const card = await screen.findByTestId("connector-action-card");
@@ -100,6 +105,12 @@ test("chat-capability-connectors-013 Enabling public data from the conversation 
     expect(screen.queryByText(callbackPrompt, { exact: true })).toBeNull();
     allow.resolve();
     await screen.findByText(callbackPrompt, { exact: true });
+    expect(sends).toMatchObject([
+      {
+        clientEventId: "9fff1d70-374f-3772-9dd0-dc77e7a738d1",
+        chatThreadSortEventId: "9fff1d70-374f-3772-9dd0-dc77e7a738d1",
+      },
+    ]);
     await waitFor(() => {
       return expect(
         within(screen.getByTestId("connector-action-card")).getByText(

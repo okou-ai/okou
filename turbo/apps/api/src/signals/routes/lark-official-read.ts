@@ -10,13 +10,12 @@ import { notFound, resourceUnavailable } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
-import { db$, writeDb$ } from "../external/db";
+import { db$ } from "../external/db";
 import {
   FeishuApiError,
   feishuMessageHistoryUrl,
   parseFeishuMessageHistoryResponse,
-  resolveFeishuRequestCredentials$,
-  feishuTokenUpdateValues,
+  resolveFeishuInstallationCredentials$,
   readFeishuResponseJson,
 } from "../external/feishu-client";
 import type { RouteEntry } from "../route-entry";
@@ -101,19 +100,12 @@ const credentials$ = command(async ({ get, set }, signal: AbortSignal) => {
       );
     }
   }
-  const credentials = await set(
-    resolveFeishuRequestCredentials$,
+  const { token } = await set(
+    resolveFeishuInstallationCredentials$,
     installation,
     signal,
   );
-  if (credentials.refreshedToken) {
-    await set(writeDb$)
-      .update(feishuOrgInstallations)
-      .set(feishuTokenUpdateValues(credentials.refreshedToken))
-      .where(eq(feishuOrgInstallations.id, installation.id));
-    signal.throwIfAborted();
-  }
-  return { installationId: installation.id, token: credentials.context.token };
+  return { installationId: installation.id, token };
 });
 function readError(error: unknown) {
   if (!(error instanceof FeishuApiError)) {

@@ -173,11 +173,33 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 colors.outlineVariant.toArgb(),
                 toolbarPixels[toolbarPixels.width / 2, toolbarPixels.height - 1].toArgb(),
             )
+            val source = compose.onNodeWithTag("conversation_code_source")
+            val selection = TextRange(30, 42)
+            source.performSemanticsAction(SemanticsActions.SetSelection) {
+                assertTrue(it(selection.start, selection.end, false))
+            }
+            val scroller = horizontalCodeScroll("conversation_full_code")
+            val offset = scrollCodeHorizontally(scroller)
+            assertEquals(
+                selection,
+                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
+
             compose.onNodeWithContentDescription("Expand code viewer").performClick()
             compose.onNodeWithTag("chat_list").assertDoesNotExist()
             assertTrue(viewer.getUnclippedBoundsInRoot().width > pane.width)
+            assertEquals(offset, scroller.horizontalOffset(), 1f)
+            assertEquals(
+                selection,
+                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
             compose.onNodeWithContentDescription("Collapse code viewer").performClick()
             assertEquals(pane, viewer.getUnclippedBoundsInRoot())
+            assertEquals(offset, scroller.horizontalOffset(), 1f)
+            assertEquals(
+                selection,
+                source.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
             compose.onNodeWithContentDescription("Copy code").performClick()
             assertClipboard(original)
             compose.onNodeWithText("Code copied").assertDoesNotExist()
@@ -298,6 +320,30 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("The next reply is ready.")
         awaitText("Showing 12 / 81 lines")
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
+    }
+
+    @Test
+    fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() {
+        val source = (1..13).joinToString("\n") { "entry $it" }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            startChat(settled(source.prependIndent("    ")))
+            awaitText("Showing 12 / 13 lines")
+            compose.onNodeWithText("Code").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Copy code").performClick()
+            assertClipboard(source)
+            val open = compose.onNodeWithText("View full code")
+            open.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            open.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            awaitText("Full code")
+            awaitText("entry 13", partial = true)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitUntilExactlyOneExists(hasText("View full code") and isFocused(), 8_000)
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 
     @Test

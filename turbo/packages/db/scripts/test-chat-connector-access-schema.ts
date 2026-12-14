@@ -35,6 +35,18 @@ export async function validateConnectorDefaultPromotion(
           sourceId: previous,
           projections: {},
           revocations: [],
+          auditEvent: {
+            org_id: owner,
+            user_id: owner,
+            type: "connector",
+            action: "account.disconnected",
+            outcome: "success",
+            actor_type: "user",
+            actor_user_id: owner,
+            connector_slug: "schema-default-promotion",
+            source: "api",
+            source_event_id: randomUUID(),
+          },
         },
       ],
     );
@@ -55,6 +67,7 @@ export async function validateConnectorDefaultPromotion(
         "DELETE FROM connectors WHERE org_id=$1 AND user_id=$1 AND connector_slug='schema-default-promotion'",
         [owner],
       );
+      await client.query("DELETE FROM audit_events WHERE org_id=$1", [owner]);
     } finally {
       await client.end();
     }

@@ -228,7 +228,7 @@ size of a saved value and the number of retained presentation targets.
 
 Measure the complete app-owned Activity state after the superclass save returns;
 ComponentActivity writes Jetpack providers after the ordinary lifecycle callback.
-The platform post-save callback requires API 29, while this app supports API 24.
+The platform post-save callback requires API 29, while this app supports API 28.
 The shared budget is checked on every Debug save, including CI. An excess fails
 with byte counts only; it must never clear the Bundle, truncate input or spill
 arbitrary Parcel bytes to disk. Release does not add a second serialization pass.
@@ -275,8 +275,13 @@ Do not broaden count baselines or suppress unrelated findings to add an entry.
 Application endpoints belong in the existing canonical API service, not an
 Android-specific proxy. Before adding real requests, implement the owning
 transport, credentials/client identity, error/426 handling and native API
-consumption compatibility inventory. Installed apps and API deployments are
-independent; follow [deployment compatibility](../deployment-compatibility.md).
+consumption compatibility inventory. Because Android is pre-launch (not
+publicly released on an app store), do not add Android backward-compatibility
+shims, response transforms, or retired route bindings; raise
+`minimumSupportedVersion` directly in
+`turbo/apps/api/src/lib/android-client-compatibility.json` when breaking older
+Android builds. Follow
+[deployment compatibility](../deployment-compatibility.md#android-contract-gate).
 Public assets and signed storage transfers must not inherit API credentials.
 
 Treat push registration/delivery, app links, signing and store availability as

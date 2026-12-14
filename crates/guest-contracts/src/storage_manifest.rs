@@ -45,7 +45,7 @@ use api_contracts::generated::constants::runners::paths::{
 };
 pub use api_contracts::generated::constants::runners::paths::{
     CANONICAL_ANTIGRAVITY_SKILLS_DIR, CANONICAL_CLAUDE_SKILLS_DIR, CANONICAL_CODEX_SKILLS_DIR,
-    PI_SKILLS_ROOT,
+    CANONICAL_GUEST_HOME_DIR, PI_SKILLS_ROOT,
 };
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +53,9 @@ use crate::env::CliFramework;
 
 /// Guest Storage helper exited after it could not use a local destination.
 pub const TARGET_UNAVAILABLE_EXIT_CODE: i32 = 3;
+
+/// Home-relative mount root shared by all frameworks so a switch retains Skill fingerprints.
+pub const SHARED_SKILLS_DIR: &str = ".agents/skills";
 
 /// Storage namespace for the single member Memory artifact.
 pub const MEMORY_STORAGE_NAME: &str = "memory";

@@ -5,10 +5,7 @@ import {
 import { connectorCallbackResultUrl } from "../services/connector-native-return";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
-import {
-  prepareCustomConnectorNetworkFetch$,
-  type CustomConnectorNetworkSnapshot,
-} from "../services/custom-connector-network-authority.service";
+import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
 import { command } from "ccstate";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
@@ -94,6 +91,20 @@ function callbackError(origin: string, message: string): Response {
   return callbackRedirect({ origin, status: "error", message });
 }
 
+function identifyConnectorCallback(
+  response: Response,
+  connectorId: string,
+): Response {
+  const location = response.headers.get("Location");
+  if (!location) {
+    throw new Error("Custom connector callback response is missing a redirect");
+  }
+  const url = new URL(location);
+  url.searchParams.set("customConnectorId", connectorId);
+  response.headers.set("Location", url.toString());
+  return response;
+}
+
 function appOrigin(): string {
   return new URL(env("APP_URL")).origin;
 }
@@ -119,12 +130,14 @@ function callbackResultFromRedirect(
       status: "success",
       username: null,
       nativeAppReturn: nativeConnectorReturn(response),
+      customConnectorId: url.searchParams.get("customConnectorId") ?? undefined,
     };
   }
   if (url.pathname === "/connectors/custom/callback/error") {
     return {
       status: "error",
       nativeAppReturn: nativeConnectorReturn(response),
+      customConnectorId: url.searchParams.get("customConnectorId") ?? undefined,
       message:
         url.searchParams.get("message") ||
         "OAuth authorization failed. Please try again.",
@@ -237,7 +250,6 @@ type CustomOAuthPersistenceResult =
 
 interface CustomOAuthPersistenceArgs {
   readonly definitionUpdatedAt: Date;
-  readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -402,11 +414,10 @@ const completeAutomaticOAuthCallback$ = command(
             "Automatic OAuth callback changed",
           );
         }
-        const network = await set(
+        const network = set(
           prepareCustomConnectorNetworkFetch$,
           {
             connector: args.connector,
-            setupSnapshot: args.context.networkSnapshot ?? null,
           },
           signal,
         );
@@ -433,7 +444,6 @@ const completeAutomaticOAuthCallback$ = command(
             connectorId: args.connector.id,
             storageVersion: args.connector.storageVersion,
             definitionUpdatedAt: args.connector.updatedAt,
-            networkSnapshot: network.snapshot,
             token: effectiveInitialToken(token, args.state.authorizationUrl),
             featureContext: args.featureContext,
             account: args.state.accountMutation,
@@ -499,11 +509,10 @@ const completeCustomOAuthCallback$ = command(
     }
     const completed = await tapError(
       (async () => {
-        const network = await set(
+        const network = set(
           prepareCustomConnectorNetworkFetch$,
           {
             connector: args.connector,
-            setupSnapshot: args.context.networkSnapshot ?? null,
           },
           signal,
         );
@@ -527,7 +536,6 @@ const completeCustomOAuthCallback$ = command(
             connectorId: args.connector.id,
             storageVersion: args.connector.storageVersion,
             definitionUpdatedAt: args.connector.updatedAt,
-            networkSnapshot: network.snapshot,
             token: effectiveInitialToken(token, args.state.authorizationUrl),
             featureContext: args.featureContext,
             account: args.state.accountMutation,
@@ -655,13 +663,18 @@ const completeOAuth2Callback$ = command(
         callbackError(origin, "Invalid OAuth state - please try again"),
       );
     }
+    const connectorResponse = (response: Response) => {
+      return nativeResponse(
+        identifyConnectorCallback(response, state.context.connectorId),
+      );
+    };
     const automaticContext = isCustomConnectorAutomaticOAuthStateContext(
       state.context,
     )
       ? state.context
       : null;
     if (!customOAuthCallbackIssuerMatches(state.context, query.iss)) {
-      return nativeResponse(
+      return connectorResponse(
         callbackError(
           origin,
           "OAuth authorization issuer did not match - please try again",
@@ -669,7 +682,7 @@ const completeOAuth2Callback$ = command(
       );
     }
     if (providerError) {
-      return nativeResponse(
+      return connectorResponse(
         callbackError(origin, query.error_description ?? providerError),
       );
     }
@@ -688,7 +701,7 @@ const completeOAuth2Callback$ = command(
       ? isCurrentAutomaticOAuthCustomConnector(connector, automaticContext)
       : false;
     if (!currentCustom && !currentAutomatic) {
-      return nativeResponse(
+      return connectorResponse(
         callbackError(
           origin,
           "Custom connector OAuth configuration changed - please try again",
@@ -717,7 +730,7 @@ const completeOAuth2Callback$ = command(
     );
     signal.throwIfAborted();
     if (!persistence.ok) {
-      return nativeResponse(callbackError(origin, persistence.message));
+      return connectorResponse(callbackError(origin, persistence.message));
     }
     if (persistence.marketingRewardEventId) {
       waitUntil(
@@ -735,7 +748,7 @@ const completeOAuth2Callback$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return nativeResponse(callbackRedirect({ origin, status: "success" }));
+    return connectorResponse(callbackRedirect({ origin, status: "success" }));
   },
 );
 

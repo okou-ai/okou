@@ -140,6 +140,7 @@ test("closed-PR cleanup releases its Worker and Hyperdrive without managing shar
       }),
     ),
     ...[
+      `${cfBase}/workers/scripts/okou-pipe-preview-pr-123`,
       `${cfBase}/workers/scripts/okou-api-preview-pr-123`,
       `${cfBase}/hyperdrive/configs/${"b".repeat(32)}`,
     ].map((url) =>
@@ -157,6 +158,10 @@ test("closed-PR cleanup releases its Worker and Hyperdrive without managing shar
   assert.deepEqual(
     requests.filter(([method]) => method === "DELETE"),
     [
+      [
+        "DELETE",
+        `/client/v4/accounts/${"a".repeat(32)}/workers/scripts/okou-pipe-preview-pr-123`,
+      ],
       [
         "DELETE",
         `/client/v4/accounts/${"a".repeat(32)}/workers/scripts/okou-api-preview-pr-123`,
@@ -177,6 +182,7 @@ test("a superseded PR revision is rejected before database or Cloudflare operati
     GH_TOKEN: "test-token",
     GITHUB_REPOSITORY: "example/repository",
     EXPECTED_PR_HEAD_SHA: "1".repeat(40),
+    GITHUB_EVENT_NAME: "pull_request",
   });
   server.use(
     http.get(prUrl, () =>
@@ -190,6 +196,7 @@ test("a superseded PR revision is rejected before database or Cloudflare operati
     ),
   );
   await assert.rejects(main("deploy"), /Superseded PR revision/);
+  await assert.rejects(main("pipe-name"), /Superseded PR revision/);
 });
 
 test("an unreadable later Hyperdrive page stops cleanup before mutations", async (t) => {

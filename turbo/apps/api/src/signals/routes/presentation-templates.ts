@@ -3,7 +3,7 @@ import {
   presentationTemplatesContract,
   type PresentationTemplatePreviewAsset,
 } from "@okouai/api-contracts/contracts/presentation-templates";
-import { presentationTemplates } from "@okouai/db/schema/presentation-template";
+import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
 import { and, desc, eq, getTableColumns, or, sql } from "drizzle-orm";
 
 import { notFound } from "../../lib/error";

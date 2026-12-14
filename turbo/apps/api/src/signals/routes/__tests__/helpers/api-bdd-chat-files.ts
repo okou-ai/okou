@@ -85,8 +85,7 @@ import { chatThreadPinOrderRoutes } from "../../chat-threads-pin-order";
 import { chatThreadRenameRoutes } from "../../chat-threads-rename";
 import { chatThreadRoutes } from "../../chat-threads";
 import { chatThreadUnpinRoutes } from "../../chat-threads-unpin";
-import { chatThreadArchiveRoutes } from "../../chat-threads-archive";
-import { chatThreadMuteRoutes } from "../../chat-threads-mute";
+import { chatThreadArchiveAndMuteRoutes } from "../../chat-threads-archive-and-mute";
 import { chatThreadsArtifactsSyncRoutes } from "../../chat-threads-artifacts-sync";
 import { hostRoutes } from "../../host";
 import { runModelsRoutes } from "../../run-models";
@@ -123,6 +122,7 @@ type BddSendEventBody =
       readonly captureNetworkBodies?: boolean;
       readonly revokesEventId?: string;
       readonly sourceRunId?: string;
+      readonly sourceEventId?: string;
     }
   | {
       readonly threadId: string;
@@ -259,8 +259,7 @@ const chatFilesRoutes = [
   ...chatThreadPinRoutes,
   ...chatThreadPinOrderRoutes,
   ...chatThreadUnpinRoutes,
-  ...chatThreadArchiveRoutes,
-  ...chatThreadMuteRoutes,
+  ...chatThreadArchiveAndMuteRoutes,
   ...chatThreadRenameRoutes,
   ...chatThreadModelSelectionRoutes,
   ...chatThreadComputerUseHostRoutes,
@@ -1680,6 +1679,9 @@ export function createChatFilesBddApi(context: TestContext) {
                 ...(body.sourceRunId === undefined
                   ? {}
                   : { sourceRunId: body.sourceRunId }),
+                ...(body.sourceEventId
+                  ? { sourceEventId: body.sourceEventId }
+                  : {}),
               };
             })()
           : "interruptsRunId" in body

@@ -170,7 +170,10 @@ export function ChatFeedbackSelection({
               onForward={
                 selection.threadId && selection.runId
                   ? () => {
-                      detach(startForward(pageSignal), Reason.DomCallback);
+                      detach(
+                        startForward(null, pageSignal),
+                        Reason.DomCallback,
+                      );
                     }
                   : undefined
               }

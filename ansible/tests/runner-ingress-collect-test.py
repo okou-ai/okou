@@ -283,10 +283,13 @@ class CollectorTest(unittest.TestCase):
         runner_id, _ = self.runner("serving")
         self.peer.responses[runner_id] = (200, b"ok")
         self.peer.release.clear()
-        before = time.monotonic()
         self.assert_counts(self.run_collector(), 0, 1)
-        self.assertLess(time.monotonic() - before, 15)
         self.assertEqual(len(self.peer.requests), 1)
+        # The probe budget excludes collector startup and metrics publication.
+        argv = json.loads(self.arguments.read_text())["argv"]
+        timeout = float(argv[argv.index("--max-time") + 1])
+        self.assertGreater(timeout, 0)
+        self.assertLessEqual(timeout, 10)
         self.peer.release.set()
         self.assert_counts(self.run_collector(), 1, 0)
 

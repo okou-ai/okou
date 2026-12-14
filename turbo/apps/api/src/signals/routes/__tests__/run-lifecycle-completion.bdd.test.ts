@@ -821,7 +821,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
-    "run-lifecycle-completion.bdd-032 preserves exact native recovery outputs after a failed Runner fallback",
+    "run-lifecycle-completion.bdd-032 settles native recovery outputs after a failed Runner fallback without binding them",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -895,22 +895,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             },
           },
         }),
-        [400],
-      );
-      expect(conflict.body.error.message).toContain(
-        "[RUN_OUTPUT_ALREADY_COMMITTED]",
-      );
-      const replayAfterConflict = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(first.execution.sandboxToken),
-          body: recoveryBody,
-        }),
         [200],
       );
-      expect(replayAfterConflict.body).toStrictEqual({
-        success: true,
-        status: "failed",
-      });
+      expect(conflict.body).toStrictEqual({ success: true, status: "failed" });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue after failed fallback",
@@ -926,7 +913,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   );
 
   it(
-    "run-lifecycle-completion.bdd-033 preserves exact native recovery outputs after a cancelled Runner fallback",
+    "run-lifecycle-completion.bdd-033 binds native recovery outputs after a cancelled Runner fallback and settles later outputs",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -984,22 +971,9 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             },
           },
         }),
-        [400],
-      );
-      expect(conflict.body.error.message).toContain(
-        "[RUN_OUTPUT_ALREADY_COMMITTED]",
-      );
-      const replayAfterConflict = await accept(
-        webhooksAgentCompleteApi.complete({
-          headers: sandboxHeaders(first.execution.sandboxToken),
-          body: recoveryBody,
-        }),
         [200],
       );
-      expect(replayAfterConflict.body).toStrictEqual({
-        success: true,
-        status: "failed",
-      });
+      expect(conflict.body).toStrictEqual({ success: true, status: "failed" });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue after cancelled recovery",
@@ -1179,11 +1153,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
             },
           },
         }),
-        [400],
+        [200],
       );
-      expect(conflictingSession.body.error.message).toContain(
-        "[RUN_OUTPUT_ALREADY_COMMITTED]",
-      );
+      expect(conflictingSession.body).toStrictEqual({
+        success: true,
+        status: "failed",
+      });
 
       const continued = await setup.launchChatRun({
         prompt: "Continue uninitialized timed-out conversation",
@@ -1208,6 +1183,24 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         prompt: "Long task to cancel",
         model: CLAUDE_MODEL,
       });
+      const cliSessionId = `init-session-${launched.runId}`;
+      await accept(
+        webhooksAgentEventsApi.send({
+          headers: sandboxHeaders(launched.execution.sandboxToken),
+          body: {
+            runId: launched.runId,
+            events: [
+              {
+                type: "system",
+                subtype: "init",
+                session_id: cliSessionId,
+                sequenceNumber: 0,
+              },
+            ],
+          },
+        }),
+        [200],
+      );
 
       expect(
         (await setup.readRunOutcome(launched.threadId, launched.runId)).status,
@@ -1240,18 +1233,13 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       expect(repeatCancel.status).toBe(200);
       expect(repeatCancel.body.status).toBe("cancelled");
-      expect(ingest.context(launched.runId)).toContainEqual(
-        expect.objectContaining({
-          recordType: "run-dispatch",
-          promptPreview: "Long task to cancel",
-        }),
-      );
       await expect(ingest.completions(launched.runId)).resolves.toMatchObject([
         {
           status: "cancelled",
           orgId: setup.actor.orgId,
           chatThreadId: launched.threadId,
           failureReason: null,
+          sessionId: cliSessionId,
           framework: "claude-code",
           triggerSource: "web",
           selectedModel: CLAUDE_MODEL,
@@ -1262,6 +1250,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           startedAt: expect.any(String),
         },
       ]);
+      expect(ingest.context(launched.runId)).toStrictEqual([]);
     },
   );
 
@@ -1331,24 +1320,10 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const objects = installInMemoryStorageObjects();
       const ingest = captureRunContextIngest();
 
-      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
       const launched = await setup.launchChatRun({
-        prompt: `${promptPreviewExpected}-truncated-tail`,
+        prompt: "Write memory and report telemetry",
         model: CLAUDE_MODEL,
       });
-      expect(ingest.context(launched.runId)).toContainEqual(
-        expect.objectContaining({
-          recordType: "run-dispatch",
-          orgId: setup.actor.orgId,
-          chatThreadId: launched.threadId,
-          triggerSource: "web",
-          framework: "claude-code",
-          modelProvider: "claude-code-oauth-token",
-          selectedModel: CLAUDE_MODEL,
-          promptPreview: promptPreviewExpected,
-          debugRun: false,
-        }),
-      );
       const memory = launched.execution.startupInputs.memory;
       if (!memory) {
         throw new Error("Expected dispatched chat Run to carry a Memory mount");
@@ -1553,9 +1528,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
               completion: { ...completionBody.completion, storageOutputs },
             },
           }),
-          [400],
+          [200],
         );
-        expect(changedReplay.body.error.code).toBe("BAD_REQUEST");
+        expect(changedReplay.body).toStrictEqual({
+          success: true,
+          status: "completed",
+        });
       }
       await expect(
         setup.readRunOutcome(launched.threadId, launched.runId),
@@ -1597,6 +1575,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
           startedAt: expect.any(String),
         },
       ]);
+      expect(ingest.context(launched.runId)).toStrictEqual([]);
       const runAfterLateFailure = await setup.readRunOutcome(
         launched.threadId,
         launched.runId,
@@ -1616,13 +1595,21 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         },
         { [FeatureSwitchKey.OkouDebug]: true },
       );
+      const promptPreviewExpected = `Write memory and report telemetry ${"a".repeat(205)}🧪`;
       const debugLaunched = await setup.launchChatRun({
-        prompt: "Record debugRun in dispatch snapshot",
+        prompt: `${promptPreviewExpected}-truncated-tail`,
         model: CLAUDE_MODEL,
       });
       expect(ingest.context(debugLaunched.runId)).toContainEqual(
         expect.objectContaining({
           recordType: "run-dispatch",
+          orgId: setup.actor.orgId,
+          chatThreadId: debugLaunched.threadId,
+          triggerSource: "web",
+          framework: "claude-code",
+          modelProvider: "claude-code-oauth-token",
+          selectedModel: CLAUDE_MODEL,
+          promptPreview: promptPreviewExpected,
           debugRun: true,
         }),
       );
@@ -1825,7 +1812,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     },
   );
 
-  it("run-lifecycle-completion.bdd-004 scopes CLI PAT realtime access to allowed Runner groups", async () => {
+  it("run-lifecycle-completion.bdd-004 rejects CLI PATs on runner heartbeat and realtime token while scoping official runner groups", async () => {
     const actor = bdd.user();
     const group = `vm0/bdd-${randomUUID().slice(0, 8)}`;
 
@@ -1855,17 +1842,28 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     };
 
     const runnerId = randomUUID();
-    await accept(
-      runnersHeartbeatApi.heartbeat({
-        headers: patHeaders,
-        body: heartbeatPayload({
-          runnerId,
-          runnerHostname: `runner-${runnerId}.okou.app`,
-          group,
+    const [patHeartbeat, patRealtime] = await Promise.all([
+      accept(
+        runnersHeartbeatApi.heartbeat({
+          headers: patHeaders,
+          body: heartbeatPayload({
+            runnerId,
+            runnerHostname: `runner-${runnerId}.okou.app`,
+            group,
+          }),
         }),
-      }),
-      [200],
-    );
+        [401],
+      ),
+      accept(
+        runnerRealtimeTokenApi.create({
+          headers: patHeaders,
+          body: { group },
+        }),
+        [401],
+      ),
+    ]);
+    expect(patHeartbeat.body.error.code).toBe("UNAUTHORIZED");
+    expect(patRealtime.body.error.code).toBe("UNAUTHORIZED");
 
     const issuedTokenRequest = {
       keyName: "bdd-key.name",
@@ -1882,14 +1880,14 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     const [allowed, forbidden] = await Promise.all([
       accept(
         runnerRealtimeTokenApi.create({
-          headers: patHeaders,
+          headers: officialRunnerHeaders(),
           body: { group },
         }),
         [200],
       ),
       accept(
         runnerRealtimeTokenApi.create({
-          headers: patHeaders,
+          headers: officialRunnerHeaders(),
           body: { group: "wrong-org/default" },
         }),
         [403],
@@ -1898,7 +1896,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
 
     expect(allowed.body).toStrictEqual(issuedTokenRequest);
     expect(forbidden.body.error.message).toBe(
-      "Only vm0/* runner groups are supported",
+      "Official runners can only subscribe to vm0/* groups",
     );
   });
 

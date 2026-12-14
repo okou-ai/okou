@@ -1,5 +1,6 @@
 package ai.okou.android.settings
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceFocus
 import ai.okou.android.SettingsIcon
@@ -234,6 +235,7 @@ internal fun ModelPickerContent(
     selectFast: (Boolean) -> Unit,
     focusedModel: MutableState<String?>,
     backFocus: FocusRequester,
+    selectionKnown: Boolean = true,
     catalogUnavailable: Boolean = false,
     catalogReadStartedAt: TimeMark? = null,
 ) {
@@ -248,7 +250,7 @@ internal fun ModelPickerContent(
     // Capture focus before Compose detaches a hidden control.
     val restoreFocus =
         (!showEffortSlider && effortFocused) || (fastMultiplier == null && fastFocused)
-    LaunchedEffect(showEffortSlider, fastMultiplier != null) {
+    LaunchedWhenInteractive(showEffortSlider, fastMultiplier != null, restoreFocus) {
         if (restoreFocus) {
             effortFocused = false
             fastFocused = false
@@ -292,7 +294,7 @@ internal fun ModelPickerContent(
         Column(Modifier.fillMaxWidth().selectableGroup()) {
             SettingsRadioRow(
                 stringResource(R.string.settings_auto_model),
-                selected = selectedId == null,
+                selected = selectionKnown && selectedId == null,
                 enabled = true,
                 supportingText = stringResource(R.string.settings_auto_model_detail),
                 modifier = rowFocus(null),

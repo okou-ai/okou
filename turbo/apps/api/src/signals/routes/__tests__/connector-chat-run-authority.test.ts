@@ -201,25 +201,21 @@ test(
       [403],
     );
     expect(denied.body.error.code).toBe("FORBIDDEN");
-    const current = await accept(
-      scene.access.getThread({
+    const policies = await accept(
+      scene.access.accountPolicies({
         headers: session(scene.actor),
-        params: { threadId: scene.run.threadId },
         query: openai,
       }),
       [200],
     );
-    expect(current.body).toMatchObject({
-      available: false,
-      currentConnectionId: null,
-      accounts: [
-        expect.objectContaining({
-          connectionId: scene.account.id,
-          enabled: false,
-          overrideEnabled: null,
-        }),
-      ],
-    });
+    expect(policies.body).toStrictEqual([
+      {
+        connectionId: scene.account.id,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+    ]);
     await finish(scene);
   },
 );

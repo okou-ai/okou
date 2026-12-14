@@ -52,7 +52,8 @@ export interface MailDraftBatchCardPreview {
   readonly drafts: number;
   readonly queued: number;
   readonly sent: number;
-  readonly bounced: boolean;
+  /** Sent members with at least one bounced recipient. */
+  readonly bounced: number;
 }
 
 type MemberStatus = Pick<
@@ -64,29 +65,29 @@ function mailDraftBatchCardPreview(
   title: string,
   members: readonly MemberStatus[],
 ): MailDraftBatchCardPreview {
-  const provider = members[0]?.provider;
+  let provider = members[0]?.provider ?? null;
+  const counts = { draft: 0, queued: 0, sent: 0 };
+  let bounced = 0;
+  for (const row of members) {
+    if (row.provider !== provider) {
+      provider = null;
+    }
+    if (row.bounced) {
+      bounced++;
+    }
+    const { status } = row;
+    if (status === "draft" || status === "queued" || status === "sent") {
+      counts[status]++;
+    }
+  }
   return {
     title,
-    bounced: members.some((row) => {
-      return row.bounced;
-    }),
+    bounced,
     count: members.length,
-    provider:
-      provider &&
-      members.every((row) => {
-        return row.provider === provider;
-      })
-        ? provider
-        : null,
-    drafts: members.filter((row) => {
-      return row.status === "draft";
-    }).length,
-    queued: members.filter((row) => {
-      return row.status === "queued";
-    }).length,
-    sent: members.filter((row) => {
-      return row.status === "sent";
-    }).length,
+    provider,
+    drafts: counts.draft,
+    queued: counts.queued,
+    sent: counts.sent,
   };
 }
 

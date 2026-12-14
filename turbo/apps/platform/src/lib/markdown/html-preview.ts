@@ -36,24 +36,14 @@ function rewriteCss(
     parseCustomProperty: true,
   });
   walk(ast, (node) => {
+    // Container height units resolve against the viewport without a container.
     if (
       node.type === "Dimension" &&
-      /^(?:[sld]?vh|[sld]?vb|[sld]?vmin|[sld]?vmax)$/iu.test(
+      /^(?:[sld]?vh|[sld]?vb|[sld]?vmin|[sld]?vmax|cq(?:h|b|min|max))$/iu.test(
         ident.decode(node.unit),
       )
     ) {
       throw new Error("HTML preview cannot depend on its own viewport height");
-    }
-    if (
-      node.type === "Declaration" &&
-      /^(?:min-|max-)?(?:height|block-size)$/iu.test(
-        ident.decode(node.property),
-      ) &&
-      /%|var\(/iu.test(ident.decode(generate(node.value)))
-    ) {
-      throw new Error(
-        "HTML preview requires content-driven or fixed block heights",
-      );
     }
     if (node.type === "Atrule") {
       const name = ident.decode(node.name).toLowerCase();
@@ -221,7 +211,9 @@ export function createHtmlPreviewTemplate(
     "default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'";
   return {
     images: [...images],
-    html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html,body{margin:0;padding:0}body{font:16px/1.6 system-ui,sans-serif;color:#202124;background:white}body>main{display:flow-root;overflow-wrap:anywhere}img,svg{max-width:100%}*{box-sizing:border-box;animation:none!important;transition:none!important}${styles}</style></head><body><main>${body}</main></body></html>`,
+    // The first layer's !important rules outrank authored stylesheets, keeping
+    // the measured root content-sized so percentages never reach the viewport.
+    html: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>@layer{html,body,body>main{position:static!important;writing-mode:horizontal-tb!important;height:auto!important;min-height:0!important;max-height:none!important}}html,body{margin:0;padding:0}body{font:16px/1.6 system-ui,sans-serif;color:#202124;background:white}body>main{display:flow-root;overflow-wrap:anywhere}img,svg{max-width:100%}*{box-sizing:border-box;animation:none!important;transition:none!important}${styles}</style></head><body><main>${body}</main></body></html>`,
   };
 }
 

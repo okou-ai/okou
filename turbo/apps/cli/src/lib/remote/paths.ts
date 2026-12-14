@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RemoteJobStatus } from "../pipe/remote-protocol";
+import type { RemoteJobStatus } from "./job";
 
 export function remoteRootDir(): string {
   return join(tmpdir(), "okou-remote");

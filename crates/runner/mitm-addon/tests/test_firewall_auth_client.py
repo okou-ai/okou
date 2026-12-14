@@ -467,7 +467,7 @@ def _create_tls_server(
     *,
     hostname: str = "localhost",
 ) -> tuple[ssl.SSLContext, Path]:
-    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_key = ec.generate_private_key(ec.SECP384R1())
     ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Firewall auth test CA")])
     now = datetime.datetime.now(datetime.UTC)
     ca_certificate = (
@@ -501,7 +501,7 @@ def _create_tls_server(
     ca_path = tmp_path / "ca.pem"
     ca_path.write_bytes(ca_certificate.public_bytes(serialization.Encoding.PEM))
 
-    private_key = ec.generate_private_key(ec.SECP256R1())
+    private_key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
     certificate = (
         x509.CertificateBuilder()
@@ -595,7 +595,7 @@ class TestFetchFirewallHeaders:
         assert endpoint.requests[0].json_body()["networkAdmission"] is True
 
     @pytest.mark.parametrize(
-        "admission", [None, {"kind": "cloudflare_access"}, {"kind": "direct", "headers": {}}]
+        "admission", [None, {"kind": "unknown"}, {"kind": "direct", "headers": {}}]
     )
     async def test_missing_or_unsupported_network_admission_fails_closed(self, mitm_ctx, admission):
         endpoint = FakeAuthEndpoint()

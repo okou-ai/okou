@@ -4,10 +4,9 @@ import { larkOfficialApp } from "../../lib/lark-official-app";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { readBoundedResponseText, safeJsonParse, settle } from "../utils";
 import {
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
+  isFeishuInstallationEnabled$,
+  isFeishuInstallationFeatureEnabled,
 } from "../services/feishu-config";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
@@ -409,16 +408,10 @@ export async function fetchFeishuUserInfo(
   };
 }
 
-interface FeishuRequestCredentials {
-  readonly context: {
-    readonly token: string;
-    readonly apiOrigin: string;
-    readonly providerName: string;
-  };
-  readonly refreshedToken?: {
-    readonly encryptedTenantAccessToken: string;
-    readonly expiresInSeconds: number;
-  };
+export interface FeishuRequestContext {
+  readonly token: string;
+  readonly apiOrigin: string;
+  readonly providerName: string;
 }
 
 function requireOfficialTenantKey(
@@ -437,30 +430,22 @@ function requireOfficialTenantKey(
   return installation.feishuTenantKey;
 }
 
-export const resolveFeishuRequestCredentials$ = command(
+export const resolveFeishuInstallationCredentials$ = command(
   async (
-    { get, set },
+    { set },
     installation: typeof feishuOrgInstallations.$inferSelect,
     signal: AbortSignal,
-  ): Promise<FeishuRequestCredentials> => {
+    options?: { readonly availabilityChecked?: boolean },
+  ): Promise<FeishuRequestContext> => {
     if (installation.removedAt) {
       throw new FeishuApiError("This bot installation has been removed", 403);
     }
     if (installation.installationType === "official") {
       requireOfficialTenantKey(installation);
-      const plan = feishuInstallationAvailabilityReadPlan(installation);
-      const enabled =
-        plan.kind === "resolved"
-          ? plan.enabled
-          : feishuInstallationEnabledFromRows(
-              plan.scope,
-              await get(db$)
-                .select(plan.columns)
-                .from(userFeatureSwitches)
-                .where(plan.condition),
-            );
-      signal.throwIfAborted();
-      if (!enabled) {
+      if (
+        !options?.availabilityChecked &&
+        !(await set(isFeishuInstallationEnabled$, installation, signal))
+      ) {
         throw new FeishuApiError("Okou Official Lark bot is not enabled", 403);
       }
     }
@@ -476,11 +461,9 @@ export const resolveFeishuRequestCredentials$ = command(
       );
       signal.throwIfAborted();
       return {
-        context: {
-          token: cachedToken,
-          apiOrigin: platform.apiOrigin,
-          providerName: platform.name,
-        },
+        token: cachedToken,
+        apiOrigin: platform.apiOrigin,
+        providerName: platform.name,
       };
     }
     const appSecret = await decryptPersistentSecretValue(
@@ -508,31 +491,64 @@ export const resolveFeishuRequestCredentials$ = command(
       context,
     );
     signal.throwIfAborted();
-    return {
-      context: {
-        token: token.token,
-        apiOrigin: platform.apiOrigin,
-        providerName: platform.name,
-      },
-      refreshedToken: {
+    await set(writeDb$)
+      .update(feishuOrgInstallations)
+      .set({
         encryptedTenantAccessToken: encryptedToken,
-        expiresInSeconds: token.expiresInSeconds,
-      },
+        tenantAccessTokenExpiresAt: new Date(
+          nowDate().getTime() + token.expiresInSeconds * 1000,
+        ),
+        updatedAt: nowDate(),
+      })
+      .where(eq(feishuOrgInstallations.id, installation.id));
+    signal.throwIfAborted();
+    return {
+      token: token.token,
+      apiOrigin: platform.apiOrigin,
+      providerName: platform.name,
     };
   },
 );
 
-export function feishuTokenUpdateValues(
-  token: NonNullable<FeishuRequestCredentials["refreshedToken"]>,
-) {
-  return {
-    encryptedTenantAccessToken: token.encryptedTenantAccessToken,
-    tenantAccessTokenExpiresAt: new Date(
-      nowDate().getTime() + token.expiresInSeconds * 1000,
-    ),
-    updatedAt: nowDate(),
-  };
-}
+export const loadFeishuInstallationContext$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly installationId: string;
+      readonly disabledMessage?: string;
+      readonly useWriteDb?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<FeishuRequestContext & { readonly platform: FeishuPlatform }> => {
+    const db = args.useWriteDb ? set(writeDb$) : get(db$);
+    const [installation] = await db
+      .select()
+      .from(feishuOrgInstallations)
+      .where(eq(feishuOrgInstallations.id, args.installationId))
+      .limit(1);
+    signal.throwIfAborted();
+    if (!installation) {
+      throw new Error("Bot installation not found");
+    }
+    if (
+      !(await set(isFeishuInstallationEnabled$, installation, signal, {
+        useWriteDb: args.useWriteDb,
+      }))
+    ) {
+      throw new FeishuApiError(
+        args.disabledMessage ?? "Lark integration is not enabled",
+        403,
+      );
+    }
+    const context = await set(
+      resolveFeishuInstallationCredentials$,
+      installation,
+      signal,
+      { availabilityChecked: true },
+    );
+    return { ...context, platform: installation.platform };
+  },
+);
 
 export const downloadFeishuMessageResource$ = command(
   async (
@@ -554,6 +570,7 @@ export const downloadFeishuMessageResource$ = command(
     if (!installation) {
       throw new Error("Bot installation not found");
     }
+    let availabilityChecked = false;
     if (installation.platform === "lark") {
       if (!installation.ownerUserId) {
         throw new FeishuApiError("Lark integration is not enabled", 403);
@@ -568,21 +585,23 @@ export const downloadFeishuMessageResource$ = command(
       if (!isFeatureEnabled(FEISHU_PLATFORMS.lark.featureSwitch, context)) {
         throw new FeishuApiError("Lark integration is not enabled", 403);
       }
+      if (installation.installationType === "official") {
+        if (!isFeishuInstallationFeatureEnabled("official", context)) {
+          throw new FeishuApiError(
+            "Okou Official Lark bot is not enabled",
+            403,
+          );
+        }
+        availabilityChecked = true;
+      }
     }
-    const credentials = await set(
-      resolveFeishuRequestCredentials$,
+    const { token, apiOrigin, providerName } = await set(
+      resolveFeishuInstallationCredentials$,
       installation,
       signal,
+      { availabilityChecked },
     );
     signal.throwIfAborted();
-    if (credentials.refreshedToken) {
-      await set(writeDb$)
-        .update(feishuOrgInstallations)
-        .set(feishuTokenUpdateValues(credentials.refreshedToken))
-        .where(eq(feishuOrgInstallations.id, args.installationId));
-      signal.throwIfAborted();
-    }
-    const { token, apiOrigin, providerName } = credentials.context;
     const url = new URL(
       `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/resources/${encodeURIComponent(args.fileKey)}`,
     );
@@ -679,103 +698,74 @@ function parseSentMessage(
   };
 }
 
-export {
-  messagePayload as feishuMessagePayload,
-  parseSentMessage as parseFeishuSentMessage,
-};
+export type FeishuMessageDelivery = {
+  readonly installationId: string;
+  readonly message: FeishuOutboundMessage;
+  readonly idempotencyKey?: string;
+} & (
+  | {
+      readonly kind: "send";
+      readonly receiveIdType: "chat_id" | "open_id";
+      readonly receiveId: string;
+    }
+  | {
+      readonly kind: "reply";
+      readonly messageId: string;
+      readonly replyInThread?: boolean;
+    }
+);
 
-export function feishuMessageSendUrl(apiOrigin: string): URL {
-  return new URL(`${apiOrigin}/open-apis/im/v1/messages`);
-}
-
-export function feishuMessageSendBody(
-  receiveId: string,
-  payload: ReturnType<typeof messagePayload>,
-  idempotencyKey?: string,
-) {
-  return {
-    receive_id: receiveId,
-    ...payload,
-    ...(idempotencyKey ? { uuid: idempotencyKey } : {}),
-  };
-}
-
-export const replyWithFeishuMessage$ = command(
+export const deliverFeishuMessage$ = command(
   async (
     { set },
-    args: {
-      readonly installationId: string;
-      readonly messageId: string;
-      readonly message: FeishuOutboundMessage;
-      readonly replyInThread?: boolean;
-      readonly idempotencyKey?: string;
-    },
+    args: FeishuMessageDelivery,
     signal: AbortSignal,
   ): Promise<FeishuSentMessage> => {
-    const db = set(writeDb$);
-    const replyContextArgs = args;
-    const replyContextSignal = signal;
-    const { token, apiOrigin, providerName } = await (async () => {
-      const [installation] = await db
-        .select()
-        .from(feishuOrgInstallations)
-        .where(eq(feishuOrgInstallations.id, replyContextArgs.installationId))
-        .limit(1);
-      replyContextSignal.throwIfAborted();
-      if (!installation) {
-        throw new Error("Bot installation not found");
-      }
-      if (
-        !(await (async () => {
-          const plan = feishuInstallationAvailabilityReadPlan(installation);
-          if (plan.kind === "resolved") {
-            return plan.enabled;
-          }
-          const rows = await db
-            .select(plan.columns)
-            .from(userFeatureSwitches)
-            .where(plan.condition);
-          return feishuInstallationEnabledFromRows(plan.scope, rows);
-        })())
-      ) {
-        throw new FeishuApiError("Lark integration is not enabled", 403);
-      }
-      const credentials = await set(
-        resolveFeishuRequestCredentials$,
-        installation,
-        replyContextSignal,
-      );
-      if (credentials.refreshedToken) {
-        await db
-          .update(feishuOrgInstallations)
-          .set(feishuTokenUpdateValues(credentials.refreshedToken))
-          .where(
-            eq(feishuOrgInstallations.id, replyContextArgs.installationId),
-          );
-        replyContextSignal.throwIfAborted();
-      }
-      return credentials.context;
-    })();
-    signal.throwIfAborted();
-    const response = fetch(
-      `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/reply`,
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json; charset=utf-8",
-        },
-        body: JSON.stringify({
-          ...messagePayload(args.message),
-          ...(args.replyInThread ? { reply_in_thread: true } : {}),
-          ...(args.idempotencyKey ? { uuid: args.idempotencyKey } : {}),
-        }),
-        signal,
-      },
+    const { token, apiOrigin, providerName } = await set(
+      loadFeishuInstallationContext$,
+      { installationId: args.installationId },
+      signal,
     );
+    signal.throwIfAborted();
+    if (args.kind === "reply") {
+      const response = fetch(
+        `${apiOrigin}/open-apis/im/v1/messages/${encodeURIComponent(args.messageId)}/reply`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json; charset=utf-8",
+          },
+          body: JSON.stringify({
+            ...messagePayload(args.message),
+            ...(args.replyInThread ? { reply_in_thread: true } : {}),
+            ...(args.idempotencyKey ? { uuid: args.idempotencyKey } : {}),
+          }),
+        },
+      );
+      return parseSentMessage(
+        await readJson(response, providerName),
+        `${providerName} message reply failed`,
+        providerName,
+      );
+    }
+    const url = new URL(`${apiOrigin}/open-apis/im/v1/messages`);
+    url.searchParams.set("receive_id_type", args.receiveIdType);
+    const response = fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json; charset=utf-8",
+      },
+      body: JSON.stringify({
+        receive_id: args.receiveId,
+        ...messagePayload(args.message),
+        ...(args.idempotencyKey ? { uuid: args.idempotencyKey } : {}),
+      }),
+    });
     return parseSentMessage(
       await readJson(response, providerName),
-      `${providerName} message reply failed`,
+      `${providerName} message send failed`,
       providerName,
     );
   },

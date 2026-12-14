@@ -12,14 +12,7 @@ import type {
   BrowserUserActionPrepareFileUploadRequest,
   BrowserUserActionResponse,
 } from "@okouai/api-contracts/contracts/browser-user-actions";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
@@ -40,7 +33,7 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
-import { parseTrustedPlatformActionUrl } from "./platform-action-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 const REQUEST_TOKEN_PATTERN = /^vm0_browser_user_action_[A-Za-z0-9_-]{43}$/u;
 export const BROWSER_INPUT_CANCELLATION_PROMPT =
@@ -64,23 +57,23 @@ export type BrowserUserActionRequestState =
   | { readonly kind: "expired" }
   | { readonly kind: "unavailable" };
 
-export interface BrowserSelectChoiceDraft {
+interface BrowserSelectChoiceDraft {
   readonly optionIndexes: readonly number[];
   readonly optionSetFingerprint: string;
 }
 
-export interface BrowserCheckboxDraft {
+interface BrowserCheckboxDraft {
   readonly checked: boolean;
   readonly observedChecked: boolean;
 }
 
-export interface BrowserRadioDraft {
+interface BrowserRadioDraft {
   readonly memberIndex: number;
   readonly observedSelectedIndex: number;
   readonly groupFingerprint: string;
 }
 
-export interface BrowserRangeDraft {
+interface BrowserRangeDraft {
   readonly observedValue: string;
   readonly observedMin?: string;
   readonly observedMax?: string;
@@ -88,34 +81,34 @@ export interface BrowserRangeDraft {
   readonly value: string;
 }
 
-export interface BrowserColorDraft {
+interface BrowserColorDraft {
   readonly observedColor: string;
   readonly value: string;
 }
 
-export interface BrowserFileDraft {
-  readonly operation: "keep" | "replace" | "clear";
+interface BrowserFileDraft {
   readonly files: readonly File[];
   readonly observedFingerprint: string;
 }
 
+// A request owns one draft. Each field retains its own observation so a
+// website recheck cannot apply an edit to a different control.
+export interface BrowserFieldDraft {
+  readonly text?: string;
+  readonly select?: BrowserSelectChoiceDraft;
+  readonly checkbox?: BrowserCheckboxDraft;
+  readonly radio?: BrowserRadioDraft;
+  readonly range?: BrowserRangeDraft;
+  readonly color?: BrowserColorDraft;
+  readonly file?: BrowserFileDraft;
+}
+type BrowserDraft = ReadonlyMap<string, BrowserFieldDraft>;
+type BrowserField = BrowserInputAction["fields"][number];
+
 export interface BrowserUserActionSignals extends BrowserUserActionDescriptor {
   readonly request$: Computed<Promise<BrowserUserActionRequestState>>;
-  readonly draft$: Computed<ReadonlyMap<string, string>>;
-  readonly choiceDraft$: Computed<
-    ReadonlyMap<string, BrowserSelectChoiceDraft>
-  >;
-  readonly checkboxDraft$: Computed<ReadonlyMap<string, BrowserCheckboxDraft>>;
-  readonly radioDraft$: Computed<ReadonlyMap<string, BrowserRadioDraft>>;
-  readonly rangeDraft$: Computed<ReadonlyMap<string, BrowserRangeDraft>>;
-  readonly updateRangeDraft$: Command<void, [string, BrowserRangeDraft]>;
-  readonly removeRangeDraft$: Command<void, [string]>;
-  readonly colorDraft$: Computed<ReadonlyMap<string, BrowserColorDraft>>;
-  readonly updateColorDraft$: Command<void, [string, BrowserColorDraft]>;
-  readonly removeColorDraft$: Command<void, [string]>;
-  readonly fileDraft$: Computed<ReadonlyMap<string, BrowserFileDraft>>;
-  readonly updateFileDraft$: Command<void, [string, BrowserFileDraft]>;
-  readonly removeFileDraft$: Command<void, [string]>;
+  readonly draft$: Computed<BrowserDraft>;
+  readonly updateDraft$: Command<void, [string, BrowserFieldDraft]>;
   /**
    * The website check for a pending input form, or null when the website
    * cannot take this input. Evaluated only while a pending form reads it.
@@ -123,18 +116,6 @@ export interface BrowserUserActionSignals extends BrowserUserActionDescriptor {
   readonly entry$: Computed<Promise<BrowserInputEntry>>;
   readonly refreshEntry$: Command<void, []>;
   readonly subscribe$: Command<void, [AbortSignal]>;
-  readonly updateDraft$: Command<void, [string, string]>;
-  readonly updateChoiceDraft$: Command<
-    void,
-    [string, readonly number[], string]
-  >;
-  readonly removeChoiceDraft$: Command<void, [string]>;
-  readonly updateCheckboxDraft$: Command<void, [string, boolean, boolean]>;
-  readonly removeCheckboxDraft$: Command<void, [string]>;
-  readonly updateRadioDraft$: Command<void, [string, BrowserRadioDraft]>;
-  readonly removeRadioDraft$: Command<void, [string]>;
-  readonly removeDraft$: Command<void, [string]>;
-  readonly clearDraft$: Command<void, []>;
   readonly clearDraftRef$: Command<
     (() => void) | undefined,
     [HTMLDivElement | null]
@@ -245,13 +226,9 @@ function hasValidBrowserUserActionParts(args: {
 }
 
 export function parseBrowserUserActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context?: ChatActionContext,
 ): ChatActionParseResult<BrowserUserActionDescriptor> {
-  const url = parseTrustedPlatformActionUrl(value);
-  if (!url) {
-    return { status: "unrelated" };
-  }
   const match = url.pathname.match(/^\/browser\/actions\/([^/]+)$/u);
   if (!match) {
     return url.pathname.startsWith("/browser/actions/")
@@ -286,7 +263,7 @@ export function parseBrowserUserActionUrl(
   };
 }
 
-export function browserUserActionResourceKey(
+function browserUserActionResourceKey(
   descriptor: BrowserUserActionDescriptor,
 ): string {
   return JSON.stringify([
@@ -368,270 +345,43 @@ function createSubscriptionSignals(
   return { subscribe$ };
 }
 
-function createCheckboxDraftSignals() {
-  const internalCheckboxDraft$ = state<
-    ReadonlyMap<string, BrowserCheckboxDraft>
-  >(new Map());
-  const checkboxDraft$ = computed((get) => {
-    return get(internalCheckboxDraft$);
-  });
-  const updateCheckboxDraft$ = command(
-    (
-      { set },
-      key: string,
-      checked: boolean,
-      observedChecked: boolean,
-    ): void => {
-      set(internalCheckboxDraft$, (current) => {
-        return new Map(current).set(key, { checked, observedChecked });
-      });
-    },
-  );
-  const removeCheckboxDraft$ = command(({ set }, key: string): void => {
-    set(internalCheckboxDraft$, (current) => {
-      const next = new Map(current);
-      next.delete(key);
-      return next;
-    });
-  });
-  return {
-    internalCheckboxDraft$,
-    checkboxDraft$,
-    updateCheckboxDraft$,
-    removeCheckboxDraft$,
-  };
-}
-
-function createRadioDraftSignals() {
-  const internalRadioDraft$ = state<ReadonlyMap<string, BrowserRadioDraft>>(
-    new Map(),
-  );
-  const radioDraft$ = computed((get) => {
-    return get(internalRadioDraft$);
-  });
-  const updateRadioDraft$ = command(
-    ({ set }, key: string, choice: BrowserRadioDraft): void => {
-      set(internalRadioDraft$, (current) => {
-        return new Map(current).set(key, choice);
-      });
-    },
-  );
-  const removeRadioDraft$ = command(({ set }, key: string): void => {
-    set(internalRadioDraft$, (current) => {
-      const next = new Map(current);
-      next.delete(key);
-      return next;
-    });
-  });
-  return {
-    internalRadioDraft$,
-    radioDraft$,
-    updateRadioDraft$,
-    removeRadioDraft$,
-  };
-}
-
-function createRangeDraftSignals() {
-  const internalRangeDraft$ = state<ReadonlyMap<string, BrowserRangeDraft>>(
-    new Map(),
-  );
-  const rangeDraft$ = computed((get) => {
-    return get(internalRangeDraft$);
-  });
-  const updateRangeDraft$ = command(
-    ({ set }, key: string, choice: BrowserRangeDraft): void => {
-      set(internalRangeDraft$, (current) => {
-        return new Map(current).set(key, choice);
-      });
-    },
-  );
-  const removeRangeDraft$ = command(({ set }, key: string): void => {
-    set(internalRangeDraft$, (current) => {
-      const next = new Map(current);
-      next.delete(key);
-      return next;
-    });
-  });
-  return {
-    internalRangeDraft$,
-    rangeDraft$,
-    updateRangeDraft$,
-    removeRangeDraft$,
-  };
-}
-
-function createColorDraftSignals() {
-  const internalColorDraft$ = state<ReadonlyMap<string, BrowserColorDraft>>(
-    new Map(),
-  );
-  const colorDraft$ = computed((get) => {
-    return get(internalColorDraft$);
-  });
-  const updateColorDraft$ = command(
-    ({ set }, key: string, choice: BrowserColorDraft): void => {
-      set(internalColorDraft$, (current) => {
-        return new Map(current).set(key, choice);
-      });
-    },
-  );
-  const removeColorDraft$ = command(({ set }, key: string): void => {
-    set(internalColorDraft$, (current) => {
-      const next = new Map(current);
-      next.delete(key);
-      return next;
-    });
-  });
-  return {
-    internalColorDraft$,
-    colorDraft$,
-    updateColorDraft$,
-    removeColorDraft$,
-  };
-}
-
-function createScalarDraftUpdater(
-  internalDraft$: State<ReadonlyMap<string, string>>,
-) {
-  return command(({ set }, key: string, value: string): void => {
-    const boundedValue = value.slice(0, BROWSER_USER_ACTION_MAX_VALUE_LENGTH);
-    set(internalDraft$, (current) => {
-      const next = new Map(current);
-      next.set(key, boundedValue);
-      return next;
-    });
-  });
-}
-
-function createSelectDraftSignals() {
-  const internalChoiceDraft$ = state<
-    ReadonlyMap<string, BrowserSelectChoiceDraft>
-  >(new Map());
-  const choiceDraft$ = computed((get) => {
-    return get(internalChoiceDraft$);
-  });
-  const updateChoiceDraft$ = command(
-    (
-      { set },
-      key: string,
-      indices: readonly number[],
-      optionSetFingerprint: string,
-    ): void => {
-      set(internalChoiceDraft$, (current) => {
-        return new Map(current).set(key, {
-          optionIndexes: [...indices],
-          optionSetFingerprint,
-        });
-      });
-    },
-  );
-  const removeChoiceDraft$ = command(({ set }, key: string): void => {
-    set(internalChoiceDraft$, (current) => {
-      const next = new Map(current);
-      next.delete(key);
-      return next;
-    });
-  });
-  return {
-    internalChoiceDraft$,
-    choiceDraft$,
-    updateChoiceDraft$,
-    removeChoiceDraft$,
-  };
-}
-
-function createFileDraftSignals() {
-  const internalFileDraft$ = state<ReadonlyMap<string, BrowserFileDraft>>(
-    new Map(),
-  );
-  const fileDraft$ = computed((get) => {
-    return get(internalFileDraft$);
-  });
-  const updateFileDraft$ = command(
-    ({ set }, key: string, value: BrowserFileDraft) => {
-      set(internalFileDraft$, (current) => {
-        return new Map(current).set(key, value);
-      });
-    },
-  );
-  const removeFileDraft$ = command(({ set }, key: string) => {
-    set(internalFileDraft$, (current) => {
-      const next = new Map(current);
-      next.delete(key);
-      return next;
-    });
-  });
-  return { internalFileDraft$, fileDraft$, updateFileDraft$, removeFileDraft$ };
-}
-
-type BrowserDraftSignals = Pick<
-  BrowserUserActionSignals,
-  | "draft$"
-  | "choiceDraft$"
-  | "checkboxDraft$"
-  | "radioDraft$"
-  | "rangeDraft$"
-  | "updateRangeDraft$"
-  | "removeRangeDraft$"
-  | "colorDraft$"
-  | "updateColorDraft$"
-  | "removeColorDraft$"
-  | "fileDraft$"
-  | "updateFileDraft$"
-  | "removeFileDraft$"
-  | "updateRadioDraft$"
-  | "removeRadioDraft$"
-  | "updateCheckboxDraft$"
-  | "removeCheckboxDraft$"
-  | "updateDraft$"
-  | "updateChoiceDraft$"
-  | "removeChoiceDraft$"
-  | "removeDraft$"
-  | "clearDraft$"
-  | "clearDraftRef$"
-  | "formRef$"
->;
-
-function createDraftSignals(): BrowserDraftSignals {
-  const internalDraft$ = state<ReadonlyMap<string, string>>(new Map());
-  const selectSignals = createSelectDraftSignals();
-  const checkboxSignals = createCheckboxDraftSignals();
-  const radioSignals = createRadioDraftSignals();
-  const rangeSignals = createRangeDraftSignals();
-  const colorSignals = createColorDraftSignals();
-  const fileSignals = createFileDraftSignals();
+function createDraftSignals() {
+  const draft$ = state<BrowserDraft>(new Map());
   const ownerCount$ = state(0);
-  const draft$ = computed((get) => {
-    return get(internalDraft$);
+  const updateDraft$ = command(
+    ({ set }, key: string, edit: BrowserFieldDraft) => {
+      set(draft$, (current) => {
+        const field = { ...current.get(key), ...edit };
+        if (edit.text !== undefined) {
+          field.text = edit.text.slice(0, BROWSER_USER_ACTION_MAX_VALUE_LENGTH);
+        }
+        return new Map(current).set(key, field);
+      });
+    },
+  );
+  const clearDraft$ = command(({ set }) => {
+    set(draft$, new Map());
   });
-  const updateDraft$ = createScalarDraftUpdater(internalDraft$);
-  const clearDraft$ = command(({ set }): void => {
-    set(internalDraft$, new Map());
-    set(selectSignals.internalChoiceDraft$, new Map());
-    set(checkboxSignals.internalCheckboxDraft$, new Map());
-    set(radioSignals.internalRadioDraft$, new Map());
-    set(rangeSignals.internalRangeDraft$, new Map());
-    set(colorSignals.internalColorDraft$, new Map());
-    set(fileSignals.internalFileDraft$, new Map());
-  });
-  const removeDraft$ = command(({ set }, key: string): void => {
-    set(internalDraft$, (current) => {
-      const next = new Map(current);
-      next.delete(key);
-      return next;
-    });
-  });
-  const clearDraftKeys$ = command(({ set }, keys: readonly string[]): void => {
-    if (keys.length === 0) {
-      return;
-    }
-    set(internalDraft$, (current) => {
-      const next = new Map(current);
-      for (const key of keys) {
-        next.delete(key);
+  const releaseForm$ = command(
+    ({ get, set }, sensitiveKeys: ReadonlySet<string>) => {
+      const count = get(ownerCount$) - 1;
+      set(ownerCount$, count);
+      if (count === 0) {
+        const remaining = new Map(get(draft$));
+        for (const [key, field] of remaining) {
+          if (field.file || sensitiveKeys.has(key)) {
+            const next = { ...field };
+            delete next.file;
+            if (sensitiveKeys.has(key)) {
+              delete next.text;
+            }
+            remaining.set(key, next);
+          }
+        }
+        set(draft$, remaining);
       }
-      return next;
-    });
-  });
+    },
+  );
   const ownForm$ = command(
     ({ set }, form: HTMLFormElement, signal: AbortSignal): void => {
       signal.throwIfAborted();
@@ -649,14 +399,7 @@ function createDraftSignals(): BrowserDraftSignals {
       signal.addEventListener(
         "abort",
         () => {
-          set(ownerCount$, (count) => {
-            const next = Math.max(0, count - 1);
-            if (next === 0) {
-              set(clearDraftKeys$, sensitiveKeys);
-              set(fileSignals.internalFileDraft$, new Map());
-            }
-            return next;
-          });
+          set(releaseForm$, new Set(sensitiveKeys));
         },
         { once: true },
       );
@@ -669,27 +412,10 @@ function createDraftSignals(): BrowserDraftSignals {
     },
   );
   return {
-    draft$,
-    choiceDraft$: selectSignals.choiceDraft$,
-    checkboxDraft$: checkboxSignals.checkboxDraft$,
-    radioDraft$: radioSignals.radioDraft$,
-    rangeDraft$: rangeSignals.rangeDraft$,
-    updateRangeDraft$: rangeSignals.updateRangeDraft$,
-    removeRangeDraft$: rangeSignals.removeRangeDraft$,
-    colorDraft$: colorSignals.colorDraft$,
-    updateColorDraft$: colorSignals.updateColorDraft$,
-    removeColorDraft$: colorSignals.removeColorDraft$,
-    fileDraft$: fileSignals.fileDraft$,
-    updateFileDraft$: fileSignals.updateFileDraft$,
-    removeFileDraft$: fileSignals.removeFileDraft$,
-    updateRadioDraft$: radioSignals.updateRadioDraft$,
-    removeRadioDraft$: radioSignals.removeRadioDraft$,
-    updateCheckboxDraft$: checkboxSignals.updateCheckboxDraft$,
-    removeCheckboxDraft$: checkboxSignals.removeCheckboxDraft$,
+    draft$: computed((get) => {
+      return get(draft$);
+    }),
     updateDraft$,
-    updateChoiceDraft$: selectSignals.updateChoiceDraft$,
-    removeChoiceDraft$: selectSignals.removeChoiceDraft$,
-    removeDraft$,
     clearDraft$,
     clearDraftRef$: onRef(clearDraftOnMount$),
     formRef$: onRef(ownForm$),
@@ -713,195 +439,176 @@ interface BrowserUserActionMutationContext {
   readonly request$: BrowserUserActionSignals["request$"];
   readonly write$: ReturnType<typeof createBrowserMutationSignal>;
   readonly draft$: BrowserUserActionSignals["draft$"];
-  readonly choiceDraft$: BrowserUserActionSignals["choiceDraft$"];
-  readonly checkboxDraft$: BrowserUserActionSignals["checkboxDraft$"];
-  readonly radioDraft$: BrowserUserActionSignals["radioDraft$"];
-  readonly rangeDraft$: BrowserUserActionSignals["rangeDraft$"];
-  readonly colorDraft$: BrowserUserActionSignals["colorDraft$"];
-  readonly fileDraft$: BrowserUserActionSignals["fileDraft$"];
   readonly rejectEntry$: Command<void, []>;
-  readonly clearDraft$: BrowserUserActionSignals["clearDraft$"];
+  readonly clearDraft$: Command<void, []>;
   readonly deliverCallback$: Command<
     Promise<void>,
     [string, ChatActionCallbackIds, AbortSignal]
   >;
 }
 
+function currentSelectEdit(
+  field: BrowserField,
+  draft?: BrowserSelectChoiceDraft,
+) {
+  return draft?.optionSetFingerprint === field.control.optionSetFingerprint
+    ? draft?.optionIndexes
+    : undefined;
+}
+
+export function browserSelectSelection(
+  field: BrowserField,
+  draft?: BrowserSelectChoiceDraft,
+) {
+  const observed =
+    field.control.options
+      ?.filter((option) => {
+        return option.selected;
+      })
+      .map((option) => {
+        return option.index;
+      }) ?? [];
+  const selected = currentSelectEdit(field, draft) ?? observed;
+  return { observed, selected };
+}
+
+export function browserRadioSelection(
+  options: NonNullable<BrowserField["control"]["radioOptions"]>,
+  fingerprint: string,
+  draft?: BrowserRadioDraft,
+) {
+  const observed = options.findIndex((option) => {
+    return option.selected;
+  });
+  const edited =
+    draft &&
+    draft.groupFingerprint === fingerprint &&
+    draft.observedSelectedIndex === observed
+      ? draft
+      : undefined;
+  return { observed, edited };
+}
+
+export function browserCheckboxSelection(
+  field: BrowserField,
+  draft?: BrowserCheckboxDraft,
+) {
+  return draft?.observedChecked === field.control.checked ? draft : undefined;
+}
+
+type BrowserValue = BrowserUserActionApplyRequest["values"][number];
+
 function browserSelectSubmissionValue(
-  field: BrowserInputAction["fields"][number],
-  choiceDraft: ReadonlyMap<string, BrowserSelectChoiceDraft>,
-):
-  | Extract<
-      BrowserUserActionApplyRequest["values"][number],
-      { optionIndexes: readonly number[] }
-    >
-  | null
-  | undefined {
-  const options = field.control.options;
-  const optionSetFingerprint = field.control.optionSetFingerprint;
+  field: BrowserField,
+  draft?: BrowserSelectChoiceDraft,
+): BrowserValue | null | undefined {
+  const { options, optionSetFingerprint, siteRequired } = field.control;
   if (!options || !optionSetFingerprint) {
     return null;
   }
-  const saved = choiceDraft.get(field.key);
-  // A fresh preflight may replace the website choices. Ignore a stale draft
-  // instead of reusing its indices against the new option set.
-  const selection =
-    saved?.optionSetFingerprint === optionSetFingerprint
-      ? saved.optionIndexes
-      : undefined;
-  if (selection === undefined) {
-    if (!field.required) {
-      return field.control.siteRequired &&
-        !options.some((option) => {
-          return option.selected && !option.disabled && !option.empty;
-        })
-        ? null
-        : undefined;
-    }
-    const observed = options.filter((option) => {
-      return option.selected;
-    });
+  const edited = currentSelectEdit(field, draft);
+  if (edited) {
     if (
-      observed.length === 0 ||
-      observed.some((option) => {
-        return option.disabled;
+      edited.some((index) => {
+        return !options[index] || options[index].disabled;
       }) ||
-      observed.every((option) => {
-        return option.empty;
-      })
+      ((field.required || siteRequired) &&
+        edited.every((index) => {
+          return options[index]?.empty;
+        }))
     ) {
       return null;
     }
-    return {
-      key: field.key,
-      optionIndexes: observed.map((option) => {
-        return option.index;
-      }),
-      optionSetFingerprint,
-    };
+    return { key: field.key, optionIndexes: [...edited], optionSetFingerprint };
   }
+  // Untouched site-required controls must be usable, but only a field
+  // explicitly requested as required sends the website's existing choice.
+  if (!field.required) {
+    return siteRequired &&
+      !options.some((option) => {
+        return option.selected && !option.disabled && !option.empty;
+      })
+      ? null
+      : undefined;
+  }
+  const selected = options.filter((option) => {
+    return option.selected;
+  });
   if (
-    selection.some((index) => {
-      return !options[index] || options[index].disabled;
+    selected.some((option) => {
+      return option.disabled;
     }) ||
-    ((field.required || field.control.siteRequired) &&
-      selection.every((index) => {
-        return options[index]?.empty;
-      }))
+    selected.every((option) => {
+      return option.empty;
+    })
   ) {
     return null;
   }
   return {
     key: field.key,
-    optionIndexes: [...selection],
+    optionIndexes: selected.map((option) => {
+      return option.index;
+    }),
     optionSetFingerprint,
   };
 }
 
 function browserCheckboxSubmissionValue(
-  field: BrowserInputAction["fields"][number],
-  checkboxDraft: ReadonlyMap<string, BrowserCheckboxDraft>,
-):
-  | Extract<
-      BrowserUserActionApplyRequest["values"][number],
-      { checked: boolean }
-    >
-  | null
-  | undefined {
+  field: BrowserField,
+  draft?: BrowserCheckboxDraft,
+): BrowserValue | null | undefined {
   const observedChecked = field.control.checked;
   if (observedChecked === undefined) {
     return null;
   }
-  const saved = checkboxDraft.get(field.key);
-  const choice = saved?.observedChecked === observedChecked ? saved : undefined;
-  if (!choice) {
-    if (field.required) {
-      return observedChecked
-        ? { key: field.key, checked: true, observedChecked }
-        : null;
-    }
-    return field.control.siteRequired && !observedChecked ? null : undefined;
-  }
-  if ((field.required || field.control.siteRequired) && !choice.checked) {
+  const choice = browserCheckboxSelection(field, draft);
+  const checked = choice?.checked ?? observedChecked;
+  if ((field.required || field.control.siteRequired) && !checked) {
     return null;
   }
-  return { key: field.key, checked: choice.checked, observedChecked };
+  return choice || field.required
+    ? { key: field.key, checked, observedChecked }
+    : undefined;
 }
 
-function observedRadioSubmissionValue(
-  field: BrowserInputAction["fields"][number],
-  options: NonNullable<
-    BrowserInputAction["fields"][number]["control"]["radioOptions"]
-  >,
-  fingerprint: string,
-  selectedIndex: number,
-):
-  | Extract<
-      BrowserUserActionApplyRequest["values"][number],
-      { memberIndex: number }
-    >
-  | null
-  | undefined {
-  if (selectedIndex === -1) {
-    return field.required || field.control.siteRequired ? null : undefined;
+function browserRadioSubmissionValue(
+  field: BrowserField,
+  draft: BrowserRadioDraft | undefined,
+  mode: "validate" | "submit",
+): BrowserValue | null | undefined {
+  const { radioOptions: options, radioGroupFingerprint: groupFingerprint } =
+    field.control;
+  if (!options || !groupFingerprint) {
+    return null;
   }
-  if (!field.required) {
-    return undefined;
+  const { observed, edited } = browserRadioSelection(
+    options,
+    groupFingerprint,
+    draft,
+  );
+  if (!edited && !field.required) {
+    if (!field.control.siteRequired) {
+      return undefined;
+    }
+    // The site requires a usable selection. Only explicit requests echo it.
+    if (mode === "submit") {
+      return observed === -1 ? null : undefined;
+    }
   }
-  if (options[selectedIndex]?.disabled) {
+  const memberIndex = edited?.memberIndex ?? observed;
+  if (
+    memberIndex < 0 ||
+    memberIndex >= options.length ||
+    options[memberIndex]?.disabled
+  ) {
     return null;
   }
   return {
     key: field.key,
-    memberIndex: selectedIndex,
-    observedSelectedIndex: selectedIndex,
-    groupFingerprint: fingerprint,
+    memberIndex,
+    observedSelectedIndex: observed,
+    groupFingerprint,
   };
-}
-
-function browserRadioSubmissionValue(
-  field: BrowserInputAction["fields"][number],
-  radioDraft: ReadonlyMap<string, BrowserRadioDraft>,
-):
-  | Extract<
-      BrowserUserActionApplyRequest["values"][number],
-      { memberIndex: number }
-    >
-  | null
-  | undefined {
-  const options = field.control.radioOptions;
-  const fingerprint = field.control.radioGroupFingerprint;
-  if (!options || !fingerprint) {
-    return null;
-  }
-  const selectedIndex = options.findIndex((option) => {
-    return option.selected;
-  });
-  const saved = radioDraft.get(field.key);
-  const choice =
-    saved?.groupFingerprint === fingerprint &&
-    saved.observedSelectedIndex === selectedIndex
-      ? saved
-      : undefined;
-  if (!choice) {
-    return observedRadioSubmissionValue(
-      field,
-      options,
-      fingerprint,
-      selectedIndex,
-    );
-  }
-  if (
-    choice.memberIndex >= options.length ||
-    (choice.memberIndex >= 0 && options[choice.memberIndex]?.disabled) ||
-    (choice.memberIndex === -1 &&
-      (field.required ||
-        field.control.siteRequired ||
-        (selectedIndex !== -1 && options[selectedIndex]?.disabled)))
-  ) {
-    return null;
-  }
-  return { key: field.key, ...choice };
 }
 
 function validBrowserFileName(name: string): boolean {
@@ -913,8 +620,21 @@ function validBrowserFileName(name: string): boolean {
   });
 }
 
-export function fileDraftIsValid(
-  field: BrowserInputAction["fields"][number],
+export function exceedsBrowserFileLimit(
+  field: BrowserField,
+  files: readonly File[],
+) {
+  return (
+    files.length >
+      (field.control.multiple ? BROWSER_USER_ACTION_MAX_FILES : 1) ||
+    files.reduce((sum, file) => {
+      return sum + file.size;
+    }, 0) > BROWSER_USER_ACTION_MAX_FILE_BYTES
+  );
+}
+
+function fileDraftIsValid(
+  field: BrowserField,
   draft: BrowserFileDraft | undefined,
 ): boolean {
   const fingerprint = field.control.fileSetFingerprint;
@@ -926,26 +646,17 @@ export function fileDraftIsValid(
     return false;
   }
   if (!draft) {
-    return field.required
-      ? field.control.files.length > 0
-      : !field.control.siteRequired || field.control.files.length > 0;
+    return (
+      (!field.required && !field.control.siteRequired) ||
+      field.control.files.length > 0
+    );
   }
   if (draft.observedFingerprint !== fingerprint) {
     return false;
   }
-  if (draft.operation === "keep") {
-    return field.control.files.length > 0;
-  }
-  if (draft.operation === "clear") {
-    return !field.required && !field.control.siteRequired;
-  }
   return (
     draft.files.length > 0 &&
-    draft.files.length <=
-      (field.control.multiple ? BROWSER_USER_ACTION_MAX_FILES : 1) &&
-    draft.files.reduce((sum, file) => {
-      return sum + file.size;
-    }, 0) <= BROWSER_USER_ACTION_MAX_FILE_BYTES &&
+    !exceedsBrowserFileLimit(field, draft.files) &&
     draft.files.every((file) => {
       return (
         file.name.length > 0 &&
@@ -959,7 +670,7 @@ export function fileDraftIsValid(
 }
 
 async function browserFileSubmissionValue(
-  field: BrowserInputAction["fields"][number],
+  field: BrowserField,
   draft: BrowserFileDraft | undefined,
   upload: (fieldKey: string, file: File, index: number) => Promise<void>,
 ): Promise<
@@ -981,98 +692,138 @@ async function browserFileSubmissionValue(
   }
   return {
     key: field.key,
-    operation: draft.operation,
+    operation: "replace",
     observedFingerprint: draft.observedFingerprint,
-    files:
-      draft.operation === "replace"
-        ? await Promise.all(
-            draft.files.map(async (file, index) => {
-              await upload(field.key, file, index);
-              return { name: file.name, type: file.type, size: file.size };
-            }),
-          )
-        : [],
+    files: await Promise.all(
+      draft.files.map(async (file, index) => {
+        await upload(field.key, file, index);
+        return { name: file.name, type: file.type, size: file.size };
+      }),
+    ),
   };
 }
 
-function browserRangeSubmissionValue(
-  field: BrowserInputAction["fields"][number],
-  rangeDraft: ReadonlyMap<string, BrowserRangeDraft>,
-):
-  | Extract<
-      BrowserUserActionApplyRequest["values"][number],
-      { observedValue: string }
-    >
-  | null
-  | undefined {
-  const observedValue = field.control.rangeValue;
-  if (!observedValue) {
-    return null;
-  }
-  const choice = rangeDraft.get(field.key);
-  if (!choice) {
-    return field.required || field.control.siteRequired ? null : undefined;
-  }
-  return choice.observedValue === observedValue &&
+export function currentRangeChoice(
+  field: BrowserField,
+  choice?: BrowserRangeDraft,
+) {
+  return choice &&
+    choice.observedValue === field.control.rangeValue &&
     choice.observedMin === field.control.min &&
     choice.observedMax === field.control.max &&
-    choice.observedStep === field.control.step &&
-    choice.value.length > 0
-    ? { key: field.key, ...choice }
-    : null;
+    choice.observedStep === field.control.step
+    ? choice
+    : undefined;
 }
 
-function browserColorSubmissionValue(
-  field: BrowserInputAction["fields"][number],
-  colorDraft: ReadonlyMap<string, BrowserColorDraft>,
-):
-  | Extract<
-      BrowserUserActionApplyRequest["values"][number],
-      { observedColor: string }
-    >
-  | null
-  | undefined {
-  const observedColor = field.control.colorValue;
-  if (field.control.colorMode !== "opaque-srgb" || !observedColor) {
+function requiredSelectSatisfied(
+  field: BrowserField,
+  draft?: BrowserSelectChoiceDraft,
+) {
+  if (!field.required && !field.control.siteRequired) {
+    return true;
+  }
+  const options = field.control.options;
+  const { selected } = browserSelectSelection(field, draft);
+  return (
+    !!options &&
+    selected.every((index) => {
+      return options[index] && !options[index].disabled;
+    }) &&
+    selected.some((index) => {
+      return !options[index]?.empty;
+    })
+  );
+}
+
+function browserColorValue(
+  field: BrowserField,
+  choice?: BrowserColorDraft,
+): BrowserValue | null | undefined {
+  const { colorMode, colorValue } = field.control;
+  if (colorMode !== "opaque-srgb" || !colorValue) {
     return null;
   }
-  const choice = colorDraft.get(field.key);
   if (!choice) {
     return field.required || field.control.siteRequired ? null : undefined;
   }
-  return choice.observedColor === observedColor &&
+  return choice.observedColor === colorValue &&
     /^#[0-9a-f]{6}$/u.test(choice.value)
     ? { key: field.key, ...choice }
     : null;
 }
 
-function browserNativeChoiceSubmissionValue(
-  field: BrowserInputAction["fields"][number],
-  rangeDraft: ReadonlyMap<string, BrowserRangeDraft>,
-  colorDraft: ReadonlyMap<string, BrowserColorDraft>,
-) {
-  return field.fieldKind === "color"
-    ? browserColorSubmissionValue(field, colorDraft)
-    : browserRangeSubmissionValue(field, rangeDraft);
+function browserInputValue(
+  field: BrowserField,
+  draft: BrowserFieldDraft | undefined,
+  mode: "validate" | "submit",
+): BrowserValue | null | undefined {
+  const required = field.required || field.control.siteRequired;
+  switch (field.fieldKind) {
+    case "range": {
+      if (!field.control.rangeValue) {
+        return null;
+      }
+      if (!draft?.range) {
+        return required ? null : undefined;
+      }
+      const choice = currentRangeChoice(field, draft.range);
+      return choice && choice.value.length > 0
+        ? { key: field.key, ...choice }
+        : null;
+    }
+
+    case "color": {
+      return browserColorValue(field, draft?.color);
+    }
+    case "radio": {
+      return browserRadioSubmissionValue(field, draft?.radio, mode);
+    }
+    case "checkbox": {
+      return browserCheckboxSubmissionValue(field, draft?.checkbox);
+    }
+    case "select": {
+      return browserSelectSubmissionValue(field, draft?.select);
+    }
+    default: {
+      return mode === "submit"
+        ? scalarInputValue(field, draft?.text)
+        : undefined;
+    }
+  }
 }
 
-function browserScalarSubmissionValue(
-  field: BrowserInputAction["fields"][number],
-  draft: ReadonlyMap<string, string>,
-): { key: string; value: string } | null | undefined {
-  const value = draft.get(field.key) ?? "";
-  if (value === "") {
+/** The DOM validates scalar inputs. Native choices also depend on the
+ * website state observed by the current form. Never upload files here. */
+export function browserInputFieldsValid(
+  action: BrowserInputAction,
+  drafts: BrowserDraft,
+): boolean {
+  return action.fields.every((field) => {
+    const draft = drafts.get(field.key);
+    if (field.fieldKind === "file") {
+      return fileDraftIsValid(field, draft?.file);
+    }
+    if (field.fieldKind === "select") {
+      return requiredSelectSatisfied(field, draft?.select);
+    }
+    return browserInputValue(field, draft, "validate") !== null;
+  });
+}
+
+function scalarInputValue(field: BrowserField, text: string | undefined) {
+  if (!text) {
     if (field.required || field.control.siteRequired) {
       return null;
     }
     if (
-      !["number", "date_time"].includes(field.fieldKind) ||
-      !draft.has(field.key)
+      text === undefined ||
+      !["number", "date_time"].includes(field.fieldKind)
     ) {
       return undefined;
     }
   }
-  return { key: field.key, value };
+  return { key: field.key, value: text };
 }
 
 async function uploadBrowserInputFile(
@@ -1132,91 +883,20 @@ function browserFileUploader(
 async function browserInputSubmissionValues(
   action: BrowserInputAction,
   upload: (fieldKey: string, file: File, index: number) => Promise<void>,
-  drafts: {
-    readonly draft: ReadonlyMap<string, string>;
-    readonly choiceDraft: ReadonlyMap<string, BrowserSelectChoiceDraft>;
-    readonly checkboxDraft: ReadonlyMap<string, BrowserCheckboxDraft>;
-    readonly radioDraft: ReadonlyMap<string, BrowserRadioDraft>;
-    readonly rangeDraft: ReadonlyMap<string, BrowserRangeDraft>;
-    readonly colorDraft: ReadonlyMap<string, BrowserColorDraft>;
-    readonly fileDraft: ReadonlyMap<string, BrowserFileDraft>;
-  },
+  drafts: BrowserDraft,
 ): Promise<BrowserUserActionApplyRequest["values"] | null> {
-  const {
-    draft,
-    choiceDraft,
-    checkboxDraft,
-    radioDraft,
-    rangeDraft,
-    colorDraft,
-    fileDraft,
-  } = drafts;
-  const values: BrowserUserActionApplyRequest["values"][number][] = [];
+  const values: BrowserValue[] = [];
   for (const field of action.fields) {
-    if (field.fieldKind === "color" || field.fieldKind === "range") {
-      const choice = browserNativeChoiceSubmissionValue(
-        field,
-        rangeDraft,
-        colorDraft,
-      );
-      if (choice === null) {
-        return null;
-      }
-      if (choice !== undefined) {
-        values.push(choice);
-      }
-      continue;
-    }
-    if (field.fieldKind === "file") {
-      const file = await browserFileSubmissionValue(
-        field,
-        fileDraft.get(field.key),
-        upload,
-      );
-      if (file === null) {
-        return null;
-      }
-      if (file !== undefined) {
-        values.push(file);
-      }
-      continue;
-    }
-    if (field.fieldKind === "radio") {
-      const radio = browserRadioSubmissionValue(field, radioDraft);
-      if (radio === null) {
-        return null;
-      }
-      if (radio !== undefined) {
-        values.push(radio);
-      }
-      continue;
-    }
-    if (field.fieldKind === "checkbox") {
-      const checkbox = browserCheckboxSubmissionValue(field, checkboxDraft);
-      if (checkbox === null) {
-        return null;
-      }
-      if (checkbox !== undefined) {
-        values.push(checkbox);
-      }
-      continue;
-    }
-    if (field.fieldKind === "select") {
-      const selection = browserSelectSubmissionValue(field, choiceDraft);
-      if (selection === null) {
-        return null;
-      }
-      if (selection !== undefined) {
-        values.push(selection);
-      }
-      continue;
-    }
-    const scalar = browserScalarSubmissionValue(field, draft);
-    if (scalar === null) {
+    const draft = drafts.get(field.key);
+    const value =
+      field.fieldKind === "file"
+        ? await browserFileSubmissionValue(field, draft?.file, upload)
+        : browserInputValue(field, draft, "submit");
+    if (value === null) {
       return null;
     }
-    if (scalar !== undefined) {
-      values.push(scalar);
+    if (value !== undefined) {
+      values.push(value);
     }
   }
   return values;
@@ -1280,12 +960,6 @@ function createSubmitSignal({
   request$,
   write$,
   draft$,
-  choiceDraft$,
-  checkboxDraft$,
-  radioDraft$,
-  rangeDraft$,
-  colorDraft$,
-  fileDraft$,
   rejectEntry$,
   clearDraft$,
   deliverCallback$,
@@ -1314,15 +988,7 @@ function createSubmitSignal({
         browserInputSubmissionValues(
           action,
           browserFileUploader(get(apiClient$), descriptor.requestToken, signal),
-          {
-            draft: get(draft$),
-            choiceDraft: get(choiceDraft$),
-            checkboxDraft: get(checkboxDraft$),
-            radioDraft: get(radioDraft$),
-            rangeDraft: get(rangeDraft$),
-            colorDraft: get(colorDraft$),
-            fileDraft: get(fileDraft$),
-          },
+          get(draft$),
         ),
       );
       signal.throwIfAborted();
@@ -1405,27 +1071,11 @@ function createMutationSignals({
   descriptor,
   request$,
   draft$,
-  choiceDraft$,
-  checkboxDraft$,
-  radioDraft$,
-  rangeDraft$,
-  colorDraft$,
-  fileDraft$,
   clearDraft$,
   rejectEntry$,
 }: Pick<
   BrowserUserActionMutationContext,
-  | "descriptor"
-  | "request$"
-  | "draft$"
-  | "choiceDraft$"
-  | "checkboxDraft$"
-  | "radioDraft$"
-  | "rangeDraft$"
-  | "colorDraft$"
-  | "fileDraft$"
-  | "clearDraft$"
-  | "rejectEntry$"
+  "descriptor" | "request$" | "draft$" | "clearDraft$" | "rejectEntry$"
 >): Pick<BrowserUserActionSignals, "submit$" | "cancel$"> {
   const write$ = createBrowserMutationSignal(descriptor);
   const deliverCallback$ = command(
@@ -1448,12 +1098,6 @@ function createMutationSignals({
     request$,
     write$,
     draft$,
-    choiceDraft$,
-    checkboxDraft$,
-    radioDraft$,
-    rangeDraft$,
-    colorDraft$,
-    fileDraft$,
     rejectEntry$,
     clearDraft$,
     deliverCallback$,
@@ -1479,12 +1123,6 @@ export function createBrowserUserActionSignals(
     descriptor,
     request$: requestSignals.request$,
     draft$: draftSignals.draft$,
-    choiceDraft$: draftSignals.choiceDraft$,
-    checkboxDraft$: draftSignals.checkboxDraft$,
-    radioDraft$: draftSignals.radioDraft$,
-    rangeDraft$: draftSignals.rangeDraft$,
-    colorDraft$: draftSignals.colorDraft$,
-    fileDraft$: draftSignals.fileDraft$,
     clearDraft$: draftSignals.clearDraft$,
     rejectEntry$,
   });

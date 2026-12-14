@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
-import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { connectedConnectorsRoutes } from "../connected-connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -48,17 +46,6 @@ function accountsApi() {
 }
 
 /** Requests run as whichever member signed in last. */
-async function createChat(): Promise<string> {
-  const thread = await accept(
-    setupApp({ context, routes: chatThreadCreateRoutes })(
-      chatThreadsContract,
-    ).create({ headers, body: { model: null } }),
-    [201],
-  );
-  return thread.body.id;
-}
-
-/** Requests run as whichever member signed in last. */
 async function addOpenAiAccount(displayName: string): Promise<string> {
   const connected = await accept(
     setupApp({ context, routes: builtinConnectorsRoutes })(
@@ -78,18 +65,12 @@ async function addOpenAiAccount(displayName: string): Promise<string> {
 }
 
 describe("Chat connector account configuration", () => {
-  it("chat-connector-access-005 rejects foreign accounts, Chats and mismatched targets", async () => {
+  it("chat-connector-access-005 rejects foreign accounts and mismatched targets", async () => {
     const owner = member();
     signIn(owner);
-    const [ownChat, ownAccount] = await Promise.all([
-      createChat(),
-      addOpenAiAccount("Work"),
-    ]);
+    const ownAccount = await addOpenAiAccount("Work");
     signIn(member(owner.orgId));
-    const [colleagueChat, colleagueAccount] = await Promise.all([
-      createChat(),
-      addOpenAiAccount("Colleague"),
-    ]);
+    const colleagueAccount = await addOpenAiAccount("Colleague");
     signIn({ userId: owner.userId, orgId: `org_${randomUUID()}` });
     const otherOrgAccount = await addOpenAiAccount("Elsewhere");
 
@@ -107,39 +88,39 @@ describe("Chat connector account configuration", () => {
       ...foreign.flatMap((connectionId) => {
         return [
           accept(
-            accessApi().updateAccountDefault({
+            accessApi().updateAccountPolicy({
               headers,
               params: { connectionId },
-              body: { target: OPENAI, enabled: true },
+              body: { target: OPENAI, policy: "allow-always" },
             }),
             [404],
           ),
           accept(
-            accessApi().setThreadOverride({
+            accessApi().approveAccount({
               headers,
-              params: { threadId: ownChat, connectionId },
-              body: { target: OPENAI, enabled: true },
+              params: { connectionId },
+              body: { target: OPENAI },
             }),
             [404],
           ),
         ];
       }),
       accept(
-        accessApi().updateAccountDefault({
+        accessApi().updateAccountPolicy({
           headers,
           params: { connectionId: ownAccount },
           body: {
             target: { kind: "builtin", connectorSlug: "slack" },
-            enabled: true,
+            policy: "allow-always",
           },
         }),
         [404],
       ),
       accept(
-        accessApi().getThread({
+        accessApi().approveAccount({
           headers,
-          params: { threadId: colleagueChat },
-          query: OPENAI,
+          params: { connectionId: ownAccount },
+          body: { target: { kind: "builtin", connectorSlug: "slack" } },
         }),
         [404],
       ),
@@ -155,23 +136,23 @@ describe("Chat connector account configuration", () => {
       }),
     );
 
-    const ownAccess = await accept(
-      accessApi().getThread({
-        headers,
-        params: { threadId: ownChat },
-        query: OPENAI,
-      }),
+    const ownPolicies = await accept(
+      accessApi().accountPolicies({ headers, query: OPENAI }),
       [200],
     );
-    expect(ownAccess.body.currentConnectionId).toBe(ownAccount);
+    expect(ownPolicies.body).toStrictEqual([
+      {
+        connectionId: ownAccount,
+        allowed: true,
+        enabled: true,
+        expiresAt: null,
+      },
+    ]);
   });
 
-  it("pf-328 projects the saved member policy for installed connector clients", async () => {
+  it("pf-328 projects the saved member policy through account policies and member overview", async () => {
     signIn(member());
-    const [threadId, connectionId] = await Promise.all([
-      createChat(),
-      addOpenAiAccount("Work"),
-    ]);
+    const connectionId = await addOpenAiAccount("Work");
     const api = accessApi();
     await accept(
       api.updateAccountPolicy({
@@ -184,25 +165,20 @@ describe("Chat connector account configuration", () => {
     const overview = setupApp({ context, routes: connectedConnectorsRoutes })(
       chatConnectorAccessContract,
     );
-    const [defaults, access, summary] = await Promise.all([
-      accept(api.accountDefaults({ headers, query: OPENAI }), [200]),
-      accept(
-        api.getThread({ headers, params: { threadId }, query: OPENAI }),
-        [200],
-      ),
-      accept(
-        overview.overviewTarget({ headers, query: { ...OPENAI, threadId } }),
-        [200],
-      ),
+    const [policies, summary] = await Promise.all([
+      accept(api.accountPolicies({ headers, query: OPENAI }), [200]),
+      accept(overview.memberOverviewTarget({ headers, query: OPENAI }), [200]),
     ]);
-    expect(defaults.body).toStrictEqual([]);
-    expect(defaults.headers.get("cache-control")).toBe("no-store");
-    const expected = {
-      currentConnectionId: null,
-      accounts: [{ connectionId, defaultEnabled: false, enabled: false }],
-    };
-    expect(access.body).toMatchObject({ ...expected, available: false });
-    expect(summary.body.connector).toMatchObject(expected);
+    expect(policies.headers.get("cache-control")).toBe("no-store");
+    expect(policies.body).toStrictEqual([
+      { connectionId, allowed: false, enabled: false, expiresAt: null },
+    ]);
+    expect(summary.body).toStrictEqual([
+      expect.objectContaining({
+        target: OPENAI,
+        accounts: [expect.objectContaining({ connectionId, enabled: false })],
+      }),
+    ]);
   });
 
   it("publishes connectorAccountAccessChanged when approving or updating an account policy", async () => {

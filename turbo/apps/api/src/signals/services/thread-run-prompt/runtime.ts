@@ -1,8 +1,6 @@
 import { readImageModelContext } from "@okouai/api-contracts/contracts/image-model-context";
 import { isImageModelId } from "@okouai/api-contracts/contracts/image-models";
 import { isImageModelRestrictedForPlan } from "@okouai/api-contracts/contracts/image-model-price-tiers";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   DEFAULT_IMAGE_MODEL,
   type ImageModel,
@@ -41,7 +39,7 @@ const BUILT_IN_IMAGE_MODEL_PROMPT = [
   "# Built-in image model",
   "",
   "To identify the built-in image model for this run, read `printenv OKOU_RUN_IMAGE_MODEL`.",
-  "- This model is fixed for the run. Do not pass `--model` to image generation commands.",
+  "- This model is fixed for the run; built-in `okou generate image` has no model option.",
   "- The user can change their default image model in Settings › Built-in tools.",
   "- Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.",
 ].join("\n");
@@ -52,7 +50,7 @@ export function createRuntimePrompt(
     readonly disabledPaidTools$: Computed<Promise<readonly string[]>>;
     readonly framework$: Computed<Promise<LaunchFramework>>;
   },
-  workspace: Pick<AgentRunContextSignals, "plan$" | "featureSwitches$">,
+  workspace: Pick<AgentRunContextSignals, "plan$">,
   pickedEvent$: Computed<Promise<PickedThreadInputEvent | null>>,
 ): Computed<
   Promise<{
@@ -69,14 +67,7 @@ export function createRuntimePrompt(
     ) {
       return undefined;
     }
-    const model = readImageModelContext(event.userMessage);
-    return model &&
-      isFeatureEnabled(
-        FeatureSwitchKey.ComposerImageModelPicker,
-        await get(workspace.featureSwitches$),
-      )
-      ? model
-      : undefined;
+    return readImageModelContext(event.userMessage);
   });
   return computed(async (get) => {
     const [disabledPaidTools, framework] = await Promise.all([

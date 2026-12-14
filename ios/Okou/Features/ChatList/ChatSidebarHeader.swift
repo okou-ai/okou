@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatSidebarHeader: View {
   let store: WorkspaceStore
+  @Environment(\.accountWorkspaces) private var memberships
   let authentication: AuthenticationService
   let workspaceID: String
   let headerHeight: CGFloat
@@ -20,7 +21,7 @@ struct ChatSidebarHeader: View {
   let newProject: () -> Void
 
   private var workspaceName: String {
-    authentication.workspacePresentation(workspaceID)?.name ?? "Workspace"
+    authentication.workspacePresentation(workspaceID, in: memberships)?.name ?? "Workspace"
   }
 
   /// As Slack's: the workspace's logo as a glass button that opens the switcher, its name
@@ -31,7 +32,8 @@ struct ChatSidebarHeader: View {
       workspaceSwitcher
       Text(workspaceName)
         .redacted(
-          reason: authentication.workspacePresentation(workspaceID) == nil ? .placeholder : []
+          reason: authentication.workspacePresentation(workspaceID, in: memberships) == nil
+            ? .placeholder : []
         )
         .font(.okou(.headline))
         .lineLimit(1)
@@ -50,7 +52,7 @@ struct ChatSidebarHeader: View {
       // A picker draws the system's check beside the current workspace, and every row
       // carries its logo, as the web's switcher does.
       Picker("Workspace", selection: workspaceSelection) {
-        ForEach(authentication.workspaces) { workspace in
+        ForEach((memberships ?? [])) { workspace in
           Label {
             Text(workspace.name)
           } icon: {
@@ -64,7 +66,7 @@ struct ChatSidebarHeader: View {
       .pickerStyle(.inline)
       .labelsHidden()
     } label: {
-      let workspace = authentication.workspacePresentation(workspaceID)
+      let workspace = authentication.workspacePresentation(workspaceID, in: memberships)
       OkouWorkspaceGlassLogo(
         workspaceID: workspaceID, name: workspaceName,
         imageURL: workspace?.imageURL, hasImage: workspace?.hasImage ?? false,
@@ -74,7 +76,7 @@ struct ChatSidebarHeader: View {
       .accessibilityHidden(true)
     }
     .buttonStyle(.plain)
-    .disabled(authentication.isSwitchingWorkspace || authentication.workspaces.isEmpty)
+    .disabled(authentication.isSwitchingWorkspace || (memberships ?? []).isEmpty)
     .accessibilityLabel("Workspace: \(workspaceName)")
   }
 

@@ -1,4 +1,8 @@
-import type { ChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
+import { ThinkingUsageRow } from "./agent-context.tsx";
+import {
+  chatRunReferenceHash,
+  type ChatRunReference,
+} from "@okouai/api-contracts/contracts/chat-run-reference";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import {
   ChatComposerFooter,
@@ -27,7 +31,6 @@ import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-threa
 import { Toolbar } from "@base-ui/react/toolbar";
 import { Field } from "@base-ui/react/field";
 import type {
-  FormEvent,
   MouseEvent as ReactMouseEvent,
   ReactNode,
   UIEvent as ReactUIEvent,
@@ -75,6 +78,8 @@ import {
   Video,
   File,
   Copy,
+  GitFork,
+  Split,
   Check,
   ChartLine,
   SwatchBook,
@@ -120,11 +125,6 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -141,7 +141,6 @@ import {
 } from "@okouai/ui";
 import { RUN_ERROR_GUIDANCE } from "@okouai/api-contracts/contracts/errors";
 import {
-  knownRunFailureReasonSchema,
   normalizeRunFailureReason,
   type KnownRunFailureReason,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
@@ -149,6 +148,7 @@ import type {
   ChatEventUsagePayload,
   ChatRecommendedFollowup,
   GenerationTemplateRequest,
+  FeedbackNotePart,
   UserMessageDocument,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -179,16 +179,11 @@ import {
 } from "./chat-thread-header-actions.tsx";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
 import { QuotedMathText } from "../components/math-formula.tsx";
-import { hasChatEventBodyContent } from "../../signals/chat-page/chat-event-body-blocks.ts";
 import { i18n } from "../../i18n/index.ts";
+import type enUSCommon from "../../i18n/locales/en-US/common.json";
 import { artifactFallbackSubtitle } from "./artifact-display.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
-import {
-  CHAT_INLINE_IMAGE_PREVIEW_CLASS,
-  CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS,
-  ChatImagePreviewLink,
-  ChatVideoPreviewButton,
-} from "./chat-body-cards.tsx";
+import { MessageMediaPreview } from "./chat-body-cards.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ChatConversationLandingHighlight,
@@ -202,18 +197,10 @@ import {
   captureRecommendedFollowupSelected,
 } from "../../lib/posthog.ts";
 import { buildCreditUsageDisplayRows } from "../../lib/credit-usage-display.ts";
-import {
-  FileAttachmentChip,
-  PreviewableAudioAttachmentChip,
-  PreviewableFileAttachmentChip,
-} from "./attachment-chips.tsx";
+import { FileAttachmentChip } from "./attachment-chips.tsx";
 import { ArtifactDownloadMenu } from "./artifact-actions.tsx";
 import { McpMark } from "./components/mcp-mark.tsx";
-import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
-import type {
-  ArtifactKind,
-  ArtifactSignals,
-} from "../../signals/chat-page/artifact-card-signals.ts";
+import type { ArtifactKind } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
   activeChatConnectorAction$,
   closeChatConnectorActionConnectDialog$,
@@ -255,10 +242,7 @@ import {
   defaultCustomConnectorAccountOptions,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
-import {
-  openImageLightbox$ as openAttachmentImageLightbox$,
-  openVideoLightbox$ as openAttachmentVideoLightbox$,
-} from "../../signals/okou-page/attachment-chips.ts";
+import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import type { ChatClipboardAttachment } from "../../signals/okou-page/clipboard.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -288,10 +272,13 @@ import {
 import {
   buildGmailLabelAppliedEventConfig,
   buildGmailNewMessageEventConfig,
-  formatWorkflowIntervalSeconds,
   GMAIL_TEXT_FIELDS,
-  getWorkflowIntervalSecondOptions,
+  WorkflowIntervalField,
+  localDateTimeInputValue,
+  readIntervalSchedule,
+  readOnceSchedule,
   gmailMatcherDefaultValue,
+  workflowAutomationMatchSummary,
 } from "../workflows-page/workflow-shared.tsx";
 import {
   WorkflowAutomationCard,
@@ -301,7 +288,6 @@ import {
   renameChatThread$,
   type EnrichedChatEvent,
   type ChatEventGroup,
-  type UserMessageFeedbackNoteRenderPart,
   type UserMessageRenderDocument,
   type UserMessageRenderPart,
 } from "../../signals/chat-page/chat-event.ts";
@@ -312,7 +298,12 @@ import {
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
 import type { ChatRunModelSelection } from "../../signals/chat-page/chat-event-state.ts";
-import type { AssistantErrorRecovery } from "../../signals/chat-page/assistant-error-recovery.ts";
+import {
+  type AssistantErrorRecovery,
+  structuredFailureHasActions,
+  isBillingRecoveryError,
+  isLegacyUsageLimitError,
+} from "../../signals/chat-page/assistant-error-recovery.ts";
 import { localizedRunError } from "../../lib/run-error.ts";
 import { PlainTextWithLinks } from "../components/plain-text-with-links.tsx";
 import {
@@ -327,7 +318,10 @@ import {
   emptyPresentationActions$,
 } from "../../signals/chat-page/markdown-artifacts.ts";
 import type { PresentationDeliveryAction } from "@okouai/api-contracts/contracts/presentation-delivery";
-import { userMessageFileAttachments } from "../../signals/chat-page/user-message-files.ts";
+import {
+  canonicalUserMessageFileUrl,
+  userMessageFileParts,
+} from "../../signals/chat-page/user-message-files.ts";
 import type {
   ChatPanelSignals,
   ThinkingIndicators,
@@ -390,7 +384,7 @@ import {
 } from "../../signals/chat-page/chat-keyboard.ts";
 import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
-import { IconTooltipButton } from "../components/icon-tooltip.tsx";
+import { IconTooltip, IconTooltipButton } from "../components/icon-tooltip.tsx";
 import {
   ChatAssistantMessageBody,
   ChatUserMessageBubble,
@@ -1522,22 +1516,19 @@ function headerCronRuleLabel(
 }
 
 function headerWorkflowAutomationRule(
-  automation: HeaderWorkflowAutomationEntry,
+  entry: HeaderWorkflowAutomationEntry,
   formats: HeaderAutomationFormats,
 ): string {
-  const source = automation.automation;
-  if (source.kind !== "schedule") {
-    return automation.summary;
+  const { automation, timezone } = entry;
+  if (automation.kind !== "schedule") {
+    return entry.summary;
   }
-  const schedule = source.schedule;
+  const schedule = automation.schedule;
   if (schedule.type === "loop") {
     return formatHeaderIntervalSeconds(schedule.intervalSeconds);
   }
   if (schedule.type === "once") {
-    const { date, hour, minute } = atTimeInTimezone(
-      schedule.atTime,
-      automation.timezone,
-    );
+    const { date, hour, minute } = atTimeInTimezone(schedule.atTime, timezone);
     return i18n.t(
       ($) => {
         return $.chat.automations.onceAt;
@@ -1551,7 +1542,7 @@ function headerWorkflowAutomationRule(
   return headerCronRuleLabel(
     schedule.cronExpression,
     schedule.timezone,
-    automation.timezone,
+    timezone,
     formats,
   );
 }
@@ -1560,194 +1551,12 @@ type HeaderGmailNewMessageAutomation = Extract<
   ChatThreadWorkflowAutomation,
   { readonly eventType: "gmail-new-message" }
 >;
-type HeaderGmailTextField = keyof NonNullable<
-  HeaderGmailNewMessageAutomation["eventConfig"]["match"]
->;
-type HeaderGmailTextMatcher = NonNullable<
-  NonNullable<
-    HeaderGmailNewMessageAutomation["eventConfig"]["match"]
-  >[HeaderGmailTextField]
->;
-
-function quotedAutomationValue(value: string): string {
-  return `"${value}"`;
-}
-
-function headerGmailFieldLabel(field: HeaderGmailTextField): string {
-  switch (field) {
-    case "from": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.from;
-      });
-    }
-    case "subject": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.subject;
-      });
-    }
-    case "body": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.body;
-      });
-    }
-    case "to": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.to;
-      });
-    }
-    case "cc": {
-      return i18n.t(($) => {
-        return $.chat.automations.gmail.cc;
-      });
-    }
-  }
-}
-
-function headerGmailMatcherParts(
-  field: HeaderGmailTextField,
-  matcher: HeaderGmailTextMatcher,
-): string[] {
-  const fieldLabel = headerGmailFieldLabel(field);
-  const parts: string[] = [];
-  if (matcher.contains) {
-    parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.contains;
-        },
-        {
-          field: fieldLabel,
-          value: quotedAutomationValue(matcher.contains),
-        },
-      ),
-    );
-  }
-  if (matcher.containsAny) {
-    parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.containsAny;
-        },
-        {
-          field: fieldLabel,
-          values: matcher.containsAny.map(quotedAutomationValue).join(", "),
-        },
-      ),
-    );
-  }
-  if (matcher.doesNotContain) {
-    parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.doesNotContain;
-        },
-        {
-          field: fieldLabel,
-          value: quotedAutomationValue(matcher.doesNotContain),
-        },
-      ),
-    );
-  }
-  if (matcher.doesNotContainAny) {
-    parts.push(
-      i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.doesNotContainAny;
-        },
-        {
-          field: fieldLabel,
-          values: matcher.doesNotContainAny
-            .map(quotedAutomationValue)
-            .join(", "),
-        },
-      ),
-    );
-  }
-  return parts;
-}
-
-function headerGmailMatchSummary(
-  config: HeaderGmailNewMessageAutomation["eventConfig"],
-): string {
-  const parts: string[] = config.threadId
-    ? [
-        i18n.t(
-          ($) => {
-            return $.chat.automations.matchSummary.threadIdIs;
-          },
-          {
-            value: quotedAutomationValue(config.threadId),
-          },
-        ),
-      ]
-    : [];
-  if (config.match) {
-    for (const { field } of GMAIL_TEXT_FIELDS) {
-      const matcher = config.match[field];
-      if (matcher) {
-        parts.push(...headerGmailMatcherParts(field, matcher));
-      }
-    }
-  }
-  return parts.length > 0
-    ? parts.join("; ")
-    : i18n.t(($) => {
-        return $.chat.automations.matchSummary.allInboundMessages;
-      });
-}
 
 function headerAutomationFilterSummary(
   values: readonly string[] | undefined,
   fallback: string,
 ): string {
   return values?.join(", ") ?? fallback;
-}
-
-function headerNotionParentPageSummary(
-  title: string | null | undefined,
-): string {
-  return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.parentPage;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
-    : i18n.t(($) => {
-        return $.chat.automations.matchSummary.configuredParentPage;
-      });
-}
-
-function headerNotionDatabaseSummary(title: string | null | undefined): string {
-  return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.database;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
-    : i18n.t(($) => {
-        return $.chat.automations.matchSummary.configuredDatabase;
-      });
-}
-
-function headerNotionPageSummary(title: string | null | undefined): string {
-  return title
-    ? i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.page;
-        },
-        {
-          value: quotedAutomationValue(title),
-        },
-      )
-    : i18n.t(($) => {
-        return $.chat.automations.matchSummary.configuredPage;
-      });
 }
 
 function headerWorkflowAutomationMatchSummary(
@@ -1757,21 +1566,8 @@ function headerWorkflowAutomationMatchSummary(
     return null;
   }
   switch (automation.eventType) {
-    case "gmail-label-applied": {
-      return i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.label;
-        },
-        {
-          value: quotedAutomationValue(automation.eventConfig.labelName),
-        },
-      );
-    }
     case "github-pull-request": {
       return `${automation.eventConfig.repository} · ${automation.eventConfig.action}`;
-    }
-    case "gmail-new-message": {
-      return headerGmailMatchSummary(automation.eventConfig);
     }
     case "github-workflow-run-completed":
     case "github-workflow-job-completed": {
@@ -1806,51 +1602,17 @@ function headerWorkflowAutomationMatchSummary(
         }),
       );
     }
-    case "google-calendar-event-created":
-    case "google-calendar-event-updated":
-    case "google-calendar-event-cancelled": {
-      return i18n.t(
-        ($) => {
-          return $.chat.automations.matchSummary.calendar;
-        },
-        {
-          value: quotedAutomationValue(automation.eventConfig.calendarId),
-        },
-      );
-    }
-    case "google-meet-transcript-generated": {
-      return i18n.t(($) => {
-        return $.chat.automations.matchSummary.meetingsYouOrganize;
-      });
-    }
-    case "notion-child-page-created": {
-      return headerNotionParentPageSummary(
-        automation.eventConfig.parentPage.title,
-      );
-    }
-    case "notion-database-item-created": {
-      return headerNotionDatabaseSummary(
-        automation.eventConfig.dataSource.title,
-      );
-    }
-    case "notion-page-content-updated": {
-      if (automation.eventConfig.scope.type === "page") {
-        return headerNotionPageSummary(automation.eventConfig.scope.page.title);
-      }
-      return headerNotionDatabaseSummary(
-        automation.eventConfig.scope.dataSource.title,
-      );
-    }
     default: {
-      return null;
+      return workflowAutomationMatchSummary(automation, "chat");
     }
   }
 }
 
 function headerWorkflowAutomationRows(
-  automation: HeaderWorkflowAutomationEntry,
+  entry: HeaderWorkflowAutomationEntry,
   formats: HeaderAutomationFormats,
 ): readonly WorkflowAutomationCardRow[] {
+  const { automation } = entry;
   const rows: WorkflowAutomationCardRow[] = [
     {
       label: i18n.t(($) => {
@@ -1866,39 +1628,37 @@ function headerWorkflowAutomationRows(
     },
     {
       label:
-        automation.automation.kind === "schedule"
+        automation.kind === "schedule"
           ? i18n.t(($) => {
               return $.chat.automations.schedule;
             })
           : i18n.t(($) => {
               return $.chat.automations.automation;
             }),
-      value: headerWorkflowAutomationRule(automation, formats),
+      value: headerWorkflowAutomationRule(entry, formats),
     },
     {
       label: i18n.t(($) => {
         return $.chat.automations.lastRun;
       }),
       value: formatHeaderWorkflowAutomationRun(
-        automation.automation.lastRunAt,
+        automation.lastRunAt,
         formats.dateTime,
       ),
     },
   ];
-  if (automation.automation.kind === "schedule") {
+  if (automation.kind === "schedule") {
     rows.push({
       label: i18n.t(($) => {
         return $.chat.automations.nextRun;
       }),
       value: formatHeaderWorkflowAutomationNextRun(
-        automation.automation.nextRunAt,
+        automation.nextRunAt,
         formats.dateTime,
       ),
     });
   }
-  const matchSummary = headerWorkflowAutomationMatchSummary(
-    automation.automation,
-  );
+  const matchSummary = headerWorkflowAutomationMatchSummary(automation);
   if (matchSummary) {
     rows.splice(1, 0, {
       label: i18n.t(($) => {
@@ -1911,11 +1671,11 @@ function headerWorkflowAutomationRows(
 }
 
 function HeaderWorkflowAutomationCard({
-  automation,
+  entry,
   headerAutomations,
   threadSidebar,
 }: {
-  automation: HeaderWorkflowAutomationEntry;
+  entry: HeaderWorkflowAutomationEntry;
   headerAutomations: HeaderAutomationSignals;
   threadSidebar: ThreadSidebarSignals;
 }) {
@@ -1929,14 +1689,19 @@ function HeaderWorkflowAutomationCard({
   const timeFormat = useGet(timeFormat$);
   const weekdayFormat = useGet(weekdayLongFormat$);
   const running = runningLoadable.state === "loading";
+  const { automation } = entry;
   const title =
-    automation.workflowDisplayName?.trim() || automation.workflowName;
-  const rows = headerWorkflowAutomationRows(automation, {
+    automation.workflow.displayName?.trim() || automation.workflow.name;
+  const rows = headerWorkflowAutomationRows(entry, {
     dateTime: dateTimeFormat,
     time: timeFormat,
     weekday: weekdayFormat,
   });
   const editing = editor?.automation.id === automation.id;
+  const editable = editableHeaderAutomation(automation);
+  const edited = editing
+    ? editableHeaderAutomation(editor.automation)
+    : editable;
 
   return (
     <div className="min-w-0">
@@ -1948,7 +1713,7 @@ function HeaderWorkflowAutomationCard({
           pathname={ROUTES.workflowDetailAutomations}
           options={{
             pathParams: {
-              workflowId: automation.workflowId,
+              workflowId: automation.workflow.id,
             },
           }}
           className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-state-hover hover:text-foreground"
@@ -1964,17 +1729,12 @@ function HeaderWorkflowAutomationCard({
         dimmed={!automation.enabled}
         actions={
           <>
-            {!automation.automation.official &&
-            (automation.automation.kind === "schedule" ||
-              (automation.automation.kind === "event" &&
-                (automation.automation.eventType === "gmail-new-message" ||
-                  automation.automation.eventType ===
-                    "gmail-label-applied"))) ? (
+            {!automation.official && editable ? (
               <button
                 type="button"
                 className="rounded-md px-1 py-1 text-sm font-medium text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
                 onClick={() => {
-                  setEditingAutomation(automation.automation);
+                  setEditingAutomation(automation);
                 }}
               >
                 {t(($) => {
@@ -1982,7 +1742,7 @@ function HeaderWorkflowAutomationCard({
                 })}
               </button>
             ) : null}
-            {!automation.automation.official ? (
+            {!automation.official ? (
               <Button
                 type="button"
                 variant="neutral"
@@ -2014,41 +1774,48 @@ function HeaderWorkflowAutomationCard({
           </>
         }
       />
-      <HeaderWorkflowAutomationEditDialog
-        automation={
-          editor?.automation.id === automation.id
-            ? editor.automation
-            : automation.automation
-        }
-        headerAutomations={headerAutomations}
-        displayTimezone={automation.timezone}
-        open={editing}
-        onOpenChange={(open) => {
-          if (open) {
-            setEditingAutomation(automation.automation);
-          } else {
-            closeEditor(editor);
-          }
-        }}
-      />
+      {edited ? (
+        <HeaderAutomationEditDialog
+          automation={edited}
+          headerAutomations={headerAutomations}
+          displayTimezone={entry.timezone}
+          open={editing}
+          onOpenChange={(open) => {
+            if (open) {
+              setEditingAutomation(automation);
+            } else {
+              closeEditor(editor);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-function HeaderWorkflowAutomationEditDialog({
-  automation,
-  headerAutomations,
-  displayTimezone,
-  open,
-  onOpenChange,
-}: {
-  readonly automation: ChatThreadWorkflowAutomation;
+function editableHeaderAutomation(automation: ChatThreadWorkflowAutomation) {
+  return automation.kind === "schedule" ||
+    automation.eventType === "gmail-new-message" ||
+    automation.eventType === "gmail-label-applied"
+    ? automation
+    : null;
+}
+
+interface HeaderAutomationEditorProps {
+  readonly automation: NonNullable<ReturnType<typeof editableHeaderAutomation>>;
   readonly headerAutomations: HeaderAutomationSignals;
   readonly displayTimezone: string;
+}
+
+function HeaderAutomationEditDialog({
+  open,
+  onOpenChange,
+  ...props
+}: HeaderAutomationEditorProps & {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
-  const { t } = useTranslation();
+  const { automation } = props;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -2059,64 +1826,15 @@ function HeaderWorkflowAutomationEditDialog({
             : "lg"
         }
       >
-        <DialogHeader>
-          <DialogTitle>
-            {t(($) => {
-              return $.chat.automations.edit;
-            })}
-          </DialogTitle>
-          <DialogDescription>
-            {t(($) => {
-              return $.chat.automations.editDescription;
-            })}
-          </DialogDescription>
-        </DialogHeader>
-        {automation.kind === "schedule" ? (
-          <HeaderScheduleAutomationEditForm
-            automation={automation}
-            headerAutomations={headerAutomations}
-            displayTimezone={displayTimezone}
-            onCancel={() => {
-              onOpenChange(false);
-            }}
-          />
-        ) : null}
-        {automation.kind === "event" &&
-        automation.eventType === "gmail-new-message" ? (
-          <HeaderGmailNewMessageAutomationEditForm
-            automation={automation}
-            headerAutomations={headerAutomations}
-            onCancel={() => {
-              onOpenChange(false);
-            }}
-          />
-        ) : null}
-        {automation.kind === "event" &&
-        automation.eventType === "gmail-label-applied" ? (
-          <HeaderGmailLabelAutomationEditForm
-            automation={automation}
-            headerAutomations={headerAutomations}
-            onCancel={() => {
-              onOpenChange(false);
-            }}
-          />
-        ) : null}
+        <HeaderAutomationEditForm
+          {...props}
+          onCancel={() => {
+            onOpenChange(false);
+          }}
+        />
       </DialogContent>
     </Dialog>
   );
-}
-
-function localDateTimeInputValue(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hour = String(date.getHours()).padStart(2, "0");
-  const minute = String(date.getMinutes()).padStart(2, "0");
-  return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
 function scheduleFromHeaderAutomationForm(
@@ -2125,24 +1843,10 @@ function scheduleFromHeaderAutomationForm(
 ): WorkflowSchedule | null {
   const schedule = automation.schedule;
   if (schedule.type === "loop") {
-    const intervalSeconds = Number(form.get("intervalSeconds"));
-    return Number.isInteger(intervalSeconds) && intervalSeconds > 0
-      ? { type: "loop", intervalSeconds }
-      : null;
+    return readIntervalSchedule(form);
   }
   if (schedule.type === "once") {
-    const rawAtTime = String(form.get("atTime") ?? "");
-    if (!rawAtTime) {
-      return null;
-    }
-    const atTime = new Date(rawAtTime);
-    return Number.isNaN(atTime.getTime())
-      ? null
-      : {
-          type: "once",
-          atTime: atTime.toISOString(),
-          timezone: schedule.timezone,
-        };
+    return readOnceSchedule(form, schedule.timezone);
   }
   const cronExpression = String(form.get("cronExpression") ?? "").trim();
   return cronExpression
@@ -2154,52 +1858,121 @@ function scheduleFromHeaderAutomationForm(
     : null;
 }
 
-function HeaderScheduleAutomationEditForm({
+function HeaderAutomationEditForm({
   automation,
   headerAutomations,
   displayTimezone,
   onCancel,
-}: {
-  readonly automation: Extract<
-    ChatThreadWorkflowAutomation,
-    { kind: "schedule" }
-  >;
-  readonly headerAutomations: HeaderAutomationSignals;
-  readonly displayTimezone: string;
-  readonly onCancel: () => void;
-}) {
+}: HeaderAutomationEditorProps & { readonly onCancel: () => void }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const [updateLoadable, updateAutomation] = useLoadableSet(
-    headerAutomations.save$,
-  );
-  const saving = updateLoadable.state === "loading";
-  const schedule = automation.schedule;
-
+  const [loadable, updateAutomation] = useLoadableSet(headerAutomations.save$);
+  const saving = loadable.state === "loading";
   return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        const scheduleValue = scheduleFromHeaderAutomationForm(
-          automation,
-          new FormData(event.currentTarget),
-        );
-        if (!scheduleValue) {
-          return;
-        }
-        detach(
-          updateAutomation(
-            { automationId: automation.id, schedule: scheduleValue },
-            pageSignal,
-          ),
-          Reason.DomCallback,
-          "update header workflow schedule automation",
-        );
-      }}
-    >
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t(($) => {
+            return $.chat.automations.edit;
+          })}
+        </DialogTitle>
+        <DialogDescription>
+          {t(($) => {
+            return $.chat.automations.editDescription;
+          })}
+        </DialogDescription>
+      </DialogHeader>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const automationId = automation.id;
+          if (automation.kind === "schedule") {
+            const schedule = scheduleFromHeaderAutomationForm(automation, form);
+            if (schedule) {
+              detach(
+                updateAutomation({ automationId, schedule }, pageSignal),
+                Reason.DomCallback,
+                "update header workflow schedule automation",
+              );
+            }
+            return;
+          }
+          const label = automation.eventType === "gmail-label-applied";
+          const eventConfig = label
+            ? buildGmailLabelAppliedEventConfig(form)
+            : buildGmailNewMessageEventConfig(form, automation.eventConfig);
+          if (eventConfig) {
+            detach(
+              updateAutomation({ automationId, eventConfig }, pageSignal),
+              Reason.DomCallback,
+              label
+                ? "update header workflow Gmail label automation"
+                : "update header workflow Gmail automation",
+            );
+          }
+        }}
+      >
+        {automation.kind === "schedule" ? (
+          <HeaderScheduleFields
+            schedule={automation.schedule}
+            saving={saving}
+            displayTimezone={displayTimezone}
+          />
+        ) : automation.eventType === "gmail-new-message" ? (
+          <>
+            <HeaderGmailThreadIdFields
+              threadId={automation.eventConfig.threadId}
+              disabled={saving}
+            />
+            <HeaderGmailTextMatcherFields
+              eventConfig={automation.eventConfig}
+              disabled={saving}
+            />
+          </>
+        ) : (
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+            {t(($) => {
+              return $.chat.automations.gmail.labelName;
+            })}
+            <Input
+              name="labelName"
+              aria-label={t(($) => {
+                return $.chat.automations.gmail.labelName;
+              })}
+              required
+              defaultValue={automation.eventConfig.labelName}
+              disabled={saving}
+              placeholder={t(($) => {
+                return $.chat.automations.gmail.labelPlaceholder;
+              })}
+            />
+          </label>
+        )}
+        <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
+      </form>
+    </>
+  );
+}
+
+function HeaderScheduleFields({
+  schedule,
+  saving,
+  displayTimezone,
+}: {
+  readonly schedule: WorkflowSchedule;
+  readonly saving: boolean;
+  readonly displayTimezone: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
       {schedule.type === "loop" ? (
-        <HeaderIntervalField
+        <WorkflowIntervalField
+          label={t(($) => {
+            return $.chat.automations.every;
+          })}
           disabled={saving}
           defaultIntervalSeconds={schedule.intervalSeconds}
         />
@@ -2255,8 +2028,7 @@ function HeaderScheduleAutomationEditForm({
           </span>
         </label>
       ) : null}
-      <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
-    </form>
+    </>
   );
 }
 
@@ -2287,55 +2059,6 @@ function HeaderAutomationEditFooter({
         })}
       </Button>
     </DialogFooter>
-  );
-}
-
-function HeaderIntervalField({
-  disabled,
-  defaultIntervalSeconds,
-}: {
-  readonly disabled: boolean;
-  readonly defaultIntervalSeconds: number;
-}) {
-  const { t } = useTranslation();
-  const intervalItems = getWorkflowIntervalSecondOptions(
-    defaultIntervalSeconds,
-  ).map((seconds) => {
-    return {
-      value: String(seconds),
-      label: formatWorkflowIntervalSeconds(seconds),
-    };
-  });
-  return (
-    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {t(($) => {
-        return $.chat.automations.every;
-      })}
-      <Select
-        items={intervalItems}
-        name="intervalSeconds"
-        defaultValue={String(defaultIntervalSeconds)}
-        disabled={disabled}
-      >
-        <SelectTrigger
-          className="h-9 w-full"
-          aria-label={t(($) => {
-            return $.chat.automations.every;
-          })}
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {intervalItems.map((item) => {
-            return (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            );
-          })}
-        </SelectContent>
-      </Select>
-    </label>
   );
 }
 
@@ -2395,72 +2118,59 @@ function HeaderGmailTextMatcherFields({
   const { t } = useTranslation();
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      {GMAIL_TEXT_FIELDS.map(({ field }) => {
-        const label = headerGmailFieldLabel(field);
+      {GMAIL_TEXT_FIELDS.map(({ field, chatLabel: label }) => {
+        const doesNotContainLabel = t(
+          ($) => {
+            return $.chat.automations.gmail.doesNotContain;
+          },
+          { field: label },
+        );
+        const containsAnyLabel = t(
+          ($) => {
+            return $.chat.automations.gmail.containsAny;
+          },
+          { field: label },
+        );
+        const containsLabel = t(
+          ($) => {
+            return $.chat.automations.gmail.contains;
+          },
+          { field: label },
+        );
         return (
           <div key={field} className="grid grid-cols-3 gap-2">
             <Input
               name={`${field}Contains`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.contains;
-                },
-                { field: label },
-              )}
+              aria-label={containsLabel}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "contains",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.contains;
-                },
-                { field: label },
-              )}
+              placeholder={containsLabel}
             />
             <Input
               name={`${field}ContainsAny`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.containsAny;
-                },
-                { field: label },
-              )}
+              aria-label={containsAnyLabel}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "containsAny",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.containsAny;
-                },
-                { field: label },
-              )}
+              placeholder={containsAnyLabel}
             />
             <Input
               name={`${field}DoesNotContain`}
-              aria-label={t(
-                ($) => {
-                  return $.chat.automations.gmail.doesNotContain;
-                },
-                { field: label },
-              )}
+              aria-label={doesNotContainLabel}
               defaultValue={gmailMatcherDefaultValue(
                 eventConfig,
                 field,
                 "doesNotContain",
               )}
               disabled={disabled}
-              placeholder={t(
-                ($) => {
-                  return $.chat.automations.gmail.doesNotContain;
-                },
-                { field: label },
-              )}
+              placeholder={doesNotContainLabel}
             />
           </div>
         );
@@ -2469,120 +2179,6 @@ function HeaderGmailTextMatcherFields({
   );
 }
 
-function HeaderGmailNewMessageAutomationEditForm({
-  automation,
-  headerAutomations,
-  onCancel,
-}: {
-  readonly automation: Extract<
-    ChatThreadWorkflowAutomation,
-    { eventType: "gmail-new-message" }
-  >;
-  readonly headerAutomations: HeaderAutomationSignals;
-  readonly onCancel: () => void;
-}) {
-  const pageSignal = useGet(pageSignal$);
-  const [updateLoadable, updateAutomation] = useLoadableSet(
-    headerAutomations.save$,
-  );
-  const saving = updateLoadable.state === "loading";
-
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        detach(
-          updateAutomation(
-            {
-              automationId: automation.id,
-              eventConfig: buildGmailNewMessageEventConfig(
-                form,
-                automation.eventConfig,
-              ),
-            },
-            pageSignal,
-          ),
-          Reason.DomCallback,
-          "update header workflow Gmail automation",
-        );
-      }}
-    >
-      <HeaderGmailThreadIdFields
-        threadId={automation.eventConfig.threadId}
-        disabled={saving}
-      />
-      <HeaderGmailTextMatcherFields
-        eventConfig={automation.eventConfig}
-        disabled={saving}
-      />
-      <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
-    </form>
-  );
-}
-
-function HeaderGmailLabelAutomationEditForm({
-  automation,
-  headerAutomations,
-  onCancel,
-}: {
-  readonly automation: Extract<
-    ChatThreadWorkflowAutomation,
-    { eventType: "gmail-label-applied" }
-  >;
-  readonly headerAutomations: HeaderAutomationSignals;
-  readonly onCancel: () => void;
-}) {
-  const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const [updateLoadable, updateAutomation] = useLoadableSet(
-    headerAutomations.save$,
-  );
-  const saving = updateLoadable.state === "loading";
-
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        const eventConfig = buildGmailLabelAppliedEventConfig(
-          new FormData(event.currentTarget),
-        );
-        if (!eventConfig) {
-          return;
-        }
-        detach(
-          updateAutomation(
-            { automationId: automation.id, eventConfig },
-            pageSignal,
-          ),
-          Reason.DomCallback,
-          "update header workflow Gmail label automation",
-        );
-      }}
-    >
-      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {t(($) => {
-          return $.chat.automations.gmail.labelName;
-        })}
-        <Input
-          name="labelName"
-          aria-label={t(($) => {
-            return $.chat.automations.gmail.labelName;
-          })}
-          required
-          defaultValue={automation.eventConfig.labelName}
-          disabled={saving}
-          placeholder={t(($) => {
-            return $.chat.automations.gmail.labelPlaceholder;
-          })}
-        />
-      </label>
-      <HeaderAutomationEditFooter saving={saving} onCancel={onCancel} />
-    </form>
-  );
-}
 function HeaderAutomationSidebar({
   thread,
   onClose,
@@ -2663,11 +2259,11 @@ function HeaderAutomationSidebar({
           />
         ) : (
           <div className="grid gap-3">
-            {workflowAutomations.map((automation) => {
+            {workflowAutomations.map((entry) => {
               return (
                 <HeaderWorkflowAutomationCard
-                  key={automation.id}
-                  automation={automation}
+                  key={entry.automation.id}
+                  entry={entry}
                   headerAutomations={thread.headerAutomations}
                   threadSidebar={thread.sidebar}
                 />
@@ -3055,7 +2651,7 @@ function ChatThreadRow({
   const {
     group,
     runWorkSection,
-    statusTailEvents,
+    statusTailCount,
     stackFirstOnPrevious,
     holdsStatusRow,
     animateAvatar,
@@ -3100,7 +2696,9 @@ function ChatThreadRow({
           toggleRunWorkExpanded,
         )}
         statusRow={statusRow}
-        statusTailEvents={statusTailEvents}
+        statusTailEvents={
+          statusTailCount ? group.events.slice(-statusTailCount) : undefined
+        }
       />
     </div>
   );
@@ -3286,32 +2884,14 @@ function modelChangeLabel(
         });
 }
 
-function FoldedModelChangeDivider({ change }: { change: RunModelChange }) {
-  const { t } = useTranslation();
-  const models = useLastResolved(userModels$);
-  return (
-    <RunSectionDivider
-      label={modelChangeLabel(t, change, models)}
-      labelPosition="right"
-    />
-  );
-}
-
 function RunWorkSectionRow({
   startTime,
   endTime,
   stepCount,
-  collapsible,
   expanded,
   onToggle,
-}: {
-  startTime: number;
-  endTime?: number;
-  stepCount: number;
-  collapsible: boolean;
-  expanded: boolean;
-  onToggle: () => void;
-}) {
+}: RunWorkSectionControl) {
+  const collapsible = stepCount > 0;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
@@ -3325,7 +2905,11 @@ function RunWorkSectionRow({
           CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
         )}
       >
-        <ElapsedTime startTime={startTime} endTime={endTime}>
+        <ElapsedTime
+          className="tabular-nums"
+          startTime={startTime}
+          endTime={endTime}
+        >
           {(elapsedTime) => {
             const duration = formatCompactDuration(
               Math.max(1, Math.round(elapsedTime / 1000)),
@@ -3345,7 +2929,7 @@ function RunWorkSectionRow({
                 );
           }}
         </ElapsedTime>
-        {stepCount > 0 ? (
+        {collapsible ? (
           <>
             <span aria-hidden>·</span>
             <span>
@@ -3832,8 +3416,8 @@ function PresentationSuggestions({
           eventId={eventId}
           actions={actions}
           labels={labels}
-          onSelect={(label) => {
-            selectOrAppendComposerText(label, { landed: true });
+          onSelect={(prompt) => {
+            selectOrAppendComposerText(prompt, { landed: true });
           }}
         />
       ) : null}
@@ -3852,11 +3436,17 @@ function PresentationSuggestionChips({
   readonly eventId: string;
   readonly actions: readonly PresentationDeliveryAction[];
   readonly labels: Readonly<Record<PresentationDeliveryAction, string>>;
-  readonly onSelect: (label: string) => void;
+  readonly onSelect: (prompt: string) => void;
 }) {
   const { t } = useTranslation();
+  const prompts = {
+    ...labels,
+    video: t(($) => {
+      return $.chat.presentationActions.videoPrompt;
+    }),
+  };
   const followups = actions.map((action): ChatRecommendedFollowup => {
-    return { kind: "talk", prompt: labels[action] };
+    return { kind: "talk", prompt: prompts[action] };
   });
   return (
     <div
@@ -3871,6 +3461,7 @@ function PresentationSuggestionChips({
           { eventId, followups },
           thread.threadId,
           "presentation-actions",
+          actions,
         );
       }}
     >
@@ -3890,8 +3481,9 @@ function PresentationSuggestionChips({
                 followupIndex: index,
                 followupCount: actions.length,
                 followup: { kind: "talk" },
+                presentationAction: action,
               });
-              onSelect(labels[action]);
+              onSelect(prompts[action]);
             }}
           >
             <Icon aria-hidden />
@@ -4037,22 +3629,23 @@ function ThinkingLabel({
     );
   }
 
-  if (serverThinkingLabel) {
-    return (
-      <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
+  return (
+    <ShimmerText
+      as="span"
+      className={cn(CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS, "flex-initial")}
+    >
+      {serverThinkingLabel ? (
         <ThinkingMessages
           key={serverThinkingLabel.id}
-          messages={serverThinkingLabel.messages}
+          messages={serverThinkingLabel.messages.map(({ id, text }) => {
+            return { id, text: text.replace(/[.。…]+$/u, "") + "..." };
+          })}
           fallback={thinkingLabel}
           intervalMs={5000}
         />
-      </ShimmerText>
-    );
-  }
-
-  return (
-    <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
-      {thinkingLabel}
+      ) : (
+        thinkingLabel
+      )}
     </ShimmerText>
   );
 }
@@ -4076,21 +3669,22 @@ function ThinkingLoader() {
 }
 
 function InlineThinkingRow({
+  thread,
   isQueued,
   thinkingLabel,
   serverThinkingLabel,
 }: {
+  thread: ChatPanelSignals;
   isQueued: boolean;
   thinkingLabel: string;
   serverThinkingLabel?: ServerThinkingLabel;
 }) {
-  return (
-    <div
-      className={cn(
-        "flex items-center gap-0 h-5",
-        CHAT_THREAD_RESPONSE_LINE_CLASS,
-      )}
-    >
+  const className = cn(
+    CHAT_THREAD_RESPONSE_LINE_CLASS,
+    "group/thinking flex w-full items-center gap-0 py-0 text-start",
+  );
+  const content = (
+    <>
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
         <ThinkingLoader />
       </span>
@@ -4099,7 +3693,17 @@ function InlineThinkingRow({
         thinkingLabel={thinkingLabel}
         serverThinkingLabel={serverThinkingLabel}
       />
-    </div>
+    </>
+  );
+  return isQueued ? (
+    <div className={className}>{content}</div>
+  ) : (
+    <ThinkingUsageRow
+      className={className}
+      diagnostics$={thread.liveDiagnostics$}
+    >
+      {content}
+    </ThinkingUsageRow>
   );
 }
 
@@ -4137,6 +3741,7 @@ function ThinkingIndicatorRow({ thread }: { thread: ChatPanelSignals }) {
       className="animate-thinking-in min-w-0"
     >
       <InlineThinkingRow
+        thread={thread}
         isQueued={isQueued}
         thinkingLabel={thinkingLabel}
         serverThinkingLabel={serverThinkingLabel}
@@ -4754,11 +4359,6 @@ function InsufficientCreditsCard({ error }: { readonly error: string }) {
   );
 }
 
-function isBillingRecoveryError(error: string): boolean {
-  const normalized = error.trim().toLowerCase();
-  return normalized === "insufficient_credits" || normalized === "pro_required";
-}
-
 /** Formatters for the reset times in an assistant recovery description. */
 interface AssistantRecoveryResetFormats {
   readonly date: Intl.DateTimeFormat;
@@ -4961,7 +4561,6 @@ function AssistantRecoveryActions({
   const selectingModel = selectModelLoadable.state === "loading";
   const actionsDisabled = retrying || resetting || selectingModel;
   const resetAction = recovery.actions.resetAndTryAgain;
-  const hasRetryAction = recovery.actions.tryAgain !== null;
   const continueAction =
     recovery.kind === "execution-timeout" ||
     recovery.kind === "autonomy-budget-exhausted" ||
@@ -4976,7 +4575,7 @@ function AssistantRecoveryActions({
           detach(selectModel(selection, pageSignal), Reason.DomCallback);
         }}
       />
-      {hasRetryAction && (
+      {recovery.actions.tryAgain && (
         <Button
           type="button"
           size="sm"
@@ -5117,357 +4716,200 @@ function AssistantErrorCard({
   );
 }
 
-type StructuredFailureTitle = () => string;
-
-function inputTooLargeTitle(): string {
-  return i18n.t(($) => {
-    return $.chat.errors.recovery.inputTooLargeTitle;
-  });
-}
-
-function filesystemFullTitle(): string {
-  return i18n.t(($) => {
-    return $.chat.errors.recovery.filesystemFullTitle;
-  });
-}
-
 function genericFailureTitle(): string {
   return i18n.t(($) => {
     return $.chat.errors.genericTitle;
   });
 }
 
-const STRUCTURED_FAILURE_TITLES = Object.freeze({
-  unknown: genericFailureTitle,
-  finalization_failed: genericFailureTitle,
-  provider_stream_error: genericFailureTitle,
-  session_history_limit: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.sessionHistoryTitle;
-    });
-  },
-  guest_root_filesystem_full: filesystemFullTitle,
-  guest_home_filesystem_full: filesystemFullTitle,
-  guest_memory_oom_killed: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.genericTitle;
-    });
-  },
-  execution_timeout: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.timeoutTitle;
-    });
-  },
-  insufficient_credits: () => {
-    return i18n.t(($) => {
-      return $.chat.billing.outOfCredits;
-    });
-  },
-  provider_insufficient_credits: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerBalanceTitle;
-    });
-  },
-  invalid_api_key: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.invalidApiKeyTitle;
-    });
-  },
-  invalid_credentials: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.invalidCredentialsTitle;
-    });
-  },
-  terms_acceptance_required: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.termsTitle;
-    });
-  },
-  account_verification_required: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.accountVerificationTitle;
-    });
-  },
-  context_window_exceeded: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.contextWindowTitle;
-    });
-  },
-  input_too_large: inputTooLargeTitle,
-  provider_image_too_large: inputTooLargeTitle,
-  output_token_limit: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.outputLimitTitle;
-    });
-  },
-  provider_rate_limited: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerRateLimitedTitle;
-    });
-  },
-  provider_overloaded: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.capacityTitle;
-    });
-  },
-  provider_stream_timeout: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerStreamTimeoutTitle;
-    });
-  },
-  provider_request_timeout: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerStreamTimeoutTitle;
-    });
-  },
-  provider_queue_timeout: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerQueueTimeoutTitle;
-    });
-  },
-  codex_access_program_unavailable: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.accessProgramTitle;
-    });
-  },
-  provider_server_error: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerServerErrorTitle;
-    });
-  },
-  provider_bad_request: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.providerBadRequestTitle;
-    });
-  },
-  firewall_auth_failed: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.genericTitle;
-    });
-  },
-  response_connection_lost: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.connectionLostTitle;
-    });
-  },
-  safety_policy_refusal: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.safetyTitle;
-    });
-  },
-  reconnect_required: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.reconnectTitle;
-    });
-  },
-  unsupported_model: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.unavailableTitle;
-    });
-  },
-  provider_model_restricted: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.unavailableTitle;
-    });
-  },
-  usage_limit: () => {
-    return i18n.t(($) => {
-      return $.chat.errors.recovery.usageFallbackTitle;
-    });
-  },
-} satisfies Record<KnownRunFailureReason, StructuredFailureTitle>);
+type RecoveryKey = keyof typeof enUSCommon.chat.errors.recovery;
 
-function structuredFailureTitle(reason: KnownRunFailureReason): string {
-  return STRUCTURED_FAILURE_TITLES[reason]();
+function recoveryTitle(key: Extract<RecoveryKey, `${string}Title`>) {
+  return i18n.t(($) => {
+    return $.chat.errors.recovery[key];
+  });
 }
 
-type StructuredFailureDescription = (t: TFunction<"common">) => string;
+function recoveryDescription(
+  t: TFunction<"common">,
+  key: Extract<RecoveryKey, `${string}Description`>,
+) {
+  return t(($) => {
+    return $.chat.errors.recovery[key];
+  });
+}
 
-const FAILURE_DESCRIPTIONS = Object.freeze({
-  transient: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.transient;
-    });
-  },
-  newChat: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.newChatDescription;
-    });
-  },
-  filesystemFull: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.filesystemFullDescription;
-    });
-  },
-  timeout: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.timeoutDescription;
-    });
-  },
-  providerBalance: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.providerBalanceDescription;
-    });
-  },
-  providerConnection: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.providerConnectionDescription;
-    });
-  },
-  terms: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.termsDescription;
-    });
-  },
-  inputTooLarge: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.inputTooLargeDescription;
-    });
-  },
-  outputLimit: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.outputLimitDescription;
-    });
-  },
-  capacity: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.capacityDescription;
-    });
-  },
-  accessProgram: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.accessProgramDescription;
-    });
-  },
-  safety: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.safetyDescription;
-    });
-  },
-  unavailable: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.unavailableDescription;
-    });
-  },
-  usage: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.usageDescription;
-    });
-  },
-});
+type FailureCard = (t: TFunction<"common">) => AssistantErrorCardContent;
 
-const STRUCTURED_FAILURE_DESCRIPTIONS = Object.freeze({
-  unknown: FAILURE_DESCRIPTIONS.transient,
-  finalization_failed: FAILURE_DESCRIPTIONS.transient,
-  provider_stream_error: FAILURE_DESCRIPTIONS.transient,
-  session_history_limit: FAILURE_DESCRIPTIONS.newChat,
-  guest_root_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
-  guest_home_filesystem_full: FAILURE_DESCRIPTIONS.filesystemFull,
-  guest_memory_oom_killed: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.transient;
-    });
-  },
-  execution_timeout: FAILURE_DESCRIPTIONS.timeout,
+function recoveryCard(
+  icon: LucideIcon,
+  title: Extract<RecoveryKey, `${string}Title`>,
+  description: Extract<RecoveryKey, `${string}Description`>,
+): FailureCard {
+  return (t) => {
+    return {
+      icon,
+      title: recoveryTitle(title),
+      description: recoveryDescription(t, description),
+    };
+  };
+}
+
+function transientFailure(icon: LucideIcon): FailureCard {
+  return (t) => {
+    return {
+      icon,
+      title: genericFailureTitle(),
+      description: t(($) => {
+        return $.runErrors.transient;
+      }),
+    };
+  };
+}
+
+const genericFailure = transientFailure(AlertCircle);
+const filesystemFull = recoveryCard(
+  Coffee,
+  "filesystemFullTitle",
+  "filesystemFullDescription",
+);
+const inputTooLarge = recoveryCard(
+  AlertCircle,
+  "inputTooLargeTitle",
+  "inputTooLargeDescription",
+);
+const providerTimeout = recoveryCard(
+  Clock,
+  "providerStreamTimeoutTitle",
+  "capacityDescription",
+);
+
+/** One presentation per reason. Translate at render time for the current locale. */
+const failureCards = Object.freeze({
+  unknown: genericFailure,
+  finalization_failed: genericFailure,
+  provider_stream_error: genericFailure,
+  session_history_limit: recoveryCard(
+    AlertCircle,
+    "sessionHistoryTitle",
+    "newChatDescription",
+  ),
+  guest_root_filesystem_full: filesystemFull,
+  guest_home_filesystem_full: filesystemFull,
+  guest_memory_oom_killed: transientFailure(Coffee),
+  execution_timeout: recoveryCard(Clock, "timeoutTitle", "timeoutDescription"),
   insufficient_credits: () => {
-    return "";
+    return {
+      icon: Coffee,
+      title: i18n.t(($) => {
+        return $.chat.billing.outOfCredits;
+      }),
+      description: "",
+    };
   },
-  provider_insufficient_credits: FAILURE_DESCRIPTIONS.providerBalance,
-  invalid_api_key: FAILURE_DESCRIPTIONS.providerConnection,
-  invalid_credentials: FAILURE_DESCRIPTIONS.providerConnection,
-  terms_acceptance_required: FAILURE_DESCRIPTIONS.terms,
-  account_verification_required: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.accountVerificationDescription;
-    });
+  provider_insufficient_credits: recoveryCard(
+    Coffee,
+    "providerBalanceTitle",
+    "providerBalanceDescription",
+  ),
+  invalid_api_key: recoveryCard(
+    AlertCircle,
+    "invalidApiKeyTitle",
+    "providerConnectionDescription",
+  ),
+  invalid_credentials: recoveryCard(
+    AlertCircle,
+    "invalidCredentialsTitle",
+    "providerConnectionDescription",
+  ),
+  terms_acceptance_required: recoveryCard(
+    AlertCircle,
+    "termsTitle",
+    "termsDescription",
+  ),
+  account_verification_required: recoveryCard(
+    AlertCircle,
+    "accountVerificationTitle",
+    "accountVerificationDescription",
+  ),
+  context_window_exceeded: recoveryCard(
+    AlertCircle,
+    "contextWindowTitle",
+    "newChatDescription",
+  ),
+  input_too_large: inputTooLarge,
+  provider_image_too_large: inputTooLarge,
+  output_token_limit: recoveryCard(
+    Clock,
+    "outputLimitTitle",
+    "outputLimitDescription",
+  ),
+  provider_rate_limited: recoveryCard(
+    Clock,
+    "providerRateLimitedTitle",
+    "capacityDescription",
+  ),
+  provider_overloaded: recoveryCard(
+    Coffee,
+    "capacityTitle",
+    "capacityDescription",
+  ),
+  provider_stream_timeout: providerTimeout,
+  provider_request_timeout: providerTimeout,
+  provider_queue_timeout: recoveryCard(
+    Clock,
+    "providerQueueTimeoutTitle",
+    "capacityDescription",
+  ),
+  codex_access_program_unavailable: recoveryCard(
+    Coffee,
+    "accessProgramTitle",
+    "accessProgramDescription",
+  ),
+  provider_server_error: recoveryCard(
+    Coffee,
+    "providerServerErrorTitle",
+    "capacityDescription",
+  ),
+  provider_bad_request: recoveryCard(
+    Coffee,
+    "providerBadRequestTitle",
+    "providerBadRequestDescription",
+  ),
+  firewall_auth_failed: genericFailure,
+  response_connection_lost: recoveryCard(
+    Coffee,
+    "connectionLostTitle",
+    "capacityDescription",
+  ),
+  safety_policy_refusal: recoveryCard(Hand, "safetyTitle", "safetyDescription"),
+  reconnect_required: recoveryCard(
+    AlertCircle,
+    "reconnectTitle",
+    "providerConnectionDescription",
+  ),
+  unsupported_model: recoveryCard(
+    Coffee,
+    "unavailableTitle",
+    "unavailableDescription",
+  ),
+  provider_model_restricted: (t) => {
+    return {
+      icon: Coffee,
+      title: recoveryTitle("unavailableTitle"),
+      description: t(($) => {
+        return $.runErrors.modelUnavailable;
+      }),
+    };
   },
-  context_window_exceeded: FAILURE_DESCRIPTIONS.newChat,
-  input_too_large: FAILURE_DESCRIPTIONS.inputTooLarge,
-  provider_image_too_large: FAILURE_DESCRIPTIONS.inputTooLarge,
-  output_token_limit: FAILURE_DESCRIPTIONS.outputLimit,
-  provider_rate_limited: FAILURE_DESCRIPTIONS.capacity,
-  provider_overloaded: FAILURE_DESCRIPTIONS.capacity,
-  provider_stream_timeout: FAILURE_DESCRIPTIONS.capacity,
-  provider_request_timeout: FAILURE_DESCRIPTIONS.capacity,
-  provider_queue_timeout: FAILURE_DESCRIPTIONS.capacity,
-  codex_access_program_unavailable: FAILURE_DESCRIPTIONS.accessProgram,
-  provider_server_error: FAILURE_DESCRIPTIONS.capacity,
-  provider_bad_request: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.chat.errors.recovery.providerBadRequestDescription;
-    });
-  },
-  firewall_auth_failed: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.transient;
-    });
-  },
-  response_connection_lost: FAILURE_DESCRIPTIONS.capacity,
-  safety_policy_refusal: FAILURE_DESCRIPTIONS.safety,
-  reconnect_required: FAILURE_DESCRIPTIONS.providerConnection,
-  unsupported_model: FAILURE_DESCRIPTIONS.unavailable,
-  provider_model_restricted: (t: TFunction<"common">) => {
-    return t(($) => {
-      return $.runErrors.modelUnavailable;
-    });
-  },
-  usage_limit: FAILURE_DESCRIPTIONS.usage,
-} satisfies Record<KnownRunFailureReason, StructuredFailureDescription>);
+  usage_limit: recoveryCard(Clock, "usageFallbackTitle", "usageDescription"),
+} satisfies Record<KnownRunFailureReason, FailureCard>);
 
-function structuredFailureDescription(
+function structuredFailureContent(
   reason: KnownRunFailureReason,
   t: TFunction<"common">,
-): string {
-  return STRUCTURED_FAILURE_DESCRIPTIONS[reason](t);
-}
-
-const GENERIC_FAILURE_REASONS: ReadonlySet<KnownRunFailureReason> = new Set([
-  "unknown",
-  "finalization_failed",
-  "provider_stream_error",
-  "firewall_auth_failed",
-]);
-
-function structuredFailureIcon(reason: KnownRunFailureReason): LucideIcon {
-  if (
-    reason === "execution_timeout" ||
-    reason === "output_token_limit" ||
-    reason === "provider_rate_limited" ||
-    reason === "provider_stream_timeout" ||
-    reason === "provider_request_timeout" ||
-    reason === "provider_queue_timeout" ||
-    reason === "usage_limit"
-  ) {
-    return Clock;
-  }
-  if (reason === "safety_policy_refusal") {
-    return Hand;
-  }
-  if (
-    GENERIC_FAILURE_REASONS.has(reason) ||
-    reason === "invalid_api_key" ||
-    reason === "invalid_credentials" ||
-    reason === "reconnect_required" ||
-    reason === "terms_acceptance_required" ||
-    reason === "account_verification_required" ||
-    reason === "context_window_exceeded" ||
-    reason === "input_too_large" ||
-    reason === "provider_image_too_large" ||
-    reason === "session_history_limit"
-  ) {
-    return AlertCircle;
-  }
-  return Coffee;
-}
-
-function structuredFailureHasActions(reason: KnownRunFailureReason): boolean {
-  return (
-    !GENERIC_FAILURE_REASONS.has(reason) &&
-    reason !== "insufficient_credits" &&
-    reason !== "account_verification_required" &&
-    reason !== "input_too_large" &&
-    reason !== "provider_image_too_large"
-  );
+): AssistantErrorCardContent {
+  return failureCards[reason](t);
 }
 
 function assistantRecoveryFrameworkLabel(
@@ -5493,55 +4935,6 @@ function assistantRecoveryFrameworkLabel(
   }
 }
 
-function assistantRecoveryTitle(
-  recovery: AssistantErrorRecovery,
-  t: TFunction<"common">,
-): string {
-  if (recovery.kind === "subscription-error") {
-    return t(($) => {
-      return $.chat.errors.genericTitle;
-    });
-  }
-  if (recovery.kind === "autonomy-budget-exhausted") {
-    return t(($) => {
-      return $.chat.errors.recovery.autonomyLimitTitle;
-    });
-  }
-  if (
-    recovery.kind === "usage-limit" &&
-    recovery.failureReason === null &&
-    recovery.framework !== null
-  ) {
-    return t(
-      ($) => {
-        return $.chat.errors.recovery.usageTitle;
-      },
-      { framework: assistantRecoveryFrameworkLabel(recovery.framework, t) },
-    );
-  }
-  if (recovery.failureReason) {
-    return structuredFailureTitle(recovery.failureReason);
-  }
-  if (recovery.kind === "execution-timeout") {
-    return t(($) => {
-      return $.chat.errors.recovery.timeoutTitle;
-    });
-  }
-  if (recovery.kind === "model-unavailable") {
-    return t(($) => {
-      return $.chat.errors.recovery.unavailableTitle;
-    });
-  }
-  if (recovery.kind === "model-capacity") {
-    return t(($) => {
-      return $.chat.errors.recovery.capacityTitle;
-    });
-  }
-  return t(($) => {
-    return $.chat.errors.recovery.usageFallbackTitle;
-  });
-}
-
 function assistantRecoverySourceDescription(
   recovery: AssistantErrorRecovery,
   t: TFunction<"common">,
@@ -5564,23 +4957,23 @@ function assistantRecoverySourceDescription(
     : null;
 }
 
-interface AssistantRecoveryDescription {
-  readonly content: ReactNode;
-  readonly title: string;
-}
-
-function textAssistantRecoveryDescription(
-  text: string,
-): AssistantRecoveryDescription {
-  return { content: text, title: text };
-}
-
-function assistantRecoveryDescription(
+function assistantRecoveryCopy(
   recovery: AssistantErrorRecovery,
   t: TFunction<"common">,
   resetFormats: AssistantRecoveryResetFormats,
-): AssistantRecoveryDescription {
+): AssistantErrorCardContent {
   if (recovery.kind === "usage-limit") {
+    const title =
+      recovery.failureReason === null && recovery.framework !== null
+        ? t(
+            ($) => {
+              return $.chat.errors.recovery.usageTitle;
+            },
+            {
+              framework: assistantRecoveryFrameworkLabel(recovery.framework, t),
+            },
+          )
+        : recoveryTitle("usageFallbackTitle");
     const sourceDescription = assistantRecoverySourceDescription(recovery, t);
     const resetTexts = assistantRecoveryResetTexts(recovery, resetFormats);
     const details = [sourceDescription, ...resetTexts].filter(
@@ -5588,81 +4981,63 @@ function assistantRecoveryDescription(
         return Boolean(part);
       },
     );
-    if (details.length === 0) {
-      return textAssistantRecoveryDescription(
-        t(($) => {
-          return $.chat.errors.recovery.usageDescription;
-        }),
-      );
-    }
+    const descriptionTitle = details.length
+      ? details.join(" · ")
+      : recoveryDescription(t, "usageDescription");
     return {
-      title: details.join(" · "),
-      content: (
-        <>
-          {details.map((detail, index) => {
-            return (
-              <span key={detail}>
-                {index > 0 ? " · " : ""}
-                <span>{detail}</span>
-              </span>
-            );
-          })}
-        </>
-      ),
+      icon: Clock,
+      title,
+      descriptionTitle,
+      details: <p>{descriptionTitle}</p>,
+      description:
+        details.length === 0 ? (
+          descriptionTitle
+        ) : (
+          <>
+            {details.map((detail, index) => {
+              return (
+                <span key={detail}>
+                  {index > 0 ? " · " : ""}
+                  <span>{detail}</span>
+                </span>
+              );
+            })}
+          </>
+        ),
     };
   }
-  if (recovery.kind === "subscription-error") {
-    return textAssistantRecoveryDescription(
-      localizedRunError(recovery.providerMessage),
-    );
+  if (recovery.failureReason !== null) {
+    return structuredFailureContent(recovery.failureReason, t);
   }
-  if (recovery.failureReason) {
-    return textAssistantRecoveryDescription(
-      structuredFailureDescription(recovery.failureReason, t),
-    );
+  switch (recovery.kind) {
+    case "subscription-error": {
+      return {
+        icon: Coffee,
+        title: genericFailureTitle(),
+        description: localizedRunError(recovery.providerMessage),
+      };
+    }
+    case "autonomy-budget-exhausted": {
+      return {
+        icon: Hand,
+        title: t(($) => {
+          return $.chat.errors.recovery.autonomyLimitTitle;
+        }),
+        description: t(($) => {
+          return $.chat.errors.recovery.autonomyLimitDescription;
+        }),
+      };
+    }
+    case "execution-timeout": {
+      return structuredFailureContent("execution_timeout", t);
+    }
+    case "model-unavailable": {
+      return structuredFailureContent("unsupported_model", t);
+    }
+    case "model-capacity": {
+      return structuredFailureContent("provider_overloaded", t);
+    }
   }
-  if (recovery.kind === "execution-timeout") {
-    return textAssistantRecoveryDescription(
-      t(($) => {
-        return $.chat.errors.recovery.timeoutDescription;
-      }),
-    );
-  }
-  if (recovery.kind === "autonomy-budget-exhausted") {
-    return textAssistantRecoveryDescription(
-      t(($) => {
-        return $.chat.errors.recovery.autonomyLimitDescription;
-      }),
-    );
-  }
-  if (recovery.kind === "model-unavailable") {
-    return textAssistantRecoveryDescription(
-      t(($) => {
-        return $.chat.errors.recovery.unavailableDescription;
-      }),
-    );
-  }
-  if (recovery.kind === "model-capacity") {
-    return textAssistantRecoveryDescription(
-      t(($) => {
-        return $.chat.errors.recovery.capacityDescription;
-      }),
-    );
-  }
-  return textAssistantRecoveryDescription("");
-}
-
-function assistantRecoveryIcon(recovery: AssistantErrorRecovery): LucideIcon {
-  if (recovery.kind === "autonomy-budget-exhausted") {
-    return Hand;
-  }
-  if (recovery.failureReason) {
-    return structuredFailureIcon(recovery.failureReason);
-  }
-  return recovery.kind === "usage-limit" ||
-    recovery.kind === "execution-timeout"
-    ? Clock
-    : Coffee;
 }
 
 function assistantErrorRecoveryContent(
@@ -5671,19 +5046,9 @@ function assistantErrorRecoveryContent(
   t: TFunction<"common">,
   resetFormats: AssistantRecoveryResetFormats,
 ): AssistantErrorCardContent {
-  const hasActions =
-    recovery.kind !== "input-too-large" &&
-    (recovery.failureReason === null ||
-      structuredFailureHasActions(recovery.failureReason));
-  const description = assistantRecoveryDescription(recovery, t, resetFormats);
+  const hasActions = recovery.kind !== "input-too-large";
   return {
-    icon: assistantRecoveryIcon(recovery),
-    title: assistantRecoveryTitle(recovery, t),
-    description: description.content,
-    descriptionTitle: description.title,
-    ...(recovery.kind === "usage-limit"
-      ? { details: <p>{description.title}</p> }
-      : {}),
+    ...assistantRecoveryCopy(recovery, t, resetFormats),
     ...(hasActions
       ? {
           actions: (
@@ -5735,48 +5100,10 @@ function noModelProviderErrorContent(
   };
 }
 
-/**
- * Returns null for the billing errors that own a different card. That choice
- * reads the failure text the card mounts with, so it cannot change while the
- * card is on screen: the recovery classification never claims
- * `insufficient_credits` or `pro_required`.
- */
-function isLegacyUsageLimitError(
+function legacyErrorContent(
   error: string,
-  failureReason: string | undefined,
-): boolean {
-  if (failureReason !== undefined) {
-    return failureReason === "usage_limit";
-  }
-  return (
-    /you(?:'|’)ve hit your (?:usage|session|weekly|5[- ]hour|opus(?:\s+[\w.-]+)?|sonnet(?:\s+[\w.-]+)?|haiku(?:\s+[\w.-]+)?) limit\b/iu.test(
-      error,
-    ) || /\bclaude(?: code)? (?:rate|usage) limit reached\b/iu.test(error)
-  );
-}
-
-function assistantErrorFallbackContent(
-  error: string,
-  failureReason: string | undefined,
   t: TFunction<"common">,
-): AssistantErrorCardContent | null {
-  const knownReason = knownRunFailureReasonSchema.safeParse(failureReason);
-  if (
-    (failureReason === undefined && isBillingRecoveryError(error)) ||
-    (knownReason.success && knownReason.data === "insufficient_credits")
-  ) {
-    return null;
-  }
-
-  if (knownReason.success) {
-    return {
-      icon: structuredFailureIcon(knownReason.data),
-      title: structuredFailureTitle(knownReason.data),
-      description: structuredFailureDescription(knownReason.data, t),
-      reserveActions: structuredFailureHasActions(knownReason.data),
-    };
-  }
-
+): AssistantErrorCardContent {
   if (error.trim().toLowerCase() === "run cancelled") {
     return {
       icon: Hand,
@@ -5831,7 +5158,7 @@ function assistantErrorFallbackContent(
 
   const description = localizedRunError(error);
   const showDetails = /[\r\n]/u.test(description) || description.length > 240;
-  const legacyUsageLimit = isLegacyUsageLimitError(error, failureReason);
+  const legacyUsageLimit = isLegacyUsageLimitError(error);
   return {
     icon: AlertCircle,
     title: t(($) => {
@@ -5859,7 +5186,7 @@ function AssistantErrorContent({
 }: {
   error: string;
   eventId: string;
-  failureReason: string | undefined;
+  failureReason: KnownRunFailureReason | undefined;
   thread: ChatPanelSignals;
 }) {
   // A paused run has no asynchronous description or actions to reserve space for.
@@ -5889,7 +5216,7 @@ function AssistantErrorState({
 }: {
   error: string;
   eventId: string;
-  failureReason: string | undefined;
+  failureReason: KnownRunFailureReason | undefined;
   thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
@@ -5901,8 +5228,11 @@ function AssistantErrorState({
   const pendingEventId = useLastResolved(thread.assistantErrorRecoveryEventId$);
   const resetDateFormat = useGet(zonedDateTimeFormat$);
   const numberFormat = useGet(numberFormat$);
-  const fallback = assistantErrorFallbackContent(error, failureReason, t);
-  if (fallback === null) {
+  if (
+    failureReason === undefined
+      ? isBillingRecoveryError(error)
+      : failureReason === "insufficient_credits"
+  ) {
     return <InsufficientCreditsCard error={error} />;
   }
   const resolved = loadable.state === "hasData" ? loadable.data : null;
@@ -5915,7 +5245,12 @@ function AssistantErrorState({
         date: resetDateFormat,
         number: numberFormat,
       })
-    : fallback;
+    : failureReason === undefined
+      ? legacyErrorContent(error, t)
+      : {
+          ...structuredFailureContent(failureReason, t),
+          reserveActions: structuredFailureHasActions(failureReason),
+        };
   return (
     <AssistantErrorCard
       {...content}
@@ -5971,7 +5306,6 @@ function PagedGroupRow({
       animateAvatar={animateAvatar}
       group={group}
       thread={thread}
-      modelChanges={modelChanges}
       runWorkSection={runWorkSection}
       statusRow={statusRow}
       statusTailEvents={statusTailEvents}
@@ -6019,14 +5353,16 @@ function SelectablePagedGroupRow({
     true;
   const sharing = phase !== "idle";
   const displayGroup = sharing ? chatGroupForSharing(group) : group;
-  const events = displayGroup.events.flatMap((event) => {
-    const shareable = shareableEventFromChatEvent(event);
-    return shareable ? [shareable] : [];
-  });
+  const events = sharing
+    ? displayGroup.events.flatMap((event) => {
+        const shareable = shareableEventFromChatEvent(event);
+        return shareable ? [shareable] : [];
+      })
+    : [];
   const { leadingDate, contentDates } = shareGroupDates(
     displayGroup,
     dateDividers,
-    sharing && events.length > 0,
+    events.length > 0,
   );
   const content = (
     <PagedGroupRow
@@ -6041,7 +5377,7 @@ function SelectablePagedGroupRow({
       statusTailEvents={sharing ? undefined : statusTailEvents}
     />
   );
-  if (phase === "idle" || events.length === 0) {
+  if (events.length === 0) {
     return content;
   }
   const selectedCount = events.filter((event) => {
@@ -6067,14 +5403,7 @@ function SelectablePagedGroupRow({
 
   const aliasEventIds =
     group.role === "assistant"
-      ? [
-          ...group.events,
-          ...(runWorkSection
-            ? runWorkSection.hiddenGroups.flatMap((hiddenGroup) => {
-                return hiddenGroup.events;
-              })
-            : []),
-        ]
+      ? [...group.events, ...(runWorkSection?.hiddenEvents ?? [])]
           .map((event) => {
             return event.id;
           })
@@ -6294,270 +5623,75 @@ function PagedUserGroup({
   );
 }
 
-interface ResolvedMessageAttachment {
-  readonly id: string | null;
-  readonly filename: string;
-  readonly url: string;
-  readonly contentType: string | undefined;
-  readonly isImage: boolean;
-  readonly kind: ReturnType<typeof classifyChatAttachment>;
-  readonly signals: ArtifactSignals;
-}
-
-type OpenMessageImagePreview = (attachment: ResolvedMessageAttachment) => void;
-
-function userMessageRenderAttachments(
-  document: UserMessageRenderDocument | undefined,
-): ResolvedMessageAttachment[] {
-  return (document?.parts ?? []).flatMap((renderPart) => {
-    if (renderPart.type !== "file") {
-      return [];
-    }
-    const { part, signals } = renderPart;
-    return [
-      {
-        id: part.fileId,
-        filename: part.filenameSnapshot,
-        url: signals.url,
-        contentType: part.contentType,
-        isImage:
-          signals.kind === "image" || isImageFilename(part.filenameSnapshot),
-        kind: signals.kind,
-        signals,
-      },
-    ];
-  });
-}
-
+// The clipboard uses the original file (including its editable message metadata),
+// not the PNG rendered for a marked image. Preserve each occurrence and the
+// last filename for a repeated ID.
 function clipboardAttachmentsFromUserMessage(
   document: UserMessageDocument,
-  attachments: readonly ChatClipboardAttachment[],
 ): ChatClipboardAttachment[] {
-  const attachmentById = new Map(
-    attachments.flatMap((attachment) => {
-      return attachment.id ? [[attachment.id, attachment] as const] : [];
-    }),
-  );
-  return document.parts.flatMap((part) => {
-    if (part.type !== "file") {
-      return [];
+  const files: ChatClipboardAttachment[] = [];
+  const byId = new Map<string, ChatClipboardAttachment>();
+  for (const part of userMessageFileParts(document)) {
+    const id = part.fileId;
+    const prior = byId.get(id);
+    if (prior) {
+      prior.filename = part.filenameSnapshot;
+      prior.contentType = part.contentType;
+      files.push(prior);
+    } else {
+      const file = {
+        id,
+        url: canonicalUserMessageFileUrl(id),
+        filename: part.filenameSnapshot,
+        contentType: part.contentType,
+        size: 0,
+      };
+      byId.set(id, file);
+      files.push(file);
     }
-    const attachment = attachmentById.get(part.fileId);
-    return attachment
-      ? [
-          {
-            id: attachment.id,
-            url: attachment.url,
-            filename: attachment.filename,
-            contentType: attachment.contentType,
-            size: attachment.size,
-          },
-        ]
-      : [];
-  });
-}
-
-// Images and videos render as thumbnails, every other attachment as a chip.
-// The two shapes never share a row, so they are grouped before rendering.
-function isMediaAttachment(attachment: ResolvedMessageAttachment): boolean {
-  return attachment.isImage || attachment.kind === "video";
-}
-
-function MessageAttachment({
-  threadId,
-  attachment: a,
-  onImageClick,
-}: {
-  threadId: string;
-  attachment: ResolvedMessageAttachment;
-  onImageClick: OpenMessageImagePreview;
-}) {
-  const pageSignal = useGet(pageSignal$);
-  const { t } = useTranslation();
-  const openVideoLightbox = useSet(openAttachmentVideoLightbox$);
-
-  if (a.isImage) {
-    return (
-      <ChatImagePreviewLink
-        alt={a.filename}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: a.filename,
-          },
-        )}
-        load={a.signals.previewImageLoad}
-        imageClassName="block h-full w-full object-contain"
-        linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
-        onPreview={() => {
-          onImageClick(a);
-        }}
-        placeholderClassName="h-full w-full"
-        resourceUrl$={a.signals.linkUrl$}
-        thumbnailSource$={a.signals.thumbnailSource$}
-        url={a.url}
-      />
-    );
   }
-  if (a.kind === "video") {
-    return (
-      <ChatVideoPreviewButton
-        resourceUrl$={a.signals.resourceUrl$}
-        posterLoad={a.signals.previewImageLoad}
-        previewImageUrl$={a.signals.previewImageUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: a.filename,
-          },
-        )}
-        buttonClassName={CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS}
-        filename={a.filename}
-        onPreview={() => {
-          openVideoLightbox(
-            {
-              threadId,
-              url: a.url,
-              filename: a.filename,
-              contentType: a.signals.contentType,
-              preview: a.signals,
-              shareAvailable: false,
-            },
-            pageSignal,
-          );
-        }}
-        posterClassName="h-full w-full"
-        videoClassName="h-full w-full object-contain"
-      />
-    );
-  }
-  if (
-    a.kind === "markdown" ||
-    a.kind === "text" ||
-    a.kind === "json" ||
-    a.kind === "csv" ||
-    a.kind === "pdf" ||
-    a.kind === "html"
-  ) {
-    return (
-      <PreviewableFileAttachmentChip
-        threadId={threadId}
-        filename={a.filename}
-        url={a.url}
-        kind={a.kind}
-        preview={a.signals}
-        shareAvailable={false}
-        text$={a.signals.text$}
-      />
-    );
-  }
-  if (a.kind === "audio") {
-    return (
-      <PreviewableAudioAttachmentChip
-        threadId={threadId}
-        filename={a.filename}
-        url={a.url}
-        contentType={a.contentType}
-        preview={a.signals}
-        shareAvailable={false}
-      />
-    );
-  }
-  return (
-    <FileAttachmentChip
-      threadId={threadId}
-      filename={a.filename}
-      url={a.url}
-      contentType={a.contentType}
-      preview={a.signals}
-      previewSupported={a.signals.previewSupported}
-      shareAvailable={false}
-    />
-  );
-}
-
-function UserMessageAttachmentRow({
-  threadId,
-  attachments,
-  onImageClick,
-  testId,
-  children,
-}: {
-  threadId: string;
-  attachments: ResolvedMessageAttachment[];
-  onImageClick: OpenMessageImagePreview;
-  testId: string;
-  children?: ReactNode;
-}) {
-  if (attachments.length === 0 && !children) {
-    return null;
-  }
-
-  return (
-    <div
-      className="flex flex-wrap items-center justify-end gap-2"
-      data-testid={testId}
-    >
-      {attachments.map((a) => {
-        return (
-          <MessageAttachment
-            key={a.id ?? a.url}
-            threadId={threadId}
-            attachment={a}
-            onImageClick={onImageClick}
-          />
-        );
-      })}
-      {children}
-    </div>
-  );
+  return files;
 }
 
 function UserMessageAttachments({
-  threadId,
-  attachments,
-  onImageClick,
+  media,
+  files,
   voicePlayer,
   hasBody,
 }: {
-  threadId: string;
-  attachments: ReturnType<typeof userMessageRenderAttachments>;
-  onImageClick: OpenMessageImagePreview;
+  media: ReactNode[];
+  files: ReactNode[];
   voicePlayer: UserMessageRenderDocument["voicePlayer"];
   hasBody: boolean;
 }) {
-  if (attachments.length === 0 && (!voicePlayer || !hasBody)) {
+  if (!media.length && !files.length && (!voicePlayer || !hasBody)) {
     return voicePlayer ? <VoiceMessagePlayer player={voicePlayer} /> : null;
   }
-
   // Keep the gap to the bubble or actions inside the attachment's hover surface.
   return (
     <div
       data-slot="chat-user-message-attachments"
       className="pb-2 flex max-w-[85%] flex-col items-end gap-2 self-end"
     >
-      <UserMessageAttachmentRow
-        threadId={threadId}
-        attachments={attachments.filter(isMediaAttachment)}
-        onImageClick={onImageClick}
-        testId="message-media-attachments"
-      />
-      <UserMessageAttachmentRow
-        threadId={threadId}
-        attachments={attachments.filter((a) => {
-          return !isMediaAttachment(a);
-        })}
-        onImageClick={onImageClick}
-        testId="message-file-attachments"
-      >
-        {voicePlayer ? (
-          <VoiceMessagePlayer player={voicePlayer} variant="compact" />
-        ) : null}
-      </UserMessageAttachmentRow>
+      {media.length > 0 && (
+        <div
+          className="flex flex-wrap items-center justify-end gap-2"
+          data-testid="message-media-attachments"
+        >
+          {media}
+        </div>
+      )}
+      {(files.length > 0 || voicePlayer) && (
+        <div
+          className="flex flex-wrap items-center justify-end gap-2"
+          data-testid="message-file-attachments"
+        >
+          {files}
+          {voicePlayer ? (
+            <VoiceMessagePlayer player={voicePlayer} variant="compact" />
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -6807,7 +5941,7 @@ function ChatRunSourceMessageAnnotation({
       pathname={ROUTES.chat}
       options={{
         pathParams: { threadId: part.threadId },
-        hash: `run-${part.runId}`,
+        hash: chatRunReferenceHash(part),
       }}
       aria-label={t(
         ($) => {
@@ -6817,20 +5951,35 @@ function ChatRunSourceMessageAnnotation({
       )}
       className={`${className} transition-colors hover:bg-state-hover hover:text-foreground`}
     >
-      <AvatarFromUrl
-        avatarUrl={undefined}
-        alt=""
-        className="size-4 shrink-0 overflow-hidden rounded-full object-cover object-top"
-        size={16}
-      />
-      <span className="min-w-0 truncate">{part.titleSnapshot}</span>
+      {part.type === "chat_fork" ? (
+        <>
+          <GitFork size={16} className="shrink-0" />
+          <span className="min-w-0 truncate">
+            {t(
+              ($) => {
+                return $.chat.fork.from;
+              },
+              { title: part.titleSnapshot },
+            )}
+          </span>
+        </>
+      ) : (
+        <>
+          <AvatarFromUrl
+            avatarUrl={undefined}
+            alt=""
+            className="size-4 shrink-0 overflow-hidden rounded-full object-cover object-top"
+            size={16}
+          />
+          <span className="min-w-0 truncate">{part.titleSnapshot}</span>
+        </>
+      )}
     </Link>
   );
 }
 
 // File chips carry their own border, so they need more breathing room from the
 // surrounding sentence than a borderless inline mention does.
-const INLINE_FILE_REFERENCE_SPACING_CLASS = "mx-1";
 
 function UserMessageTemplateReference({
   part,
@@ -6849,103 +5998,6 @@ function UserMessageTemplateReference({
         <SwatchBook size={13} className="shrink-0 text-selected-foreground" />
         <span className="min-w-0 truncate">{part.titleSnapshot}</span>
       </span>
-    </span>
-  );
-}
-
-function UserMessageFileReference({
-  threadId,
-  part,
-  signals,
-}: {
-  threadId: string;
-  part: Extract<UserMessagePart, { type: "file" }>;
-  signals: ArtifactSignals;
-}) {
-  const pageSignal = useGet(pageSignal$);
-  const { t } = useTranslation();
-  const openVideoLightbox = useSet(openAttachmentVideoLightbox$);
-  let reference: ReactNode;
-  if (signals.kind === "video") {
-    reference = (
-      <ChatVideoPreviewButton
-        resourceUrl$={signals.resourceUrl$}
-        posterLoad={signals.previewImageLoad}
-        previewImageUrl$={signals.previewImageUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: part.filenameSnapshot,
-          },
-        )}
-        buttonClassName={CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS}
-        filename={part.filenameSnapshot}
-        onPreview={() => {
-          openVideoLightbox(
-            {
-              threadId,
-              url: signals.url,
-              filename: part.filenameSnapshot,
-              contentType: part.contentType,
-              preview: signals,
-              shareAvailable: false,
-            },
-            pageSignal,
-          );
-        }}
-        posterClassName="h-full w-full"
-        videoClassName="h-full w-full object-contain"
-      />
-    );
-  } else if (
-    signals.kind === "markdown" ||
-    signals.kind === "text" ||
-    signals.kind === "json" ||
-    signals.kind === "csv" ||
-    signals.kind === "pdf" ||
-    signals.kind === "html"
-  ) {
-    reference = (
-      <PreviewableFileAttachmentChip
-        threadId={threadId}
-        filename={part.filenameSnapshot}
-        url={signals.url}
-        kind={signals.kind}
-        preview={signals}
-        shareAvailable={false}
-      />
-    );
-  } else if (signals.kind === "audio") {
-    reference = (
-      <PreviewableAudioAttachmentChip
-        threadId={threadId}
-        filename={part.filenameSnapshot}
-        url={signals.url}
-        contentType={part.contentType}
-        preview={signals}
-        shareAvailable={false}
-      />
-    );
-  } else {
-    reference = (
-      <FileAttachmentChip
-        threadId={threadId}
-        contentType={part.contentType}
-        filename={part.filenameSnapshot}
-        preview={signals}
-        previewSupported={signals.previewSupported}
-        shareAvailable={false}
-        url={signals.url}
-      />
-    );
-  }
-  return (
-    <span
-      className={`${INLINE_FILE_REFERENCE_SPACING_CLASS} inline-flex align-middle`}
-    >
-      {reference}
     </span>
   );
 }
@@ -6975,75 +6027,17 @@ function UserMessageArtifactReference({
 function UserMessageFeedbackNote({
   note,
 }: {
-  note: readonly UserMessageFeedbackNoteRenderPart[];
+  note: readonly FeedbackNotePart[];
 }) {
   const partOccurrences = new Map<string, number>();
   return (
     <div>
-      {note.map((renderPart) => {
-        const identity = JSON.stringify(renderPart.part);
+      {note.map((part) => {
+        const identity = JSON.stringify(part);
         const occurrence = (partOccurrences.get(identity) ?? 0) + 1;
         partOccurrences.set(identity, occurrence);
         const key = `${identity}:${String(occurrence)}`;
-        if (renderPart.type === "chat_thread") {
-          return (
-            <ChatThreadLinkChip
-              key={key}
-              threadId={renderPart.part.threadId}
-              title={renderPart.part.titleSnapshot}
-            />
-          );
-        }
-        if (renderPart.type === "artifact") {
-          return (
-            <UserMessageArtifactReference key={key} part={renderPart.part} />
-          );
-        }
-        if (renderPart.type === "project") {
-          return (
-            <ProjectReference
-              key={key}
-              part={renderPart.part}
-              className={STRUCTURED_INLINE_LINK_REFERENCE_CLASS}
-            />
-          );
-        }
-        if (renderPart.type === "workspace_file") {
-          return (
-            <span
-              key={key}
-              className={inlineReferenceVariants({
-                className: "font-mono",
-              })}
-            >
-              @{renderPart.part.path}
-            </span>
-          );
-        }
-        if (renderPart.type === "workspace_skill") {
-          return (
-            <span
-              key={key}
-              className={inlineReferenceVariants({
-                className: "font-mono text-brand-text",
-              })}
-            >
-              /{renderPart.part.name}
-            </span>
-          );
-        }
-        if (renderPart.type === "template") {
-          return (
-            <UserMessageTemplateReference key={key} part={renderPart.part} />
-          );
-        }
-        return (
-          <PlainTextWithLinks
-            key={key}
-            text={renderPart.part.text}
-            chatThreadChips
-          />
-        );
+        return <UserMessageInlinePart key={key} part={part} />;
       })}
     </div>
   );
@@ -7181,7 +6175,7 @@ function UserMessageFeedbackGroup({
                 <QuotedMathText text={renderPart.part.quote} />
               )}
             </blockquote>
-            <UserMessageFeedbackNote note={renderPart.note} />
+            <UserMessageFeedbackNote note={renderPart.part.note} />
           </div>
         );
       })}
@@ -7192,87 +6186,66 @@ function UserMessageFeedbackGroup({
 type UserMessageContentRenderPart = Exclude<
   UserMessageRenderPart,
   {
-    readonly type: "source" | "automation" | "model";
+    readonly type: "source" | "automation" | "model" | "file";
   }
->;
-type UserMessageStandaloneRenderPart = Exclude<
-  UserMessageContentRenderPart,
-  { readonly type: "feedback" }
 >;
 
-function UserMessagePartView({
-  threadId,
-  renderPart,
-}: {
-  threadId: string;
-  renderPart: UserMessageStandaloneRenderPart;
-}): ReactNode {
-  if (renderPart.type === "text") {
-    return <PlainTextWithLinks text={renderPart.part.text} chatThreadChips />;
+function UserMessageInlinePart({ part }: { part: FeedbackNotePart }) {
+  switch (part.type) {
+    case "text": {
+      return <PlainTextWithLinks text={part.text} chatThreadChips />;
+    }
+    case "chat_thread": {
+      return (
+        <ChatThreadLinkChip
+          threadId={part.threadId}
+          title={part.titleSnapshot}
+        />
+      );
+    }
+    case "artifact": {
+      return <UserMessageArtifactReference part={part} />;
+    }
+    case "project": {
+      return (
+        <ProjectReference
+          part={part}
+          className={STRUCTURED_INLINE_LINK_REFERENCE_CLASS}
+        />
+      );
+    }
+    case "workspace_file": {
+      return (
+        <span
+          className={inlineReferenceVariants({
+            className: "font-mono",
+          })}
+        >
+          @{part.path}
+        </span>
+      );
+    }
+    case "workspace_skill": {
+      return (
+        <span
+          className={inlineReferenceVariants({
+            className: "font-mono text-brand-text",
+          })}
+        >
+          /{part.name}
+        </span>
+      );
+    }
+    case "template": {
+      return <UserMessageTemplateReference part={part} />;
+    }
   }
-  if (renderPart.type === "chat_thread") {
-    return (
-      <ChatThreadLinkChip
-        threadId={renderPart.part.threadId}
-        title={renderPart.part.titleSnapshot}
-      />
-    );
-  }
-  if (renderPart.type === "artifact") {
-    return <UserMessageArtifactReference part={renderPart.part} />;
-  }
-  if (renderPart.type === "project") {
-    return (
-      <ProjectReference
-        part={renderPart.part}
-        className={STRUCTURED_INLINE_LINK_REFERENCE_CLASS}
-      />
-    );
-  }
-  if (renderPart.type === "workspace_file") {
-    return (
-      <span
-        className={inlineReferenceVariants({
-          className: "font-mono",
-        })}
-      >
-        @{renderPart.part.path}
-      </span>
-    );
-  }
-  if (renderPart.type === "workspace_skill") {
-    return (
-      <span
-        className={inlineReferenceVariants({
-          className: "font-mono text-brand-text",
-        })}
-      >
-        /{renderPart.part.name}
-      </span>
-    );
-  }
-  if (renderPart.type === "template") {
-    return <UserMessageTemplateReference part={renderPart.part} />;
-  }
-  if (renderPart.type === "file") {
-    return (
-      <UserMessageFileReference
-        threadId={threadId}
-        part={renderPart.part}
-        signals={renderPart.signals}
-      />
-    );
-  }
-  void (renderPart satisfies never);
-  return null;
 }
 
 function UserMessageView({
-  threadId,
   document,
   bodyParts,
 }: {
-  threadId: string;
   document: UserMessageRenderDocument;
   bodyParts: readonly UserMessageContentRenderPart[];
 }) {
@@ -7314,12 +6287,9 @@ function UserMessageView({
     const identity = JSON.stringify(renderPart.part);
     const occurrence = (partOccurrences.get(identity) ?? 0) + 1;
     partOccurrences.set(identity, occurrence);
+    const key = `${identity}:${String(occurrence)}`;
     renderedParts.push(
-      <UserMessagePartView
-        key={`${identity}:${String(occurrence)}`}
-        threadId={threadId}
-        renderPart={renderPart}
-      />,
+      <UserMessageInlinePart key={key} part={renderPart.part} />,
     );
     index += 1;
   }
@@ -7339,53 +6309,73 @@ function UserMessageView({
 
 function UserMessageContent({
   threadId,
+  onOpenMedia,
   document,
-  attachments,
-  onImageClick,
   leading,
 }: {
   threadId: string;
+  onOpenMedia: (
+    entry: Extract<UserMessageRenderPart, { type: "file" }>,
+    kind: "image" | "video",
+  ) => void;
   document: UserMessageRenderDocument;
-  attachments: ReturnType<typeof userMessageRenderAttachments>;
-  onImageClick: OpenMessageImagePreview;
   /** Sits directly left of the bubble, for example the pending spinner. */
   leading?: ReactNode;
 }) {
-  // Attachments read as their own object, so they all sit above the bubble
-  // instead of interrupting the sentence they were dropped into. Attachments
-  // without an id cannot be matched to a document part, so they stay inline.
-  const elevatedAttachments = attachments.filter((attachment) => {
-    return attachment.id !== null;
-  });
-  const elevatedFileIds = new Set(
-    elevatedAttachments.flatMap((attachment) => {
-      return attachment.id ? [attachment.id] : [];
-    }),
-  );
-  const bodyParts = document.parts.filter(
-    (renderPart): renderPart is UserMessageContentRenderPart => {
-      return (
-        renderPart.type !== "source" &&
-        renderPart.type !== "automation" &&
-        renderPart.type !== "model" &&
-        !(
-          renderPart.type === "file" &&
-          elevatedFileIds.has(renderPart.part.fileId)
-        )
-      );
-    },
-  );
+  // The render document already contains a validated file part for every
+  // attachment. Partition once, preserving order inside each row.
+  const media: ReactNode[] = [];
+  const files: ReactNode[] = [];
+  const bodyParts: UserMessageContentRenderPart[] = [];
+  for (const entry of document.parts) {
+    if (entry.type === "file") {
+      const { part, signals } = entry;
+      const { filenameSnapshot: filename, fileId } = part;
+      const image = signals.kind === "image" || isImageFilename(filename);
+      if (image || signals.kind === "video") {
+        const kind = image ? "image" : "video";
+        media.push(
+          <MessageMediaPreview
+            key={fileId}
+            kind={kind}
+            signals={signals}
+            filename={filename}
+            attachment
+            onPreview={() => {
+              onOpenMedia(entry, kind);
+            }}
+          />,
+        );
+      } else {
+        files.push(
+          <FileAttachmentChip
+            key={fileId}
+            kind={signals.kind}
+            threadId={threadId}
+            filename={filename}
+            url={signals.url}
+            contentType={part.contentType}
+            preview={signals}
+            previewSupported={signals.previewSupported}
+            text$={signals.text$}
+            shareAvailable={false}
+          />,
+        );
+      }
+    } else if (entry.type === "inline" || entry.type === "feedback") {
+      bodyParts.push(entry);
+    }
+  }
   const hasBody =
     bodyParts.length > 0 || document.visualizationPreferences !== undefined;
 
   return (
     <>
       <UserMessageAttachments
-        threadId={threadId}
-        attachments={elevatedAttachments}
+        media={media}
+        files={files}
         voicePlayer={document.voicePlayer}
         hasBody={hasBody}
-        onImageClick={onImageClick}
       />
       {hasBody ? (
         // The bubble gets its own full-width row so `leading` can sit against
@@ -7395,11 +6385,7 @@ function UserMessageContent({
           {leading}
           <ChatUserMessageBubble>
             <div className="px-4 py-3">
-              <UserMessageView
-                threadId={threadId}
-                document={document}
-                bodyParts={bodyParts}
-              />
+              <UserMessageView document={document} bodyParts={bodyParts} />
             </div>
           </ChatUserMessageBubble>
         </div>
@@ -7505,44 +6491,6 @@ const USER_MESSAGE_RUN_CONTEXT_PARTS: ReadonlySet<string> = new Set([
   "additional_info",
 ]);
 
-function resolvePagedUserMessageRendering({
-  renderDocument,
-}: {
-  renderDocument: UserMessageRenderDocument | undefined;
-}) {
-  const canonicalUserMessage = renderDocument?.document;
-  const userMessageAttachments = canonicalUserMessage
-    ? userMessageFileAttachments(canonicalUserMessage)
-    : undefined;
-  const copyText = canonicalUserMessage
-    ? (messageDocumentToPrompt(canonicalUserMessage) ?? "")
-    : "";
-  const clipboardAttachments = canonicalUserMessage
-    ? clipboardAttachmentsFromUserMessage(
-        canonicalUserMessage,
-        userMessageAttachments ?? [],
-      )
-    : [];
-  // A voice recording has no text or file to copy, so a message whose only
-  // content is voice offers no Copy that would write an empty clipboard.
-  const canCopy =
-    copyText.trim().length > 0 ||
-    clipboardAttachments.length > 0 ||
-    (canonicalUserMessage?.parts.some((part) => {
-      return (
-        part.type !== "voice" && !USER_MESSAGE_RUN_CONTEXT_PARTS.has(part.type)
-      );
-    }) ??
-      false);
-
-  return {
-    canonicalUserMessage,
-    clipboardAttachments,
-    copyText,
-    canCopy,
-  };
-}
-
 function inputPromptRunAnchor(inputEvent: ChatInputEvent | undefined) {
   return inputEvent?.eventType === "input.prompt" && inputEvent.runId
     ? `run-${inputEvent.runId}`
@@ -7590,28 +6538,8 @@ function PagedUserMessage({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const inputEvent = asInputChatEvent(event);
   const renderDocument = event.userMessageRenderDocument;
-  const { canonicalUserMessage, clipboardAttachments, copyText, canCopy } =
-    resolvePagedUserMessageRendering({
-      renderDocument,
-    });
   const pageSignal = useGet(pageSignal$);
-  const openImageLightbox = useSet(openAttachmentImageLightbox$);
-  const openLightbox: OpenMessageImagePreview = (attachment) => {
-    openImageLightbox(
-      {
-        threadId: thread.threadId,
-        sourceEventId: event.id,
-        url: attachment.url,
-        filename: attachment.filename,
-        contentType: attachment.signals.contentType,
-        preview: attachment.signals,
-        // The user's own attachment, not a published artifact: previewing it
-        // offers no sharing controls.
-        shareAvailable: false,
-      },
-      pageSignal,
-    );
-  };
+  const openPreview = useSet(openAttachmentLightbox$);
   const copyEvent = useSet(thread.copyEvent$);
   const sharingPhase = useGet(thread.sharing.phase$);
   const nameLine =
@@ -7620,23 +6548,18 @@ function PagedUserMessage({
   // Under `chatReplyNameLine` a selected group is tinted, so sharing drops the
   // empty copy row together with the pull measured against it.
   const collapseForSharing = nameLine && sharingPhase !== "idle";
-  const allAttachments = userMessageRenderAttachments(renderDocument);
-
-  const handleCopy = () => {
-    return copyEvent(
-      {
-        text: copyText,
-        attachments: clipboardAttachments,
-        ...(canonicalUserMessage ? { userMessage: canonicalUserMessage } : {}),
-      },
-      pageSignal,
-    );
-  };
-
   if (isWorkflowUserMessage(event)) {
     return <WorkflowUserMessage event={event} thread={thread} />;
   }
 
+  const message = renderDocument?.document;
+  // Voice and run context produce neither prompt text nor clipboard files.
+  const canCopy =
+    message?.parts.some((part) => {
+      return (
+        part.type !== "voice" && !USER_MESSAGE_RUN_CONTEXT_PARTS.has(part.type)
+      );
+    }) === true;
   const nonContentRenderPart = userMessageAnnotationRenderPart(renderDocument);
   const annotationPart =
     nonContentRenderPart?.type === "source" ? nonContentRenderPart : undefined;
@@ -7674,8 +6597,22 @@ function PagedUserMessage({
               <UserMessageContent
                 threadId={thread.threadId}
                 document={renderDocument}
-                attachments={allAttachments}
-                onImageClick={openLightbox}
+                onOpenMedia={({ part, signals }, kind) => {
+                  const input = {
+                    threadId: thread.threadId,
+                    filename: part.filenameSnapshot,
+                    url: signals.url,
+                    contentType: signals.contentType,
+                    preview: signals,
+                    shareAvailable: false,
+                  };
+                  openPreview(
+                    kind === "image"
+                      ? { ...input, kind, sourceEventId: event.id }
+                      : { ...input, kind },
+                    pageSignal,
+                  );
+                }}
                 leading={<OptimisticSpinner eventId={event.id} />}
               />
               {/* The row belongs to the bubble, not to the button inside it.
@@ -7685,7 +6622,18 @@ function PagedUserMessage({
               {collapseForSharing ? null : (
                 <UserMessageActions
                   showCopy={canCopy && sharingPhase === "idle"}
-                  onCopy={handleCopy}
+                  onCopy={() => {
+                    const userMessage = renderDocument.document;
+                    return copyEvent(
+                      {
+                        text: messageDocumentToPrompt(userMessage) ?? "",
+                        attachments:
+                          clipboardAttachmentsFromUserMessage(userMessage),
+                        userMessage,
+                      },
+                      pageSignal,
+                    );
+                  }}
                   runId={
                     sharingPhase === "idle" ? inputEvent?.runId : undefined
                   }
@@ -7708,179 +6656,27 @@ type PagedAssistantGroupProps = {
   readonly animateAvatar: boolean;
   readonly group: ChatEventGroup;
   readonly thread: ChatPanelSignals;
-  readonly modelChanges: ReadonlyMap<string, RunModelChange>;
   readonly runWorkSection?: RunWorkSectionControl;
   readonly statusRow?: RunStatusRow;
   readonly statusTailEvents?: readonly EnrichedChatEvent[];
 };
 
-type PagedAssistantHistoryItem =
-  | {
-      readonly kind: "assistant";
-      readonly event: EnrichedChatEvent;
-    }
-  | {
-      readonly kind: "model-change";
-      readonly eventId: string;
-      readonly change: RunModelChange;
-    };
-
-type PagedAssistantTimelineItem =
-  | PagedAssistantHistoryItem
-  | {
-      readonly kind: "run-work";
-      readonly control: RunWorkSectionControl;
-      readonly historyItems: readonly PagedAssistantHistoryItem[];
-    }
-  | {
-      readonly kind: "run-work-main";
-      readonly event: EnrichedChatEvent;
-    };
-
-function assistantTimelineItems(
-  events: readonly EnrichedChatEvent[],
-): PagedAssistantHistoryItem[] {
-  return events.filter(isRenderableAssistantEvent).map((event) => {
-    return { kind: "assistant", event };
-  });
-}
-
-function foldedRunWorkTimelineItems(
-  groups: readonly ChatEventGroup[],
-  modelChanges: ReadonlyMap<string, RunModelChange>,
-): PagedAssistantHistoryItem[] {
-  return groups.flatMap((group) => {
-    return group.events.flatMap((event): PagedAssistantHistoryItem[] => {
-      const change = modelChanges.get(event.id);
-      if (change !== undefined) {
-        return [{ kind: "model-change", eventId: event.id, change }];
-      }
-      return isRenderableAssistantEvent(event)
-        ? [{ kind: "assistant", event }]
-        : [];
-    });
-  });
-}
-
-function buildPagedAssistantTimeline({
-  group,
-  modelChanges,
-  runWorkSection,
-}: Pick<
-  PagedAssistantGroupProps,
-  "group" | "modelChanges" | "runWorkSection"
->): PagedAssistantTimelineItem[] {
-  const items: PagedAssistantTimelineItem[] = [];
-  if (runWorkSection === undefined) {
-    items.push(...assistantTimelineItems(group.events));
-    return items;
-  }
-
-  const anchorIndex = group.events.findIndex((event) => {
-    return event.id === runWorkSection.anchorEventId;
-  });
-  if (anchorIndex === -1) {
-    items.push(...assistantTimelineItems(group.events));
-    return items;
-  }
-
-  const historyItems: PagedAssistantHistoryItem[] = [];
-  const showAllHistory = runWorkSection.expanded || !runWorkSection.collapsible;
-  if (showAllHistory) {
-    historyItems.push(
-      ...foldedRunWorkTimelineItems(runWorkSection.hiddenGroups, modelChanges),
-    );
-  }
-  historyItems.push(
-    ...assistantTimelineItems(group.events.slice(0, anchorIndex)),
-  );
-  items.push({ kind: "run-work", control: runWorkSection, historyItems });
-  const anchorEvent = group.events[anchorIndex];
-  if (anchorEvent !== undefined) {
-    items.push({
-      kind: "run-work-main",
-      event: anchorEvent,
-    });
-  }
-  return items;
-}
-
-function PagedAssistantTimeline({
-  items,
+function AssistantMessages({
+  events,
   thread,
-  mainActions,
   workHistory = false,
-  artifactLinkHoverCard = false,
 }: {
-  items: readonly PagedAssistantTimelineItem[];
-  thread: ChatPanelSignals;
-  mainActions?: ReactNode;
-  workHistory?: boolean;
-  artifactLinkHoverCard?: boolean;
+  readonly events: readonly EnrichedChatEvent[];
+  readonly thread: ChatPanelSignals;
+  readonly workHistory?: boolean;
 }) {
-  return items.map((item) => {
-    if (item.kind === "model-change") {
-      return (
-        <FoldedModelChangeDivider key={item.eventId} change={item.change} />
-      );
-    }
-    if (item.kind === "run-work") {
-      return (
-        <div
-          key="run-work:history"
-          data-chat-run-work-history
-          className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
-        >
-          <RunWorkSectionRow
-            startTime={item.control.startTime}
-            endTime={item.control.endTime}
-            stepCount={item.control.stepCount}
-            collapsible={item.control.collapsible}
-            expanded={item.control.expanded}
-            onToggle={item.control.onToggle}
-          />
-          {item.historyItems.length === 0 ? null : (
-            <div
-              data-chat-run-work-history-list
-              className={cn(
-                "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
-                CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
-              )}
-            >
-              <PagedAssistantTimeline
-                items={item.historyItems}
-                thread={thread}
-                workHistory
-                artifactLinkHoverCard={artifactLinkHoverCard}
-              />
-            </div>
-          )}
-        </div>
-      );
-    }
-    if (item.kind === "run-work-main") {
-      return (
-        <div
-          key={item.event.id}
-          data-chat-run-work-main
-          className={CHAT_THREAD_RESPONSE_STACK_CLASS}
-        >
-          <PagedAssistantEventItem
-            event={item.event}
-            thread={thread}
-            artifactLinkHoverCard={artifactLinkHoverCard}
-          />
-          {mainActions}
-        </div>
-      );
-    }
+  return events.map((event) => {
     return (
       <PagedAssistantEventItem
-        key={item.event.id}
-        event={item.event}
+        key={event.id}
+        event={event}
         thread={thread}
         workHistory={workHistory}
-        artifactLinkHoverCard={artifactLinkHoverCard}
       />
     );
   });
@@ -7889,85 +6685,87 @@ function PagedAssistantTimeline({
 function PagedRunWorkAssistantContent({
   group,
   thread,
-  modelChanges,
-  runWorkSection,
+  runWorkSection: section,
   statusRow,
   statusTailEvents,
-  artifactLinkHoverCard = false,
-}: Pick<
-  PagedAssistantGroupProps,
-  | "group"
-  | "thread"
-  | "modelChanges"
-  | "runWorkSection"
-  | "statusRow"
-  | "statusTailEvents"
-> & {
-  artifactLinkHoverCard?: boolean;
-}) {
-  const timelineItems = buildPagedAssistantTimeline({
-    group: {
-      ...group,
-      events: group.events.filter((event) => {
-        return !statusTailEvents?.includes(event);
-      }),
-    },
-    modelChanges,
-    runWorkSection,
-  });
-  const mainEvent = runWorkSection
-    ? group.events.find((event) => {
-        return event.id === runWorkSection.anchorEventId;
-      })
-    : undefined;
-  const finalEvent =
-    mainEvent ??
-    group.events
-      .filter((event) => {
-        return event.eventType === "output.message";
-      })
-      .at(-1);
-  const mainActions =
-    mainEvent !== undefined ? (
-      <PagedGroupActions
-        group={group}
-        content={mainEvent.content ?? ""}
-        thread={thread}
-        shareEvents={[mainEvent]}
-        relatedArtifacts={runWorkSection?.remainingArtifactCards}
-        embedded
-      />
-    ) : undefined;
-
+}: Omit<PagedAssistantGroupProps, "animateAvatar">) {
+  // Folding starts a group at every anchor. Its history contains only visible
+  // assistant outputs; model switches belong to the input that opened a phase.
+  const main = section ? group.events[0]! : undefined;
+  const showHistory =
+    section &&
+    (section.expanded || section.stepCount === 0) &&
+    section.hiddenEvents.length > 0;
   return (
     <>
-      <PagedAssistantTimeline
-        items={timelineItems}
-        thread={thread}
-        mainActions={mainActions}
-        artifactLinkHoverCard={artifactLinkHoverCard}
-      />
-      {(statusTailEvents?.length ?? 0) > 0 || statusRow !== undefined ? (
+      {section && main ? (
+        <>
+          <div
+            data-chat-run-work-history
+            className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
+          >
+            <RunWorkSectionRow {...section} />
+            {showHistory ? (
+              <div
+                data-chat-run-work-history-list
+                className={cn(
+                  "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
+                  CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
+                )}
+              >
+                <AssistantMessages
+                  events={section.hiddenEvents}
+                  thread={thread}
+                  workHistory
+                />
+              </div>
+            ) : null}
+          </div>
+          <div
+            key={main.id}
+            data-chat-run-work-main
+            className={CHAT_THREAD_RESPONSE_STACK_CLASS}
+          >
+            <PagedAssistantEventItem event={main} thread={thread} />
+            <PagedGroupActions
+              group={group}
+              content={main.content ?? ""}
+              thread={thread}
+              shareEvents={[main]}
+              relatedArtifacts={section.remainingArtifactCards}
+              embedded
+            />
+          </div>
+        </>
+      ) : (
+        <AssistantMessages
+          events={
+            statusTailEvents?.length
+              ? group.events.slice(0, -statusTailEvents.length)
+              : group.events
+          }
+          thread={thread}
+        />
+      )}
+      {statusTailEvents?.length || statusRow !== undefined ? (
         <div
           data-chat-run-status-tail
           className={CHAT_THREAD_RESPONSE_STACK_CLASS}
         >
           {statusTailEvents?.length ? (
-            statusTailEvents.map((event) => {
-              return (
-                <PagedAssistantEventItem
-                  key={event.id}
-                  event={event}
-                  thread={thread}
-                  artifactLinkHoverCard={artifactLinkHoverCard}
-                />
-              );
-            })
+            <AssistantMessages events={statusTailEvents} thread={thread} />
           ) : statusRow !== undefined ? (
             <RunStatusRowContent
               thread={thread}
               statusRow={statusRow}
-              finalEvent={finalEvent}
+              finalEvent={
+                main ??
+                group.events
+                  .filter((event) => {
+                    return event.eventType === "output.message";
+                  })
+                  .at(-1)
+              }
             />
           ) : null}
         </div>
@@ -7979,7 +6777,6 @@ function PagedRunWorkAssistantContent({
 function PagedAssistantGroup({
   group,
   thread,
-  modelChanges,
   animateAvatar,
   runWorkSection,
   statusRow,
@@ -7988,26 +6785,12 @@ function PagedAssistantGroup({
   const turnOnRef = useSet(thread.locator.turnOnRef$);
   const switches = useLastResolved(featureSwitches$);
   const nameLine = switches?.[FeatureSwitchKey.ChatReplyNameLine] === true;
-  const artifactLinkHoverCard =
-    switches?.[FeatureSwitchKey.ArtifactLinkHoverCard] === true;
-  const hasRenderableEvent = group.events.some((event) => {
-    return isRenderableAssistantEvent(event);
-  });
-  if (!hasRenderableEvent && !runWorkSection && statusRow === undefined) {
+  const first = group.events.find(isRenderableAssistantEvent);
+  if (!first && !runWorkSection && statusRow === undefined) {
     return null;
   }
-
   const groupElementId = `chat-event-group-${group.beginEventId}`;
   const runId = firstRunIdForEvents(group.events);
-  const fullContent = group.events
-    .filter((event) => {
-      return isChatEventContentTextType(event.eventType);
-    })
-    .map((m) => {
-      return m.content;
-    })
-    .filter(Boolean)
-    .join("\n\n");
   const usesRunWorkPresentation =
     runWorkSection !== undefined ||
     statusRow !== undefined ||
@@ -8024,10 +6807,7 @@ function PagedAssistantGroup({
     >
       <ChatConversationLandingHighlight
         thread={thread}
-        eventId={
-          runWorkSection?.anchorEventId ??
-          group.events.find(isRenderableAssistantEvent)?.id
-        }
+        eventId={runWorkSection ? group.beginEventId : first?.id}
       />
       <div
         className={
@@ -8056,29 +6836,27 @@ function PagedAssistantGroup({
             <PagedRunWorkAssistantContent
               group={group}
               thread={thread}
-              modelChanges={modelChanges}
               runWorkSection={runWorkSection}
               statusRow={statusRow}
               statusTailEvents={statusTailEvents}
-              artifactLinkHoverCard={artifactLinkHoverCard}
             />
           ) : (
-            <PagedAssistantTimeline
-              items={buildPagedAssistantTimeline({
-                group,
-                modelChanges,
-                runWorkSection: undefined,
-              })}
-              thread={thread}
-              artifactLinkHoverCard={artifactLinkHoverCard}
-            />
+            <AssistantMessages events={group.events} thread={thread} />
           )}
         </div>
       </div>
       {!usesRunWorkPresentation ? (
         <PagedGroupActions
           group={group}
-          content={fullContent}
+          content={group.events
+            .filter((event) => {
+              return isChatEventContentTextType(event.eventType);
+            })
+            .map((m) => {
+              return m.content;
+            })
+            .filter(Boolean)
+            .join("\n\n")}
           thread={thread}
           shareEvents={group.events}
         />
@@ -8091,12 +6869,10 @@ function PagedAssistantEventItem({
   event,
   thread,
   workHistory = false,
-  artifactLinkHoverCard = false,
 }: {
   event: EnrichedChatEvent;
   thread: ChatPanelSignals;
   workHistory?: boolean;
-  artifactLinkHoverCard?: boolean;
 }) {
   const error = chatEventDisplayError(event);
   if (error) {
@@ -8123,10 +6899,7 @@ function PagedAssistantEventItem({
     );
   }
 
-  if (
-    (isChatEventContentTextType(event.eventType) && event.content) ||
-    hasChatEventBodyContent(event)
-  ) {
+  if (isChatEventContentTextType(event.eventType) && event.content) {
     return (
       <ChatAssistantMessageBody
         className={cn(
@@ -8144,7 +6917,7 @@ function PagedAssistantEventItem({
           }
           tree={event.tree}
           mediaPreview
-          artifactLinkHoverCard={artifactLinkHoverCard}
+          artifactLinkHoverCard
         />
       </ChatAssistantMessageBody>
     );
@@ -8291,14 +7064,9 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
   const pageSignal = useGet(pageSignal$);
   const { t } = useTranslation();
   const openArtifact = useSet(openMarkdownArtifact$);
-  const directDownloadEnabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles
-    ] === true;
-  const resolvedPreviewSupported =
+  const previewSupported =
     useLastResolved(card.signals.previewSupported$) ??
     card.signals.previewSupported;
-  const previewSupported = !directDownloadEnabled || resolvedPreviewSupported;
   const name = relatedArtifactDisplayName(card);
   const host = relatedArtifactHost(card.signals.url);
   const kind = artifactFallbackSubtitle(
@@ -8448,6 +7216,7 @@ function PagedGroupPrimaryActions({
   thread,
   onCopy,
   onShare,
+  onFork,
   shareCopied,
   pdfAction,
   responseFeedback,
@@ -8459,6 +7228,7 @@ function PagedGroupPrimaryActions({
   thread: ChatPanelSignals;
   onCopy: () => Promise<boolean>;
   onShare: ((audience: SharedThreadAudience) => void) | undefined;
+  onFork?: () => void;
   shareCopied: boolean;
   pdfAction?: ReactNode;
   responseFeedback?: ReactNode;
@@ -8517,6 +7287,23 @@ function PagedGroupPrimaryActions({
         />
       )}
       {onShare && <MessageShareMenu onShare={onShare} copied={shareCopied} />}
+      {onFork && (
+        <IconTooltip>
+          <Button
+            type="button"
+            variant="quiet"
+            size="icon-xs"
+            iconSize="sm"
+            className="text-muted-foreground/60"
+            aria-label={t(($) => {
+              return $.chat.fork.fromHere;
+            })}
+            onClick={onFork}
+          >
+            <Split />
+          </Button>
+        </IconTooltip>
+      )}
       {pdfAction}
       {responseFeedback}
       {relatedArtifacts ? (
@@ -8547,6 +7334,7 @@ function PagedGroupActions({
 }) {
   const pageSignal = useGet(pageSignal$);
   const copyEvent = useSet(thread.copyEvent$);
+  const startForward = useSet(thread.feedback.startForward$);
   const shareMessage = useSet(thread.sharing.shareMessage$);
   const copiedMessageEventId = useGet(thread.sharing.copiedMessageEventId$);
   const sharingPhase = useGet(thread.sharing.phase$);
@@ -8555,9 +7343,7 @@ function PagedGroupActions({
     return null;
   }
 
-  const firstRunId = group.events.find((m) => {
-    return m.runId;
-  })?.runId;
+  const firstRunId = firstRunIdForEvents(group.events);
   const hasContent = content.length > 0;
 
   const handleCopy = () => {
@@ -8574,6 +7360,25 @@ function PagedGroupActions({
       );
     },
   );
+  // A grouped answer can contain several outputs. Branch after its last one.
+  const reply = persistedMessages.at(-1);
+  const runId = reply?.runId;
+  const handleFork =
+    reply && runId
+      ? () => {
+          detach(
+            startForward(
+              {
+                threadId: thread.threadId,
+                runId,
+                forkEventId: reply.id,
+              },
+              pageSignal,
+            ),
+            Reason.DomCallback,
+          );
+        }
+      : undefined;
   const feedbackRunId = group.responseFeedbackRunId;
   const shareEventIds = persistedMessages.map((event) => {
     return event.id;
@@ -8601,6 +7406,7 @@ function PagedGroupActions({
         thread={thread}
         onCopy={handleCopy}
         onShare={handleShare}
+        onFork={handleFork}
         shareCopied={copiedMessageEventId === shareEventIds[0]}
         pdfAction={
           hasContent &&

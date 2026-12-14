@@ -8,11 +8,14 @@ import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
@@ -25,10 +28,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -55,13 +56,18 @@ class JournalEditorInputTest {
 
     @Test
     fun nativeEditsAndDeletionBeforeACompositionRemainObservable() {
-        val initial = TextFieldValue(original)
-        var native = initial
-        val editor = JournalEditor(initial) { native = it }
-        assertTrue(editor.edit(TextFieldValue(original + "a")))
-        assertTrue(editor.edit(initial))
-        assertEquals(initial, native)
-        assertFalse(editor.edit(initial.copy(selection = TextRange(10, 15))))
+        val editor = JournalEditor(TextFieldState(original))
+        editor.recordCommittedText(original)
+        editor.state.edit { append("a") }
+        assertEquals(original + "a", editor.text)
+        editor.recordCommittedText(editor.text)
+        editor.state.edit { replace(original.length, length, "") }
+        assertEquals(original, editor.text)
+        editor.recordCommittedText(editor.text)
+        editor.select(TextRange(10, 15))
+        editor.adoptExternal(original, TextRange(original.length))
+        assertEquals(original, editor.text)
+        assertEquals(TextRange(10, 15), editor.selection)
     }
 
     private fun pendingImeUpdate(update: (InputConnection) -> Boolean) {
@@ -77,22 +83,30 @@ class JournalEditorInputTest {
         }
         compose.setContent {
             val editor = rememberJournalEditor(journal, "thread")
+            LaunchedEffect(editor.state) {
+                snapshotFlow { editor.text }
+                    .collect { current ->
+                        if (current != journal) {
+                            editor.recordCommittedText(current)
+                            journal = current
+                        }
+                    }
+            }
             OkouTheme(false) {
                 InterceptPlatformTextInput(ime) {
                     Column {
                         BasicTextField(
-                            editor.value,
-                            onValueChange = { if (editor.edit(it)) journal = it.text },
+                            state = editor.state,
                             modifier = Modifier.testTag("draft"),
                         )
                         Button(
                             onClick = {
                                 val inserted =
                                     insertConversationFollowup(
-                                        editor.value.text,
+                                        editor.text,
                                         "Review the release.",
                                     )
-                                editor.replace(inserted)
+                                editor.replace(inserted.text, inserted.selection)
                                 journal = inserted.text
                             },
                         ) {

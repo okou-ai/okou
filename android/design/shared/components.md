@@ -42,11 +42,11 @@ complete labels, titles, and status, including text ellipsized on screen.
 | `titleLarge`     | 22/28sp, 400 (`600` on compact entry/welcome, `700` on Markdown H1)   | Small `TopAppBar` titles (except the conversation bar), adaptive panel titles (including app update detail), compact confirmation/entry/welcome titles, monospace device codes, Markdown H1 |
 | `titleMedium`    | 16/24sp, 500 (`700` on Markdown H2–H6)                                | Markdown H2–H6 headings, failure/recovery card headings, empty/load-failure titles                                                                                                          |
 | `titleSmall`     | 14/20sp, 500                                                          | Section and group headings across Settings, catalogs, workspace search, conversation Find, resources, and Chat Options                                                                      |
-| `bodyLarge`      | 16/24sp, 400 (`600` for unread chat rows and detail section headings) | Conversation replies and user bubbles, composer and form inputs, search fields, default list/settings row titles, setting choices                                                           |
+| `bodyLarge`      | 16/24sp, 400 (`600` for unread chat rows and detail section headings) | Conversation replies and user bubbles, composer and form inputs, search fields, default list/settings row titles, swipe action labels, setting choices                                      |
 | `bodyMedium`     | 14/20sp, 400                                                          | Standard supporting copy, list/settings/account subtitles, sheet explanations, collapsed earlier replies, trigger sources, Snackbar copy, monospace code blocks                             |
 | `bodySmall`      | 12/16sp, 400                                                          | Field `supportingText`, above-field labels, activity status (`Working…`), turn summaries, completion timestamps, model notices, status/workflow metadata, code headers/footers              |
 | `labelLarge`     | 14/20sp, 500 (`700` for matched characters)                           | Buttons, `FilterChip`, `SuggestionChip`, `ExtendedFAB`, `PrimaryTabRow`, `DropdownMenuItem`, viewer scope labels, slash command names                                                       |
-| `labelMedium`    | 12/16sp, 500                                                          | Conversation `TopAppBar` Project subtitle, swipe action labels, reading jump pill, compact slash-popup headings                                                                             |
+| `labelMedium`    | 12/16sp, 500                                                          | Conversation `TopAppBar` Project subtitle, reading jump pill, compact slash-popup headings                                                                                                  |
 | `labelSmall`     | 11/16sp, 500                                                          | Numeric `Badge` counts (For You unread and queue count)                                                                                                                                     |
 
 Use 600 for the Okou name above replies,
@@ -54,9 +54,8 @@ Use 600 for the Okou name above replies,
 (artifacts, mail drafts, and Cloud Browser previews), conversation links, and
 Markdown table headers to distinguish them from nearby body copy.
 Use 600 for integration and automation names in their detail sections, the
-account being disconnected, the plain preview failure title, and
-`Currently in use` on active Model account headers. These use their existing
-type role and line height.
+account being disconnected, and the plain preview failure title. These use
+their existing type role and line height.
 
 Deliberate text-size exceptions beyond the 15 default roles include the
 conversation `TopAppBar` title (`18/24sp`, Medium `500`, `0sp` tracking, to
@@ -114,10 +113,16 @@ mode to the app and system bars.
   `OnSurfaceVariant` label, with the label identifying the action.
 - Use the page background under content and reading-edge fades. Use `OnSurface`
   for primary text and `OnSurfaceVariant` for supporting copy. Use `Primary`
-  for unread, running, update-available, upload, and loading indicators. Use
+  for unread, running, update-available, upload, and loading indicators.
+  The [chat-list running pulse](../features/inbox.md#running-pulse) shares the
+  `Primary` role with the unread dot and uses a breathing hollow ring with an
+  exhale ripple to distinguish the two states, while the
+  [conversation activity row](../features/conversation.md#activity-and-stop)
+  uses a hollow four-petal Okou mark. Use
   `Error` for actionable account or authorization errors, field or upload
   failure, unavailable originals, confirmed email delivery failure (`Bounced`),
-  system incompatibility, and installation error. Run failure and temporary
+  system incompatibility, installation error, and imminent reset credit
+  expiration (24 hours or less remaining). Run failure and temporary
   update check/download failure use ordinary surfaces and supporting text.
   Snackbar uses its inverse roles.
 - On neutral surfaces use the theme's main text color for the independent
@@ -148,12 +153,14 @@ scopes, borders, and backgrounds when changing these surfaces.
 | Other selected and current rows                                                                               | The current two-pane row and selected composer candidates use `SecondaryContainer` with `OnSecondaryContainer` across the row. Hover on an enabled selected row adds 8% `OnSecondaryContainer`. Preserve selection markers and default control semantics. |
 | [Inline composer mentions](../features/composer.md#at-sign-mention-suggestions)                               | Apply `SecondaryContainer` and `OnSecondaryContainer` to the reference text span with Medium weight.                                                                                                                                                              |
 | [Selected conversation share messages](../features/conversation.md#share-conversation)                        | The selected message row uses `SecondaryContainer` and `OnSecondaryContainer`.                                                                                                                                                                                    |
-| [Model account headers](../features/settings.md#model-accounts-and-quota)                                     | In a provider card group, active and standby headers share `SurfaceContainerLow` with their details. A native trailing Material 3 radio and semibold current status identify selection. |
+| [Model account headers](../features/settings.md#model-accounts-and-quota)                                     | In a provider card group, active and standby headers share `SurfaceContainerLow` with their details. A native trailing Material 3 radio inside a 24dp slot identifies selection, swapping in-place to a centered 20dp `Primary` progress indicator while switching. |
+| [Model account reset credit expiration](../features/settings.md#model-accounts-and-quota)                     | When remaining duration is 24 hours or less, render the expiration text in `Error` with `Medium` weight on `SurfaceContainerLow`; keep `OnSurfaceVariant` regular weight beyond 24 hours. |
 | [For You read-only Send to](../features/for-you.md#directions-and-send-outcomes)                              | The read-only `InputChip` retains the enabled selected colors, including its `SecondaryContainer` background, throughout editing and submission.                                                                                                                  |
 | [App update preparing and downloading action](../features/app-updates.md#action-and-progress-appearance)      | Keep the primary button frame with a `SurfaceContainerHigh` container and `OnSurface` label. Once byte progress is known, show a 2dp line along the bottom with `Primary` fill on a `SecondaryContainer` track.                                                   |
-| [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | Detail command badge uses `TertiaryContainer` container and `OnTertiaryContainer` text.                                                                                                                                                                           |
+| [Workflow command label](../features/workflows.md#catalog-and-detail)                                         | The read-only command uses `OnSurface` text on `SurfaceContainerHigh`.                                                                                                                                                                                            |
 | [Video play badge](../features/artifacts-and-sharing.md#video-and-audio-playback)                             | Over video posters and their placeholders in the viewer, on inline video tiles, and on sent video attachment tiles, the circular badge uses `SecondaryContainer` at 92% opacity with an `OnSecondaryContainer` play glyph.                                        |
 | [Reply actions](../features/conversation.md#reply-actions)                                                    | Extra Small `IconButton` controls (`monitoring`, `content_copy`, `share`) and Credit usage `TextButton` in the reply action row use `OnSurfaceVariant` for resting content color instead of `LocalContentColor` / `Primary`.                                                    |
+| [Model usage chart series](../features/settings.md#model-usage)                                               | Twelve-color categorical chart palette with separate light (`#2563EB`, `#C2410C`, `#047857`, `#7C3AED`, `#BE185D`, `#0E7490`, `#A16207`, `#4338CA`, `#BE123C`, `#0F766E`, `#7E22CE`, `#0369A1`) and dark (`#60A5FA`, `#FB923C`, `#34D399`, `#A78BFA`, `#F472B6`, `#22D3EE`, `#FBBF24`, `#818CF8`, `#FB7185`, `#2DD4BF`, `#C084FC`, `#38BDF8`) tables for stacked bars and model swatches, verified ≥ 3:1 against `SurfaceContainerLow` and `SurfaceContainer` across all eight palettes. |
 
 Clerk's native fields obtain their surface and focus styling through its SDK
 theme integration. See [Clerk sign-in](../features/workspace.md#clerk-sign-in).
@@ -407,6 +414,9 @@ for its two-line variant.
   `TopAppBar` with Back and a 1dp `OutlineVariant` bottom divider spanning
   the safe width. The body and footer have their own 16dp side padding, with
   12dp bottom padding and separate system insets.
+- The [reply fork composer](../features/composer.md#reply-forks) supplies
+  its own side insets in all three panel layouts. Do not add panel padding
+  to the input or its destination chip.
 - Keep a reading footer pinned when a body line fits above it. Reduce the
   gaps above and below the body when needed to fit that line. If the inset
   viewport is shorter, let the body and footer scroll together. Keep the app
@@ -441,15 +451,23 @@ text, status text, and the outside edge of the URL frame with the 16dp
 `ListItemDefaults.ContentPadding` text column inside the body. The footer
 uses the sheet's standard inset.
 
-Under Who can view, use one selectable group of whole-row `SettingsRadioRow`
-controls in this order: Only me, Workspace members, and Anyone with the link.
+Use one selectable group of whole-row `SettingsRadioRow` controls. Conversation
+snapshots use Who can view, with Only me (owner only), Workspace members,
+and Anyone with the link. Keep Only me as the default. Artifacts use Who
+can access, with Invited people, Workspace members and invited people,
+and Anyone with the link. Use the same resource-specific labels in Current
+access. Only [artifact access](../features/artifacts-and-sharing.md#sharing-and-access)
+supports a second group for the audience role.
+
 Each row has wrapping `bodyMedium` supporting text that explains who can open
-it, including the source workspace name for Workspace members. If that name
-is unavailable, identify the original workspace. The private explanation
-reflects whether the resource can also be opened by invited people. When the
+the link. Name the source workspace or identify the original workspace
+when its name is unavailable. When the
 panel opens, use `SettingsChoiceFocus` once to reveal the selected option and
-focus it in keyboard mode. Arrow keys move focus, and confirmation selects
-the draft. The option group remains readable while submission is pending.
+focus it in keyboard mode. In a bottom sheet, wait for expansion before
+revealing the option so the opening scroll moves the body and the footer
+stays on screen. Dialogs can reveal the option immediately. Arrow keys move
+focus, and confirmation selects the draft. The option group remains readable
+while submission is pending.
 
 Use a wrapping `bodyMedium` URL in a `Surface` with a 1dp `OutlineVariant`
 border, 12dp corners, and 12dp horizontal and 8dp vertical content padding.
@@ -588,9 +606,7 @@ page and source inside the same viewport. On cancel, reverse to the original
 position. On completion, keep the destination stationary and fade the
 departing page from its current geometry over 120–250ms, proportional to the
 remaining distance. Workspace Search uses its fade-through and toolbar
-geometry along the gesture when a compatible Home preview is available.
-Without a Home preview, Search stays at full opacity and width until Back
-completes, then uses the ordinary close transition. In-conversation Find
+geometry along the gesture, revealing live Home content. In-conversation Find
 results stay at a fixed horizontal position at 100% scale with unclipped corners, fading from
 100% to 55% opacity with standard easing as the gesture progresses. Cancel
 restores 100% opacity. Release fades from the current opacity to transparent
@@ -604,7 +620,8 @@ Use a 150ms (Short3) opacity transition for
 [Workspace Search categories](../features/inbox.md#workspace-search). Keep
 the destination's layout stable during the animation. Share chrome uses
 decelerating entry and accelerating exit. Tab and category bodies use standard
-easing. A departing snapshot has no interactive content. Same-category
+easing. Departing share chrome stays visible through its fade and yields
+input and focus immediately. Same-category
 keyword changes and Home list filters update directly.
 
 For [image viewer routes](../features/artifacts-and-sharing.md#image-viewer),
@@ -682,7 +699,7 @@ visible label or parent semantics.
 | Use                                                                            | Symbol                                                                                       |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
 | Filter, Search, Settings, More                                                 | `filter_list`, `search`, `settings`, `more_horiz`                                            |
-| Insert, Photo/video, File, Remove                                              | `add`, `image`, `folder`, `close`                                                            |
+| Insert, Photo/video, Take photo, File, Remove                                  | `add`, `image`, `photo_camera`, `folder`, `close`                                            |
 | Back, New chat, Send, Latest, Source chat                                      | `arrow_back`, `edit_square`, `arrow_upward`, `arrow_downward`, `arrow_forward`               |
 | Archive/Unarchive, Pin/Unpin, Mute/Unmute, Mark all read                       | `archive`, `unarchive`, `keep`, `keep_off`, `notifications_off`, `notifications`, `done_all` |
 | Read and unread actions                                                        | `mark_chat_read`, `mark_chat_unread`                                                         |
@@ -703,12 +720,15 @@ visible label or parent semantics.
 | Already done, Unplanned, Later, Fewer similar, Dismiss (For You feedback)      | `check_circle`, `block`, `schedule`, `thumb_down`, `close`                                   |
 | Mode, Palette, Language, Time zone                                             | `brightness_6`, `palette`, `translate`, `schedule`                                           |
 | Credits, Model, Accounts, Security, Sign out                                   | `paid`, `memory`, `account_circle`, `verified_user`, `logout`                                |
-| Built-in tools, Proactive, Morning Brief                                       | `build`, `auto_awesome`, `wb_twilight`                                                       |
+| Built-in tools, Proactive, Morning Brief                                       | `home_repair_service`, `auto_awesome`, `wb_twilight`                                         |
 | What’s new, Offers, System updates                                            | `newspaper`, `sell`, `notifications`                                                         |
-| Contacts or creators, Places and weather                                       | `contacts`, `location_on`                                                                    |
+| Web search, Web extraction, Company and contacts                               | `search`, `description`, `contacts`                                                         |
+| Website traffic, Keywords and rankings, Ad creatives                           | `monitoring`, `format_list_numbered`, `campaign`                                             |
+| Creators and partners, Social media, Product research                          | `handshake`, `share`, `shopping_bag`                                                        |
+| Financial data, Places and weather, Image generation, Other data tools          | `bar_chart`, `location_on`, `add_photo_alternate`, `build`                                    |
 | Update status or loop trigger, Download                                        | `update`, `download`                                                                         |
 | Developer options                                                              | `code`                                                                                       |
-| View run logs                                                                  | `monitoring`                                                                                 |
+| View run logs, Model usage                                                     | `monitoring`                                                                                 |
 | Open source licenses                                                           | `description`                                                                                |
 
 [Material Symbols](https://fonts.google.com/icons) · [Android icon engineering](../../../docs/android/android-development.md#interface-icons)
@@ -718,8 +738,8 @@ visible label or parent semantics.
 Use the Okou mark in `#FFA500` on `#FAF5F3`. Adaptive foreground and
 background layers are 108 × 108dp. Center the mark at 54dp high and about
 53.8dp wide inside the 66 × 66dp safe zone. Let the launcher own mask and
-motion. Use adaptive layers from Android 8, a dedicated monochrome layer
-from Android 13, and density-specific launcher PNGs on Android 7.0/7.1.
+motion. Use adaptive layers across supported Android releases (`minSdk` 28) and
+a dedicated monochrome layer from Android 13.
 Verify circle, squircle, rounded square, and square masks and monochrome
 theming on a compatible launcher.
 

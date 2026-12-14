@@ -59,9 +59,9 @@ ruleTester.run("require-sql-result-mapping", requireSqlResultMapping, {
     },
     {
       code: `${preamble}
-        import { agentRuns } from "@okouai${"/db/runtime/agent-run"}";
+        import { connectors } from "@okouai${"/db/runtime/connector"}";
         import { sql } from "drizzle-orm";
-        db.select({ createdAt: sql\`max(\${agentRuns.createdAt})\`.mapWith(agentRuns.createdAt) }).from(agentRuns);
+        db.select({ createdAt: sql\`max(\${connectors.createdAt})\`.mapWith(connectors.createdAt) }).from(connectors);
       `,
     },
     {

@@ -31,15 +31,18 @@ internal sealed interface ForYouCard {
         val source: String?
             get() =
                 content.options.firstNotNullOfOrNull { it.threadId }
-                    ?: content.options
-                        .asSequence()
-                        .flatMap { it.draft.messageParts().orEmpty() }
-                        .firstNotNullOfOrNull { part ->
-                            part.stringField("threadId").takeIf {
-                                part.stringField("type") == "chat_thread"
-                            }
-                        }
+                    ?: content.options.asSequence().flatMap { it.draft.sourceIds() }.firstOrNull()
                     ?: content.customOption.threadId
+
+        val sources: Set<String>
+            get() = buildSet {
+                for (option in content.options) {
+                    option.threadId?.let(::add)
+                    addAll(option.draft.sourceIds())
+                }
+                content.customOption.threadId?.let(::add)
+                addAll(content.customOption.draft.sourceIds())
+            }
 
         fun customMessage(
             note: List<JsonObject>,
@@ -75,6 +78,11 @@ internal sealed interface ForYouCard {
 
     data class Automation(override val id: String, val content: AutomationContent) : ForYouCard
 }
+
+private fun ComposerDraft.sourceIds(): Sequence<String> =
+    messageParts().orEmpty().asSequence().mapNotNull { part ->
+        if (part.stringField("type") == "chat_thread") part.stringField("threadId") else null
+    }
 
 @Serializable
 internal data class SuggestionContent(

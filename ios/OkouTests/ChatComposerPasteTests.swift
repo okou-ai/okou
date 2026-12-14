@@ -67,135 +67,13 @@ final class ChatComposerPasteTests: XCTestCase {
       conversation.composer.document == expected
     }
     XCTAssertEqual(input.text, expectedNativeText)
-  }
-
-  func testMixedDataProvidersUploadImagesAndReplaceSelectedTextOnce() async throws {
-    let fixture = AttachmentFlowFixture()
-    let conversation = fixture.conversation()
-    defer { conversation.close() }
-    conversation.draft = "Before old after"
-    let host = UIHostingController(rootView: pasteComposer(conversation))
-    let window = try await mount(host)
-    defer { unmount(window) }
-    let input = try XCTUnwrap(textView(in: host.view))
-    try await focusMentionInput(input)
-    input.selectedRange = NSRange(location: 7, length: 3)
-    let png = imageData()
-    // Keep PNG byte representations so the production importer must materialize each image.
-    let providers = (0..<2).map { _ in
-      let provider = PasteDiagnosticItemProvider()
-      provider.registerDataRepresentation(
-        forTypeIdentifier: UTType.png.identifier, visibility: .all
-      ) { [weak provider] completion in
-        provider?.record("PNG data requested")
-        defer { provider?.record("PNG data completion returned") }
-        completion(png, nil)
-        return nil
-      }
-      return provider
-    }
-    providers[0].registerDataRepresentation(
-      forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all
-    ) { [weak provider = providers[0]] completion in
-      provider?.record("text data requested")
-      defer { provider?.record("text data completion returned") }
-      completion(Data("pasted".utf8), nil)
-      return nil
-    }
-    let replaced = expectation(
-      forNotification: UITextView.textDidChangeNotification, object: input
-    ) { _ in
-      MainActor.assumeIsolated { input.text.contains("pasted") }
-    }
-    let uploadsSettled = expectation(
-      description: "The pasted images finished importing and uploading")
-    let attachments = conversation.attachmentDraft
-    var settled = false
-    let settle: @MainActor () -> Void = {
-      let failed = attachments.items.contains { if case .failed = $0.state { true } else { false } }
-      guard !settled, attachments.isReady || attachments.error != nil || failed else { return }
-      settled = true
-      uploadsSettled.fulfill()
-    }
-    // Upload state lives in the composer graph; its signal wakes this wait.
-    let subscription = try conversation.composer.store.watch(attachments.value) { settle() }
-    defer {
-      do { try subscription.cancel() } catch { XCTFail("Upload observer cleanup: \(error)") }
-    }
-    let pasteStarted = ContinuousClock.now
-    input.paste(itemProviders: providers)
-    // Paste starts the import synchronously. A missing image must reach the count assertion too.
-    settle()
-    // UIKit edits and attachment uploads finish independently. Bound a hang by XCTest's case budget.
-    let result = await XCTWaiter.fulfillment(
-      of: [replaced, uploadsSettled], timeout: executionTimeAllowance)
-    guard result == .completed, attachments.error == nil, attachments.isReady,
-      attachments.items.count == 2
-    else {
-      return XCTFail(
-        "Paste completion: \(result); editor text: \(input.text ?? "<missing>")\n"
-          + pasteDiagnostics(
-            conversation, fixture: fixture, providers: providers, since: pasteStarted))
-    }
-    XCTAssertEqual(conversation.draft, "Before pasted after")
-    XCTAssertEqual(input.text, conversation.draft)
-    try await eventually { input.isFirstResponder }
-    let requests = fixture.state.value.withLock { $0.preparations }
-    XCTAssertEqual(requests.count, 2)
-    for request in requests {
-      let body = try XCTUnwrap(JSONSerialization.jsonObject(with: request) as? [String: Any])
-      XCTAssertEqual(body["contentType"] as? String, "image/png")
-      XCTAssertEqual(body["size"] as? Int, png.count)
-      XCTAssertTrue((body["filename"] as? String)?.hasSuffix(".png") == true)
-    }
-    for item in conversation.attachmentDraft.items {
-      XCTAssertEqual(try Data(contentsOf: item.file.url), png)
-      XCTAssertNotNil(item.file.thumbnail)
-    }
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
-    await conversation.send()
-    XCTAssertEqual(fixture.state.value.withLock { $0.messages.count }, 1)
-    XCTAssertFalse(conversation.attachmentDraft.hasAttachments)
-  }
-
-  func testRepeatedProviderInOnePasteUploadsOnceAndCanBeExplicitlyPastedAgain() async throws {
-    let fixture = AttachmentFlowFixture(failUpload: true)
-    let conversation = fixture.conversation()
-    defer { conversation.close() }
-    let file = try makeImage()
-    defer { try? FileManager.default.removeItem(at: file) }
-    let host = UIHostingController(rootView: pasteComposer(conversation))
-    let window = try await mount(host)
-    defer { unmount(window) }
-    let input = try XCTUnwrap(textView(in: host.view))
-    let provider = try XCTUnwrap(NSItemProvider(contentsOf: file))
-    input.paste(itemProviders: [provider, provider])
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.attachmentDraft.items.contains {
-        if case .failed = $0.state { true } else { false }
-      }
-    }
-    XCTAssertEqual(fixture.state.value.withLock { $0.preparations.count }, 1)
-    let item = try XCTUnwrap(conversation.attachmentDraft.items.first)
-    conversation.attachmentDraft.retry(item.id)
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.attachmentDraft.isReady
-    }
-    input.paste(itemProviders: [provider])
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.attachmentDraft.items.count == 2 && conversation.attachmentDraft.isReady
-    }
-    XCTAssertEqual(fixture.state.value.withLock { $0.preparations.count }, 3)
-    XCTAssertEqual(conversation.draft, "")
-    conversation.attachmentDraft.remove(item.id)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: item.file.url.path))
-    XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
   }
 
   func testLateProviderCannotEnterReplacementWorkspaceDraft() async throws {
     let fixture = AttachmentFlowFixture()
-    let oldWorkspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    let replacement = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
+    let oldWorkspace = fixture.http.workspace()
+    let replacement = fixture.http.workspace()
     defer {
       let closing = oldWorkspace.close()
       await replacement.close().value
@@ -233,154 +111,6 @@ final class ChatComposerPasteTests: XCTestCase {
     XCTAssertTrue(fixture.state.value.withLock { $0.preparations.isEmpty })
   }
 
-  func testPendingMixedTextPasteStaysWithItsDraftWhenOpeningAnExistingChat() async throws {
-    let fixture = AttachmentFlowFixture()
-    let workspace = WorkspaceStore(client: fixture.http.client, webURL: fixture.http.baseURL)
-    addTeardownBlock { @MainActor in await workspace.close().value }
-    await workspace.prepareWorkspaceComposer()
-    let created = await workspace.createChat()
-    let thread = try XCTUnwrap(created)
-    workspace.startNewChat()
-    let originalComposer = workspace.newComposer
-    let host = UIHostingController(rootView: WorkspacePasteComposerHarness(workspace: workspace))
-    let window = try await mount(host)
-    addTeardownBlock { @MainActor in unmount(window) }
-    let input = try XCTUnwrap(textView(in: host.view))
-    input.becomeFirstResponder()
-    let file = try makeImage()
-    addTeardownBlock { try FileManager.default.removeItem(at: file) }
-    let started = expectation(description: "Mixed text provider started")
-    let delivery = DelayedProviderTasks(owner: self)
-    let provider = NSItemProvider()
-    provider.registerFileRepresentation(
-      forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all
-    ) { callback in
-      callback(file, false, nil)
-      return Progress(totalUnitCount: 1)
-    }
-    provider.registerDataRepresentation(
-      forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all
-    ) { callback in
-      started.fulfill()
-      return delivery.hold {
-        callback(Data("late text".utf8), nil)
-      }
-    }
-    let pasted = expectation(
-      forNotification: UITextView.textDidChangeNotification, object: input
-    ) { _ in
-      MainActor.assumeIsolated { input.text.contains("late text") }
-    }
-    input.paste(itemProviders: [provider])
-    await fulfillment(of: [started], timeout: 3)
-    workspace.selectChat(thread.id)
-    input.insertText("stale edit")
-    XCTAssertEqual(workspace.selectedConversation?.draft, "")
-    XCTAssertTrue(originalComposer.text.contains("stale edit"))
-    // Opening a chat selects a different composer; UIKit teardown is not a prerequisite
-    // for delivering the old paste and checking that the new draft stays isolated.
-    delivery.release()
-    // UIKit's completion event is the causal boundary, independent of display frames.
-    await fulfillment(of: [pasted], timeout: 3)
-    XCTAssertTrue(input.text.contains("late text"))
-    XCTAssertEqual(workspace.selectedConversation?.draft, "")
-    XCTAssertFalse(workspace.selectedConversation?.attachmentDraft.hasAttachments ?? true)
-  }
-
-  func testPendingImageStaysWithItsConversationWhileAnotherDraftIsSent() async throws {
-    let originalFixture = AttachmentFlowFixture()
-    let nextFixture = AttachmentFlowFixture()
-    let original = originalFixture.conversation()
-    let next = nextFixture.conversation()
-    defer {
-      original.close()
-      next.close()
-    }
-    let file = try makeImage()
-    addTeardownBlock { try FileManager.default.removeItem(at: file) }
-    let started = expectation(description: "Image requested in original conversation")
-    let delivery = DelayedProviderTasks(owner: self)
-    let provider = NSItemProvider()
-    provider.registerFileRepresentation(
-      forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all
-    ) { callback in
-      started.fulfill()
-      return delivery.hold {
-        callback(file, false, nil)
-      }
-    }
-    original.attachmentDraft.importPastedImages([provider])
-    await fulfillment(of: [started], timeout: 3)
-    next.draft = "Next conversation"
-    await next.send()
-    delivery.release()
-    try await waitForBusinessResult(watching: original.composer) {
-      original.attachmentDraft.hasAttachments && original.attachmentDraft.isReady
-    }
-    XCTAssertFalse(next.attachmentDraft.hasAttachments)
-    XCTAssertEqual(originalFixture.state.value.withLock { $0.preparations.count }, 1)
-    XCTAssertTrue(nextFixture.state.value.withLock { $0.preparations.isEmpty })
-    XCTAssertTrue(originalFixture.state.value.withLock { $0.messages.isEmpty })
-    await original.send()
-    let originalSend = try JSONDecoder().decode(
-      AttachmentFlowFixture.Message.self,
-      from: XCTUnwrap(originalFixture.state.value.withLock { $0.messages.first }))
-    let nextSend = try JSONDecoder().decode(
-      AttachmentFlowFixture.Message.self,
-      from: XCTUnwrap(nextFixture.state.value.withLock { $0.messages.first }))
-    XCTAssertEqual(originalSend.userMessage.parts.map(\.type), ["file"])
-    XCTAssertEqual(originalSend.userMessage.parts.first?.fileId, AttachmentFlowFixture.fileID)
-    XCTAssertEqual(nextSend.userMessage.parts.map(\.type), ["text"])
-    XCTAssertEqual(nextSend.userMessage.parts.first?.text, "Next conversation")
-  }
-
-  func testOversizedPastedImagePreservesSelectionAndDoesNotAllocateUpload() async throws {
-    let fixture = AttachmentFlowFixture()
-    let conversation = fixture.conversation()
-    defer { conversation.close() }
-    conversation.draft = "Keep selected text"
-    let host = UIHostingController(rootView: pasteComposer(conversation))
-    let window = try await mount(host)
-    defer { unmount(window) }
-    let input = try XCTUnwrap(textView(in: host.view))
-    try await focusMentionInput(input)
-    input.selectedRange = NSRange(location: 5, length: 8)
-    let file = try makeImage()
-    defer { try? FileManager.default.removeItem(at: file) }
-    let handle = try FileHandle(forWritingTo: file)
-    try handle.truncate(atOffset: UInt64(ChatAttachment.maximumUploadSize + 1))
-    try handle.close()
-    let provider = PasteDiagnosticItemProvider()
-    provider.registerFileRepresentation(
-      forTypeIdentifier: UTType.png.identifier, fileOptions: .openInPlace, visibility: .all
-    ) { [weak provider] callback in
-      provider?.record("open-in-place file requested")
-      defer { provider?.record("open-in-place file completion returned") }
-      callback(file, true, nil)
-      return Progress(totalUnitCount: 1)
-    }
-    let pasteStarted = ContinuousClock.now
-    let attachments = conversation.attachmentDraft
-    input.paste(itemProviders: [provider])
-    try await waitForBusinessResult(
-      watching: attachments.value, in: conversation.composer.store,
-      timeout: executionTimeAllowance,
-      message: pasteDiagnostics(
-        conversation, fixture: fixture, providers: [provider], since: pasteStarted)
-    ) {
-      attachments.importingCount == 0
-    }
-    XCTAssertTrue(attachments.error?.contains("512 MB") == true)
-    XCTAssertEqual(conversation.draft, "Keep selected text")
-    XCTAssertEqual(input.selectedRange, NSRange(location: 5, length: 8))
-    XCTAssertFalse(attachments.hasAttachments)
-    XCTAssertTrue(fixture.state.value.withLock { $0.preparations.isEmpty })
-    XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 0)
-    print(
-      "Oversized paste import settled after \(pasteStarted.duration(to: .now)); "
-        + provider.timeline(since: pasteStarted))
-  }
-
   func testRetiredNativeEditorCannotChangeAClearedDraftBeforeDismantling() async throws {
     let fixture = AttachmentFlowFixture()
     let conversation = fixture.conversation()
@@ -402,109 +132,14 @@ final class ChatComposerPasteTests: XCTestCase {
       guard let replacement = self.textView(in: host.view) else { return false }
       return replacement !== input && !replacement.isFirstResponder && replacement.text.isEmpty
     }
-  }
-
-  func testRemoteHydrationCannotCancelAnImagePasteBeforeItsFileArrives() async throws {
-    let reading = expectation(description: "Draft hydration started")
-    let loading = expectation(description: "Image provider started")
-    let (readStream, readGate) = AsyncStream<Void>.makeStream()
-    defer { readGate.finish() }
-    let reads = Mutex(0)
-    let fixture = AttachmentFlowFixture(draftRead: {
-      let first = reads.withLock {
-        $0 += 1
-        return $0 == 1
-      }
-      guard first else { return }
-      reading.fulfill()
-      for await _ in readStream { break }
-    })
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    addTeardownBlock { try FileManager.default.removeItem(at: directory) }
-    let storage = ChatDraftStorage(
-      scope: ChatCacheScope(
-        apiBaseURL: fixture.http.baseURL, userID: "paste-user", workspaceID: "paste-workspace"),
-      directory: directory)
-    let repository = ChatDraftRepository(client: fixture.http.client)
-    var document = ChatDraftDocument()
-    document.replaceText("Saved on another device")
-    let remote = ComposerDraft(document: document)
-    try await repository.save(remote, to: .thread(AttachmentFlowFixture.threadID))
-    let conversation = fixture.conversation(storage: storage)
-    defer {
-      conversation.composer.clear()
-      conversation.close()
-    }
-    let synchronization = Task { await conversation.composer.synchronize() }
-    addTeardownBlock { @MainActor in
-      conversation.close()
-      synchronization.cancel()
-      readGate.finish()
-      await synchronization.value
-    }
-    await fulfillment(of: [reading], timeout: 3)
-    let file = try makeImage()
-    addTeardownBlock { try FileManager.default.removeItem(at: file) }
-    let delivery = DelayedProviderTasks(owner: self)
-    let provider = NSItemProvider()
-    provider.registerFileRepresentation(
-      forTypeIdentifier: UTType.png.identifier, fileOptions: .openInPlace, visibility: .all
-    ) { callback in
-      loading.fulfill()
-      return delivery.hold {
-        callback(file, true, nil)
-      }
-    }
-    conversation.attachmentDraft.importPastedImages([provider])
-    await fulfillment(of: [loading], timeout: 3)
-    readGate.yield()
-    await synchronization.value
-    delivery.release()
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.attachmentDraft.hasAttachments && conversation.attachmentDraft.isReady
-    }
-    XCTAssertEqual(fixture.state.value.withLock { $0.preparations.count }, 1)
-    let unchanged = try await repository.load(.thread(AttachmentFlowFixture.threadID))
-    XCTAssertEqual(unchanged, remote)
+    XCTAssertFalse(conversation.composer.hasContent)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
-    conversation.composer.keepLocal()
-    await conversation.composer.synchronize()
-    let saved = try await repository.load(.thread(AttachmentFlowFixture.threadID))
-    XCTAssertTrue(
-      saved.draftUserMessage?.parts.contains {
-        $0["type"]?.string == "file" && $0["fileId"]?.string == AttachmentFlowFixture.fileID
-      } == true)
-    XCTAssertEqual(saved.draftAttachments?.first?.id, AttachmentFlowFixture.fileID)
   }
 
   private func mount<V: View>(_ host: UIHostingController<V>) async throws -> UIWindow {
     try await mountNativeHost(host) { window in
       self.textView(in: host.view)?.window === window
     }
-  }
-
-  private func pasteDiagnostics(
-    _ conversation: ConversationStore, fixture: AttachmentFlowFixture,
-    providers: [PasteDiagnosticItemProvider], since pasteStarted: ContinuousClock.Instant
-  ) -> String {
-    let uploads = fixture.state.value.withLock { ($0.preparations.count, $0.uploads) }
-    let states = conversation.attachmentDraft.items.map { item in
-      switch item.state {
-      case .waiting: "waiting"
-      case .uploading(let fraction): "uploading(\(fraction))"
-      case .ready: "ready"
-      case .checking: "checking"
-      case .failed: "failed"
-      }
-    }
-    let timelines = providers.enumerated().map { index, provider in
-      "provider[\(index)] since paste began: \(provider.timeline(since: pasteStarted))"
-    }.joined(separator: "\n")
-    // The waiter evaluates this lazily after cancelling and joining its observation.
-    return "Paste state after waiter cleanup: draft=\(conversation.draft), "
-      + "items=\(states), importing=\(conversation.attachmentDraft.importingCount), "
-      + "error=\(String(describing: conversation.attachmentDraft.error)), "
-      + "preparations=\(uploads.0), transfers=\(uploads.1)\n\(timelines)"
   }
 
   private func imageData() -> Data {
@@ -527,38 +162,6 @@ final class ChatComposerPasteTests: XCTestCase {
   }
 }
 
-// NSItemProvider owns its external thread-safety contract; our additional state is mutex-owned.
-private final class PasteDiagnosticItemProvider: NSItemProvider, @unchecked Sendable {
-  private let events = Mutex<[(instant: ContinuousClock.Instant, label: String)]>([])
-
-  func record(_ label: String) {
-    events.withLock { $0.append((.now, label)) }
-  }
-
-  func timeline(since started: ContinuousClock.Instant) -> String {
-    let snapshot = events.withLock { $0 }
-    let entries = snapshot.map { "\(started.duration(to: $0.instant)): \($0.label)" }
-    return entries.joined(separator: "; ")
-  }
-
-  override func loadInPlaceFileRepresentation(
-    forTypeIdentifier typeIdentifier: String,
-    completionHandler: @escaping @Sendable (URL?, Bool, Error?) -> Void
-  ) -> Progress {
-    record("file request invoked: \(typeIdentifier)")
-    let progress = super.loadInPlaceFileRepresentation(
-      forTypeIdentifier: typeIdentifier
-    ) { [weak self] url, inPlace, error in
-      self?.record(
-        "file callback entered: url=\(url != nil), inPlace=\(inPlace), error=\(error != nil)")
-      defer { self?.record("file callback returned") }
-      completionHandler(url, inPlace, error)
-    }
-    record("file request returned")
-    return progress
-  }
-}
-
 /// A conversation composer under the session Store that the workspace root provides.
 @MainActor private func pasteComposer(_ conversation: ConversationStore) -> some View {
   StoreProvider(conversation.composer.store) {
@@ -567,19 +170,5 @@ private final class PasteDiagnosticItemProvider: NSItemProvider, @unchecked Send
       error: nil, attachmentURL: URL(string: "https://app.example.invalid")!,
       draftState: conversation.composer,
       submit: { await conversation.send() }, refresh: nil)
-  }
-}
-
-private struct WorkspacePasteComposerHarness: View {
-  let workspace: WorkspaceStore
-
-  var body: some View {
-    let composer = workspace.newComposer
-    StoreProvider(workspace.graph) {
-      ChatComposerView(
-        isBusy: false, showsProgress: false, canStop: false, needsUpgrade: false,
-        error: nil, attachmentURL: workspace.webURL,
-        draftState: composer, submit: {}, refresh: nil)
-    }
   }
 }

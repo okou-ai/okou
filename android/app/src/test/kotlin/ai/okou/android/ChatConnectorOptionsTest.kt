@@ -647,7 +647,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         openPicker()
         val application = app
         val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t save the access policy. Restored the previous policy."
+        val error = "Couldn’t confirm the access policy change."
         val repairBefore = compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot()
         val policyBefore = compose.onNode(primaryPolicy).getUnclippedBoundsInRoot()
         application.connectors.rejectPolicyWrite = 503
@@ -686,6 +686,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         compose.onNodeWithText("Deny").performClick()
         val feedback = isPopup() and hasAnyDescendant(hasText(error))
         compose.waitUntilAtLeastOneExists(feedback, 10_000)
+        compose.waitUntilAtLeastOneExists(primaryPolicy and isEnabled(), 10_000)
         val snackbar = compose.onNode(feedback).fetchSemanticsNode()
         val restoredRow =
             compose.onNode(primaryPolicy).assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
@@ -705,7 +706,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         app.connectors.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
         openNewChat()
         openPicker()
-        val error = "Couldn’t save the access policy. Restored the previous policy."
+        val error = "Couldn’t confirm the access policy change."
         app.connectors.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
         compose.onNode(primaryPolicy).performClick()
         compose.onNodeWithText("Deny").performClick()
@@ -725,7 +726,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         openPicker()
         val application = app
         val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t save the access policy. Restored the previous policy."
+        val error = "Couldn’t confirm the access policy change."
         application.connectors.rejectPolicyWrite = 400
         val save = CountDownLatch(1)
         application.connectors.policyWriteReplyGate = save
@@ -755,7 +756,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         openPicker()
         val application = app
         val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t save the access policy. Restored the previous policy."
+        val error = "Couldn’t confirm the access policy change."
         application.connectors.losePolicyReply = true
         val save = CountDownLatch(1)
         application.connectors.policyWriteReplyGate = save
@@ -1228,6 +1229,8 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         waitTag("connector-detail")
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(compose.onNodeWithTag("connector-detail"))
+        compose.onNodeWithTag("connector-directory", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("connector-directory").assertDoesNotExist()
         back.commit()
         query.assertTextContains("Calendar")
         filter.assert(selectedFilters)
@@ -1287,6 +1290,31 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         }
         compose.onNodeWithTag("connector-detail").assertDoesNotExist()
         waitTag(repairTag)
+    }
+
+    @Test
+    fun phoneHubConnectorKeepsDetailVisibleWhileExiting() {
+        waitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        openContextualConnectors()
+        val calendar = compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR")
+        waitTag("connector-$CONNECTOR_CALENDAR")
+        calendar.performClick()
+        waitTag("connector-detail")
+        waitText("team@example.com")
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.mainClock.advanceTimeBy(80)
+            compose.onNodeWithTag("connector-detail", useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("team@example.com", useUnmergedTree = true).assertExists()
+            compose.mainClock.advanceTimeBy(250)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("connector-detail").assertDoesNotExist()
+        waitTag("connector-$CONNECTOR_CALENDAR")
     }
 
     private fun openContextualConnectors() {

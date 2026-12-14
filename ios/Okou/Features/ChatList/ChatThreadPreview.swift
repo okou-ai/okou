@@ -6,14 +6,19 @@ import SwiftUI
 struct ChatThreadPreview: View {
   let thread: ChatThread
   let workspace: WorkspaceStore
+  @ResolvedValue private var preview: ChatThreadPreviewResources??
+
+  init(thread: ChatThread, workspace: WorkspaceStore) {
+    self.thread = thread
+    self.workspace = workspace
+    _preview = ResolvedValue(workspace.navigationActions.previewValue, equals: { $0 === $1 })
+  }
 
   var body: some View {
     Group {
-      if let resource = workspace.threadPreview, resource.threadID == thread.id {
-        StoreProvider(resource.store) {
-          ChatThreadPreviewBody(resource: resource)
-        }
-        .id(ObjectIdentifier(resource))
+      if let resource = preview ?? workspace.threadPreview, resource.threadID == thread.id {
+        ChatThreadPreviewBody(resource: resource)
+          .id(ObjectIdentifier(resource))
       } else {
         OkouLoadingRow("Loading chat")
       }

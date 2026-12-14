@@ -139,7 +139,6 @@ export function createComposerDraftActions(
 
 export function createConnectorCompletion(connector: ComposerConnectorSignals) {
   const refreshConnectors$ = command(({ set }) => {
-    set(connector.resources.reloadConnected$);
     set(connector.chatAccess.reload$);
   });
   // A connection started from this composer finds it again by this key.

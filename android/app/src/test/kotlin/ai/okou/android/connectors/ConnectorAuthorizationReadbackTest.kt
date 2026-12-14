@@ -204,17 +204,8 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                         key !in it.pendingPolicies && it.policyFailures.isNotEmpty()
                     }
                 }
-                // Picker rolls back locally on the active visit, while directory overview fallback
-                // drops the unconfirmed account policy so reentry never exposes stale pre-write
-                // access.
-                assertEquals(
-                    true,
-                    picker.state.value.details[CONNECTOR_CALENDAR]
-                        ?.policies
-                        ?.data
-                        ?.get(id)
-                        ?.enabled,
-                )
+                // Neither surface can present the original grant as current.
+                assertNull(picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id))
                 assertNull(
                     model.uiState.value.connected.data
                         ?.get(CONNECTOR_CALENDAR)

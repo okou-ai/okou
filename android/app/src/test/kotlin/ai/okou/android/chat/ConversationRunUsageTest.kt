@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,6 +56,55 @@ class ConversationRunUsageTest {
     }
 
     @Test
+    fun resyncRefreshesCachedAmountsAndEmptyResultsWhenTheirChatIsVisibleAgain() = runTest {
+        val reads = mutableListOf<String>()
+        var firstChat = CompletableDeferred(mapOf("paid" to usage(10)))
+        var otherCredits = 5L
+        val store =
+            ConversationRunUsageStore(
+                service = { thread, ids ->
+                    reads += thread
+                    if (thread == "A") firstChat.await().filterKeys { it in ids }
+                    else ids.associateWith { usage(otherCredits) }
+                },
+                scope = this,
+                authorized = { true },
+                onFailure = { throw it },
+                onDenied = { _, error -> throw error },
+            )
+        fun show(thread: String, vararg runs: String) {
+            store.historyChanged(thread, runs.toSet())
+            store.show(thread, Any(), runs.toList())
+            runCurrent()
+        }
+
+        show("A", "paid", "empty")
+        show("B", "other")
+        firstChat = CompletableDeferred()
+        otherCredits = 20L
+        store.invalidate()
+        runCurrent()
+        assertEquals(listOf("A", "B", "B"), reads)
+        assertEquals(usage(20), store.state.value.results.getValue("other").usage)
+
+        show("A", "paid", "empty")
+        assertEquals(usage(10), store.state.value.results.getValue("paid").usage)
+        assertNull(store.state.value.results.getValue("empty").usage)
+        firstChat.complete(mapOf("paid" to usage(148), "empty" to usage(42)))
+        runCurrent()
+        assertEquals(usage(148), store.state.value.results.getValue("paid").usage)
+        assertEquals(usage(42), store.state.value.results.getValue("empty").usage)
+
+        otherCredits = 30L
+        store.invalidate("B")
+        show("A", "paid", "empty")
+        assertEquals(listOf("A", "B", "B", "A"), reads)
+        show("B", "other")
+        assertEquals(usage(30), store.state.value.results.getValue("other").usage)
+        store.close()
+    }
+
+    @Test
     fun invalidationsDoNotPublishOlderResponsesAndKeepTheLastConfirmedAmountDuringRefresh() =
         runTest {
             val blocked = CompletableDeferred<Unit>()
@@ -80,7 +130,7 @@ class ConversationRunUsageTest {
             runCurrent()
             store.invalidate("thread")
             runCurrent()
-            store.invalidate("thread")
+            store.invalidate()
             assertEquals(RunUsageResult(0L, usage(1)), store.state.value.results["run"])
             blocked.complete(Unit)
             runCurrent()

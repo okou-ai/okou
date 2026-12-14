@@ -210,7 +210,6 @@ class _FirewallAuthPlan:
 @dataclass(frozen=True)
 class _NetworkAdmission:
     identity: tuple[str, str, str]
-    result: dict = field(repr=False)
     cache_key: FirewallAuthCacheKey
     cache_entry_identity: FirewallAuthCacheEntryIdentity
 
@@ -230,29 +229,12 @@ def handle_response_auth_failure(flow: http.HTTPFlow, *, proxy_log_path: str) ->
     # us the token is no longer valid, overriding whatever the DB believes.
     # request_force_refresh enforces a cooldown so a persistent non-token 401
     # can't amplify into a loop of provider refresh calls (#9860).
-    # Both reverse-proxied auth layers can send the same challenges and OAuth
-    # error bodies. A bound rejection cannot authorize app credential refresh.
-    authentication_unattributed = bool(
-        flow.response
-        and flow.metadata.get(metadata_keys.CUSTOM_NETWORK_BOUND)
-        and flow.response.status_code in (401, 403)
-    )
     if flow.response and flow.response.status_code in (401, 403):
         _invalidate_network_admission(flow)
-    if authentication_unattributed:
-        log_proxy_entry(
-            proxy_log_path,
-            "warn",
-            "The Access-protected request failed authentication; its source is unknown. "
-            "Check network access and application authentication, then retry explicitly",
-            type="cloudflare_access",
-            status=flow.response.status_code if flow.response else 0,
-        )
     if (
         flow.response
         and flow.response.status_code == _HTTP_STATUS_UNAUTHORIZED
         and flow_metadata.firewall_base(flow.metadata)
-        and not authentication_unattributed
     ):
         cache_key = flow.metadata.get(metadata_keys.FIREWALL_AUTH_CACHE_KEY)
         cache_entry_identity = flow.metadata.get(metadata_keys.FIREWALL_AUTH_CACHE_ENTRY_IDENTITY)
@@ -263,17 +245,14 @@ def handle_response_auth_failure(flow: http.HTTPFlow, *, proxy_log_path: str) ->
 
 
 def release_network_admission_from_flow(flow: http.HTTPFlow) -> None:
-    """Release the physical flow's retained network credentials and binding marker."""
+    """Release the physical flow's admission decision."""
     flow.metadata.pop(metadata_keys.CUSTOM_NETWORK_ADMISSION, None)
-    flow.metadata.pop(metadata_keys.CUSTOM_NETWORK_BOUND, None)
 
 
-async def _resolve_network_admission(
-    flow: http.HTTPFlow, context: _FirewallAuthContext
-) -> dict[str, str]:
+async def _resolve_network_admission(flow: http.HTTPFlow, context: _FirewallAuthContext) -> None:
     intent = context.allow.api_entry.get("networkIntent")
     if intent is None:
-        return {}
+        return
     resolver = context.require_resolver()
     # UTF-8/surrogateescape decoding consumes at most three raw bytes per
     # UTF-16 unit (astral code points use two units). Bound additional admission
@@ -291,7 +270,6 @@ async def _resolve_network_admission(
     if isinstance(retained, _NetworkAdmission):
         if retained.identity != identity:
             raise ValueError("request changed after network admission")
-        result = retained.result
     else:
         request = replace(
             resolver.request,
@@ -319,12 +297,9 @@ async def _resolve_network_admission(
             auth_identity=hashlib.sha256(network_identity).hexdigest(),
         )
         cached = await get_network_admission(cache_key, request)
-        result = cached["network_admission"]
         flow.metadata[metadata_keys.CUSTOM_NETWORK_ADMISSION] = _NetworkAdmission(
-            identity, result, cache_key, cached["cache_entry_identity"]
+            identity, cache_key, cached["cache_entry_identity"]
         )
-    flow.metadata[metadata_keys.CUSTOM_NETWORK_BOUND] = result["kind"] == "cloudflare_access"
-    return result["headers"] if result["kind"] == "cloudflare_access" else {}
 
 
 @dataclass(frozen=True)
@@ -649,9 +624,7 @@ def _build_firewall_auth_plan(
     uses_auth_base = firewall_auth_config.auth_base_from_config(auth_config) is not None
     uses_aws_sigv4 = firewall_auth_config.uses_aws_sigv4(auth_config)
     application_credentials = firewall_auth_config.auth_config_injects_credentials(auth_config)
-    intent = allow.api_entry.get("networkIntent")
-    network_credentials = isinstance(intent, dict) and intent.get("kind") == "cloudflare_access"
-    injects_credentials = application_credentials or network_credentials
+    injects_credentials = application_credentials
     needs_resolution = application_credentials or is_billable_firewall(allow.name, sandbox_info)
 
     failure = None
@@ -1761,7 +1734,7 @@ async def handle_firewall_request(
                 )
 
         try:
-            network_headers = await _resolve_network_admission(flow, context)
+            await _resolve_network_admission(flow, context)
             token_meta = await _resolve_firewall_auth(plan, context)
             resolved_auth = _validate_resolved_firewall_auth(plan, token_meta)
         except Exception as exc:
@@ -1795,9 +1768,6 @@ async def handle_firewall_request(
         if auth_result is FirewallAuthHandlingResult.LOCAL_RESPONSE:
             return _finish_firewall_auth_result(flow, auth_result)
 
-        if network_headers:
-            _apply_header_query_injection(flow, headers=network_headers, resolved_query=None)
-
         _finalize_firewall_auth_success(flow, context, resolved_auth)
         return auth_result
     except BaseException:
@@ -1825,12 +1795,10 @@ async def try_apply_stream_safe_firewall_auth_for_requestheaders(
 
     def restore_probe_state() -> None:
         network = flow.metadata.get(metadata_keys.CUSTOM_NETWORK_ADMISSION)
-        network_bound = flow.metadata.get(metadata_keys.CUSTOM_NETWORK_BOUND)
         flow.metadata.clear()
         flow.metadata.update(metadata_snapshot)
         if network is not None:
             flow.metadata[metadata_keys.CUSTOM_NETWORK_ADMISSION] = network
-            flow.metadata[metadata_keys.CUSTOM_NETWORK_BOUND] = network_bound
         request_snapshot.restore(flow.request)
 
     plan = _build_firewall_auth_plan(flow, allow, sandbox_info)
@@ -1844,7 +1812,7 @@ async def try_apply_stream_safe_firewall_auth_for_requestheaders(
     )
 
     try:
-        network_headers = await _resolve_network_admission(flow, context)
+        await _resolve_network_admission(flow, context)
         token_meta = await _resolve_firewall_auth(plan, context)
     except asyncio.CancelledError:
         restore_probe_state()
@@ -1869,7 +1837,7 @@ async def try_apply_stream_safe_firewall_auth_for_requestheaders(
     try:
         _apply_header_query_injection(
             flow,
-            headers={**resolved_auth.headers, **network_headers},
+            headers=resolved_auth.headers,
             resolved_query=resolved_auth.query,
         )
         if resolved_auth.aws_sigv4 is not None:

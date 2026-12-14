@@ -44,6 +44,7 @@
     <string name="chat_swipe_unread">Não lida</string>
     <string name="chat_swipe_archive">Arquivar</string>
     <string name="chat_swipe_restore">Restaurar</string>
+    <string name="chat_swipe_new_chat">Novo chat</string>
     <string name="chat_row_action_pending">Atualizando o chat…</string>
     <string name="chat_row_action_rejected">Não foi possível concluir a alteração no chat.</string>
     <string name="chat_rename">Renomear conversa</string>

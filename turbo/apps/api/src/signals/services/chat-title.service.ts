@@ -3,7 +3,6 @@ import {
   chatEventCompatibilityRole,
   type ChatEventType,
 } from "@okouai/api-contracts/contracts/chat-events";
-import type { ChatThreadFollowup } from "@okouai/api-contracts/contracts/chat-thread-followup";
 import { artifacts } from "@okouai/db/schema/artifact";
 import {
   chatEvents,
@@ -39,7 +38,6 @@ import { chatEventTextCondition } from "./chat-event-type.service";
 import { visibleChatEventPredicate } from "./chat-event-visibility.service";
 import {
   normalizeRecommendedFollowup,
-  normalizeRecommendedFollowupV2,
   type RecommendedFollowupOutcome,
 } from "./chat-recommended-followups.service";
 import { chatThreadEventInsertSql } from "./chat-thread-event.service";
@@ -58,15 +56,13 @@ const log = logger("api:chat-title");
 const TITLE_MODEL = VERTEX_TEXT_MODEL;
 const TITLE_CONTEXT_CHAR_CAP = 150;
 const TITLE_PRIOR_MESSAGE_CAP = 10;
-const FOLLOWUP_CONTEXT_CHAR_CAP = 700;
-const FOLLOWUP_CONTEXT_MESSAGE_CAP = 8;
-const FOLLOWUP_V2_MESSAGE_CAP = 8;
-const FOLLOWUP_V2_EARLIER_MESSAGE_CAP = 4;
-const FOLLOWUP_V2_MAX_INPUT_BYTES = 6000;
-const FOLLOWUP_V2_ARTIFACT_LIMIT = 5;
-const FOLLOWUP_V2_MAIL_DRAFT_LIMIT = 10;
+const FOLLOWUP_MESSAGE_CAP = 8;
+const FOLLOWUP_EARLIER_MESSAGE_CAP = 4;
+const FOLLOWUP_MAX_INPUT_BYTES = 6000;
+const FOLLOWUP_ARTIFACT_LIMIT = 5;
+const FOLLOWUP_MAIL_DRAFT_LIMIT = 10;
 
-const FOLLOWUP_V2_JSON_SCHEMA = Object.freeze({
+const FOLLOWUP_JSON_SCHEMA = Object.freeze({
   type: "object",
   additionalProperties: false,
   required: ["kind"],
@@ -85,7 +81,7 @@ const FOLLOWUP_V2_JSON_SCHEMA = Object.freeze({
   },
 });
 
-const RECOMMENDED_FOLLOWUP_V2_SYSTEM_PROMPT = [
+const RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT = [
   'Predict one concise, directly sendable next message the human user is most likely to send to the assistant after its latest reply, or return kind "none" when no useful follow-up applies.',
   "",
   "Rules:",
@@ -103,80 +99,6 @@ const RECOMMENDED_FOLLOWUP_V2_SYSTEM_PROMPT = [
   '   - "workflow": only when the completed task is a clearly repeatable multi-step process worth saving as a reusable workflow and no more pressing step exists (do not invent schedules/triggers or repeat existing/declined proposals).',
   '   - "email": only to ask for Gmail reply tracking after a Gmail draft or sent email that expects a reply (if still a draft in turnSignals or conversation, make tracking conditional on sending it first; never for Outlook, never for writing/editing email, skip if reply arrived or tracking already exists).',
   '   - "none": no useful follow-up applies (omit prompt).',
-].join("\n");
-const RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT = [
-  "You generate the recommended follow-up message for a chat.",
-  "",
-  "Generate exactly one follow-up message: the single most useful next message the user is likely to send. It is a quick reply, not a task brief.",
-  "Usefulness is a hard requirement and takes priority over naturalness, brevity, and conversational tone.",
-  "",
-  "Conversation rules:",
-  "- Treat the latest assistant reply as authoritative.",
-  "- Focus on the latest unresolved decision or action.",
-  "- The suggestion passes the utility gate only if it does at least one of the following:",
-  "  - asks the assistant to take a concrete next action;",
-  "  - makes or requests a decision, selection, constraint, or adjustment;",
-  "  - asks a substantive question whose answer reduces uncertainty or changes the next step.",
-  "- Never output a pure acknowledgement, thanks, praise, sympathy, status reaction, or conversation closer.",
-  '- Invalid examples include: "Got it", "Thanks", "Sounds good", "知道了", "辛苦了", "好的", and "明白了".',
-  "- If removing polite or social words leaves no action, decision, constraint, or substantive question, the suggestion is invalid.",
-  "- Do not ask for information, links, status, summaries, lists, drafts, or artifacts already provided.",
-  "- If the assistant is waiting for the user to take an action, suggest a conditional message for continuing after that action. Never claim the action has already been completed.",
-  "- If the task is complete, suggest only a genuinely useful next step or refinement.",
-  "- If the task is blocked, suggest the smallest safe unblock, a useful alternative, or a root-cause question.",
-  "- If the latest assistant reply asks the user a direct question or offers to take an action, the suggestion must directly answer or respond to it. For a yes-or-no question, confirmation request, permission request, or action offer, accept or proceed unless the conversation clearly shows the user wants to decline or adjust it.",
-  "- Do not revive an older topic when the latest reply asks a question or offers an action.",
-  "- Never invent facts, actions, or user intent that are not supported by the conversation.",
-  "",
-  "Writing rules:",
-  "- Match the user's language and conversational tone.",
-  "- Write the suggestion as a very short, natural quick reply.",
-  "- Express exactly one intent in one simple clause or question.",
-  "- Make the suggestion effortless to read at a glance.",
-  "- Remove every word that is not necessary.",
-  "- Rely on the existing conversation context. Do not repeat names, IDs, links, dates, or other details unless essential for clarity.",
-  "- Use natural contextual references when their meaning is unambiguous.",
-  "- Avoid formal, bureaucratic, report-like, or assistant-style wording.",
-  "- Do not default to summaries, reports, release notes, or presentations.",
-  "- Before returning the JSON, silently validate the suggestion: if the user sent it, the assistant must have a concrete action, decision, analysis, or meaningful question to handle. Replace it if it fails this test.",
-  "",
-  "Workflow opportunity rules:",
-  "- Saving the user's work as a reusable workflow can be the suggestion when it has identifiable inputs, repeatable steps, and a useful output for future dates, datasets, or subjects, and no more pressing next step exists.",
-  "- Explicit recurring language is a strong signal but is not required when the reusable value is clear.",
-  '- Use kind "workflow" for a workflow-creation suggestion and name the specific process to save.',
-  "- Skip trivial questions, isolated incidents, and tasks whose reusable process is still unclear.",
-  "- Do not propose a workflow already created or being created, or repeat a proposal declined or deferred in the visible conversation.",
-  "- Saving a workflow preserves reusable instructions; it does not enable automatic execution. Do not invent a trigger or frequency.",
-  "",
-  "Email reply reminder rules:",
-  "- When the user is composing or has sent an email that reasonably calls for a reply, the suggestion can ask to be notified when the recipient replies.",
-  '- Use kind "email" for a reply-reminder suggestion. Do not use this kind for writing or editing email.',
-  "- If the email is still a draft or sending is unconfirmed, make the request conditional on sending it first. Never imply the email was sent or tracking is already active.",
-  "- Skip reply reminders if the reply has already arrived, tracking is already set up, the user declined it, or no response is expected.",
-  "- Do not offer automatic Outlook reply tracking; the Gmail reply-tracking automation does not support Outlook.",
-  "",
-  "- Workflow and email suggestions must still pass the utility gate. Responding to the latest assistant question or action offer takes priority over them.",
-  "- These are requests for the assistant to help set up the next action, not claims that anything has been created, enabled, or completed.",
-  "",
-  "Classification rules:",
-  '- Use kind "talk" for discussion, questions, planning, analysis, refinement, or ordinary actions.',
-  '- Use kind "workflow" for saving a reusable workflow, and kind "email" for an email reply reminder.',
-  '- Use kind "generate" only when the suggestion naturally asks for one of the supported built-in generation outputs.',
-  "- Supported generation types are:",
-  "  - image: create or edit images and visual assets.",
-  "  - presentation: create slide decks or presentation documents.",
-  "  - website: create hosted websites or web pages.",
-  '- For kind "generate", include generationType as one of: image, presentation, website.',
-  "",
-  "Output rules:",
-  "- The prompt value is displayed as plain text, not rendered as Markdown.",
-  "- Do not use Markdown, links, bullet markers, backticks, bold markers, italic markers, or presentation-only syntax inside the prompt value.",
-  "- Return only one JSON object, which must be one of:",
-  '  {"prompt":"...","kind":"talk"}',
-  '  {"prompt":"...","kind":"generate","generationType":"website"}',
-  '  {"prompt":"...","kind":"workflow"}',
-  '  {"prompt":"...","kind":"email"}',
-  "- Do not return explanations, Markdown fences, or any text outside the JSON object.",
 ].join("\n");
 
 export interface ChatCompletionContextMessage {
@@ -574,7 +496,7 @@ export async function generateChatNotificationSummary(
   );
 }
 
-function parseRecommendedFollowup(text: string): ChatThreadFollowup | null {
+function parseRecommendedFollowup(text: string): RecommendedFollowupOutcome {
   const unfenced = text
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
@@ -582,16 +504,6 @@ function parseRecommendedFollowup(text: string): ChatThreadFollowup | null {
     .trim();
 
   return normalizeRecommendedFollowup(safeJsonParse(unfenced));
-}
-
-function parseRecommendedFollowupV2(text: string): RecommendedFollowupOutcome {
-  const unfenced = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/i, "")
-    .trim();
-
-  return normalizeRecommendedFollowupV2(safeJsonParse(unfenced));
 }
 
 /**
@@ -638,30 +550,30 @@ function clampUtf8Tail(text: string, maxBytes: number): string {
   return Buffer.byteLength(sliced, "utf8") <= maxBytes ? sliced : "";
 }
 
-interface FollowupV2MailDraftSignals {
+interface FollowupMailDraftSignals {
   readonly gmailDrafts: number;
   readonly gmailSent: number;
   readonly outlookDrafts: number;
   readonly outlookSent: number;
 }
 
-interface FollowupV2TurnSignals {
+interface FollowupTurnSignals {
   readonly hadOutputError?: true;
   readonly userUsedTemplate?: true;
   readonly threadArtifacts?: readonly string[];
-  readonly mailDrafts?: FollowupV2MailDraftSignals;
+  readonly mailDrafts?: FollowupMailDraftSignals;
 }
 
-interface ChatThreadFollowupV2Context {
+interface ChatThreadFollowupContext {
   readonly earlierMessages: readonly ChatCompletionContextMessage[];
   readonly latestUserMessage: string;
   readonly latestAssistantReply: string;
-  readonly turnSignals: FollowupV2TurnSignals;
+  readonly turnSignals: FollowupTurnSignals;
 }
 
-function formatFollowupV2Input(
-  context: ChatThreadFollowupV2Context,
-  maxInputBytes = FOLLOWUP_V2_MAX_INPUT_BYTES,
+function formatFollowupInput(
+  context: ChatThreadFollowupContext,
+  maxInputBytes = FOLLOWUP_MAX_INPUT_BYTES,
 ): string | null {
   const hasTurnSignals = Object.keys(context.turnSignals).length > 0;
   const buildPayload = (
@@ -679,7 +591,7 @@ function formatFollowupV2Input(
   };
 
   const clippedEarlier = context.earlierMessages
-    .slice(-FOLLOWUP_V2_EARLIER_MESSAGE_CAP)
+    .slice(-FOLLOWUP_EARLIER_MESSAGE_CAP)
     .map((message) => {
       return {
         role: message.role,
@@ -715,7 +627,7 @@ function formatFollowupV2Input(
   return Buffer.byteLength(payload, "utf8") <= maxInputBytes ? payload : null;
 }
 
-function cleanUserMessageForFollowupV2(
+function cleanUserMessageForFollowup(
   eventType: ChatEventType,
   userMessage: ChatEventUserMessage | null,
 ): { readonly text: string; readonly usedTemplate: boolean } | null {
@@ -733,24 +645,21 @@ function cleanUserMessageForFollowupV2(
   };
 }
 
-interface FollowupV2EventRow extends ChatCompletionContextRow {
+interface FollowupEventRow extends ChatCompletionContextRow {
   readonly runId: string | null;
 }
 
-interface FollowupV2ProjectedMessage {
+interface FollowupProjectedMessage {
   readonly role: "user" | "assistant";
   readonly content: string;
   readonly usedTemplate: boolean;
 }
 
-function projectFollowupV2Message(
-  row: FollowupV2EventRow,
-): FollowupV2ProjectedMessage | null {
+function projectFollowupMessage(
+  row: FollowupEventRow,
+): FollowupProjectedMessage | null {
   const role = chatEventCompatibilityRole(row.eventType);
-  const userClean = cleanUserMessageForFollowupV2(
-    row.eventType,
-    row.userMessage,
-  );
+  const userClean = cleanUserMessageForFollowup(row.eventType, row.userMessage);
   if (userClean !== null) {
     return userClean.text.length > 0
       ? { role, content: userClean.text, usedTemplate: userClean.usedTemplate }
@@ -762,8 +671,8 @@ function projectFollowupV2Message(
     : null;
 }
 
-function extractFollowupV2Conversation(
-  rows: readonly FollowupV2EventRow[],
+function extractFollowupConversation(
+  rows: readonly FollowupEventRow[],
   runId: string | null,
 ): {
   readonly earlierMessages: readonly ChatCompletionContextMessage[];
@@ -780,7 +689,7 @@ function extractFollowupV2Conversation(
     );
   });
   const messages = ordered.flatMap((row) => {
-    const projected = projectFollowupV2Message(row);
+    const projected = projectFollowupMessage(row);
     return projected === null ? [] : [projected];
   });
 
@@ -836,7 +745,7 @@ function summarizeMailDraftSignals(
     readonly provider: string;
     readonly status: string | null;
   }[],
-): FollowupV2MailDraftSignals | undefined {
+): FollowupMailDraftSignals | undefined {
   if (draftRows.length === 0) {
     return undefined;
   }
@@ -861,10 +770,10 @@ function summarizeMailDraftSignals(
 }
 
 /**
- * Loads tail-preserving conversation context and indexed turn signals for V2
+ * Loads tail-preserving conversation context and indexed turn signals for
  * follow-up generation, bounded to `throughSeqId`.
  */
-export const loadChatThreadRecommendedFollowupContextV2$ = command(
+export const loadChatThreadRecommendedFollowupContext$ = command(
   async (
     { get },
     args: {
@@ -875,7 +784,7 @@ export const loadChatThreadRecommendedFollowupContextV2$ = command(
       readonly throughSeqId: number;
     },
     signal: AbortSignal,
-  ): Promise<ChatThreadFollowupV2Context | null> => {
+  ): Promise<ChatThreadFollowupContext | null> => {
     const db = get(db$);
     const rows = await db
       .select({
@@ -895,10 +804,10 @@ export const loadChatThreadRecommendedFollowupContextV2$ = command(
         ),
       )
       .orderBy(desc(chatEvents.seqId))
-      .limit(FOLLOWUP_V2_MESSAGE_CAP);
+      .limit(FOLLOWUP_MESSAGE_CAP);
     signal.throwIfAborted();
 
-    const conversation = extractFollowupV2Conversation(rows, args.runId);
+    const conversation = extractFollowupConversation(rows, args.runId);
     if (!conversation) {
       return null;
     }
@@ -912,7 +821,7 @@ export const loadChatThreadRecommendedFollowupContextV2$ = command(
       .from(mailDrafts)
       .where(eq(mailDrafts.chatThreadId, args.threadId))
       .orderBy(desc(mailDrafts.updatedAt))
-      .limit(FOLLOWUP_V2_MAIL_DRAFT_LIMIT);
+      .limit(FOLLOWUP_MAIL_DRAFT_LIMIT);
     signal.throwIfAborted();
 
     const artifactRows = await db
@@ -930,7 +839,7 @@ export const loadChatThreadRecommendedFollowupContextV2$ = command(
         ),
       )
       .orderBy(desc(artifacts.createdAt))
-      .limit(FOLLOWUP_V2_ARTIFACT_LIMIT);
+      .limit(FOLLOWUP_ARTIFACT_LIMIT);
     signal.throwIfAborted();
 
     const mailDraftSignals = summarizeMailDraftSignals(draftRows);
@@ -938,7 +847,7 @@ export const loadChatThreadRecommendedFollowupContextV2$ = command(
       return row.displayKind ?? row.kind;
     });
 
-    const turnSignals: FollowupV2TurnSignals = {
+    const turnSignals: FollowupTurnSignals = {
       ...(conversation.hadOutputError ? { hadOutputError: true as const } : {}),
       ...(conversation.userUsedTemplate
         ? { userUsedTemplate: true as const }
@@ -958,124 +867,12 @@ export const loadChatThreadRecommendedFollowupContextV2$ = command(
   },
 );
 
-/**
- * The visible conversation that a completed turn's follow-up is suggested
- * from, ending at that turn's `run.completed` event so later activity in the
- * thread never changes the suggestion for an earlier key.
- */
-export const loadChatThreadRecommendedFollowupContext$ = command(
-  async (
-    { get },
-    args: {
-      readonly threadId: string;
-      readonly throughSeqId: number;
-    },
-    signal: AbortSignal,
-  ): Promise<ChatCompletionContextMessage[]> => {
-    const rows = await get(db$)
-      .select({
-        eventType: chatEvents.eventType,
-        content: canonicalChatEventContent(),
-        userMessage: canonicalChatEventUserMessage(),
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, args.threadId),
-          lte(chatEvents.seqId, args.throughSeqId),
-          chatEventTextCondition(),
-          visibleChatEventPredicate(),
-          completedConversationContextMessageCondition(),
-        ),
-      )
-      .orderBy(desc(chatEvents.seqId))
-      .limit(FOLLOWUP_CONTEXT_MESSAGE_CAP);
-
-    signal.throwIfAborted();
-    return rows.reverse().flatMap((row) => {
-      return chatCompletionContextMessage(row);
-    });
-  },
-);
-
 async function generateRecommendedFollowup(
-  messages: readonly ChatCompletionContextMessage[],
-  record: RecordAuxiliaryGenerationDetail,
-  signal?: AbortSignal,
-): Promise<ChatThreadFollowup | null> {
-  const context = messages
-    .map((message) => {
-      return `${message.role}: ${message.content.slice(0, FOLLOWUP_CONTEXT_CHAR_CAP)}`;
-    })
-    .join("\n\n");
-
-  // The output must parse as JSON, so a truncated object is unusable by
-  // construction and stays rejected.
-  const text = await generateFastPathText(
-    VERTEX_FOLLOWUP_MODEL,
-    [
-      {
-        role: "system",
-        content: RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT,
-      },
-      {
-        role: "user",
-        content: `Recent conversation:\n${context}`,
-      },
-    ],
-    VERTEX_AUXILIARY_MAX_TOKENS,
-    { stripMarkdown: false, record },
-    signal,
-  );
-
-  return text === null ? null : parseRecommendedFollowup(text);
-}
-
-export async function generateChatThreadFollowupFromContext(
-  args: {
-    readonly messages: readonly ChatCompletionContextMessage[];
-    readonly threadId: string;
-  },
-  signal: AbortSignal,
-): Promise<ChatThreadFollowup | null> {
-  const last = args.messages[args.messages.length - 1];
-  if (last?.role !== "assistant" || last.content.trim().length === 0) {
-    return null;
-  }
-  return (
-    (await generateAuxiliary(
-      {
-        feature: "recommended_followups",
-        generate: (record) => {
-          return generateRecommendedFollowup(args.messages, record, signal);
-        },
-        usable: (value) => {
-          return value !== null;
-        },
-        // No usable suggestion is an omission the caller already handles: it
-        // answers that no follow-up is available and the thread simply shows
-        // none. Count it and say nothing. The generated text is never
-        // inspected here, so the empty result cannot name a defect.
-        unusableOutput: "expected",
-        // Whatever still reaches the diagnostic after that is a failure rather
-        // than an omission: rejected credentials, a rejected request, a
-        // response that broke its contract, or an exception nothing
-        // classified. The reason stays whatever the provider classification
-        // decided, including `unknown`, which is left unknown rather than
-        // presented as a specific cause.
-        diagnosticContext: { threadId: args.threadId },
-      },
-      signal,
-    )) ?? null
-  );
-}
-
-async function generateRecommendedFollowupV2(
-  context: ChatThreadFollowupV2Context,
+  context: ChatThreadFollowupContext,
   record: RecordAuxiliaryGenerationDetail,
   signal?: AbortSignal,
 ): Promise<RecommendedFollowupOutcome> {
-  const promptInput = formatFollowupV2Input(context);
+  const promptInput = formatFollowupInput(context);
   if (promptInput === null) {
     return { kind: "unavailable" };
   }
@@ -1085,7 +882,7 @@ async function generateRecommendedFollowupV2(
     [
       {
         role: "system",
-        content: RECOMMENDED_FOLLOWUP_V2_SYSTEM_PROMPT,
+        content: RECOMMENDED_FOLLOWUP_SYSTEM_PROMPT,
       },
       {
         role: "user",
@@ -1095,7 +892,7 @@ async function generateRecommendedFollowupV2(
     VERTEX_AUXILIARY_MAX_TOKENS,
     {
       stripMarkdown: false,
-      responseJsonSchema: FOLLOWUP_V2_JSON_SCHEMA,
+      responseJsonSchema: FOLLOWUP_JSON_SCHEMA,
       record,
     },
     signal,
@@ -1103,12 +900,12 @@ async function generateRecommendedFollowupV2(
 
   return text === null
     ? { kind: "unavailable" }
-    : parseRecommendedFollowupV2(text);
+    : parseRecommendedFollowup(text);
 }
 
-export async function generateChatThreadFollowupV2FromContext(
+export async function generateChatThreadFollowupFromContext(
   args: {
-    readonly context: ChatThreadFollowupV2Context;
+    readonly context: ChatThreadFollowupContext;
     readonly threadId: string;
   },
   signal: AbortSignal,
@@ -1121,7 +918,7 @@ export async function generateChatThreadFollowupV2FromContext(
       {
         feature: "recommended_followups",
         generate: (record) => {
-          return generateRecommendedFollowupV2(args.context, record, signal);
+          return generateRecommendedFollowup(args.context, record, signal);
         },
         usable: (value) => {
           return value !== null && value.kind !== "unavailable";

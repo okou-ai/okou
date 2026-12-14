@@ -212,7 +212,7 @@ async fn admission_timeout_preserves_required_context_and_reports_its_own_reason
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancelled_admission_keeps_entry_and_bytes_without_blocking_other_checkout() {
     let f = Fixture::new().await;
     f.commit("other", b"other-home", "2026-10-15T08:00:00Z")
@@ -242,7 +242,14 @@ async fn cancelled_admission_keeps_entry_and_bytes_without_blocking_other_checko
         () = wait_for_admission(&f.cache, 1) => {}
     }
     assert_eq!(
-        f.lease("waiting").await.result(),
+        f.cache
+            .prepare_with_policy(
+                Fixture::prepare_request("waiting", ROOTFS),
+                HomeImagePreparePolicy::TryCacheWithoutLockWait,
+                None,
+            )
+            .await
+            .result(),
         HomeCacheCheckoutResult::LockBusy
     );
     assert_eq!(
@@ -252,11 +259,30 @@ async fn cancelled_admission_keeps_entry_and_bytes_without_blocking_other_checko
     drop(publication);
     assert_eq!(tokio::fs::read(&active).await.unwrap(), original);
     assert!(!f.cache.entry_paths(&f.key("waiting")).metadata().exists());
+    let request = Fixture::prepare_request("waiting", ROOTFS);
+    let mut checkout = Box::pin(f.cache.prepare_with_policy(
+        request.clone(),
+        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation,
+        Some(context.run_id()),
+    ));
+    f.cache
+        .wait_for_reclamation_checkout(&request, checkout.as_mut(), 1)
+        .await;
+    let started = tokio::time::Instant::now();
     drop(permit);
     assert_eq!(
         context.promote().await.unwrap(),
         HomeImagePromotionOutcome::Promoted
     );
+    // The detached attempt completed, but this context still owns the lock
+    // for retry. Its earlier waiter can no longer expect a release notification.
+    let contended = checkout.await;
+    assert_eq!(contended.result(), HomeCacheCheckoutResult::LockBusy);
+    assert_eq!(
+        contended.checkout_observation().unwrap().reason.as_deref(),
+        Some("finalizing")
+    );
+    assert_eq!(started.elapsed(), Duration::ZERO);
     drop(context);
     let mut lease = f.lease("waiting").await;
     let Some(sandbox::HomeDriveSeedImage::Move(seed)) =

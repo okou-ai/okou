@@ -441,6 +441,8 @@ function createRequestInputSources(
   scope: ConnectorMember,
   requestInputs: RunContextRequestInputs | undefined,
   sharedMember: AgentRunContextSignals | undefined,
+  foldedExecutionPackageSources$:
+    AgentRunContextSignals["executionPackageSources$"] | undefined,
 ) {
   if (sharedMember) {
     return {
@@ -464,6 +466,12 @@ function createRequestInputSources(
           : null,
       );
     }),
+    foldedExecutionPackageSources$
+      ? {
+          requestTemplateInputId$,
+          executionPackageSources$: foldedExecutionPackageSources$,
+        }
+      : undefined,
   );
   return {
     requestTemplateInputId$,
@@ -488,11 +496,6 @@ function createIdentityContext(
     memberModels$,
     modelSources,
   } = createOrgContext(scope, supplied, requestInputs);
-  const requestSources = createRequestInputSources(
-    scope,
-    requestInputs,
-    sharedMember,
-  );
   const memberMetadata$ =
     sharedMember?.memberMetadata$ ?? memberContext.metadata$;
   const credits$ =
@@ -534,7 +537,12 @@ function createIdentityContext(
     memberModels$,
     ...modelSources,
     memberMetadata$,
-    ...requestSources,
+    ...createRequestInputSources(
+      scope,
+      requestInputs,
+      sharedMember,
+      foldedExecutionPackageSources$,
+    ),
     executionPackageSources$:
       sharedMember?.executionPackageSources$ ??
       foldedExecutionPackageSources$ ??
@@ -583,7 +591,6 @@ export const preloadAgentRunContext$ = command(
     const nodes: readonly Computed<Promise<unknown>>[] = [
       signals.authorizedConnectors$,
       signals.connectors$,
-      signals.requestTemplateSources$,
       signals.orgRows$,
       signals.orgMetadata$,
       signals.plan$,

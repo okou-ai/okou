@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from types import MappingProxyType
 from typing import Literal, NamedTuple
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl
 
 import aws_sigv4
 import connector_intent
@@ -46,22 +46,6 @@ from firewall_matching.patterns import (
     compile_validated_rule_path,
 )
 from firewall_matching.placeholders import CredentialHints, compile_credential_hints
-from path_automaton import (
-    Applicability,
-    CompiledForm,
-    PathAnalysis,
-    PathCompiler,
-    SelectionCandidate,
-    append_source_path_segments,
-    certifies_selection,
-)
-from path_language import (
-    MAX_PATH_CHARACTERS,
-    MAX_REQUEST_WORK,
-    AnalysisLimitError,
-    InvalidPathError,
-    request_language,
-)
 from path_security import has_unsafe_path
 from runtime_url_parsing import split_runtime_url
 from url_syntax import (
@@ -250,11 +234,6 @@ class _CompiledRuleIndex(NamedTuple):
     by_method: Mapping[str, _CompiledRuleMethodIndex]
 
 
-class _CompiledApiPaths(NamedTuple):
-    base: tuple[CompiledForm, ...]
-    rules: Mapping[int, tuple[CompiledForm, ...]]
-
-
 class _CompiledApiCore(NamedTuple):
     raw_api_index: int
     base: _CompiledBase
@@ -268,7 +247,6 @@ class _CompiledApiCore(NamedTuple):
     credential_hints: CredentialHints
     # True when API compilation encountered malformed permissions/rules config.
     has_malformed_rules: bool
-    paths: _CompiledApiPaths | None = None
 
 
 class _CompiledApi(NamedTuple):
@@ -317,7 +295,7 @@ class CompiledFirewallCore(NamedTuple):
     intent_identity: str
     api_cores: tuple[_CompiledApiCore, ...]
     name_malformed: bool
-    path_analysis_incomplete: bool = False
+    invalid_path: bool
 
 
 class _CompiledFirewall(NamedTuple):
@@ -688,7 +666,7 @@ def _indexed_authority_candidates(
     api_index: _CompiledApiIndex,
     url_parts: _BaseUrlParts,
 ) -> tuple[_CompiledApiCandidate, ...]:
-    # Interpretation and incomplete-analysis checks need every base on this
+    # Validate declarations for every connector on the configured
     # authority, even when its raw path prefix does not match the request.
     authority = api_index.static_authorities.get(_api_authority_key(url_parts))
     candidates = authority.candidates if authority is not None else ()
@@ -1066,7 +1044,7 @@ def declared_firewall_permission_name_invalid_reason(
 # Malformed config for an unrelated base does not block unrelated traffic.
 #
 # Preserve current decision precedence when changing this code or these docs:
-# Invalid/incomplete paths terminate after authority matching, before path-prefix selection.
+# Invalid paths terminate after authority matching, before path-prefix selection.
 # APIs with malformed firewall
 # name, base, or auth config record malformed firewall config and then skip rule
 # evaluation for that API. Malformed permission/rule config records malformed
@@ -1086,22 +1064,6 @@ def declared_firewall_permission_name_invalid_reason(
 # ``tests/test_compiled_firewall_rule_specificity_precedence.py``,
 # ``tests/test_compiled_firewall_cross_firewall_precedence.py``, and the parity cases in
 # ``turbo/packages/connectors/src/__tests__/firewall-rule-matcher.test.ts``.
-def _base_analysis_tokens(base: _CompiledBase, raw_path: str) -> tuple[int, ...] | None:
-    if len(raw_path) > MAX_PATH_CHARACTERS:
-        raise AnalysisLimitError("source path character limit")
-    if not base.has_params:
-        return None
-    tokens: list[int] = [47] if base.parts.path else []
-    append_source_path_segments(
-        tokens,
-        base.path_segments,
-        invalid_segment_message="compiled base lost its path grammar",
-    )
-    if raw_path.endswith("/"):
-        tokens.append(47)
-    return tuple(tokens)
-
-
 def compile_firewall_core(fw_entry: object) -> CompiledFirewallCore | None:
     """Compile one firewall into reusable matcher data.
 
@@ -1133,8 +1095,6 @@ def compile_firewall_core(fw_entry: object) -> CompiledFirewallCore | None:
         return None
 
     api_cores: list[_CompiledApiCore] = []
-    path_compiler = PathCompiler()
-    path_analysis_incomplete = False
     for api_index, api_entry in enumerate(raw_apis):
         if not isinstance(api_entry, dict):
             continue
@@ -1204,25 +1164,6 @@ def compile_firewall_core(fw_entry: object) -> CompiledFirewallCore | None:
 
         compiled_permissions_tuple = _attach_aws_query_selector_keys(compiled_permissions)
         rule_index = _compile_rule_index(compiled_permissions_tuple)
-        paths: _CompiledApiPaths | None = None
-        if not path_analysis_incomplete:
-            try:
-                raw_path = urlsplit(raw_base).path
-                typed_base = _base_analysis_tokens(base, raw_path)
-                base_forms = path_compiler.compile_api(
-                    raw_path, parameterized=base.has_params, typed_base=typed_base
-                )
-                rule_forms: dict[int, tuple[CompiledForm, ...]] = {}
-                for entry in rule_index.all_rules:
-                    rule_forms[entry.order] = path_compiler.compile_api(
-                        raw_path,
-                        parameterized=base.has_params,
-                        rule=entry.rule.path,
-                        typed_base=typed_base,
-                    )
-                paths = _CompiledApiPaths(base_forms, MappingProxyType(rule_forms))
-            except ValueError:
-                path_analysis_incomplete = True
         api_cores.append(
             _CompiledApiCore(
                 api_index,
@@ -1236,20 +1177,21 @@ def compile_firewall_core(fw_entry: object) -> CompiledFirewallCore | None:
                 routing_identity,
                 compile_credential_hints(api_entry.get("auth"), fw_entry.get("placeholders")),
                 has_malformed_rules,
-                paths,
             )
         )
 
     if not api_cores:
         return None
-    if path_analysis_incomplete:
-        api_cores = [api._replace(paths=None) for api in api_cores]
     return CompiledFirewallCore(
         firewall_name,
         intent_identity,
         tuple(api_cores),
         name_malformed,
-        path_analysis_incomplete,
+        any(
+            has_unsafe_path(api.base.parts.path)
+            or any(has_unsafe_path(entry.rule.path.source) for entry in api.rule_index.all_rules)
+            for api in api_cores
+        ),
     )
 
 
@@ -1479,20 +1421,10 @@ class FirewallAmbiguous(NamedTuple):
 
 
 class FirewallInvalidInput(NamedTuple):
-    """Known authority with invalid or incomplete analysis; no invented owner."""
+    """Known authority with invalid input; no invented owner."""
 
     method: str
     path: str
-
-
-_AuthorizationRoute = tuple[Literal["api"], int] | tuple[Literal["rule"], int, int]
-
-
-class _FirewallInterpretation(NamedTuple):
-    """Decision and applicable selected-owner APIs/rules before precedence."""
-
-    decision: FirewallAllow | FirewallPolicyAllow | FirewallBlock | FirewallAmbiguous | None
-    authorization_routes: frozenset[_AuthorizationRoute]
 
 
 class _BaseMatch(NamedTuple):
@@ -1980,18 +1912,12 @@ def _collect_rule_routes(
     get_sigv4_service: Callable[[], str | None],
     get_form_action_result: Callable[[], _AwsFormActionResult],
     request_context: FirewallRequestContext | None,
-    record_winning: bool,
-    authorization_routes: set[_AuthorizationRoute] | None,
 ) -> None:
     for entry in rule_entries:
         rule = entry.rule
         if rule.method not in ("ANY", upper_method):
             continue
-        # URI checks retain applicable rules even when they cannot win precedence.
-        if (
-            not (record_winning and collection.can_rule_affect_collection(rule.specificity))
-            and authorization_routes is None
-        ):
+        if not collection.can_rule_affect_collection(rule.specificity):
             continue
 
         if rule.aws_predicates is None:
@@ -2010,10 +1936,7 @@ def _collect_rule_routes(
             is None
         ):
             continue
-        if authorization_routes is not None:
-            authorization_routes.add(("rule", api_order, entry.order))
-        if record_winning:
-            collection.record_rule_route(api_order, rule.specificity)
+        collection.record_rule_route(api_order, rule.specificity)
 
 
 def _winning_api_matches(
@@ -2313,7 +2236,6 @@ def _reduce_selected_owner(
 def _match_compiled_firewall_request_with_api_candidates(
     *,
     url_parts: _BaseUrlParts,
-    url_has_backslash: bool,
     upper_method: str,
     compiled_network_policies: CompiledNetworkPolicies,
     api_candidates: tuple[_CompiledApiCandidate, ...],
@@ -2325,10 +2247,8 @@ def _match_compiled_firewall_request_with_api_candidates(
     get_query_pairs: Callable[[], list[tuple[str, str]]],
     get_sigv4_service: Callable[[], str | None],
     get_form_action_result: Callable[[], _AwsFormActionResult],
-) -> _FirewallInterpretation:
+) -> FirewallAllow | FirewallPolicyAllow | FirewallBlock | FirewallAmbiguous | None:
     base_matches: list[_MatchedApi] = []
-
-    unsafe_path: bool | None = False if is_asterisk_form else (True if url_has_backslash else None)
 
     for candidate in api_candidates:
         fw_entry = candidate.firewall
@@ -2339,22 +2259,6 @@ def _match_compiled_firewall_request_with_api_candidates(
 
         matched_rel_path, base_params = base_result
         rel_path = "*" if is_asterisk_form else matched_rel_path
-
-        if unsafe_path is None:
-            unsafe_path = has_unsafe_path(url_parts.path)
-
-        if unsafe_path:
-            return _FirewallInterpretation(
-                FirewallBlock(
-                    api_entry.base.raw,
-                    fw_entry.name,
-                    upper_method,
-                    rel_path,
-                    (),
-                    "unsafe_path",
-                ),
-                frozenset(),
-            )
 
         block_match = _BlockMatch(
             api_entry.base.raw,
@@ -2422,25 +2326,19 @@ def _match_compiled_firewall_request_with_api_candidates(
                 selected_name = next(iter(marked_owners))
                 selection_hint = "placeholder"
         if selected_name is None:
-            return _FirewallInterpretation(
-                FirewallAmbiguous(
-                    tuple(sorted(owners)),
-                    (
-                        "conflicting_credential_placeholders"
-                        if marked_owners
-                        else _ambiguity_reason(intent)
-                    ),
+            return FirewallAmbiguous(
+                tuple(sorted(owners)),
+                (
+                    "conflicting_credential_placeholders"
+                    if marked_owners
+                    else _ambiguity_reason(intent)
                 ),
-                frozenset(),
             )
     elif owners:
         selected_name = next(iter(owners))
 
     collection = _FirewallMatchCollection()
     explicit_owner = selection_hint is not None
-    authorization_routes: set[_AuthorizationRoute] | None = (
-        set() if selected_name is not None and not is_asterisk_form else None
-    )
     for api_match in base_matches:
         is_selected_owner = api_match.firewall.name == selected_name
         if (
@@ -2449,11 +2347,7 @@ def _match_compiled_firewall_request_with_api_candidates(
             and (explicit_owner or not api_match.firewall.name_malformed)
         ):
             continue
-        routes = authorization_routes if is_selected_owner else None
-        if routes is not None:
-            routes.add(("api", api_match.order))
-        record_winning = collection.accept_api(api_match)
-        if not record_winning and routes is None:
+        if not collection.accept_api(api_match):
             continue
 
         if is_asterisk_form or not api_match.api.permissions:
@@ -2475,8 +2369,6 @@ def _match_compiled_firewall_request_with_api_candidates(
             get_sigv4_service=get_sigv4_service,
             get_form_action_result=get_form_action_result,
             request_context=request_context,
-            record_winning=record_winning,
-            authorization_routes=routes,
         )
 
     result = _reduce_selected_owner(
@@ -2519,10 +2411,10 @@ def _match_compiled_firewall_request_with_api_candidates(
             result = result._replace(source_id=next(iter(source_ids)))
     if isinstance(result, FirewallAllow):
         if is_asterisk_form:
-            return _FirewallInterpretation(FirewallPolicyAllow(result), frozenset())
+            return FirewallPolicyAllow(result)
         if selection_hint is not None:
             result = result._replace(selection_hint=selection_hint)
-    return _FirewallInterpretation(result, frozenset(authorization_routes or ()))
+    return result
 
 
 def _prepare_compiled_request_match(
@@ -2568,7 +2460,7 @@ def _match_compiled_firewall_request_linear(
     | FirewallInvalidInput
     | None
 ):
-    return _match_request_interpretations(
+    return _match_request_path(
         url,
         method,
         compiled_firewalls,
@@ -2600,7 +2492,7 @@ def match_compiled_firewall_request(
 ):
     """Match request against production precompiled firewall permissions.
 
-    Invalid or incomplete path analysis at a configured authority returns an
+    Invalid path syntax at a configured authority returns an
     ownerless FirewallInvalidInput before API path-prefix selection. Other
     retained malformed state from compilation applies after a compiled base
     match, with ``malformed_firewall_config`` or ``malformed_network_policy``.
@@ -2616,9 +2508,9 @@ def match_compiled_firewall_request(
       FirewallAllow — granted permission matched or unknown endpoint allowed
       FirewallPolicyAllow — asterisk-form unknown endpoint allowed without auth
       FirewallBlock — permission denied, unknown endpoint blocked, or matched
-        malformed firewall/network policy config or unsafe path failed closed
+        malformed firewall/network policy config
       FirewallAmbiguous — unresolved overlapping owners, eligible for ordinary egress
-      FirewallInvalidInput — configured authority with invalid/incomplete path analysis
+      FirewallInvalidInput — configured authority with invalid path syntax
       None — no base URL match (not a firewall request)
 
     ``unknownPolicy="ask"`` is treated as block at the proxy layer.
@@ -2630,7 +2522,7 @@ def match_compiled_firewall_request(
     Catalog-only diagnostics may request the most specific base tier to
     identify an inactive connector. Request authorization uses the full set.
     """
-    return _match_request_interpretations(
+    return _match_request_path(
         url,
         method,
         compiled_firewalls,
@@ -2643,127 +2535,7 @@ def match_compiled_firewall_request(
     )
 
 
-def _path_priority_proof(proof: Applicability, api: _CompiledApi, *, rule: bool) -> Applicability:
-    def priority(value: tuple[int, ...] | None) -> tuple[int, ...] | None:
-        if value is None:
-            return None
-        tail = value[1:] if rule else (-1, 0, 0, 0, 0, 0, 0)
-        return (value[0], api.base.specificity.authority, api.base.specificity.static_bonus, *tail)
-
-    return Applicability(
-        proof.possible, proof.certain, priority(proof.minimum), priority(proof.maximum)
-    )
-
-
-def _certify_raw_firewall_allow(
-    original: FirewallAllow,
-    original_routes: frozenset[_AuthorizationRoute],
-    *,
-    authority_candidates: tuple[_CompiledApiCandidate, ...],
-    analysis: PathAnalysis,
-    upper_method: str,
-    policies: CompiledNetworkPolicies,
-    explicit_owner: bool,
-    diagnostic_base_tier: bool,
-    request_context: FirewallRequestContext | None,
-    get_query_pairs: Callable[[], list[tuple[str, str]]],
-    get_sigv4_service: Callable[[], str | None],
-    get_form_action_result: Callable[[], _AwsFormActionResult],
-) -> bool:
-    facts: dict[_AuthorizationRoute, SelectionCandidate] = {}
-    selected: _AuthorizationRoute | None = None
-    source_order = 0
-
-    for candidate in authority_candidates:
-        api = candidate.api
-        firewall = candidate.firewall
-        paths = api.core.paths
-        if paths is None:
-            continue
-        analysis.graph.budget.charge()
-        if firewall.name != original.name and explicit_owner:
-            continue
-        proof = analysis.applicability(paths.base)
-        if (
-            firewall.name != original.name
-            and not firewall.name_malformed
-            and not diagnostic_base_tier
-        ):
-            # A different interpretation must not introduce a competing owner
-            # into a request that proceeded without an explicit hint.
-            if proof.possible:
-                return False
-            continue
-        source_order += 1
-        api_id: _AuthorizationRoute = ("api", candidate.order)
-        base_proof = _path_priority_proof(proof, api, rule=False)
-        facts[api_id] = SelectionCandidate(
-            firewall.name,
-            base_proof,
-            (MAX_REQUEST_WORK if api.permissionless else 0) - source_order,
-            (*api.base.specificity, -1, 0, 0, 0, 0, 0, 0),
-        )
-        selected_api = api.raw_api_entry is original.api_entry and firewall.name == original.name
-        if selected_api and original.rule is None and selected is None:
-            selected = api_id
-        policy = policies.policies.get(firewall.name)
-        evaluable = not (
-            firewall.name_malformed
-            or api.base_malformed
-            or api.auth_malformed
-            or api.routing_identity is None
-            or policies.top_level_malformed
-            or (policy is not None and policy.permission_malformed)
-        )
-        for entry in api.rule_index.all_rules:
-            source_order += 1
-            analysis.graph.budget.charge()
-            rule = entry.rule
-            if rule.method not in ("ANY", upper_method):
-                continue
-            if rule.aws_predicates is not None:
-                service = get_sigv4_service()
-                if service != rule.aws_predicates["sigv4"]:
-                    continue
-                if not _aws_predicates_match(
-                    rule,
-                    query_pairs=get_query_pairs(),
-                    context=request_context,
-                    sigv4_service=service,
-                    get_form_action_result=get_form_action_result,
-                ):
-                    continue
-            identity: _AuthorizationRoute = ("rule", candidate.order, entry.order)
-            proof = _path_priority_proof(
-                analysis.applicability(paths.rules[entry.order]), api, rule=True
-            )
-            allowed = evaluable and (
-                policy is None or entry.permission not in policy.blocked_permissions
-            )
-            facts[identity] = SelectionCandidate(
-                firewall.name,
-                proof,
-                -source_order if allowed else -MAX_REQUEST_WORK - source_order,
-                (*api.base.specificity, *rule.specificity),
-            )
-            if (
-                selected_api
-                and selected is None
-                and entry.permission == original.permission
-                and rule.raw == original.rule
-                and identity in original_routes
-            ):
-                selected = identity
-
-    return selected is not None and certifies_selection(
-        facts,
-        original_owner_sources=original_routes,
-        selected=selected,
-        budget=analysis.graph.budget,
-    )
-
-
-def _match_request_interpretations(
+def _match_request_path(
     url: str,
     method: str,
     compiled_firewalls: CompiledFirewallSet | None,
@@ -2795,13 +2567,16 @@ def _match_request_interpretations(
     if not authorities:
         return None
     path = url_parts.path or "/"
-    invalid = FirewallInvalidInput(upper_method, path)
-    if url_has_backslash or has_unsafe_url_codepoint(url) or has_raw_whitespace(url):
-        return invalid
-    if any(c.firewall.core.path_analysis_incomplete for c in authorities):
-        return invalid
+    # Validate syntax before matching the original path.
+    if (
+        url_has_backslash
+        or has_unsafe_url_codepoint(url)
+        or has_raw_whitespace(url)
+        or any(candidate.firewall.core.invalid_path for candidate in authorities)
+        or (not is_asterisk_form and has_unsafe_path(path, reject_boundaries=True))
+    ):
+        return FirewallInvalidInput(upper_method, path)
 
-    # Raw matching and the URI certificate share one lazy AWS inspection.
     # Inapplicable AWS rules must not materialize selector query pairs.
     parsed_query_pairs: list[tuple[str, str]] | None = None
     sigv4_service_unset = object()
@@ -2837,15 +2612,13 @@ def _match_request_interpretations(
             )
         return form_action_result
 
-    try:
-        analysis = None if is_asterisk_form else PathAnalysis(request_language(path))
-        original_match = _match_compiled_firewall_request_with_api_candidates(
-            url_parts=url_parts,
-            url_has_backslash=url_has_backslash,
+    def decide(parts: _BaseUrlParts):
+        return _match_compiled_firewall_request_with_api_candidates(
+            url_parts=parts,
             upper_method=upper_method,
             compiled_network_policies=policies,
             api_candidates=(
-                compiled_firewalls.indexed_api_candidates(url_parts)
+                compiled_firewalls.indexed_api_candidates(parts)
                 if indexed_rules
                 else compiled_firewalls.linear_api_candidates()
             ),
@@ -2858,41 +2631,20 @@ def _match_request_interpretations(
             get_sigv4_service=get_sigv4_service,
             get_form_action_result=get_form_action_result,
         )
-        original = original_match.decision
-        if analysis is None or isinstance(
-            original, FirewallBlock | FirewallAmbiguous | FirewallPolicyAllow
-        ):
-            return original
-        if original is None:
-            if any(
-                c.api.core.paths is not None
-                and analysis.applicability(c.api.core.paths.base).possible
-                for c in authorities
-            ):
-                return invalid
-            return None
-        if not _certify_raw_firewall_allow(
-            original,
-            original_match.authorization_routes,
-            authority_candidates=authorities,
-            analysis=analysis,
-            upper_method=upper_method,
-            policies=policies,
-            explicit_owner=original.selection_hint is not None,
-            diagnostic_base_tier=diagnostic_base_tier,
-            request_context=request_context,
-            get_query_pairs=get_query_pairs,
-            get_sigv4_service=get_sigv4_service,
-            get_form_action_result=get_form_action_result,
-        ):
-            return FirewallBlock(
-                original.api_entry["base"],
-                original.name,
-                upper_method,
-                original.rel_path,
-                (),
-                "unsafe_path",
-            )
-        return original
-    except AnalysisLimitError, InvalidPathError:
-        return invalid
+
+    decision = decide(url_parts)
+    if not isinstance(decision, FirewallAllow) or "%" not in path:
+        return decision
+
+    # RFC 3986 §2.3. An equivalent spelling may veto a grant, never supply one.
+    canonical = re.sub(r"%[0-9a-fA-F]{2}", _decode_unreserved, path)
+    if canonical != path:
+        other = decide(url_parts._replace(path=canonical))
+        if isinstance(other, FirewallBlock) and other.reason == "permission_denied":
+            return other._replace(path=decision.rel_path)
+    return decision
+
+
+def _decode_unreserved(match: re.Match[str]) -> str:
+    char = chr(int(match[0][1:], 16))
+    return char if char.isascii() and (char.isalnum() or char in "-._~") else match[0]

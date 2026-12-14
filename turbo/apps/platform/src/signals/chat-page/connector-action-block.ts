@@ -1,3 +1,4 @@
+import { cardCallbackIds } from "./card-callback-ids.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { uuid } from "zod";
 import { connectorAccountsContract } from "@okouai/api-contracts/client/connector-accounts";
@@ -33,7 +34,7 @@ import {
 } from "../okou-page/settings/connectors.ts";
 import {
   customConnectors$,
-  connectCustomConnectorAuthorizationAndSettle$,
+  connectCustomConnectorAuthorization$,
   resetCustomConnectorConnectInput$,
 } from "../okou-page/settings/custom-connectors.ts";
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
@@ -44,6 +45,9 @@ import {
 import { readConnectorAccountPage } from "../okou-page/settings/connector-accounts.ts";
 import {
   chatActionCallbackFromUrl,
+  recordedCardCallback$,
+  type CardInputReceipts,
+  withCardReceipt,
   runChatActionCallback$,
   type ChatActionCallback,
 } from "./action-callback.ts";
@@ -57,10 +61,8 @@ import {
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
 
-interface ConnectorActionDescriptorBase {
+interface ConnectorActionDescriptorBase extends ChatActionCallback {
   readonly originalUrl: string;
-  readonly callbackPrompt: ChatActionCallback["callbackPrompt"];
-  readonly threadId: ChatActionCallback["threadId"];
 }
 
 export interface CatalogConnectorActionDescriptor extends ConnectorActionDescriptorBase {
@@ -271,6 +273,9 @@ export function parseConnectorActionUrl(
       descriptor: {
         kind: "catalog-reconnect",
         connectorSlug: parsedCatalogSlug.data,
+        callbackIds: callback.callbackPrompt
+          ? cardCallbackIds(context, value, "connector")
+          : undefined,
         connectionId: parsedConnectionId.data,
         originalUrl: value,
         ...callback,
@@ -283,6 +288,9 @@ export function parseConnectorActionUrl(
       descriptor: {
         kind: "catalog",
         connectorSlug: parsedCatalogSlug.data,
+        callbackIds: callback.callbackPrompt
+          ? cardCallbackIds(context, value, "connector")
+          : undefined,
         originalUrl: value,
         ...callback,
       },
@@ -313,11 +321,15 @@ const runConnectorActionCallback$ = command(
     if (!descriptor.callbackPrompt || !descriptor.threadId) {
       return;
     }
+    if (await set(recordedCardCallback$, descriptor, signal)) {
+      return;
+    }
     await set(
       runChatActionCallback$,
       {
         threadId: descriptor.threadId,
         callbackPrompt: descriptor.callbackPrompt,
+        callbackIds: descriptor.callbackIds,
       },
       signal,
     );
@@ -328,7 +340,7 @@ function createConnectorContinuation(
   descriptor: ConnectorActionDescriptorBase,
 ) {
   const continued$ = state(false);
-  const callbackIds = {
+  const callbackIds = descriptor.callbackIds ?? {
     clientEventId: crypto.randomUUID(),
     chatThreadSortEventId: crypto.randomUUID(),
   };
@@ -339,6 +351,10 @@ function createConnectorContinuation(
         !descriptor.threadId ||
         !descriptor.callbackPrompt
       ) {
+        return;
+      }
+      if (await set(recordedCardCallback$, descriptor, signal)) {
+        set(continued$, true);
         return;
       }
       await set(
@@ -394,15 +410,15 @@ export const completeExactReconnectChatAction$ = command(
   },
 );
 
-export const refreshCustomConnectorChatAccount$ = command(
+export const completeCustomConnectorChatAction$ = command(
   async (
     { get, set },
     active: ActiveCustomConnectorAction,
     signal: AbortSignal,
-  ): Promise<boolean> => {
+  ): Promise<void> => {
     signal.throwIfAborted();
     if (get(activeChatConnectorActionState$) !== active) {
-      return false;
+      return;
     }
     const connector = (await get(customConnectors$)).find((candidate) => {
       return candidate.slug === active.connectorSlug;
@@ -420,27 +436,12 @@ export const refreshCustomConnectorChatAccount$ = command(
         );
     signal.throwIfAborted();
     if (get(activeChatConnectorActionState$) !== active) {
-      return false;
+      return;
     }
     const connected = accountPage
       ? accountPage.defaultConnection?.connectionStatus === "connected"
       : customConnectorManagedStatusSchema.parse(connector).connected;
     set(active.recordConnection$, connector, connected);
-    return connected;
-  },
-);
-
-export const completeCustomConnectorChatAction$ = command(
-  async (
-    { get, set },
-    active: ActiveCustomConnectorAction,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const connected = await set(
-      refreshCustomConnectorChatAccount$,
-      active,
-      signal,
-    );
     signal.throwIfAborted();
     if (get(activeChatConnectorActionState$) !== active) {
       return;
@@ -513,6 +514,9 @@ function createCatalogConnectorActivation(
       return;
     }
 
+    if (await set(recordedCardCallback$, descriptor, signal)) {
+      return;
+    }
     const accountOptions = defaultBuiltinConnectorAccountOptions(connector);
     if (!accountOptions) {
       return;
@@ -544,9 +548,11 @@ function createCatalogConnectorActivation(
       directConnectMethod.kind === "browser-auth"
         ? await set(
             connectBuiltinConnectorOAuthAuthCode$,
-            descriptor.connectorSlug,
-            directConnectMethod.authMethod,
-            connectOptions,
+            {
+              connectorSlug: descriptor.connectorSlug,
+              method: directConnectMethod.authMethod,
+              options: connectOptions,
+            },
             signal,
           )
         : await set(
@@ -723,25 +729,34 @@ function createExactReconnectConnectorSignals(
     if (status.kind !== "ready") {
       return;
     }
+    if (await set(recordedCardCallback$, descriptor, signal)) {
+      return;
+    }
     const directConnectMethod = getBuiltinConnectorStatusDirectConnectMethod(
       status.connector,
       status.account.authMethod,
     );
     if (directConnectMethod?.kind === "browser-auth") {
-      await set(
+      const result = await set(
         connectBuiltinConnectorOAuthAuthCode$,
-        descriptor.connectorSlug,
-        directConnectMethod.authMethod,
         {
-          account: { intent: "reconnect", connectionId: status.account.id },
-          connectorLabel: status.connector.label,
-          connectorIcon: status.connector.icon,
-          onSuccess: (_connectionId, attemptSignal) => {
-            return set(runConnectorActionCallback$, descriptor, attemptSignal);
+          connectorSlug: descriptor.connectorSlug,
+          method: directConnectMethod.authMethod,
+          options: {
+            account: { intent: "reconnect", connectionId: status.account.id },
+            connectorLabel: status.connector.label,
+            connectorIcon: status.connector.icon,
           },
         },
         signal,
       );
+      if (result) {
+        const { attemptSignal } = result;
+        attemptSignal.throwIfAborted();
+        await set(runConnectorActionCallback$, descriptor, attemptSignal);
+        signal.throwIfAborted();
+        attemptSignal.throwIfAborted();
+      }
       return;
     }
     set(resetBuiltinManualGrantForm$, descriptor.connectorSlug);
@@ -803,17 +818,18 @@ export function createCustomReconnectConnectorSignals(
     }
     const { account, connector } = status;
     if (connector.authMode === "oauth" || connector.authMode === "automatic") {
-      await set(
-        connectCustomConnectorAuthorizationAndSettle$,
+      const result = await set(
+        connectCustomConnectorAuthorization$,
         {
           id: connector.id,
           account: { intent: "reconnect", connectionId: account.id },
-          onSuccess: (_connectionId, attemptSignal) => {
-            return set(finishConnection$, attemptSignal);
-          },
         },
         signal,
       );
+      if (result) {
+        result.attemptSignal.throwIfAborted();
+        await set(finishConnection$, result.attemptSignal);
+      }
       return;
     }
     set(resetCustomConnectorConnectInput$);
@@ -931,17 +947,18 @@ function createCustomConnectorSignals(
       if (!accountOptions) {
         return;
       }
-      await set(
-        connectCustomConnectorAuthorizationAndSettle$,
+      const result = await set(
+        connectCustomConnectorAuthorization$,
         {
           id: connector.id,
           account: accountOptions.account,
-          onSuccess: (_connectionId, attemptSignal) => {
-            return set(completeDirectAuthorization$, attemptSignal);
-          },
         },
         signal,
       );
+      if (result) {
+        result.attemptSignal.throwIfAborted();
+        await set(completeDirectAuthorization$, result.attemptSignal);
+      }
       return;
     }
 
@@ -981,15 +998,19 @@ function createConnectorSignals(
   }
 }
 
-export function createConnectorCardSignalsRegistry(): ConnectorCardSignalsRegistry {
+export function createConnectorCardSignalsRegistry(
+  receipts$: CardInputReceipts,
+): ConnectorCardSignalsRegistry {
   const subscribeCustom$ = command(() => {
     return undefined;
   });
   return createCardSignalsRegistry(
     (descriptor: ConnectorActionDescriptor) => {
-      return descriptor.originalUrl;
+      return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
     },
-    createConnectorSignals,
+    (descriptor) => {
+      return createConnectorSignals(withCardReceipt(descriptor, receipts$));
+    },
     (signals) => {
       return "subscribe$" in signals ? signals.subscribe$ : subscribeCustom$;
     },

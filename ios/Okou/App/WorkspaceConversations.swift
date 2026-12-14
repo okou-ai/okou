@@ -152,7 +152,10 @@ final class WorkspaceConversations {
     warmingTask?.cancel()
     warmAgain = false
     markdown.clear()
-    for conversation in conversations.values { conversation.measurements.clear() }
+    for conversation in conversations.values {
+      conversation.measurements.clear()
+      conversation.artifacts.reads.reduceMemory()
+    }
     await trimConversations(limit: 0)
   }
 
@@ -165,7 +168,10 @@ final class WorkspaceConversations {
 }
 
 extension WorkspaceStore {
-  func reduceMemory() async { await residentConversations.reduceMemory() }
+  func reduceMemory() async {
+    searchArtifacts.reads.reduceMemory()
+    await residentConversations.reduceMemory()
+  }
 }
 
 struct WorkspaceNotificationReadState: Equatable {

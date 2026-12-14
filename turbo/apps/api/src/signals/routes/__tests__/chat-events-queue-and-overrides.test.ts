@@ -188,8 +188,8 @@ function assertNativeCodexDispatch(args: {
     expect.objectContaining({ name: CODEX_FIREWALL_NAME }),
   );
   expect(execution.networkPolicies?.[CODEX_FIREWALL_NAME]).toMatchObject({
-    allow: ["codex:api", "codex:api-broad"],
-    deny: [],
+    allow: ["codex:api"],
+    deny: ["codex:api-broad"],
     unknownPolicy: "deny",
   });
   expect(execution.billableFirewalls).toStrictEqual([]);
@@ -222,7 +222,7 @@ async function runNativeCodexSubscriptionScenario(args: {
   const rawAccountId = `ws_codex_${randomUUID().slice(0, 8)}`;
   const rawRefreshToken = `rt_codex_${randomUUID()}`;
   const nowSeconds = Math.floor(now() / 1000);
-  const { oauth, accountSourceId } = await fixture.connectSubscriptionPiModel(
+  const { oauth, accountSourceId } = await fixture.connectCodexSubscription(
     actor,
     {
       accountId: rawAccountId,
@@ -481,10 +481,9 @@ describe("chat-events-identity", () => {
       const execution = await owner.executionInput(run.runId);
       const agentToken = okouTokenFromExecution(execution);
 
-      const deniedWrite = await computerUse.requestCreatePipe(
+      const deniedWrite = await computerUse.requestTunnelPipe(
         { bearer: agentToken },
-        { port: 1 },
-        [403],
+        randomUUID(),
       );
       expect(deniedWrite.status).toBe(403);
 

@@ -8,6 +8,22 @@ import OSLog
 final class WorkspaceResources {
   let store = CCState.Store()
   private let lifetime = CCState.State(true)
+  private let connection = CCState.State(RealtimeConnectionStatus.connecting)
+  var connectionStatus: RealtimeConnectionStatus {
+    do { return try store.get(connection) } catch {
+      preconditionFailure("Cannot read workspace connection: \(error)")
+    }
+  }
+
+  func recordConnection(_ status: RealtimeConnectionStatus) {
+    do {
+      guard try store.get(lifetime) else { return }
+      try store.set(connection, status)
+    } catch {
+      preconditionFailure("Cannot update workspace connection: \(error)")
+    }
+  }
+
   private let invalidateReads: Command<Void, Set<ChatInvalidation>>
   private let modelBootstrap: WorkspaceReadBootstrap?
   private let projectBootstrap: WorkspaceReadBootstrap?
@@ -51,7 +67,7 @@ final class WorkspaceResources {
       sync: sync, service: service, store: store, lifecycleTasks: lifecycleTasks)
     self.featureSnapshot = featureSnapshot
     remoteDevices = RemoteDeviceResources(
-      client: client, graph: store, switches: featureSnapshot.confirmedValue,
+      client: client, graph: store,
       lifetime: lifetime, lifecycleTasks: lifecycleTasks, sleep: sleep)
     let features = WorkspaceRead(
       "model feature switches", sleep: sleep, lifetime: lifetime, lifecycleTasks: lifecycleTasks,
@@ -136,11 +152,6 @@ final class WorkspaceResources {
     try features.retryFailed(in: store)
     return try store.get(configuration)
   }
-  func availableFeatureSwitches() async throws -> SidebarFeatureSwitches {
-    try features.retryFailed(in: store)
-    return try await featureSnapshot.available(whileRefreshing: store.get(features.value))
-  }
-
   func loadForYou() async throws -> [ForYouCard] {
     try store.set(feedItems.reload)
     return try await store.get(feedItems.value).value
@@ -189,7 +200,6 @@ final class WorkspaceResources {
 @MainActor
 final class RemoteDeviceResources {
   enum Mutation: Sendable {
-    case create(UUID, String)
     case policy(ChatRemoteDevices.Policy, UUID)
     case rename(UUID, String)
     case delete(UUID)
@@ -200,7 +210,6 @@ final class RemoteDeviceResources {
     var error: String?
   }
 
-  let enabled: Computed<Bool>
   let directory: Computed<Task<[ChatRemoteDevice], Error>>
   let writeState: Computed<WriteState>
   private let write = CCState.State(WriteState())
@@ -211,7 +220,7 @@ final class RemoteDeviceResources {
   private var closed = false
 
   init(
-    client: APIClient, graph: CCState.Store, switches: Computed<WorkspaceFeatureSwitches.Confirmed>,
+    client: APIClient, graph: CCState.Store,
     lifetime: CCState.State<Bool>, lifecycleTasks: LifecycleTasks,
     sleep: @escaping @Sendable (Duration) async throws -> Void
   ) {
@@ -224,7 +233,6 @@ final class RemoteDeviceResources {
       read: service.list)
     self.read = read
     directory = read.value
-    enabled = Computed { get in try get(switches).switches?.usesRemoteDevices == true }
     let write = write
     writeState = Computed { try $0(write) }
   }
@@ -243,7 +251,6 @@ final class RemoteDeviceResources {
     try? graph.set(write, WriteState(saving: true))
     let task = Task { @MainActor [service] in
       switch mutation {
-      case .create(let id, let name): try await service.create(id: id, displayName: name)
       case .policy(let policy, let id): try await service.setPolicy(policy, deviceID: id)
       case .rename(let id, let name): try await service.rename(deviceID: id, displayName: name)
       case .delete(let id): try await service.delete(deviceID: id)
@@ -258,7 +265,6 @@ final class RemoteDeviceResources {
       return true
     } catch {
       if !closed {
-        // A refused deletion names its reason, such as a VNC route that still uses SSH here.
         let message: String
         if case .delete = mutation {
           message = ChatRequestFailure.message(for: error)

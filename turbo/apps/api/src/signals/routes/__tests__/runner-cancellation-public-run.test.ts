@@ -335,7 +335,7 @@ test(
     );
     await flushWaitUntilForTest();
     await assertActiveRuns(actor, 0);
-    await runs.requestCancelRun(actor, execution.runId, [200]);
+    await runs.requestCancelRun(actor, execution.runId, [404]);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
       gone(execution),
     );

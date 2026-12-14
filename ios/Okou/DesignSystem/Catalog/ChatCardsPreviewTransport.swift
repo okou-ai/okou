@@ -45,34 +45,20 @@
     }
 
     private func computerAuthorizationResponseJSON(segments: [String], host: String) -> String? {
-      guard segments.count >= 3, segments[1] == "authorization-requests",
-        segments[0] == "computer-use" || segments[0] == "browser"
+      guard segments.count >= 3, segments[0] == "browser", segments[1] == "authorization-requests"
       else { return nil }
-      let isBrowser = segments[0] == "browser"
-      let key = isBrowser ? "browser-auth" : "computer-auth"
+      let key = "browser-auth"
       let status = Self.states.withLock { map -> String in
         if request.httpMethod == "POST" {
-          map[host, default: [:]][key] =
-            segments.last == "deny"
-            ? "denied"
-            : segments.last == "revoke" ? "revoked" : "approved"
+          map[host, default: [:]][key] = "approved"
         }
         return map[host]?[key] ?? "pending"
       }
       let completion = status == "approved" ? "\"2026-12-01T08:00:00Z\"" : "null"
-      let hostID = "75000000-0000-4000-8000-000000000053"
-      if isBrowser {
-        return """
-          {"id":"75000000-0000-4000-8000-000000000062","chatThreadId":"\(Self.threadID)",
-          "expiresAt":"2099-01-01T00:00:00Z","completedAt":\(completion),
-          "cloudBrowserEnabled":\(status == "approved")}
-          """
-      }
       return """
-        {"id":"75000000-0000-4000-8000-000000000063","source":"chat",
-        "chatThreadId":"\(Self.threadID)","expiresAt":"2099-01-01T00:00:00Z",
-        "completedAt":\(completion),"computerUseHostId":"\(hostID)",
-        "hosts":[{"id":"\(hostID)","displayName":"Ethan’s MacBook Pro","status":"online"}]}
+        {"id":"75000000-0000-4000-8000-000000000062","chatThreadId":"\(Self.threadID)",
+        "expiresAt":"2099-01-01T00:00:00Z","completedAt":\(completion),
+        "cloudBrowserEnabled":\(status == "approved")}
         """
     }
 
@@ -106,8 +92,7 @@
           {"devices":[{"id":"75000000-0000-4000-8000-000000000051",
           "displayName":"Ethan’s MacBook Pro","accessAllowed":false,"accessExpiresAt":null,
           "connections":[
-            {"id":"75000000-0000-4000-8000-000000000053","kind":"desktop","displayName":"MacBook Pro Desktop","lastSeenAt":"2026-12-01T08:00:00Z"},
-            {"id":"75000000-0000-4000-8000-000000000054","kind":"ssh","displayName":"MacBook Pro SSH","lastSeenAt":"2026-12-01T08:00:00Z"}
+            {"id":"75000000-0000-4000-8000-000000000051","kind":"desktop","displayName":"MacBook Pro Desktop","lastSeenAt":"2026-12-01T08:00:00Z"}
           ]}]}
           """
       }
@@ -209,43 +194,6 @@
     }
 
     private func remoteAccessResponseJSON(segments: [String], host: String) -> String? {
-      if segments.count >= 3, segments[0] == "ssh", segments[1] == "authorizations" {
-        let id = segments[2]
-        let status = Self.states.withLock { map -> String in
-          if request.httpMethod == "POST" {
-            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
-          }
-          return map[host]?[id] ?? "pending"
-        }
-        return """
-          {"id":"\(id)","chatThreadId":"\(Self.threadID)",
-          "connectionId":"75000000-0000-4000-8000-000000000011",
-          "displayName":"staging Mac","username":"staging","host":"mac.example.com","port":22,
-          "reason":"Compile the iOS app and run lint and regression tests on staging Mac.",
-          "status":"\(status)","requestExpiresAt":"2099-01-01T00:00:00Z",
-          "enabled":\(status == "approved"),"continuationPending":false,
-          "approvalBlockedReason":null,"requiredPermissions":[]}
-          """
-      }
-      if segments.count >= 3, segments[0] == "vnc", segments[1] == "authorizations" {
-        let id = segments[2]
-        let status = Self.states.withLock { map -> String in
-          if request.httpMethod == "POST" {
-            map[host, default: [:]][id] = segments.last == "revoke" ? "revoked" : "approved"
-          }
-          return map[host]?[id] ?? "pending"
-        }
-        return """
-          {"id":"\(id)","chatThreadId":"\(Self.threadID)",
-          "connectionId":"75000000-0000-4000-8000-000000000012",
-          "displayName":"design Mac Studio","host":"studio.example.com","port":5900,
-          "reason":"Inspect iOS Simulator layout and capture Scheme A verification screenshots.",
-          "status":"\(status)","requestExpiresAt":"2099-01-01T00:00:00Z",
-          "enabled":\(status == "approved"),"continuationPending":false,
-          "approvalBlockedReason":null,"requiredPermissions":[],
-          "requiredSshHosts":[{"connectionId":"75000000-0000-4000-8000-000000000011","displayName":"staging Mac","enabled":true}]}
-          """
-      }
       if segments.count >= 3, segments[0] == "browser", segments[1] == "user-actions" {
         let token = segments[2]
         let state = Self.states.withLock { map -> String in
@@ -342,7 +290,7 @@
     static func sampleZipData() -> Data {
       let files: [(String, Data)] = [
         ("README.md", Data("# Release Bundle\n\nScheme A native approval sheets verified.\n".utf8)),
-        ("metrics.csv", Data("card,height_pt,status\nSSH,81,verified\nVNC,81,verified\n".utf8)),
+        ("metrics.csv", Data("card,height_pt,status\nDesktop,81,verified\n".utf8)),
         ("config.json", Data("{\"scheme\":\"A\",\"capsule\":true}".utf8))
       ]
       var output = Data()

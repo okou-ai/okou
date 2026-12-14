@@ -93,7 +93,7 @@ def test_uri_normalized_base_retains_original_api_and_encoded_captures():
     assert result.rel_path == "/files/key%20x"
 
 
-def test_compiled_parameterized_base_rejects_encoded_slash_changing_scope():
+def test_compiled_parameterized_base_keeps_encoded_slash_in_parameter():
     fws = wrap_firewalls(
         [
             {
@@ -115,36 +115,9 @@ def test_compiled_parameterized_base_rejects_encoded_slash_changing_scope():
         policies,
     )
 
-    assert isinstance(result, matching.FirewallBlock)
-    assert result.reason == "unsafe_path"
-    assert result.path == "/projects/123"
-
-
-def test_compiled_rule_rejects_encoded_slash_changing_resource_structure():
-    fws = wrap_firewalls(
-        [
-            {
-                "base": "https://api.example.com",
-                "auth": {"headers": {"Authorization": "Bearer token"}},
-                "permissions": [
-                    {"name": "read", "rules": ["GET /repos/{owner}/{repo}"]},
-                ],
-            }
-        ],
-        name="example",
-    )
-    policies = {"example": {"allow": ["read"], "deny": [], "unknownPolicy": "deny"}}
-
-    result = matching.match_compiled_firewall_request(
-        "https://api.example.com/repos/acme%2Fteam/project",
-        "GET",
-        compile_firewalls_or_fail(fws),
-        policies,
-    )
-
-    assert isinstance(result, matching.FirewallBlock)
-    assert result.reason == "unsafe_path"
-    assert result.path == "/repos/acme%2Fteam/project"
+    assert isinstance(result, matching.FirewallAllow)
+    assert result.params == {"org": "acme%2Fteam", "id": "123"}
+    assert result.rel_path == "/projects/123"
 
 
 @pytest.mark.parametrize(

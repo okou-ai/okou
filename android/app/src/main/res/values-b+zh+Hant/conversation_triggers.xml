@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">來源對話的工作已完成。</string>
     <string name="conversation_trigger_body_chat_failed">來源對話的工作失敗。</string>
     <string name="conversation_trigger_body_chat_cancelled">來源對話的工作已取消。</string>
+    <string name="conversation_fork_here">從這裡分支</string>
+    <string name="conversation_fork_title">建立分支</string>
+    <string name="conversation_fork_from">分支自「%1$s」</string>
+    <string name="conversation_fork_created">已建立新對話</string>
+    <string name="conversation_fork_open">開啟</string>
 </resources>

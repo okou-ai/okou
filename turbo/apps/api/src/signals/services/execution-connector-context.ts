@@ -13,9 +13,8 @@ import {
   customConnectorExecutionDefinitionSelection,
   customConnectorExecutionOAuthSelection,
 } from "./custom-connector-definition-selection";
-import { customConnectorNetworkMetadataSchema } from "@okouai/api-contracts/validators/custom-connector-network";
 
-const { networkBinding: _networkBinding, ...connectorDefinitionColumns } =
+const connectorDefinitionColumns =
   customConnectorExecutionDefinitionSelection();
 const connectorColumns = Object.freeze({
   ...connectorDefinitionColumns,
@@ -57,7 +56,6 @@ export function createExecutionConnectorContext(
       object({
         connector: contextProjectionSchema(connectorColumns).and(
           object({
-            networkBinding: customConnectorNetworkMetadataSchema.nullable(),
             hasSkill: boolean(),
           }),
         ),

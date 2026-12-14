@@ -369,6 +369,8 @@ pub struct GuestConfig {
     /// User prompt loaded from [`guest_contracts::env::RunPayload`] and passed
     /// to the selected CLI protocol and active-input runtime.
     pub prompt: String,
+    /// Ordered audio accompanying the initial prompt.
+    pub voice: Option<guest_contracts::env::VoiceInput>,
     /// Optional additional system-prompt text from
     /// [`guest_contracts::env::RunPayload`]. An empty string means no extra
     /// system prompt; non-empty content is transferred through the selected
@@ -574,6 +576,7 @@ impl GuestConfig {
                 )
             },
             prompt: payload.prompt,
+            voice: payload.voice,
             append_system_prompt: payload.append_system_prompt,
             native_continuation: if payload.native_continuation.is_empty() {
                 None

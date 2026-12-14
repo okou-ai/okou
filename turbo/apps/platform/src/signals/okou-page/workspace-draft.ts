@@ -2,31 +2,19 @@ import { composerDraftSchema } from "@okouai/api-contracts/validators/chat-threa
 import { command, computed, state, type Command } from "ccstate";
 import { currentOrgInfo$, currentUserInfo$ } from "../auth.ts";
 import { composerDraftContract } from "@okouai/api-contracts/client/composer-draft";
-import type {
-  PersistedAttachment,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { collectSuccessfulAttachmentInfos } from "../chat-page/resolve-draft-attachments.ts";
-import { debounceCommand, resetSignal, withCleanup } from "../utils.ts";
+import { withCleanup } from "../utils.ts";
 import {
   createDraftSignals,
   createRestoredAttachment,
   type DraftSignals,
 } from "./chat-draft.ts";
+import { createDraftSync } from "../chat-page/chat-thread-remote-signals.ts";
 import {
-  buildDraftPersistencePayload,
-  type DraftPersistencePayload,
-} from "./draft-persistence.ts";
-import {
-  draftToEditorDoc,
-  messageDocumentToPrompt,
-  userMessageDraftAttachments,
+  userMessageDraftState,
   type RestoredDraftState,
 } from "./user-message-document-codec.ts";
-
-const DRAFT_SYNC_DEBOUNCE_MS = 500;
 
 export interface WorkspaceDraftEntry {
   readonly draft: DraftSignals;
@@ -38,118 +26,9 @@ export interface WorkspaceDraftEntry {
 
 const workspaceDraftCache$ = state(new Map<string, WorkspaceDraftEntry>());
 
-function userMessageWorkspaceDraftState(args: {
-  readonly draftUserMessage?: UserMessageDocument | null;
-  readonly draftAttachments: PersistedAttachment[] | null;
-}): RestoredDraftState | null {
-  const document = args.draftUserMessage ?? null;
-  if (draftToEditorDoc(document) === null) {
-    return null;
-  }
-  const content = document ? messageDocumentToPrompt(document) : "";
-  if (content === null) {
-    return null;
-  }
-  return {
-    content,
-    userMessage: document,
-    attachments: document
-      ? userMessageDraftAttachments(document, args.draftAttachments ?? [])
-      : [],
-  };
-}
-
-function createWorkspaceDraftSync(draft: DraftSignals) {
-  const draftSyncReset$ = resetSignal();
-
-  const patchDraft$ = command(
-    async ({ get }, payload: DraftPersistencePayload, signal: AbortSignal) => {
-      const client = get(apiClient$)(composerDraftContract);
-      await accept(
-        client.patch({
-          body: {
-            draftUserMessage: payload.userMessage,
-            draftAttachments: payload.attachments,
-          },
-          fetchOptions: { signal },
-        }),
-        [204],
-        signal,
-      );
-    },
-  );
-
-  const syncDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-
-    const draftAttachments = get(draft.attachments$);
-    const infos = await Promise.allSettled(
-      draftAttachments.map((attachment) => {
-        return get(attachment.fileInfo$);
-      }),
-    );
-    signal.throwIfAborted();
-    // A failed lookup is not evidence that a saved reference disappeared.
-    // Do not overwrite the authoritative draft with an unresolved subset.
-    const unresolved = infos.find((info) => {
-      return info.status === "rejected";
-    });
-    if (unresolved?.status === "rejected") {
-      throw unresolved.reason;
-    }
-    const attachments = collectSuccessfulAttachmentInfos(
-      draftAttachments,
-      infos,
-    ).map((result) => {
-      const annotations = get(result.attachment.annotations$);
-      const annotatedFileId = get(result.attachment.annotatedFileId$);
-      return {
-        id: result.info.id,
-        url: result.info.url,
-        filename: result.attachment.filename,
-        contentType: result.info.contentType,
-        size: result.info.size,
-        ...(annotatedFileId ? { annotatedFileId } : {}),
-        ...(annotations ? { annotations } : {}),
-      };
-    });
-    const payload = buildDraftPersistencePayload({
-      input: get(draft.input$),
-      editorDocument: set(draft.readEditorDocument$),
-      restoredUserMessage: set(draft.peekRestoredUserMessage$),
-      generationTemplate: get(draft.generationTemplate$),
-      attachments,
-      voiceClipIds: get(draft.voiceClipIds$),
-    });
-
-    await set(patchDraft$, payload, signal);
-  });
-
-  const debouncedSyncDraft$ = debounceCommand(
-    syncDraft$,
-    DRAFT_SYNC_DEBOUNCE_MS,
-  );
-
-  const queueDraftSync$ = command(async ({ set }, signal: AbortSignal) => {
-    const debouncedSignal = set(draftSyncReset$, signal);
-    await set(debouncedSyncDraft$, debouncedSignal);
-  });
-
-  const cancelDraftSync$ = command(({ set }) => {
-    set(draftSyncReset$);
-  });
-
-  const flushDraftClear$ = command(async ({ set }, signal: AbortSignal) => {
-    set(draftSyncReset$);
-    await set(patchDraft$, { userMessage: null, attachments: null }, signal);
-  });
-
-  return { queueDraftSync$, cancelDraftSync$, flushDraftClear$ };
-}
-
 export function createWorkspaceDraftSignals(): WorkspaceDraftEntry {
   const draft = createDraftSignals();
-  const sync = createWorkspaceDraftSync(draft);
+  const sync = createDraftSync(draft, null);
   const load$ = createWorkspaceDraftLoad(draft, sync.queueDraftSync$);
   return { draft, load$, ...sync };
 }
@@ -228,9 +107,7 @@ function createWorkspaceDraftLoad(
       get(apiClient$)(composerDraftContract).get(),
       [200],
     );
-    return userMessageWorkspaceDraftState(
-      composerDraftSchema.parse(result.body),
-    );
+    return userMessageDraftState(composerDraftSchema.parse(result.body));
   });
   const load$ = command(async ({ get, set }, signal: AbortSignal) => {
     const hasLocalDraft = (): boolean => {
@@ -275,13 +152,6 @@ function createWorkspaceDraftLoad(
     }
 
     if (!restoredDraft) {
-      return;
-    }
-    const hasServerDraft =
-      restoredDraft.content.length > 0 ||
-      restoredDraft.userMessage !== null ||
-      restoredDraft.attachments.length > 0;
-    if (!hasServerDraft) {
       return;
     }
 

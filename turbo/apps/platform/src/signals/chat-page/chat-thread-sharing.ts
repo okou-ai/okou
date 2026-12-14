@@ -133,11 +133,8 @@ export function shareableEventFromChatEvent(
 function shareableGroups(
   groups: readonly ChatEventGroup[],
 ): ReadonlyMap<string, SelectedGroup> {
-  const activeGroups = groups.flatMap((group) => {
-    const events = group.events.filter((event) => {
-      return !event.isQueued;
-    });
-    return events.length === 0 ? [] : [{ ...group, events }];
+  const activeGroups = groups.filter((group) => {
+    return group.events.length > 0 && !group.events[0]!.isQueued;
   });
   const shareable = new Map<string, SelectedGroup>();
   for (const group of buildRunWorkFolding(activeGroups).visibleGroups) {

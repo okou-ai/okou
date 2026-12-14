@@ -1,3 +1,4 @@
+import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   array,
   boolean,
@@ -324,14 +325,15 @@ export const runCompletionMetadataSchema = object({
 }).strict();
 
 const webhookCompleteBodySchema = object({
+  diagnostics: runDiagnosticsSchema.optional(),
   runId: string().min(1, "runId is required"),
   exitCode: number(),
   error: string().optional(),
   failureReason: runFailureReasonTokenSchema.optional(),
   lastEventSequence: eventSequenceNumberSchema.optional(),
-  // Sandbox id the run executed against. Optional because a run that fails
-  // before sandbox creation has no sandbox. Persisted to agent_runs.sandbox_id;
-  // the 255-char cap matches the DB column (defense in depth).
+  // Sandbox id the run executed against, still sent by runners. Optional
+  // because a run that fails before sandbox creation has no sandbox. The API
+  // accepts it for runner compatibility and does not store it.
   sandboxId: string().max(255).optional(),
   completion: runCompletionMetadataSchema.optional(),
 });
@@ -1044,7 +1046,7 @@ export type WebhookStoragesCommitContract =
 const webhookUsageEventItemSchema = object({
   idempotencyKey: uuid(),
   kind: zEnum(["connector", "model", "image"]),
-  // Runtime model identities share agent_runs.model_runtime_model's 255 limit.
+  // Runtime model identities share active_agent_runs.model_runtime_model's 255 limit.
   provider: string().min(1).max(255),
   category: string().min(1).max(100),
   quantity: number().int().min(0).max(Number.MAX_SAFE_INTEGER),

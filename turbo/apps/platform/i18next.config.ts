@@ -28,12 +28,15 @@ export default defineConfig({
     defaultNS: "common",
     functions: ["i18n.t"],
     preservePatterns: [
-      // Host review cards select effects, states and blockers at runtime.
-      "hostAuthorization.effect.*",
-      "hostAuthorization.status.*",
-      "hostAuthorization.blocked.*",
-      // VNC settings select one allow-listed connection failure at runtime.
-      "vnc.connectionStatus.reasons.*",
+      // These labels are selected by status, source, normalized file kind and recovery reason.
+      "activity.statuses.*",
+      "activity.sources.*",
+      "artifacts.kinds.*",
+      "chat.errors.recovery.*",
+      // Desktop connection status is selected by the active phase.
+      "remoteDesktop.*",
+      // Bounce notices select the contract-defined delivery failure at runtime.
+      "chat.mail.bounceReason.*",
       "activity.network.details.*",
       // Document purposes are selected from the shared catalog at runtime.
       "documentTemplates.categories.*",

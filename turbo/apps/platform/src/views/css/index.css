@@ -34,9 +34,16 @@
 /* The composer's controls fit against the composer, not the window. A chat
    panel beside the Cloud Browser is ~550px wide inside a 1600px window, so a
    viewport breakpoint keeps the full-width layout in a box that cannot hold
-   it. This is the composer's only width rule: below it every control is an
-   icon, above it the controls that have a label show one. */
+   it. This is the composer's width rule: below it every control is an icon,
+   above it the controls that have a label show one. */
 @custom-variant composer-wide (@container composer (width >= 600px));
+
+/* Below the width rule, the one other composer width: where the action row
+   holds a task chip and one parameter beside its own icons. The actions take
+   185px of a phone composer, and the chip with a GPT Image 2 picker or the
+   Tools button fits in what is left from a 358px composer (iPhone 15 and
+   up). It decides where the task's line goes, never a control's size. */
+@custom-variant composer-task-inline (@container composer (width >= 358px));
 
 /* A capability card is active while it is hovered or holds focus, and then
    one thing in its drawing moves. One variant, so the pointer and the

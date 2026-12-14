@@ -22,7 +22,6 @@ import { ChatCard } from "./components/chat-card.tsx";
 
 interface BrowserSessionCardProps {
   readonly signals: BrowserSessionSignals;
-  readonly openMode?: "new-page" | "sidebar";
 }
 
 const BROWSER_SESSION_CARD_SHELL_CLASS =
@@ -135,11 +134,9 @@ function BrowserSessionCardSkeleton() {
 
 function BrowserSessionUnavailable({
   signals,
-  openMode,
   authorizationRequired = false,
 }: {
   readonly signals?: BrowserSessionSignals;
-  readonly openMode: NonNullable<BrowserSessionCardProps["openMode"]>;
   readonly authorizationRequired?: boolean;
 }) {
   const { t } = useTranslation();
@@ -148,47 +145,32 @@ function BrowserSessionUnavailable({
   return (
     <ChatCard
       render={
-        openMode === "new-page" && signals ? (
-          <a
-            href={signals.href}
-            target="_blank"
-            rel="noreferrer"
-            data-browser-session-card
-            data-browser-session-status={
-              authorizationRequired ? "unauthorized" : "suspended"
+        <button
+          type="button"
+          data-browser-session-card
+          data-browser-session-status={
+            authorizationRequired
+              ? "unauthorized"
+              : unavailable
+                ? "unavailable"
+                : "suspended"
+          }
+          disabled={unavailable}
+          aria-label={
+            unavailable
+              ? t(($) => {
+                  return $.browserSession.unavailable.title;
+                })
+              : t(($) => {
+                  return $.browserSession.openAction;
+                })
+          }
+          onClick={() => {
+            if (signals) {
+              openSidebar(signals.threadId);
             }
-            aria-label={t(($) => {
-              return $.browserSession.openAction;
-            })}
-          />
-        ) : (
-          <button
-            type="button"
-            data-browser-session-card
-            data-browser-session-status={
-              authorizationRequired
-                ? "unauthorized"
-                : unavailable
-                  ? "unavailable"
-                  : "suspended"
-            }
-            disabled={unavailable}
-            aria-label={
-              unavailable
-                ? t(($) => {
-                    return $.browserSession.unavailable.title;
-                  })
-                : t(($) => {
-                    return $.browserSession.openAction;
-                  })
-            }
-            onClick={() => {
-              if (signals) {
-                openSidebar(signals.threadId);
-              }
-            }}
-          />
-        )
+          }}
+        />
       }
       className={cn(
         BROWSER_SESSION_CARD_CLASS,
@@ -218,10 +200,7 @@ function BrowserSessionUnavailable({
   );
 }
 
-function BrowserSessionCardState({
-  signals,
-  openMode = "sidebar",
-}: BrowserSessionCardProps) {
+function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
   const { t } = useTranslation();
   const sessionLoadable = useLastLoadable(signals.session$);
   const selectedBrowserThreadId = useGet(activeSidebarBrowserThreadId$);
@@ -233,20 +212,16 @@ function BrowserSessionCardState({
     return <BrowserSessionCardSkeleton />;
   }
   if (sessionLoadable.state === "hasError") {
-    return <BrowserSessionUnavailable openMode={openMode} />;
+    return <BrowserSessionUnavailable />;
   }
   if (sessionLoadable.data === null) {
-    return <BrowserSessionUnavailable signals={signals} openMode={openMode} />;
+    return <BrowserSessionUnavailable signals={signals} />;
   }
 
   const session = sessionLoadable.data;
   if (isBrowserUnauthorized(session)) {
     return (
-      <BrowserSessionUnavailable
-        signals={signals}
-        openMode={openMode}
-        authorizationRequired
-      />
+      <BrowserSessionUnavailable signals={signals} authorizationRequired />
     );
   }
   const selected = selectedBrowserThreadId === signals.threadId;
@@ -254,40 +229,24 @@ function BrowserSessionCardState({
   return (
     <ChatCard
       render={
-        openMode === "new-page" ? (
-          <a
-            href={signals.href}
-            target="_blank"
-            rel="noreferrer"
-            data-browser-session-card
-            data-browser-session-status={session.status}
-            aria-label={t(
-              ($) => {
-                return $.browserSession.open;
-              },
-              { name: session.name },
-            )}
-          />
-        ) : (
-          <button
-            type="button"
-            data-browser-session-card
-            data-browser-session-status={session.status}
-            aria-label={t(
-              ($) => {
-                return $.browserSession.open;
-              },
-              { name: session.name },
-            )}
-            onClick={() => {
-              // Select viewer acquisition before Start captures its async owner.
-              openSidebar(signals.threadId);
-              if (live && !selected) {
-                detach(start(pageSignal), Reason.DomCallback);
-              }
-            }}
-          />
-        )
+        <button
+          type="button"
+          data-browser-session-card
+          data-browser-session-status={session.status}
+          aria-label={t(
+            ($) => {
+              return $.browserSession.open;
+            },
+            { name: session.name },
+          )}
+          onClick={() => {
+            // Select viewer acquisition before Start captures its async owner.
+            openSidebar(signals.threadId);
+            if (live && !selected) {
+              detach(start(pageSignal), Reason.DomCallback);
+            }
+          }}
+        />
       }
       className={cn(
         BROWSER_SESSION_CARD_CLASS,
@@ -311,13 +270,10 @@ function BrowserSessionCardState({
   );
 }
 
-export function BrowserSessionCard({
-  signals,
-  openMode = "sidebar",
-}: BrowserSessionCardProps) {
+export function BrowserSessionCard({ signals }: BrowserSessionCardProps) {
   return (
     <BrowserSessionCardShell>
-      <BrowserSessionCardState signals={signals} openMode={openMode} />
+      <BrowserSessionCardState signals={signals} />
     </BrowserSessionCardShell>
   );
 }

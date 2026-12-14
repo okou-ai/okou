@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.12.3](https://github.com/okou-ai/okou/compare/runner-network-v0.12.2...runner-network-v0.12.3) (2026-12-13)
+
+## [0.12.2](https://github.com/okou-ai/okou/compare/runner-network-v0.12.1...runner-network-v0.12.2) (2026-12-13)
+
+## [0.12.1](https://github.com/okou-ai/okou/compare/runner-network-v0.12.0...runner-network-v0.12.1) (2026-12-13)
+
+## [0.12.0](https://github.com/okou-ai/okou/compare/runner-network-v0.11.3...runner-network-v0.12.0) (2026-12-13)
+
+
+### Features
+
+* show live output speed, 30-second history and average ttft ([#56008](https://github.com/okou-ai/okou/issues/56008)) ([6e37bab](https://github.com/okou-ai/okou/commit/6e37bab6ab4b6b6e14d57d8f7cdb5653e36c5232))
+
+## [0.11.3](https://github.com/okou-ai/okou/compare/runner-network-v0.11.2...runner-network-v0.11.3) (2026-12-13)
+
+## [0.11.2](https://github.com/okou-ai/okou/compare/runner-network-v0.11.1...runner-network-v0.11.2) (2026-12-13)
+
+## [0.11.1](https://github.com/okou-ai/okou/compare/runner-network-v0.11.0...runner-network-v0.11.1) (2026-12-13)
+
+## [0.11.0](https://github.com/okou-ai/okou/compare/runner-network-v0.10.5...runner-network-v0.11.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+## [0.10.5](https://github.com/okou-ai/okou/compare/runner-network-v0.10.4...runner-network-v0.10.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runner:** keep signed agent tokens outside the sandbox ([#55836](https://github.com/okou-ai/okou/issues/55836)) ([e876a36](https://github.com/okou-ai/okou/commit/e876a36ee7f68b4130f1ee1bc7d9b1c7a105ca7c))
+
+## [0.10.4](https://github.com/okou-ai/okou/compare/runner-network-v0.10.3...runner-network-v0.10.4) (2026-12-11)
+
+## [0.10.3](https://github.com/okou-ai/okou/compare/runner-network-v0.10.2...runner-network-v0.10.3) (2026-12-11)
+
+## [0.10.2](https://github.com/okou-ai/okou/compare/runner-network-v0.10.1...runner-network-v0.10.2) (2026-12-11)
+
 ## [0.10.1](https://github.com/okou-ai/okou/compare/runner-network-v0.10.0...runner-network-v0.10.1) (2026-12-11)
 
 ## [0.10.0](https://github.com/okou-ai/okou/compare/runner-network-v0.9.0...runner-network-v0.10.0) (2026-12-11)

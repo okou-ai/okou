@@ -125,6 +125,90 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
+    fun offlineEditsCoalesceAndLifecycleFlushCommitsTheLatestDraft() = check { fixture ->
+        val model = fixture.model(service = null)
+        model.uiState.first { it.journal != null }
+        val file = fixture.root.resolve("${fixture.api.identity.workspaceStorageKey()}.json")
+        fun savedText() =
+            Json.decodeFromString<ComposerJournal>(file.readText()).drafts[target.key]?.text
+
+        model.edit(target, "a")
+        advanceTimeBy(200)
+        model.edit(target, "ab")
+        advanceTimeBy(200)
+        assertFalse(file.exists())
+        assertEquals("ab", model.uiState.value.entry(target).text)
+        advanceTimeBy(50)
+        runCurrent()
+        assertEquals("ab", savedText())
+
+        // A write-only staging file can be replaced but cannot be decoded on the commit path.
+        val staging = File(file.path + ".new")
+        assertTrue(staging.createNewFile())
+        assertTrue(staging.setReadable(false, false))
+        model.edit(target, "abc")
+        runCurrent()
+        assertEquals("ab", savedText())
+        fixture.store.flush()
+        runCurrent()
+        assertEquals(ComposerPersistence.Durable, model.uiState.value.persistence)
+        assertTrue(file.setReadable(true))
+        assertEquals("abc", savedText())
+    }
+
+    @Test
+    fun loadStructuralChangesAndCloseDoNotWaitForTyping() = check { fixture ->
+        val id = fixture.api.identity
+        val store = fixture.store
+        fun draft(text: String) =
+            ComposerJournal(
+                format = 3,
+                drafts = mapOf(target.key to EditableComposerDraft(text = text)),
+            )
+        val start = testScheduler.currentTime
+        val first = store.persist(id, draft("load"), debounce = true)
+        assertEquals(draft("load"), store.load(id).journal)
+        assertEquals(ComposerCommit.Committed, first.await())
+        val pending = store.persist(id, draft("pending"), debounce = true)
+        runCurrent()
+        val immediate = store.persist(id, draft("send"))
+        assertEquals(ComposerCommit.Superseded, pending.await())
+        assertEquals(ComposerCommit.Committed, immediate.await())
+        val last = store.persist(id, draft("close"), debounce = true)
+        runCurrent()
+        fixture.reopen()
+        assertEquals(start, testScheduler.currentTime)
+        assertEquals(ComposerCommit.Committed, last.await())
+        assertEquals(draft("close"), fixture.store.load(id).journal)
+    }
+
+    @Test
+    fun failedReplacementPreservesLegacyBackupAndACommittedDraftWinsOnReopen() = check { fixture ->
+        val id = fixture.api.identity
+        val file = fixture.root.resolve("${id.workspaceStorageKey()}.json")
+        val backup = File(file.path + ".bak")
+        val original = ComposerJournal(format = 3)
+        val updated =
+            original.copy(drafts = mapOf(target.key to EditableComposerDraft(text = "new")))
+        backup.writeText(Json.encodeToString(original))
+        assertEquals(original, fixture.store.load(id).journal)
+        assertTrue(file.mkdir())
+        assertTrue(
+            runCatching { fixture.store.persist(id, updated).await() }.exceptionOrNull()
+                is java.io.IOException,
+        )
+        assertTrue(backup.exists())
+        assertFalse(fixture.store.load(id).durable)
+        assertTrue(file.delete())
+        assertEquals(ComposerCommit.Committed, fixture.store.persist(id, updated).await())
+        assertFalse(backup.exists())
+        // Simulate a process interruption between successful rename and backup cleanup.
+        backup.writeText(Json.encodeToString(original))
+        fixture.reopen()
+        assertEquals(updated, fixture.store.load(id).journal)
+    }
+
+    @Test
     fun editsMadeBeforeLocalReadFinishesSurviveReopening() = check { fixture ->
         val workspace = ComposerTarget()
         val other = ComposerTarget(CHAT_IN_PROJECT)

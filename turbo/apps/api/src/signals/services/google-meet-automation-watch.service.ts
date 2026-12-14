@@ -1,4 +1,12 @@
-import { accept, HttpStatusError } from "@okouai/connectors/accept";
+import {
+  ownerProjectionCondition,
+  projectionColumns,
+  ownerProjectionSelection,
+} from "./workflow-automation-account-projection.service";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { connectors } from "@okouai/db/runtime/connector";
 import { googleWorkspaceEventSubscriptionStates } from "@okouai/db/schema/google-workspace-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
@@ -10,22 +18,12 @@ import { parseRawRows } from "../../lib/db-raw-rows";
 import { optionalEnv } from "../../lib/env";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { db$, rawSqlReadDb$, writeDb$ } from "../external/db";
+import { googleWatchResponse } from "./google-watch-http.service";
+import { resolveGoogleMeetAccess$ } from "./automation-connector-access.service";
+import { db$, writeDb$ } from "../external/db";
 import { bestEffort, settle, settleIncludingAbort } from "../utils";
-import {
-  builtinConnectorCredentialRuntimeValueRef,
-  loadBuiltinConnectorCredentialConnection$,
-  loadBuiltinConnectorCredentialValues$,
-  refreshBuiltinConnectorCredentialAccess$,
-} from "./builtin-connector-credential-runtime.service";
+
 import { workflowAutomationConnectorSelectionSql } from "./workflow-automation-account.service";
-import { createConnectorRuntimeAuthSelection } from "./connector-catalog-slug-source.service";
-
-const googleMeetRuntimeAuthSelection$ = createConnectorRuntimeAuthSelection({
-  connectorSlugs: ["google-meet"],
-});
-
-const GOOGLE_MEET_ACCESS_TOKEN_ENVIRONMENT_NAME = "GOOGLE_MEET_TOKEN";
 
 const GOOGLE_WORKSPACE_EVENTS_API_BASE =
   "https://workspaceevents.googleapis.com/v1";
@@ -39,8 +37,6 @@ export const GOOGLE_MEET_TRANSCRIPT_FILE_GENERATED_EVENT_TYPE =
 const GOOGLE_WORKSPACE_SUBSCRIPTION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 const GOOGLE_WORKSPACE_RENEWAL_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 
 const workspaceSubscriptionSchema = object({
   name: string(),
@@ -65,23 +61,12 @@ const workspaceSubscriptionsListSchema = object({
   nextPageToken: string().optional(),
 });
 
-interface GoogleMeetAccess {
-  readonly connectorId: string;
-  readonly externalId: string | null;
-  readonly emailAddress: string | null;
-  readonly accessToken: string;
-}
-
 export interface PendingGoogleMeetSubscriptionDelete {
   readonly accessToken: string;
   readonly orgId: string;
   readonly subscriptionName: string;
   readonly userId: string;
 }
-
-type GoogleMeetAccessResult =
-  | { readonly kind: "ok"; readonly access: GoogleMeetAccess }
-  | { readonly kind: "bad_request"; readonly message: string };
 
 interface WorkspaceEventsFetchOk<T> {
   readonly kind: "ok";
@@ -99,18 +84,6 @@ type WorkspaceEventsFetchResult<T> =
 
 export type GoogleWorkspaceSubscriptionStateRow =
   typeof googleWorkspaceEventSubscriptionStates.$inferSelect;
-
-function tokenNeedsRefresh(
-  tokenExpiresAt: Date | null,
-  currentTime: Date,
-): boolean {
-  if (tokenExpiresAt === null) {
-    return true;
-  }
-  return (
-    tokenExpiresAt.getTime() <= currentTime.getTime() + TOKEN_REFRESH_BUFFER_MS
-  );
-}
 
 export function googleWorkspaceEventsTopicName():
   | { readonly kind: "ok"; readonly topicName: string }
@@ -135,120 +108,6 @@ export function googleMeetSubscriptionStateForCleanup(
     : states[0];
 }
 
-const resolveGoogleMeetAccess$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly connectorId: string;
-      readonly refreshExpiredToken?: boolean;
-    },
-    signal: AbortSignal,
-  ): Promise<GoogleMeetAccessResult> => {
-    const currentTime = nowDate();
-    const snapshot = await get(googleMeetRuntimeAuthSelection$);
-    signal.throwIfAborted();
-    const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
-      snapshot,
-      orgId: args.orgId,
-      userId: args.userId,
-      connectorSlug: "google-meet",
-      connectorId: args.connectorId,
-    });
-    signal.throwIfAborted();
-    if (loaded.kind === "missing") {
-      return {
-        kind: "bad_request",
-        message:
-          "Connect Google Meet before adding a Google Meet event automation",
-      };
-    }
-    if (loaded.kind === "unavailable" || loaded.connection.needsReconnect) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Meet before using Google Meet event automations",
-      };
-    }
-    const connection = loaded.connection;
-    const accessTokenValueRef = builtinConnectorCredentialRuntimeValueRef(
-      connection,
-      GOOGLE_MEET_ACCESS_TOKEN_ENVIRONMENT_NAME,
-    );
-    if (accessTokenValueRef === null) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Meet before using Google Meet event automations",
-      };
-    }
-    const values = await set(
-      loadBuiltinConnectorCredentialValues$,
-      {
-        connection,
-        valueRefs: [accessTokenValueRef],
-      },
-      signal,
-    );
-    const accessToken = values.get(accessTokenValueRef);
-    if (!accessToken) {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Meet before using Google Meet event automations",
-      };
-    }
-    if (
-      !tokenNeedsRefresh(connection.tokenExpiresAt, currentTime) ||
-      args.refreshExpiredToken === false
-    ) {
-      return {
-        kind: "ok",
-        access: {
-          connectorId: connection.connectorId,
-          externalId: connection.externalId,
-          emailAddress: connection.externalEmail,
-          accessToken,
-        },
-      };
-    }
-    const refreshed = await set(
-      refreshBuiltinConnectorCredentialAccess$,
-      {
-        connection,
-        orgId: args.orgId,
-        userId: args.userId,
-        runtimeEnvironmentName: GOOGLE_MEET_ACCESS_TOKEN_ENVIRONMENT_NAME,
-        persist: { markNeedsReconnectOnFailure: true },
-      },
-      signal,
-    );
-    if (refreshed.kind === "configuration-unavailable") {
-      return {
-        kind: "bad_request",
-        message: "Google OAuth client env vars are not configured",
-      };
-    }
-    if (refreshed.kind !== "ok") {
-      return {
-        kind: "bad_request",
-        message:
-          "Reconnect Google Meet before using Google Meet event automations",
-      };
-    }
-    return {
-      kind: "ok",
-      access: {
-        connectorId: connection.connectorId,
-        externalId: connection.externalId,
-        emailAddress: connection.externalEmail,
-        accessToken: refreshed.accessToken,
-      },
-    };
-  },
-);
-
 function workspaceEventsApiUrl(path: string): string {
   return `${GOOGLE_WORKSPACE_EVENTS_API_BASE}${path}`;
 }
@@ -260,31 +119,7 @@ async function workspaceEventsFetchJson<T>(
   init: RequestInit,
   _signal: AbortSignal,
 ): Promise<WorkspaceEventsFetchResult<T>> {
-  const acceptedResponse = await settle(
-    accept(
-      fetch(url, {
-        ...init,
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-          ...init.headers,
-        },
-      }),
-      [200],
-    ),
-  );
-  let response: Response;
-  if (acceptedResponse.ok) {
-    response = acceptedResponse.value;
-  } else if (
-    acceptedResponse.error instanceof HttpStatusError &&
-    acceptedResponse.error.status >= 300
-  ) {
-    response = acceptedResponse.error.response;
-  } else {
-    throw acceptedResponse.error;
-  }
-
+  const response = await googleWatchResponse(accessToken, url, init, [200]);
   if (!response.ok) {
     return {
       kind: "error",
@@ -849,7 +684,7 @@ function enabledGoogleMeetConsumerCondition(args: {
   );
 }
 
-export const hasEnabledGoogleMeetConsumer$ = command(
+const hasEnabledGoogleMeetConsumer$ = command(
   async (
     { get },
     args: {
@@ -1180,104 +1015,44 @@ const loadGoogleMeetConnectorInventory$ = command(
   },
 );
 
-const loadGoogleMeetAccountProjectionAutomations$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ) => {
-    const db = get(db$);
-    const automations = await db
-      .select({
-        id: workflowAutomations.id,
-        workflowId: workflowAutomations.workflowId,
-        eventConnectorId: workflowAutomations.eventConnectorId,
-      })
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.orgId, args.orgId),
-          eq(workflowAutomations.ownerUserId, args.userId),
-          eq(workflowAutomations.kind, "event"),
-          eq(
-            workflowAutomations.eventType,
-            GOOGLE_MEET_TRANSCRIPT_GENERATED_EVENT_TYPE,
-          ),
-        ),
-      );
-    signal.throwIfAborted();
-    return automations;
-  },
-);
-
-const publishGoogleMeetAutomationProjection$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly automation: {
-        readonly id: string;
-        readonly workflowId: string;
-        readonly eventConnectorId: string | null;
-      };
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    // No row locks: read the automation and its selected account plainly,
-    // then retarget with a conditional UPDATE that applies only while the
-    // observed target and the selection are unchanged. A concurrent change
-    // makes it a no-op and is converged by that change's own repair.
-    const { automation } = args;
-    const selectionSql = workflowAutomationConnectorSelectionSql({
-      orgId: args.orgId,
-      userId: args.userId,
-      workflowId: sql`${automation.workflowId}`,
-      connectorSlug: "google-meet",
-    });
-    const [selected] = parseRawRows(
-      object({ connectorId: string().nullable() }),
-      await get(rawSqlReadDb$).execute(selectionSql),
-    );
-    signal.throwIfAborted();
-    const eventConnectorId = selected?.connectorId ?? null;
-    if (eventConnectorId === automation.eventConnectorId) {
-      return;
-    }
-    await set(writeDb$)
-      .update(workflowAutomations)
-      .set({ eventConnectorId })
-      .where(
-        and(
-          eq(workflowAutomations.id, automation.id),
-          sql`${workflowAutomations.eventConnectorId} IS NOT DISTINCT FROM ${automation.eventConnectorId}::uuid`,
-          sql`(${selectionSql}) IS NOT DISTINCT FROM ${eventConnectorId}::uuid`,
-        ),
-      );
-    signal.throwIfAborted();
-  },
-);
-
 export const repairGoogleMeetAutomationAccountProjectionsForOwner$ = command(
   async (
-    { set },
-    args: { readonly orgId: string; readonly userId: string },
+    { get, set },
+    owner: { readonly orgId: string; readonly userId: string },
     signal: AbortSignal,
   ): Promise<void> => {
-    const automations = await set(
-      loadGoogleMeetAccountProjectionAutomations$,
-      args,
-      signal,
-    );
+    const automations = await get(db$)
+      .select({
+        ...projectionColumns(),
+        selectedConnectorId: ownerProjectionSelection(
+          owner,
+          "google-meet",
+        ).mapWith(nullableDriverValueDecoder(pgTextDecoder)),
+      })
+      .from(workflowAutomations)
+      .where(ownerProjectionCondition(owner, "google-meet"));
+    signal.throwIfAborted();
     for (const automation of automations) {
-      await set(
-        publishGoogleMeetAutomationProjection$,
-        { ...args, automation },
-        signal,
-      );
+      const eventConnectorId = automation.selectedConnectorId;
+      if (eventConnectorId === automation.eventConnectorId) {
+        continue;
+      }
+      const selectionSql = workflowAutomationConnectorSelectionSql({
+        ...owner,
+        workflowId: sql`${automation.workflowId}`,
+        connectorSlug: "google-meet",
+      });
+      await set(writeDb$)
+        .update(workflowAutomations)
+        .set({ eventConnectorId })
+        .where(
+          and(
+            eq(workflowAutomations.id, automation.id),
+            sql`${workflowAutomations.eventConnectorId} IS NOT DISTINCT FROM ${automation.eventConnectorId}::uuid`,
+            sql`(${selectionSql}) IS NOT DISTINCT FROM ${eventConnectorId}::uuid`,
+          ),
+        );
+      signal.throwIfAborted();
     }
   },
 );

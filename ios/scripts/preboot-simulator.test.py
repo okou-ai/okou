@@ -23,16 +23,16 @@ elif sys.argv[1:] == ['simctl', 'list', '--json']:
     if os.environ.get('SIMULATOR_DIAGNOSTICS_HANG'):
         signal.pause()
     print(path.with_suffix('.full.json').read_text())
-elif sys.argv[1:3] == ['simctl', 'boot']:
-    if os.environ.get('SIMULATOR_BOOT_FAILURE'):
-        sys.exit('Simulator boot failed')
+elif sys.argv[1:3] == ['simctl', 'bootstatus']:
     device, = [device for devices in inventory['devices'].values()
         for device in devices if device['udid'] == sys.argv[3]]
-    if device['state'] != 'Shutdown':
-        sys.exit('Device is already booted')
-    device['state'] = 'Booted'
-    path.write_text(json.dumps(inventory))
-elif sys.argv[1:3] == ['simctl', 'bootstatus']:
+    if device['state'] == 'Shutdown':
+        if sys.argv[4:] != ['-b'] or os.environ.get('SIMULATOR_BOOT_FAILURE'):
+            sys.exit('Simulator boot failed')
+        device['state'] = 'Booted'
+        path.write_text(json.dumps(inventory))
+    elif len(sys.argv) != 4:
+        sys.exit('Unexpected boot request for a running device')
     if os.environ.get('SIMULATOR_READY_FAILURE'):
         sys.exit('Simulator readiness failed')
     path.with_suffix('.ready').write_text(sys.argv[3])
@@ -127,6 +127,17 @@ class PrebootSimulatorTests(unittest.TestCase):
         result = self.invoke()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Simulator readiness failed", result.stderr)
+        devices = json.loads(self.state.read_text())["devices"]
+        self.assertEqual(devices[RUNTIME][0]["state"], "Booted")
+        self.assertFalse(self.state.with_suffix(".ready").exists())
+
+    def test_transitioning_device_cannot_silently_bypass_readiness(self):
+        self.inventory["devices"][RUNTIME][0]["state"] = "Shutting Down"
+        self.state.write_text(json.dumps(self.inventory))
+        result = self.invoke()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Simulator cannot start from state", result.stderr)
+        self.assertFalse(self.state.with_suffix(".ready").exists())
 
     def test_missing_runtime_does_not_start_the_same_model_on_another_os(self):
         del self.inventory["devices"][RUNTIME]

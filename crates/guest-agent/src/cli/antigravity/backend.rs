@@ -219,6 +219,8 @@ async fn run_antigravity_acp(
             }
         };
         active_session_id = Some(session_id.clone());
+        projector.context =
+            crate::cli::live_context::AcpContext::start(runtime, workload_containment);
         sink.ingest(projector.begin_session(session_id.clone()))
             .await?;
 
@@ -587,6 +589,9 @@ async fn send_steered_prompt(
     .await;
     match send_res {
         Ok(Ok(req_id)) => {
+            if let Some(context) = &mut projector.context {
+                context.add_user(frame.text.len());
+            }
             in_flight_prompts.push_back(req_id);
             active_input.mark_written_pending_confirmation(&frame.uuid);
             pending_steered.insert(req_id, frame);

@@ -1,4 +1,6 @@
 import { cn } from "@okouai/ui";
+import { useGet } from "ccstate-react";
+import { titleRevealSupported$ } from "../../signals/chat-page/title-reveal.ts";
 
 /**
  * CSS compares the max-content text width (100%) with its clipping container
@@ -8,27 +10,37 @@ import { cn } from "@okouai/ui";
  *
  * Tile titles centre when they fit. Auto inline margins cannot go negative,
  * so clipped titles still start at the leading edge.
+ *
+ * Where titleRevealSupported$ is false the title is static and truncated. It
+ * carries no data-title-reveal, so the input handlers find nothing to reveal.
  */
 export function HoverScrollTitle({
   title,
   className,
-  variant = "row",
   "data-slot": slot = "hover-scroll-title",
 }: {
   readonly title: string;
   readonly className?: string;
-  readonly variant?: "row" | "tile";
   readonly "data-slot"?: string;
 }) {
+  const revealSupported = useGet(titleRevealSupported$);
+  if (!revealSupported) {
+    return (
+      <span
+        data-slot={slot}
+        className={cn("min-w-0 truncate", "flex-1 text-left", className)}
+      >
+        {title}
+      </span>
+    );
+  }
   return (
     <span
       data-slot={slot}
       data-title-reveal=""
       className={cn(
         "min-w-0 overflow-hidden [container-type:inline-size]",
-        variant === "tile"
-          ? "w-full [--okou-nav-title-fade:12px]"
-          : "flex-1 [--okou-nav-title-fade:24px]",
+        "flex-1 [--okou-nav-title-fade:24px]",
         "[--okou-nav-title-progress:0]",
         // CSS reversals shorten the full-distance duration to the remaining
         // fraction. Both directions stop immediately for reduced motion.
@@ -46,7 +58,6 @@ export function HoverScrollTitle({
           "[transform:translateX(calc(-1*var(--okou-nav-title-offset)))]",
           "[mask-image:linear-gradient(90deg,transparent_var(--okou-nav-title-offset),#000_calc(var(--okou-nav-title-offset)_+_min(var(--okou-nav-title-offset),var(--okou-nav-title-fade))),#000_calc(100cqw_+_var(--okou-nav-title-offset)_-_min(calc((1_-_var(--okou-nav-title-progress))*var(--okou-nav-title-distance)),var(--okou-nav-title-fade))),transparent_calc(100cqw_+_var(--okou-nav-title-offset)))]",
           "mask-no-repeat [mask-size:100%_100%]",
-          variant === "tile" && "mx-auto",
         )}
       >
         {title}

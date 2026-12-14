@@ -38,6 +38,8 @@ function billingStatus(
   },
 ): BillingStatusResponse {
   return {
+    orgId: "org_1",
+    planKey: null,
     showUsagePack: false,
     tier,
     ...billingPlanCapabilities(tier),

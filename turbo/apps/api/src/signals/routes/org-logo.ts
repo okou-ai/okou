@@ -100,10 +100,15 @@ const postOrgLogoInner$ = command(async ({ get }, signal: AbortSignal) => {
   }
 
   const request = get(request$);
-  const formData = await request.raw.formData();
-  signal.throwIfAborted();
+  const formData = await settle(request.raw.formData(), signal);
+  if (!formData.ok) {
+    if (formData.error instanceof TypeError) {
+      return orgLogoBadRequest("Invalid form data");
+    }
+    throw formData.error;
+  }
 
-  const file = formData.get("file");
+  const file = formData.value.get("file");
   if (!file || !(file instanceof File)) {
     return orgLogoBadRequest("No file provided");
   }

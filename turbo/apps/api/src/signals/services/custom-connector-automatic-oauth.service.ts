@@ -1,6 +1,5 @@
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command } from "ccstate";
-import type { CustomConnectorNetworkSnapshot } from "./custom-connector-network-authority.service";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
 import type {
   FetchLike,
@@ -427,7 +426,6 @@ const createCustomDcrRegistration$ = command(
       readonly featureContext: FeatureSwitchContext;
       readonly registration: McpAutomaticOAuthDcrRegistrationInput;
       readonly definitionUpdatedAt: Date;
-      readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
     },
     signal: AbortSignal,
   ): Promise<McpAutomaticOAuthDcrRegistration> => {
@@ -524,7 +522,6 @@ export type CustomConnectorAutomaticOAuthStateContext =
   McpAutomaticOAuthContext & {
     readonly connectorId: string;
     readonly storageVersion: number;
-    readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
   };
 
 export type CustomConnectorCanonicalAutomaticOAuthStateContext =
@@ -545,7 +542,6 @@ export const prepareCustomConnectorAutomaticOAuthAuthorization$ = command(
     { set },
     args: {
       readonly fetchFn: FetchLike;
-      readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
       readonly orgId: string;
       readonly customConnectorId: string;
       readonly storageVersion: number;
@@ -605,9 +601,6 @@ export const prepareCustomConnectorAutomaticOAuthAuthorization$ = command(
         authMode: "automatic",
         connectorId: args.customConnectorId,
         storageVersion: args.storageVersion,
-        ...(args.networkSnapshot
-          ? { networkSnapshot: args.networkSnapshot }
-          : {}),
       } satisfies CustomConnectorCanonicalAutomaticOAuthStateContext,
     };
   },
@@ -618,7 +611,6 @@ export const prepareCustomConnectorAutomaticOAuthReauthorization$ = command(
     { set },
     args: {
       readonly fetchFn: FetchLike;
-      readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
       readonly binding: CustomConnectorAutomaticOAuthBinding;
       readonly storageVersion: number;
       readonly endpoint: string;
@@ -653,9 +645,6 @@ export const prepareCustomConnectorAutomaticOAuthReauthorization$ = command(
         authMode: "automatic",
         connectorId: args.binding.customConnectorId,
         storageVersion: args.storageVersion,
-        ...(args.networkSnapshot
-          ? { networkSnapshot: args.networkSnapshot }
-          : {}),
       } satisfies CustomConnectorCanonicalAutomaticOAuthStateContext,
     };
   },

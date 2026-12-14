@@ -21,6 +21,8 @@ import {
   writePiPreparationTiming,
 } from "./pi-startup-timing";
 
+import { piContextService } from "./remote/agent-context";
+import { publishSandbox } from "./remote/sandbox-node";
 import { PI_EFFECTIVE_THINKING_ENV } from "./pi-session-env";
 
 const RUN_ID_ENV = "OKOU_RUN_ID";
@@ -50,6 +52,7 @@ export interface PiSandboxAgentConfig {
   readonly model: PiAgentModelConfig;
   /** guest-agent owns the sandbox operation log and opts this child in. */
   readonly reportPreparationTiming: boolean;
+  readonly liveContext?: boolean;
 }
 
 function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
@@ -185,6 +188,7 @@ export async function piSandboxAgentConfigFromEnv(
       runId,
       sessionId: requiredEnv(env, PI_SESSION_ID_ENV),
       launchPayload: await readLaunchPayload(env),
+      ...(env.OKOU_LIVE_AGENT_CONTEXT === "1" ? { liveContext: true } : {}),
       reportPreparationTiming: env[PI_PREPARATION_TIMING_ENV] === "1",
       model: await materializeSandboxModel(parsedModel, env),
     };
@@ -248,6 +252,31 @@ export async function runPiSandboxAgentLoop(args: {
   });
   return await runPiOfficialRpcMode({
     sessionRole: "parent",
+    ...(args.config.liveContext
+      ? {
+          onContextReady(read) {
+            const controller = new AbortController();
+            // Keep optional transport failures off the RPC stdout channel.
+            void publishSandbox(
+              {
+                ports: [],
+                context: piContextService(read),
+                log: console.error,
+                ready: () => {
+                  return undefined;
+                },
+              },
+              controller.signal,
+            ).catch(() => {
+              if (!controller.signal.aborted)
+                console.error("Context publisher unavailable");
+            });
+            return () => {
+              return controller.abort();
+            };
+          },
+        }
+      : {}),
     sessionId: args.config.sessionId,
     sessionDir,
     cwd,

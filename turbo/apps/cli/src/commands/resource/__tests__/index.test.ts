@@ -1,25 +1,15 @@
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
+import { createHash } from "node:crypto";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core";
-import chalk from "chalk";
-import { HttpResponse, http } from "msw";
-import * as tar from "tar";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { server } from "../../../mocks/server";
-import { findRegistryResourceForPull, resourceCommand } from "../index";
+import { http, HttpResponse } from "msw";
+import { create } from "tar";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { testContext } from "../../../test/cli-context";
 import { ILLUSTRATION_ARCHIVE } from "./fixtures/illustration-archive";
 
-const EXPECTED_WEBSITE_TEMPLATE_V2_SHA256: Record<string, string> = {
+// Independent release pins for the v2 downloads requested over HTTP.
+const websitePins: Record<string, string> = {
   "black-slabs":
     "de6f78c5a524cf3959ca56af7a93ec5bca113555bbd1a5983eebf1bc353971d4",
   "blueprint-grid":
@@ -44,350 +34,222 @@ const EXPECTED_WEBSITE_TEMPLATE_V2_SHA256: Record<string, string> = {
     "213197ef200b16738b51b5d6c4a90b6e6c12c86c63207ef6afc31456cdd0d2e1",
 };
 
-describe("okou resource pull registry resolver", () => {
-  it("resolves a presentation color system archive", () => {
-    expect(findRegistryResourceForPull("color-system:carnival")).toEqual(
-      expect.objectContaining({
-        id: "color-system:carnival",
-        kind: "color-system",
-        source: expect.objectContaining({
-          path: "presentation-color-system/carnival",
-          archive: expect.objectContaining({ type: "tar.gz" }),
-        }),
-      }),
-    );
+const cli = testContext();
+const registry = "https://api.okou.ai/api/registry";
+const pinned = registry + "/resources/download";
+const current = registry + "/presentation-templates/download";
+const storage = "https://packages.example.test/release.tgz";
+
+function observeDownloads(endpoint: string, respond: () => Response) {
+  const requests: unknown[] = [];
+  cli.use(
+    http.get(endpoint, ({ request }) => {
+      requests.push({
+        auth: request.headers.get("authorization"),
+        ...Object.fromEntries(new URL(request.url).searchParams),
+      });
+      return respond();
+    }),
+  );
+  return requests;
+}
+
+function metadata(id: string, sha256: string) {
+  return HttpResponse.json({
+    url: storage,
+    sha256,
+    id,
+    type: "tar.gz",
+    expiresInSeconds: 300,
+    versionId: "v1",
+    fileCount: 1,
+    size: ILLUSTRATION_ARCHIVE.length,
+  });
+}
+
+async function pull(id: string, folder?: string) {
+  return cli.runCli([
+    "resource",
+    "pull",
+    id,
+    ...(folder ? ["--dir", folder] : []),
+  ]);
+}
+
+describe("pinned registry archives", () => {
+  it.each([
+    [
+      "template",
+      "dot-matrix",
+      "5d9f69b7f9625681b5b6183623cbece78c4f40dc6fe585ca799212d05e589623",
+    ],
+    [
+      "color-system",
+      "carnival",
+      "70d3721484929f0c841da5b0ecdb81889e81b5f37280607889c532cee1183f48",
+    ],
+  ])(
+    "requests the same %s package by short and canonical name",
+    async (kind, slug, expectedSha256) => {
+      const id = kind + ":" + slug;
+      const folder = await cli.directory();
+      const requests = observeDownloads(pinned, () => {
+        return metadata(id, "0".repeat(64));
+      });
+      for (const name of [slug, id]) {
+        const result = await pull(name, folder);
+        expect(result.stderr).toContain("digest metadata mismatch");
+        expect(result.code).toBe(1);
+      }
+      const request = { auth: "Bearer cli-fixture", id, expectedSha256 };
+      expect(requests).toEqual([request, request]);
+      expect(await readdir(folder)).toEqual([]);
+    },
+  );
+
+  it("authenticates the pull-only reverse template guide and rejects stale metadata", async () => {
+    const id = "skill:presentation-reverse-template";
+    const requests = observeDownloads(pinned, () => {
+      return metadata(id, "f".repeat(64));
+    });
+    const result = await pull(id, await cli.directory());
+    expect(requests).toEqual([
+      {
+        id,
+        auth: "Bearer cli-fixture",
+        expectedSha256:
+          "4b2bb4ee2a041d57a2fe9ba07b796a690c6dbe130c6e232fa98364b6ed6aeb11",
+      },
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("digest metadata mismatch");
   });
 
-  it("canonicalizes unprefixed presentation color system ids", () => {
-    expect(findRegistryResourceForPull("carnival")?.id).toBe(
-      "color-system:carnival",
-    );
-  });
-
-  it("resolves a built-in website template package archive", () => {
-    expect(findRegistryResourceForPull("template:dot-matrix")).toEqual(
-      expect.objectContaining({
-        id: "template:dot-matrix",
-        kind: "template",
-        targets: ["website"],
-        source: expect.objectContaining({
-          path: "dot-matrix",
-          archive: expect.objectContaining({
-            type: "tar.gz",
-            sha256:
-              "5d9f69b7f9625681b5b6183623cbece78c4f40dc6fe585ca799212d05e589623",
-          }),
-        }),
-      }),
-    );
-  });
-
-  it("canonicalizes unprefixed built-in website template ids", () => {
-    expect(findRegistryResourceForPull("dot-matrix")?.id).toBe(
-      "template:dot-matrix",
-    );
-  });
-
-  it("resolves every website template v2 package", () => {
+  it("routes every v2 website selection to its own pinned archive", async () => {
+    const folder = await cli.directory();
+    const requests = observeDownloads(pinned, () => {
+      return HttpResponse.json(
+        { error: { code: "NOT_FOUND", message: "Unavailable release" } },
+        { status: 404 },
+      );
+    });
     for (const item of WEBSITE_TEMPLATE_ITEMS) {
-      const resourceId = `${item.templateId}-v2`;
+      const result = await pull(item.templateId + "-v2", folder);
+      expect(result.stderr).toContain("Unavailable release");
+    }
+    expect(requests).toEqual(
+      WEBSITE_TEMPLATE_ITEMS.map((item) => {
+        return {
+          auth: "Bearer cli-fixture",
+          id: item.templateId + "-v2",
+          expectedSha256: websitePins[item.slug],
+        };
+      }),
+    );
+    expect(await readdir(folder)).toEqual([]);
+  });
 
-      expect(findRegistryResourceForPull(resourceId)).toEqual(
-        expect.objectContaining({
-          id: resourceId,
-          kind: "template",
-          targets: ["website"],
-          source: expect.objectContaining({
-            path: item.slug,
-            archive: {
-              type: "tar.gz",
-              sha256: EXPECTED_WEBSITE_TEMPLATE_V2_SHA256[item.slug],
-            },
-          }),
+  it.each(["published", "modified"])(
+    "checks the bytes of a %s image style before extracting",
+    async (variant) => {
+      const folder = await cli.directory();
+      const id = "image-style:vm0-illustration";
+      const expectedSha256 = createHash("sha256")
+        .update(ILLUSTRATION_ARCHIVE)
+        .digest("hex");
+      const requests = observeDownloads(pinned, () => {
+        return metadata(id, expectedSha256);
+      });
+      const bytes = Buffer.from(ILLUSTRATION_ARCHIVE);
+      if (variant === "modified") bytes.writeUInt8(bytes.readUInt8(4) ^ 1, 4);
+      cli.use(
+        http.get(storage, () => {
+          return new HttpResponse(bytes);
         }),
       );
-    }
-  });
+      const result = await pull(id, folder);
+      expect(requests).toEqual([
+        { id, expectedSha256, auth: "Bearer cli-fixture" },
+      ]);
+      if (variant === "modified") {
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("archive digest mismatch");
+        expect(await readdir(folder)).toEqual([]);
+        return;
+      }
+      const source = join(folder, "illustration-template", "vm0-illustration");
+      expect(result.code, result.stderr).toBe(0);
+      expect(result.stdout).toContain(source);
+      expect(result.stdout).toContain("Pulled " + id);
+      expect(await readFile(join(source, "SKILL.md"), "utf8")).toContain(
+        "# vm0 Illustration",
+      );
+    },
+  );
 });
 
-describe("okou resource pull command", () => {
-  const downloadUrl = "https://r2.example.com/registry/vm0-illustration.tar.gz";
-  const sha256 =
-    "03e77d6968190b9f1888a900963135e92f75b40a6c37e1c1bae999ea49669a37";
-  const versionId =
-    "820d2e2ce81805d935e4098d5b6f2899967c2ad5c0af4586f794010c6db66966";
-  const mockExit = vi.spyOn(process, "exit").mockImplementation((() => {
-    throw new Error("process.exit called");
-  }) as never);
-  const mockConsoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
-  const mockConsoleError = vi
-    .spyOn(console, "error")
-    .mockImplementation(() => {});
-  let outputDir: string;
-
-  function registryDownload(archive: Buffer) {
-    return [
-      http.get(
-        "http://localhost:3000/api/registry/resources/download",
-        ({ request }) => {
-          const url = new URL(request.url);
-          expect(url.searchParams.get("id")).toBe(
-            "image-style:vm0-illustration",
-          );
-          expect(url.searchParams.get("expectedSha256")).toBe(sha256);
-          expect(request.headers.get("authorization")).toBe(
-            "Bearer test-token",
-          );
-          return HttpResponse.json({
-            url: downloadUrl,
-            id: "image-style:vm0-illustration",
-            type: "tar.gz",
-            sha256,
-            expiresInSeconds: 900,
-            versionId,
-            fileCount: 1,
-            size: 6054,
-          });
-        },
-      ),
-      http.get(downloadUrl, () => {
-        return new HttpResponse(archive, {
-          headers: { "content-type": "application/gzip" },
-        });
-      }),
-    ] as const;
-  }
-
-  beforeEach(async () => {
-    chalk.level = 0;
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", "test-token");
-    outputDir = await mkdtemp(path.join(tmpdir(), "resource-pull-test-"));
-    mockExit.mockClear();
-    mockConsoleLog.mockClear();
-    mockConsoleError.mockClear();
-  });
-
-  afterEach(async () => {
-    vi.unstubAllEnvs();
-    await rm(outputDir, { recursive: true, force: true });
-  });
-
-  it("downloads, verifies, and extracts an image style archive", async () => {
-    server.use(...registryDownload(ILLUSTRATION_ARCHIVE));
-
-    await resourceCommand.parseAsync([
-      "node",
-      "cli",
-      "pull",
-      "image-style:vm0-illustration",
-      "--dir",
-      outputDir,
-    ]);
-
-    const skill = await readFile(
-      path.join(outputDir, "illustration-template/vm0-illustration/SKILL.md"),
-      "utf8",
-    );
-    expect(skill).toContain("# vm0 Illustration");
-    expect(mockConsoleLog.mock.calls.flat().join("\n")).toContain(
-      "✓ Pulled image-style:vm0-illustration",
-    );
-  });
-
+describe("current presentation releases", () => {
   it.each([
-    {
-      format: "html",
-      id: "template:html-ppt-schoolhouse-runbook",
-      packageDirectory: "schoolhouse",
-      useDefaultDir: true,
-    },
-    {
-      format: "pptx",
-      id: "template:pptx-schoolhouse-runbook",
-      packageDirectory: "schoolhouse-native",
-      useDefaultDir: false,
-    },
+    ["pptx", "schoolhouse-native"],
+    ["html-ppt", "schoolhouse"],
   ])(
-    "extracts the current $format presentation package by concrete id",
-    async ({ format, id, packageDirectory, useDefaultDir }) => {
-      const fixtureDir = path.join(outputDir, "fixture");
-      const archivePath = path.join(outputDir, "schoolhouse.tar.gz");
-      const extractionDir = useDefaultDir
-        ? path.join(outputDir, "generated/resources")
-        : path.join(outputDir, "resources", format);
-      const presentationDownloadUrl = `https://r2.example.com/registry/schoolhouse-${format}.tar.gz`;
-      const skill = `# Schoolhouse ${format.toUpperCase()} Presentation\n\nFollow this package's ${format === "pptx" ? "native PowerPoint" : "HTML"} authoring workflow and verify every slide before delivery.\n`;
-      await mkdir(path.join(fixtureDir, packageDirectory), { recursive: true });
-      await writeFile(
-        path.join(fixtureDir, packageDirectory, "SKILL.md"),
-        skill,
-      );
-      await tar.create({ file: archivePath, cwd: fixtureDir, gzip: true }, [
-        packageDirectory,
-      ]);
-      const archive = await readFile(archivePath);
-
-      server.use(
-        http.get(
-          "http://localhost:3000/api/registry/presentation-templates/download",
-          ({ request }) => {
-            const url = new URL(request.url);
-            expect(url.searchParams.get("id")).toBe(id);
-            expect(url.searchParams.has("expectedSha256")).toBe(false);
-            expect(request.headers.get("authorization")).toBe(
-              "Bearer test-token",
-            );
-            return HttpResponse.json({
-              url: presentationDownloadUrl,
-            });
-          },
-        ),
-        http.get(presentationDownloadUrl, () => {
-          return new HttpResponse(archive, {
-            headers: { "content-type": "application/gzip" },
-          });
+    "installs only the requested %s package and prints its location",
+    async (format, slug) => {
+      const root = await cli.directory();
+      const source = join(root, slug);
+      await mkdir(source);
+      const guide = "Guide for " + slug;
+      await writeFile(join(source, "SKILL.md"), guide);
+      const file = join(root, "published.tgz");
+      await create({ file, cwd: root, gzip: true }, [slug]);
+      const body = await readFile(file);
+      const requests = observeDownloads(current, () => {
+        return HttpResponse.json({ url: storage });
+      });
+      cli.use(
+        http.get(storage, () => {
+          return new HttpResponse(body);
         }),
       );
-
-      const previousCwd = process.cwd();
-      process.chdir(outputDir);
-      try {
-        await resourceCommand.parseAsync([
-          "node",
-          "cli",
-          "pull",
-          id,
-          ...(useDefaultDir ? [] : ["--dir", extractionDir]),
-        ]);
-      } finally {
-        process.chdir(previousCwd);
+      const id = `template:${format}-schoolhouse-runbook`;
+      const custom = format === "pptx" ? join(root, "native") : undefined;
+      if (!custom) {
+        const original = process.cwd();
+        process.chdir(root);
+        onTestFinished(() => {
+          process.chdir(original);
+        });
       }
-
-      expect(
-        await readFile(
-          path.join(extractionDir, packageDirectory, "SKILL.md"),
-          "utf8",
-        ),
-      ).toBe(skill);
-      expect(await readdir(extractionDir)).toEqual([packageDirectory]);
-      const stdout = mockConsoleLog.mock.calls.flat().join("\n");
-      expect(stdout).toContain(`✓ Pulled ${id}`);
-      expect(stdout).toContain(
-        `Source path:  ${path.join(extractionDir, packageDirectory)}`,
+      const result = await pull(id, custom);
+      expect(result.code, result.stderr).toBe(0);
+      expect(requests).toEqual([{ id, auth: "Bearer cli-fixture" }]);
+      const destination = custom ?? join(root, "generated", "resources");
+      expect(await readdir(destination)).toEqual([slug]);
+      expect(await readFile(join(destination, slug, "SKILL.md"), "utf8")).toBe(
+        guide,
+      );
+      expect(result.stdout).toContain("Pulled " + id);
+      expect(result.stdout).toContain(
+        "Source path:  " + join(destination, slug),
       );
     },
   );
 
-  it("fails clearly without files or fallback when a native package is unpublished", async () => {
+  it("leaves the destination untouched when the native release is missing", async () => {
+    const root = await cli.directory();
     const id = "template:pptx-schoolhouse-runbook";
-    const requestedIds: (string | null)[] = [];
-    server.use(
-      http.get(
-        "http://localhost:3000/api/registry/presentation-templates/download",
-        ({ request }) => {
-          const url = new URL(request.url);
-          requestedIds.push(url.searchParams.get("id"));
-          expect(request.headers.get("authorization")).toBe(
-            "Bearer test-token",
-          );
-          return HttpResponse.json(
-            {
-              error: {
-                code: "NOT_FOUND",
-                message: `Presentation template "${id}" not found`,
-              },
-            },
-            { status: 404 },
-          );
+    const requests = observeDownloads(current, () => {
+      return HttpResponse.json(
+        {
+          error: { code: "NOT_FOUND", message: "Native template unpublished" },
         },
-      ),
-    );
-
-    await expect(
-      resourceCommand.parseAsync([
-        "node",
-        "cli",
-        "pull",
-        id,
-        "--dir",
-        path.join(outputDir, "resources"),
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-      `404: Presentation template "${id}" not found`,
-    );
-    expect(requestedIds).toEqual([id]);
-    expect(await readdir(outputDir)).toEqual([]);
-    expect(mockExit).toHaveBeenCalledWith(1);
-  });
-
-  it("resolves the pull-only presentation reverse-template guide through the command", async () => {
-    const reverseTemplateSha256 =
-      "4b2bb4ee2a041d57a2fe9ba07b796a690c6dbe130c6e232fa98364b6ed6aeb11";
-    server.use(
-      http.get(
-        "http://localhost:3000/api/registry/resources/download",
-        ({ request }) => {
-          const url = new URL(request.url);
-          expect(url.searchParams.get("id")).toBe(
-            "skill:presentation-reverse-template",
-          );
-          expect(url.searchParams.get("expectedSha256")).toBe(
-            reverseTemplateSha256,
-          );
-          expect(request.headers.get("authorization")).toBe(
-            "Bearer test-token",
-          );
-          return HttpResponse.json({
-            url: downloadUrl,
-            id: "skill:presentation-reverse-template",
-            type: "tar.gz",
-            sha256: "0".repeat(64),
-            expiresInSeconds: 900,
-            versionId,
-            fileCount: 3,
-            size: 30_489,
-          });
-        },
-      ),
-    );
-
-    await expect(
-      resourceCommand.parseAsync([
-        "node",
-        "cli",
-        "pull",
-        "skill:presentation-reverse-template",
-        "--dir",
-        outputDir,
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-      "Resource archive digest metadata mismatch",
-    );
-  });
-
-  it("rejects an archive whose bytes do not match the registry digest", async () => {
-    server.use(
-      ...registryDownload(Buffer.from("not the published archive", "utf8")),
-    );
-
-    await expect(
-      resourceCommand.parseAsync([
-        "node",
-        "cli",
-        "pull",
-        "image-style:vm0-illustration",
-        "--dir",
-        outputDir,
-      ]),
-    ).rejects.toThrow("process.exit called");
-
-    expect(mockConsoleError.mock.calls.flat().join("\n")).toContain(
-      "Resource archive digest mismatch",
-    );
+        { status: 404 },
+      );
+    });
+    const result = await pull(id, join(root, "out"));
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("404: Native template unpublished");
+    expect(await readdir(root)).toEqual([]);
+    expect(requests).toEqual([{ id, auth: "Bearer cli-fixture" }]);
   });
 });

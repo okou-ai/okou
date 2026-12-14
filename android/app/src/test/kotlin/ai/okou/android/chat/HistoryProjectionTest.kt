@@ -13,7 +13,7 @@ import org.junit.Test
 
 class HistoryProjectionTest {
     @Test
-    fun onlyPersistedInputFactsMarkAnElicitationAnswerAsRecorded() {
+    fun onlyPersistedInputFactsResolveTheOriginalRequest() {
         val projected =
             transcript(
                 event("CURRENT", 1, "input.prompt", revoke = "REPLACED"),
@@ -26,6 +26,9 @@ class HistoryProjectionTest {
             setOf("current", "replaced", "rejected", "revoked"),
             projected.answeredInputIds,
         )
+        assertEquals(FollowupDelivery.Rejected, projected.inputReceipts["rejected"])
+        assertEquals(FollowupDelivery.Revoked, projected.inputReceipts["revoked"])
+        assertEquals(FollowupDelivery.Sent, projected.inputReceipts["replaced"])
     }
 
     @Test
@@ -172,6 +175,23 @@ class HistoryProjectionTest {
         assertEquals("Related chat", forwarded.blocks[1].title)
         assertEquals("release.txt", forwarded.blocks.last().attachment?.filename)
         assertNull(triggerMessage(mention, textPart(text), type = "input.prompt").trigger)
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(originRun, true)),
+            expectedSource.destination(),
+        )
+        val output = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        val fork =
+            """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$originRun","eventId":"$output","titleSnapshot":"Release planning"}"""
+        val branch = triggerMessage(textPart(text), fork, type = "input.prompt")
+        assertEquals(text, branch.blocks.single().text)
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(output, false)),
+            branch.trigger?.origin?.destination(),
+        )
+        assertNull(
+            triggerMessage(fork.replace(output, "invalid"), textPart(text), type = "input.prompt")
+                .trigger,
+        )
     }
 
     @Test

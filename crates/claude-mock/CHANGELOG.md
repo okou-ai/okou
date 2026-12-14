@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.23.18](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.17...claude-mock-v0.23.18) (2026-12-13)
+
+## [0.23.17](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.16...claude-mock-v0.23.17) (2026-12-13)
+
+## [0.23.16](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.15...claude-mock-v0.23.16) (2026-12-13)
+
+## [0.23.15](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.14...claude-mock-v0.23.15) (2026-12-13)
+
+## [0.23.14](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.13...claude-mock-v0.23.14) (2026-12-13)
+
+## [0.23.13](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.12...claude-mock-v0.23.13) (2026-12-12)
+
+## [0.23.12](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.11...claude-mock-v0.23.12) (2026-12-11)
+
+
+### Refactoring
+
+* **api,db:** retire the completion result fallback and seven active run columns ([#55743](https://github.com/okou-ai/okou/issues/55743)) ([378ccd5](https://github.com/okou-ai/okou/commit/378ccd5344dc8ece6fff872bf86dd46b137698f0))
+
+## [0.23.11](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.10...claude-mock-v0.23.11) (2026-12-11)
+
+## [0.23.10](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.9...claude-mock-v0.23.10) (2026-12-11)
+
 ## [0.23.9](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.8...claude-mock-v0.23.9) (2026-12-11)
 
 ## [0.23.8](https://github.com/okou-ai/okou/compare/claude-mock-v0.23.7...claude-mock-v0.23.8) (2026-12-10)

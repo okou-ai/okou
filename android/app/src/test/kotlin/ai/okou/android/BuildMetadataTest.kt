@@ -48,12 +48,12 @@ class BuildMetadataTest {
     }
 
     @Test
-    @Config(sdk = [24])
+    @Config(sdk = [28])
     @Suppress("DEPRECATION")
-    fun installedVersionCodeSupportsApi24() {
+    fun installedVersionCodeSupportsApi28() {
         val manager = app.packageManager
         val installed = manager.getPackageInfo(app.packageName, 0)
-        installed.versionCode = 12_345
+        installed.longVersionCode = 12_345L
         shadowOf(manager).installPackage(installed)
 
         assertEquals(12_345L, installedVersionCode(app))

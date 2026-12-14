@@ -24,7 +24,7 @@ final class ConversationStore {
     didFail: { [weak self] in self?.report($0) })
   private lazy var liveOutput = ConversationLiveOutput(
     threadID: thread.id, lifecycleTasks: lifecycleTasks,
-    isPersisted: { [weak self] in self?.isPersisted($0) == true },
+    isPersisted: { [weak self] in self?.projection.isPersisted($0) == true },
     publish: { [weak self] in self?.projection.publishStream($0) })
 
   private lazy var reading = ConversationPresentation(
@@ -460,11 +460,6 @@ final class ConversationStore {
   func reconcileVisibility(suspendHiddenVoice: Bool = true) {
     if suspendHiddenVoice, !isVisible() { composer.voice?.suspend() }
     reading.reconcileVisibility()
-  }
-
-  private func isPersisted(_ eventID: String) -> Bool {
-    history?.persistedEventIDs.contains(eventID) == true
-      || history?.messages.contains(where: { $0.id.lowercased() == eventID }) == true
   }
 
   func close(discardingDraft: Bool = false) {

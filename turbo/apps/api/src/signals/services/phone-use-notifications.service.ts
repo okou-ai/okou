@@ -1,6 +1,6 @@
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
-import { phoneUseDevices } from "@okouai/db/schema/phone-use";
+import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import { phoneUseChannel } from "@okouai/api-contracts/contracts/phone-use";
 import { db$ } from "../external/db";
 import {

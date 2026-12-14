@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Avoid three AWS CLI cold starts before the timed cancellation test's upload."""
+
+import argparse
+import json
+import os
+import sys
+from contextlib import closing
+from http.client import HTTPConnection
+from pathlib import Path
+from urllib.parse import urlsplit
+
+parser = argparse.ArgumentParser(allow_abbrev=False)
+parser.add_argument("service", choices=["s3api"])
+parser.add_argument("operation", choices=["get-object", "put-object"])
+parser.add_argument("outfile", type=Path, nargs="?")
+parser.add_argument("--endpoint-url", type=urlsplit, required=True)
+parser.add_argument("--bucket", required=True)
+parser.add_argument("--key", required=True)
+parser.add_argument("--body", type=Path)
+parser.add_argument("--if-none-match")
+args, _ = parser.parse_known_intermixed_args()
+
+endpoint = args.endpoint_url
+if endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port:
+    parser.error("expected the local R2 fixture")
+
+if args.operation == "put-object" and not args.key.startswith(
+    "desktop-updates/okou/publications/"
+):
+    # Replace this shim so the publisher owns the real AWS CLI PID and socket.
+    os.environ["PATH"] = os.environ["PATH"].split(os.pathsep, 1)[1]
+    os.execvp("aws", ["aws", *sys.argv[1:]])
+
+path = f"/{args.bucket}/{args.key}"
+with closing(HTTPConnection("127.0.0.1", endpoint.port)) as client:
+    if args.operation == "put-object":
+        client.request(
+            "PUT", path, args.body.read_bytes(), {"If-None-Match": args.if_none_match}
+        )
+    else:
+        client.request("GET", path)
+    with client.getresponse() as response:
+        if response.status != 200:
+            sys.exit(f"R2 fixture returned HTTP {response.status}")
+        if args.operation == "get-object":
+            args.outfile.write_bytes(response.read())
+        print(json.dumps({"ETag": response.headers["ETag"]}))

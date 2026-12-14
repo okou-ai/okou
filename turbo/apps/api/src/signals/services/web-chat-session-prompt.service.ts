@@ -64,14 +64,23 @@ function buildChatRunSourceContext(
   source: ChatRunSourceAnnotation,
   triggerSource: "web" | "agent",
 ): string {
+  if (source.eventId) {
+    return [
+      "# This Run's Trigger",
+      "The user forked this chat at a specific assistant reply. Use the supplied conversation excerpt as prior context, excluding any later source messages.",
+      `- SOURCE_THREAD_ID: ${source.threadId}`,
+      `- SOURCE_RUN_ID: ${source.runId}`,
+      `- SOURCE_EVENT_ID: ${source.eventId}`,
+    ].join("\n");
+  }
   const triggerDescription =
     triggerSource === "web"
       ? "The message this run was created for was sent by a person who forwarded selected content from an agent run in another chat thread."
       : "The message this run was created for was sent by an agent run in another chat thread. A person did not type it here.";
   const carriedContextDescription =
     triggerSource === "web"
-      ? "The message text contains the forwarded selection and any feedback that person chose to add. The source run's own instructions, surrounding conversation, and other findings stayed in the source thread and are not included above."
-      : "The message text is everything that run chose to carry across the thread boundary. Its own instructions, the conversation it came from, and whatever it already found stayed in the source thread and are not included above.";
+      ? "The message text contains the forwarded selection and any feedback that person chose to add. The source run's own instructions, surrounding conversation, and other findings stayed in the source thread and are not part of the message."
+      : "The message text is everything that run chose to carry across the thread boundary. Its own instructions, the conversation it came from, and whatever it already found stayed in the source thread and are not part of the message.";
   return [
     "# This Run's Trigger",
     "",

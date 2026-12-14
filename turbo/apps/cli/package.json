@@ -1,6 +1,6 @@
 {
   "name": "@okouai/cli",
-  "version": "11.8.2",
+  "version": "11.21.3",
   "private": true,
   "description": "Okou command-line interface",
   "repository": {
@@ -65,6 +65,7 @@
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "undici": "^8.12.2",
     "vitest": "^5.1.2",
+    "werift": "0.29.4",
     "ws": "^8.23.0",
     "yaml": "^2.9.0",
     "zod": "^4.3.6"

@@ -231,15 +231,6 @@ fn custom_network_intent_is_valid_only_for_custom_execution() {
     assert!(builtin_direct.validate_for_cache().is_err());
     assert_eq!(serde_json::to_value(&direct).unwrap(), value);
 
-    let mut bound = value.clone();
-    bound["apis"][0]["networkIntent"] = serde_json::json!({
-        "kind": "cloudflare_access", "configId": "5e7fd365-c432-41b2-a780-cfa467655b44", "generation": 1
-    });
-    let prepared: Firewall = serde_json::from_value(bound.clone()).unwrap();
-    prepared.validate_for_connector_runtime().unwrap();
-    let builtin_prepared: BuiltinFirewall = serde_json::from_value(bound).unwrap();
-    assert!(builtin_prepared.validate_for_cache().is_err());
-
     let mut unknown = value;
     unknown["apis"][0]["networkIntent"]["kind"] = "unknown".into();
     assert!(serde_json::from_value::<Firewall>(unknown).is_err());

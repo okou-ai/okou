@@ -19,6 +19,7 @@ import type { PresentationOutputFormat } from "@okouai/core/presentation-output-
 import type { JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type {
+  ComposerDraft,
   FeedbackNotePart,
   GenerationTemplateRequest,
   ImageAnnotation,
@@ -956,28 +957,20 @@ function templateAttachmentType(template: GenerationTemplateRequest): string {
   return template.type;
 }
 
-function templateCategory(template: GenerationTemplateRequest): string {
-  const kind = generationTemplateKind(template);
-  return kind === "presentation" ? "slides" : kind;
-}
-
-function templatePreviewImageUrl(
-  template: GenerationTemplateRequest,
-): string | null {
-  return template.type === "presentation"
-    ? (template.selection.previewUrl ?? null)
-    : null;
-}
-
 function templateNode(part: Extract<UserMessagePart, { type: "template" }>) {
+  const { template } = part;
+  const kind = generationTemplateKind(template);
   return {
     type: INLINE_TEMPLATE_NODE_NAME,
     attrs: {
-      templateType: templateAttachmentType(part.template),
-      template: part.template,
+      templateType: templateAttachmentType(template),
+      template,
       title: part.titleSnapshot,
-      category: templateCategory(part.template),
-      previewImageUrl: templatePreviewImageUrl(part.template),
+      category: kind === "presentation" ? "slides" : kind,
+      previewImageUrl:
+        template.type === "presentation"
+          ? (template.selection.previewUrl ?? null)
+          : null,
     },
   } satisfies JSONContent;
 }
@@ -1008,100 +1001,6 @@ function feedbackNoteToPrompt(note: readonly FeedbackNotePart[]): string {
     .join("");
 }
 
-function feedbackNoteContent(note: readonly FeedbackNotePart[]): JSONContent[] {
-  const content: JSONContent[] = [];
-  let paragraphContent: JSONContent[] = [];
-  let trailingParagraph = false;
-  const flushParagraph = () => {
-    content.push(
-      paragraphContent.length > 0
-        ? { type: "paragraph", content: paragraphContent }
-        : { type: "paragraph" },
-    );
-    paragraphContent = [];
-    trailingParagraph = false;
-  };
-
-  for (const part of note) {
-    if (part.type === "artifact") {
-      paragraphContent.push({
-        type: ARTIFACT_MENTION_NODE_NAME,
-        attrs: { artifactId: part.artifactId, title: part.titleSnapshot },
-      });
-      trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "project") {
-      paragraphContent.push({
-        type: PROJECT_MENTION_NODE_NAME,
-        attrs: { projectId: part.projectId, name: part.nameSnapshot },
-      });
-      trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "workspace_file") {
-      paragraphContent.push({
-        type: WORKSPACE_FILE_MENTION_NODE_NAME,
-        attrs: {
-          workspaceId: part.workspaceId,
-          path: part.path,
-          entryKind: part.entryKind,
-        },
-      });
-      trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "workspace_skill") {
-      paragraphContent.push({
-        type: WORKSPACE_SKILL_MENTION_NODE_NAME,
-        attrs: {
-          workspaceId: part.workspaceId,
-          name: part.name,
-          path: part.path,
-          scope: part.scope,
-        },
-      });
-      trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "template") {
-      paragraphContent.push(templateNode(part));
-      trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "chat_thread") {
-      paragraphContent.push({
-        type: CHAT_THREAD_MENTION_NODE_NAME,
-        attrs: {
-          threadId: part.threadId,
-          title: part.titleSnapshot,
-        },
-      });
-      trailingParagraph = false;
-      continue;
-    }
-    const lines = part.text.split("\n");
-    for (const [index, line] of lines.entries()) {
-      if (line.length > 0) {
-        paragraphContent.push({
-          type: "text",
-          text: line,
-        });
-        trailingParagraph = false;
-      }
-      if (index < lines.length - 1) {
-        flushParagraph();
-        trailingParagraph = true;
-      }
-    }
-  }
-
-  if (paragraphContent.length > 0 || trailingParagraph) {
-    flushParagraph();
-  }
-  return content.length > 0 ? content : [{ type: "paragraph" }];
-}
-
 function formattedFeedbackParts(
   parts: readonly Extract<UserMessagePart, { type: "feedback" }>[],
   chatRunSourceTitle: string | undefined,
@@ -1126,53 +1025,30 @@ function chatRunSourceTitle(
   })?.titleSnapshot;
 }
 
-interface RestoredEditorState {
-  readonly content: JSONContent[];
-  paragraphContent: JSONContent[];
-  trailingParagraph: boolean;
-}
-
-function flushRestoredParagraph(state: RestoredEditorState): void {
-  state.content.push(
-    state.paragraphContent.length > 0
-      ? { type: "paragraph", content: state.paragraphContent }
-      : { type: "paragraph" },
-  );
-  state.paragraphContent = [];
-  state.trailingParagraph = false;
-}
-
-function flushPendingRestoredParagraph(state: RestoredEditorState): void {
-  if (state.paragraphContent.length > 0 || state.trailingParagraph) {
-    flushRestoredParagraph(state);
+function restoredContent(input: readonly UserMessagePart[]): JSONContent[] {
+  // Remove retired templates before looking up the context adjacent to a quote.
+  const parts = input.filter((part) => {
+    return part.type !== "template" || !isRetiredTemplate(part.template);
+  });
+  const content: JSONContent[] = [];
+  // An empty array is a real blank line. No pending paragraph means a block boundary.
+  let pending: JSONContent[] | undefined;
+  function paragraph(): JSONContent[] {
+    pending ??= [];
+    return pending;
   }
-}
-
-function appendRestoredText(state: RestoredEditorState, text: string): void {
-  const lines = text.split("\n");
-  for (const [index, line] of lines.entries()) {
-    if (line.length > 0) {
-      state.paragraphContent.push({
-        type: "text",
-        text: line,
-      });
-      state.trailingParagraph = false;
-    }
-    if (index < lines.length - 1) {
-      flushRestoredParagraph(state);
-      state.trailingParagraph = true;
+  function flushParagraph() {
+    if (pending) {
+      content.push(
+        pending.length > 0
+          ? { type: "paragraph", content: pending }
+          : { type: "paragraph" },
+      );
+      pending = undefined;
     }
   }
-}
 
-function restoredEditorDoc(userMessage: UserMessageDocument): JSONContent {
-  const state: RestoredEditorState = {
-    content: [],
-    paragraphContent: [],
-    trailingParagraph: false,
-  };
-  let feedbackIndex = 0;
-  const parts = userMessage?.parts ?? [];
+  let feedbackId = 0;
   const feedbackCount = parts.filter((part) => {
     return part.type === "feedback";
   }).length;
@@ -1182,74 +1058,58 @@ function restoredEditorDoc(userMessage: UserMessageDocument): JSONContent {
       continue;
     }
     if (part.type === "text") {
-      appendRestoredText(state, part.text);
-      continue;
-    }
-    if (part.type === "voice") {
-      continue;
-    }
-    if (part.type === "chat_thread") {
-      state.paragraphContent.push({
+      for (const [index, line] of part.text.split("\n").entries()) {
+        if (index > 0) {
+          flushParagraph();
+        }
+        const current = paragraph();
+        if (line.length > 0) {
+          current.push({ type: "text", text: line });
+        }
+      }
+    } else if (part.type === "chat_thread") {
+      paragraph().push({
         type: CHAT_THREAD_MENTION_NODE_NAME,
         attrs: {
           threadId: part.threadId,
           title: part.titleSnapshot,
         },
       });
-      state.trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "artifact") {
-      state.paragraphContent.push({
+    } else if (part.type === "artifact") {
+      paragraph().push({
         type: ARTIFACT_MENTION_NODE_NAME,
         attrs: { artifactId: part.artifactId, title: part.titleSnapshot },
       });
-      state.trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "project") {
-      state.paragraphContent.push({
+    } else if (part.type === "project") {
+      paragraph().push({
         type: PROJECT_MENTION_NODE_NAME,
         attrs: { projectId: part.projectId, name: part.nameSnapshot },
       });
-      state.trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "workspace_file") {
-      state.paragraphContent.push({
-        type: WORKSPACE_FILE_MENTION_NODE_NAME,
-        attrs: {
-          workspaceId: part.workspaceId,
-          path: part.path,
-          entryKind: part.entryKind,
-        },
+    } else if (
+      part.type === "workspace_file" ||
+      part.type === "workspace_skill"
+    ) {
+      const { type, ...attrs } = part;
+      paragraph().push({
+        type:
+          type === "workspace_file"
+            ? WORKSPACE_FILE_MENTION_NODE_NAME
+            : WORKSPACE_SKILL_MENTION_NODE_NAME,
+        attrs,
       });
-      state.trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "workspace_skill") {
-      state.paragraphContent.push({
-        type: WORKSPACE_SKILL_MENTION_NODE_NAME,
-        attrs: {
-          workspaceId: part.workspaceId,
-          name: part.name,
-          path: part.path,
-          scope: part.scope,
-        },
-      });
-      state.trailingParagraph = false;
-      continue;
-    }
-    if (part.type === "feedback") {
-      flushPendingRestoredParagraph(state);
-      state.content.push({
+    } else if (part.type === "template") {
+      paragraph().push(templateNode(part));
+    } else if (part.type === "feedback") {
+      flushParagraph();
+      feedbackId += 1;
+      content.push({
         type: FEEDBACK_ITEM_NODE_NAME,
         attrs: {
-          feedbackId: feedbackIndex + 1,
+          feedbackId,
           quote: part.quote,
           suggestionContext: readSuggestionContext(parts[partIndex - 1]),
-          showDivider: feedbackIndex > 0,
-          fill: feedbackIndex === feedbackCount - 1,
+          showDivider: feedbackId > 1,
+          fill: feedbackId === feedbackCount,
           ...(part.eventId !== undefined && part.range !== undefined
             ? {
                 eventId: part.eventId,
@@ -1259,22 +1119,13 @@ function restoredEditorDoc(userMessage: UserMessageDocument): JSONContent {
             : {}),
           ...feedbackSourceToNodeAttributes(part.source),
         },
-        content: feedbackNoteContent(part.note),
+        content: restoredContent(part.note),
       });
-      feedbackIndex += 1;
-      continue;
-    }
-    if (part.type === "template") {
-      state.paragraphContent.push(templateNode(part));
-      state.trailingParagraph = false;
     }
   }
 
-  flushPendingRestoredParagraph(state);
-  if (state.content.length === 0) {
-    state.content.push({ type: "paragraph" });
-  }
-  return { type: "doc", content: state.content };
+  flushParagraph();
+  return content.length > 0 ? content : [{ type: "paragraph" }];
 }
 
 /**
@@ -1291,30 +1142,10 @@ export function draftToEditorDoc(userMessage: unknown): JSONContent | null {
   if (!parsedUserMessage.success) {
     return null;
   }
-  const normalizedDocument = withoutPresentationPreferenceContext(
+  const { parts } = withoutPresentationPreferenceContext(
     parsedUserMessage.data,
   );
-  return restoredEditorDoc({
-    ...normalizedDocument,
-    parts: normalizedDocument.parts.flatMap((part): UserMessagePart[] => {
-      if (part.type === "template") {
-        return isRetiredTemplate(part.template) ? [] : [part];
-      }
-      if (part.type === "feedback") {
-        return [
-          {
-            ...part,
-            note: part.note.filter((note) => {
-              return (
-                note.type !== "template" || !isRetiredTemplate(note.template)
-              );
-            }),
-          },
-        ];
-      }
-      return [part];
-    }),
-  });
+  return { type: "doc", content: restoredContent(parts) };
 }
 
 function isRetiredTemplate(template: GenerationTemplateRequest): boolean {
@@ -1513,35 +1344,38 @@ export function messageDocumentToDisplayText(value: unknown): string | null {
 
 export interface RestoredDraftState {
   readonly content: string;
-  readonly userMessage: UserMessageDocument | null;
+  readonly userMessage: UserMessageDocument;
   readonly attachments: RestorableAttachment[];
 }
 
-/** Restorable composer attachments for the file parts a draft document still references. */
-export function userMessageDraftAttachments(
-  document: UserMessageDocument,
-  attachments: readonly PersistedAttachment[],
-): RestorableAttachment[] {
-  const attachmentById = new Map(
-    attachments.map((attachment) => {
-      return [attachment.id, attachment] as const;
-    }),
-  );
-  return document.parts.flatMap((part) => {
+/** Restore files in message order, including drafts with no prompt text. */
+export function userMessageDraftState({
+  draftUserMessage: userMessage,
+  draftAttachments,
+}: ComposerDraft): RestoredDraftState | null {
+  const content = messageDocumentToPrompt(userMessage);
+  if (!userMessage || content === null) {
+    return null;
+  }
+
+  const byId = new Map<string, PersistedAttachment>();
+  for (const attachment of draftAttachments ?? []) {
+    byId.set(attachment.id, attachment);
+  }
+  const attachments: RestorableAttachment[] = [];
+  for (const part of userMessage.parts) {
     if (part.type !== "file") {
-      return [];
+      continue;
     }
-    const attachment = attachmentById.get(part.fileId);
-    return attachment
-      ? [
-          {
-            ...attachment,
-            ...(part.annotatedFileId
-              ? { annotatedFileId: part.annotatedFileId }
-              : {}),
-            ...(part.annotations ? { annotations: part.annotations } : {}),
-          },
-        ]
-      : [];
-  });
+    const file = byId.get(part.fileId);
+    if (file) {
+      const { annotatedFileId, annotations } = part;
+      attachments.push({
+        ...file,
+        ...(annotatedFileId ? { annotatedFileId } : {}),
+        ...(annotations ? { annotations } : {}),
+      });
+    }
+  }
+  return { content, userMessage, attachments };
 }

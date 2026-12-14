@@ -167,33 +167,22 @@ fn task_kind_classification_identifies_instructions_and_skill_children() {
         .task_kind,
         DownloadTaskKind::FrameworkHomeInstructions
     );
-    assert_eq!(
-        DownloadTaskTelemetry::storage(
-            "https://example.com/archive.tar.gz",
-            Path::new("/home/user/.codex/skills/workflow"),
-            false,
-        )
-        .task_kind,
-        DownloadTaskKind::FrameworkSkillChild
-    );
-    assert_eq!(
-        DownloadTaskTelemetry::storage(
-            "https://example.com/archive.tar.gz",
-            Path::new("/home/user/.claude/skills/tool"),
-            false,
-        )
-        .task_kind,
-        DownloadTaskKind::FrameworkSkillChild
-    );
-    assert_eq!(
-        DownloadTaskTelemetry::storage(
-            "https://example.com/archive.tar.gz",
-            Path::new("/home/user/.gemini/skills/tool"),
-            false,
-        )
-        .task_kind,
-        DownloadTaskKind::FrameworkSkillChild
-    );
+    for path in [
+        "/home/user/.agents/skills/workflow",
+        "/home/user/.codex/skills/workflow",
+        "/home/user/.claude/skills/tool",
+        "/home/user/.gemini/skills/tool",
+    ] {
+        assert_eq!(
+            DownloadTaskTelemetry::storage(
+                "https://example.com/archive.tar.gz",
+                Path::new(path),
+                false,
+            )
+            .task_kind,
+            DownloadTaskKind::FrameworkSkillChild
+        );
+    }
     assert_eq!(
         DownloadTaskTelemetry::storage(
             "https://example.com/archive.tar.gz",

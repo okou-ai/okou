@@ -60,6 +60,8 @@ def _upload_sandbox(
     upload_path: str = "/2/media/upload",
 ) -> dict[str, object]:
     sandbox_fields: dict[str, object] = {"captureNetworkBodies": capture_body}
+    if request_kind == "api":
+        sandbox_fields["okouToken"] = "vm0_sandbox_header.run.signed"
     if request_kind in ("policy", "credentials"):
         permission = "tweet.write" if upload_path == "/2/tweets" else "media.write"
         return _single_firewall_sandbox(
@@ -120,6 +122,8 @@ async def _start_upload(
             _BROWSER_USER_AGENT.encode() if request_kind == "browser" else b"synthetic-client",
         ),
     ]
+    if request_kind == "api":
+        header_fields.append((b"Authorization", b"Bearer vm0_sandbox_header.run.proxy"))
     if framing == "content-length":
         header_fields.append((b"Content-Length", str(upload_size).encode()))
     elif framing == "chunked":
@@ -157,6 +161,8 @@ async def _start_upload(
     assert head.request.headers["Host"] == host
     if request_kind == "credentials":
         assert head.request.headers["Authorization"] == _TOKEN
+    elif request_kind == "api":
+        assert head.request.headers["Authorization"] == "Bearer vm0_sandbox_header.run.signed"
     else:
         assert "Authorization" not in head.request.headers
     return stream, flow
@@ -250,6 +256,7 @@ async def test_allowed_upload_forwards_before_eof_with_bounded_retention(
             auth_fetch.assert_not_awaited()
 
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
+    assert "vm0_sandbox_header.run.signed" not in (tmp_path / "net.jsonl").read_text()
     assert entry["request_size"] == upload_size
     assert entry["status"] == 200
     if capture_body:

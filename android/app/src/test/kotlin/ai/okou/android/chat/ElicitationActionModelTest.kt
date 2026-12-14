@@ -220,7 +220,7 @@ class ElicitationActionModelTest {
                             messages = emptyList(),
                             execution = HistoryExecution.Idle,
                             workSteps = 0,
-                            answeredInputIds = setOf(form.requestId),
+                            inputReceipts = mapOf(form.requestId to FollowupDelivery.Sent),
                         ),
                 )
             runCurrent()
@@ -387,7 +387,7 @@ class ElicitationActionModelTest {
                             messages = emptyList(),
                             execution = HistoryExecution.Idle,
                             workSteps = 0,
-                            answeredInputIds = setOf(confirmation.requestId),
+                            inputReceipts = mapOf(confirmation.requestId to FollowupDelivery.Sent),
                         ),
                 )
             runCurrent()

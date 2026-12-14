@@ -16,7 +16,10 @@ import { command, computed, state, type Command, type Computed } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { runChatActionCallback$ } from "./action-callback.ts";
+import {
+  type CardInputReceipts,
+  runChatActionCallback$,
+} from "./action-callback.ts";
 import {
   chatActionIdMatches,
   type ChatActionContext,
@@ -26,7 +29,7 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface ElicitationActionDescriptor {
   readonly requestId: string;
@@ -71,21 +74,17 @@ type ElicitationActionCardSignalsRegistry = CardSignalsRegistry<
   ElicitationActionSignals
 >;
 
-export function elicitationActionResourceKey(
+function elicitationActionResourceKey(
   descriptor: ElicitationActionDescriptor,
 ): string {
   return `${MCP_ELICITATION_PATH_PREFIX}/${descriptor.requestId}?payload=${descriptor.encodedPayload}&threadId=${descriptor.threadId}`;
 }
 
 export function parseElicitationActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<ElicitationActionDescriptor> {
   if (!value.includes(`${MCP_ELICITATION_PATH_PREFIX}/`)) {
-    return { status: "unrelated" };
-  }
-  const url = parseTrustedPlatformUrl(value);
-  if (!url) {
     return { status: "unrelated" };
   }
   if (!url.pathname.startsWith(`${MCP_ELICITATION_PATH_PREFIX}/`)) {
@@ -207,12 +206,12 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
 
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
-  answeredEventIds$?: Computed<ReadonlySet<string>>,
+  receipts$?: CardInputReceipts,
 ): ElicitationActionSignals {
   const { threadId, requestId, payload } = descriptor;
   const schema = payload.requestedSchema;
   const answeredInTranscript$ = computed((get): boolean => {
-    return answeredEventIds$ ? get(answeredEventIds$).has(requestId) : false;
+    return receipts$ ? get(receipts$).has(requestId) : false;
   });
   const draftSignals = createElicitationDraftSignals(payload);
   const showValidationState$ = state(false);
@@ -336,12 +335,12 @@ export function createElicitationActionSignals(
 }
 
 export function createElicitationActionCardSignalsRegistry(
-  answeredEventIds$?: Computed<ReadonlySet<string>>,
+  receipts$?: CardInputReceipts,
 ): ElicitationActionCardSignalsRegistry {
   return createCardSignalsRegistry(
     elicitationActionResourceKey,
     (descriptor) => {
-      return createElicitationActionSignals(descriptor, answeredEventIds$);
+      return createElicitationActionSignals(descriptor, receipts$);
     },
   );
 }

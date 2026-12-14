@@ -391,13 +391,14 @@ fi
 
 # shellcheck source=.github/scripts/runner/cloudflare-ssh-diagnostics.sh
 . "${SCRIPTS_DIR}/cloudflare-ssh-diagnostics.sh"
+# shellcheck source=.github/scripts/runner/cloudflare-ssh-setup.sh
+. "${SCRIPTS_DIR}/cloudflare-ssh-setup.sh"
 
 PROBE_TIMEOUT_SECONDS=20
-PROBE_KILL_AFTER_SECONDS=5
+SSH_KILL_AFTER_SECONDS=$(cloudflare_ssh_kill_after_seconds)
 CONTROL_TIMEOUT_SECONDS=5
 CONTROL_KILL_AFTER_SECONDS=2
 OPERATION_TIMEOUT_SECONDS="${OKOU_CLOUDFLARE_SSH_OPERATION_TIMEOUT_SECONDS:-600}"
-OPERATION_KILL_AFTER_SECONDS=5
 
 if [[ ! "$OPERATION_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
   echo "Invalid Cloudflare SSH operation timeout: ${OPERATION_TIMEOUT_SECONDS}" >&2
@@ -470,34 +471,31 @@ probe_transport() {
     control_args=(-S "$control_path")
   fi
 
-  (
-    umask 077
-    master_diagnostics_file=$(cloudflare_ssh_master_diagnostics_file \
-      "$TARGET_USER" "$TARGET_HOST" "$control_path") || exit
-    : >> "$master_diagnostics_file" || exit
-    chmod 600 "$master_diagnostics_file" || exit
-    diagnostics_offset=$(wc -c < "$master_diagnostics_file") || exit
-    # A probe can create a detached master. Give every invocation the same
-    # append-only stderr destination so later callers can read that master's
-    # messages too. Classify only bytes added during this probe.
-    OKOU_CLOUDFLARE_SSH_PROXY_DIAGNOSTICS_DIR="${master_diagnostics_file}.proxies" \
-      GITHUB_STEP_SUMMARY="" \
-      timeout \
-        --kill-after="${PROBE_KILL_AFTER_SECONDS}s" \
-        "${PROBE_TIMEOUT_SECONDS}s" \
-        "$REAL_SSH" "${control_args[@]}" -v -n -T \
-        "${TARGET_USER}@${TARGET_HOST}" true \
-        </dev/null > /dev/null 2>> "$master_diagnostics_file" \
-      || probe_status=$?
-    tail -c "+$((diagnostics_offset + 1))" "$master_diagnostics_file" \
-      > "$diagnostics_file" || exit
-    exit "$probe_status"
-  )
+  master_diagnostics_file=$(cloudflare_ssh_master_diagnostics_file \
+    "$TARGET_USER" "$TARGET_HOST" "$control_path") || return
+  (umask 077; : >> "$master_diagnostics_file") || return
+  chmod 600 "$master_diagnostics_file" || return
+  diagnostics_offset=$(wc -c < "$master_diagnostics_file") || return
+  # A probe can create a detached master. Give every invocation the same
+  # append-only stderr destination so later callers can read that master's
+  # messages too. Classify only bytes added during this probe.
+  OKOU_CLOUDFLARE_SSH_PROXY_DIAGNOSTICS_DIR="${master_diagnostics_file}.proxies" \
+    GITHUB_STEP_SUMMARY="" \
+    cloudflare_ssh_run_setup timeout \
+      --kill-after="${SSH_KILL_AFTER_SECONDS}s" \
+      "${PROBE_TIMEOUT_SECONDS}s" \
+      "$REAL_SSH" "${control_args[@]}" -v -n -T \
+      "${TARGET_USER}@${TARGET_HOST}" true \
+      > /dev/null 2>> "$master_diagnostics_file" \
+    || probe_status=$?
+  (umask 077; tail -c "+$((diagnostics_offset + 1))" "$master_diagnostics_file" \
+    > "$diagnostics_file") || return
+  return "$probe_status"
 }
 
 close_transport() {
   local control_path=$1
-  timeout \
+  cloudflare_ssh_run_setup timeout \
     --kill-after="${CONTROL_KILL_AFTER_SECONDS}s" \
     "${CONTROL_TIMEOUT_SECONDS}s" \
     "$REAL_SSH" -S "$control_path" -n -O exit \
@@ -511,13 +509,13 @@ lock_file="${STATE_DIR}/${target_key}.lock"
 
 exec {lock_fd}> "$lock_file"
 flock "$lock_fd"
-lock_held=true
+probe_dir=""
 
 release_transport_lock() {
-  if [ "$lock_held" = "true" ]; then
-    flock -u "$lock_fd" || true
-    lock_held=false
+  if [ -n "$probe_dir" ]; then
+    rm -rf -- "$probe_dir"
   fi
+  flock -u "$lock_fd" || true
 }
 trap release_transport_lock EXIT
 
@@ -526,7 +524,6 @@ if [ -s "$state_file" ]; then
   IFS= read -r current_control_path < "$state_file"
   if [[ "$current_control_path" != /* ]]; then
     echo "Invalid saved Cloudflare SSH control path" >&2
-    release_transport_lock
     exit 2
   fi
 fi
@@ -551,8 +548,6 @@ if [ "$probe_status" -ne 0 ]; then
     emit_probe_failure \
       1 "$probe_status" "$first_probe_stderr" error \
       "$master_diagnostics_file"
-    rm -rf "$probe_dir"
-    release_transport_lock
     exit "$probe_status"
   fi
 
@@ -572,19 +567,17 @@ if [ "$probe_status" -ne 0 ] || [ -f "${master_diagnostics_file}.proxies/retired
   selected_master_id=$(printf '%s' "${recovery_control_path}.stderr" | sha256sum | cut -c1-24)
   caller_event recovery-start
   CLOUDFLARE_SSH_BIN="$REAL_SSH" \
-    "${SCRIPTS_DIR}/cloudflare-ssh-preconnect.sh" \
+    cloudflare_ssh_run_setup "${SCRIPTS_DIR}/cloudflare-ssh-preconnect.sh" \
     --control-path "$recovery_control_path" \
     "$TARGET_USER" "$TARGET_HOST" \
     >&2 || recovery_status=$?
   caller_event recovery-result "$recovery_status"
   if [ "$recovery_status" -ne 0 ]; then
     emit_caller_events || true
-    rm -rf "$probe_dir"
     # A failed/closed proxy's native evidence still belongs to this job.
     if [ ! -d "${recovery_control_path}.stderr.proxies" ]; then
       rm -rf "$recovery_dir"
     fi
-    release_transport_lock
     exit "$recovery_status"
   fi
 
@@ -604,12 +597,10 @@ if [ "$probe_status" -ne 0 ] || [ -f "${master_diagnostics_file}.proxies/retired
     close_status=0
     close_transport "$recovery_control_path" \
       > /dev/null 2>&1 || close_status=$?
-    rm -rf "$probe_dir"
     if [ "$close_status" -eq 0 ] \
       && [ ! -d "${recovery_control_path}.stderr.proxies" ]; then
       rm -rf "$recovery_dir"
     fi
-    release_transport_lock
     exit "$probe_status"
   fi
 
@@ -622,7 +613,6 @@ if [ "$probe_status" -ne 0 ] || [ -f "${master_diagnostics_file}.proxies/retired
 fi
 caller_event transport-selected 0
 
-rm -rf "$probe_dir"
 release_transport_lock
 trap - EXIT
 
@@ -639,7 +629,6 @@ if [ -n "$selected_control_path" ]; then
 fi
 
 operation_pid=""
-cleanup_pid=""
 operation_signal=none
 operation_signal_epoch=unavailable
 operation_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -656,29 +645,22 @@ trap '
       "$TOOL" "$TARGET_HOST" "$operation_signal" "$operation_signal_epoch" \
       "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2 || true
   fi
-  cleanup_pid=$operation_pid
-  if [ -z "$cleanup_pid" ]; then
-    cleanup_pid=$!
-  fi
-  if [ -n "$cleanup_pid" ]; then
-    kill -TERM -- "-${cleanup_pid}" 2>/dev/null || true
-    sleep "$OPERATION_KILL_AFTER_SECONDS"
-    kill -KILL -- "-${cleanup_pid}" 2>/dev/null || true
-    wait "$cleanup_pid" 2>/dev/null || true
-  fi
+  cloudflare_ssh_retire_child "$operation_pid"
   if [ "$operation_signal" != none ]; then
     emit_caller_events || true
     cloudflare_ssh_emit_master_diagnostics "$master_diagnostics_file" || true
   fi
 ' EXIT
-trap 'operation_signal=HUP; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 129' HUP
-trap 'operation_signal=INT; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 130' INT
-trap 'operation_signal=TERM; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 143' TERM
+# Disarm before EXIT. A second signal from the supervisor's group broadcast
+# must not interrupt cleanup of the caller's separate process group.
+trap 'trap "" HUP INT TERM; operation_signal=HUP; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 129' HUP
+trap 'trap "" HUP INT TERM; operation_signal=INT; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 130' INT
+trap 'trap "" HUP INT TERM; operation_signal=TERM; operation_signal_epoch=${EPOCHREALTIME:-unavailable}; exit 143' TERM
 
 OKOU_CLOUDFLARE_SSH_PROXY_DIAGNOSTICS_DIR="${master_diagnostics_file}.proxies" \
   timeout \
   --verbose \
-  --kill-after="${OPERATION_KILL_AFTER_SECONDS}s" \
+  --kill-after="${SSH_KILL_AFTER_SECONDS}s" \
   "${OPERATION_TIMEOUT_SECONDS}s" \
   "$REAL_BINARY" "${connection_args[@]}" "${ORIGINAL_ARGS[@]}" <&0 &
 operation_pid=$!

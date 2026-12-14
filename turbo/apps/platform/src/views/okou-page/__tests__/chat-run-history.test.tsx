@@ -1,3 +1,7 @@
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
+import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
+import userEvent from "@testing-library/user-event";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -128,6 +132,42 @@ test("chat-run-history-003 an active answer has one work label and thinking cont
     expect(within(pane).getAllByText(/^Working for /)).toHaveLength(1);
   });
   expect(historyControls(pane)).toHaveLength(0);
+});
+test("live work history expands inline even when diagnostics are unavailable", async () => {
+  const run = crypto.randomUUID();
+  let requestedRun: string | undefined;
+  context.mocks.api(
+    nodeTunnelContract.openAgentContext,
+    ({ respond, body }) => {
+      requestedRun = body.runId;
+      return respond(403, {
+        error: { code: "FORBIDDEN", message: "Unavailable" },
+      });
+    },
+  );
+  await show(
+    [
+      input(run, 1, "Check shipments"),
+      output(run, 2, "Checked manifest"),
+      output(run, 3, "Checking totals"),
+    ],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Checking totals"));
+  await waitFor(() => {
+    return expect(requestedRun).toBe(run);
+  });
+  const open = await findEnabledButton("Expand work history", pane);
+  open.focus();
+  await userEvent.setup({ delay: null }).keyboard("{Enter}");
+  await expect(
+    within(pane).findByText("Checked manifest"),
+  ).resolves.toBeVisible();
+  click(await findEnabledButton("Collapse work history", pane));
+  await waitFor(() => {
+    expect(within(pane).queryByText("Checked manifest")).toBeNull();
+  });
+  expect(within(pane).getByText("Checking totals")).toBeVisible();
 });
 test("chat-run-history-010 queue time stays outside the running and final work durations", async () => {
   const old = crypto.randomUUID(),
@@ -289,4 +329,114 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
     transcript(await screen.findByText("Copied your example")),
   );
   expect(view.getByText(literal)).toBeVisible();
+});
+
+function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
+  mockRelayNode(context, {
+    nodeId: crypto.randomUUID(),
+    fs: () => {
+      throw new Error("Unexpected filesystem request");
+    },
+    diagnostics,
+  });
+}
+
+test("the first stream shows an estimated speed before usage settles", async () => {
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics({
+    liveRates: {
+      tps: [
+        ...Array.from({ length: 29 }, () => {
+          return 0;
+        }),
+        55,
+      ],
+      averageTtftMs: 200,
+    },
+  });
+  await show(
+    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading order"));
+  const speed = await within(pane).findByText("55.0 t/s");
+  const user = userEvent.setup({ delay: null });
+  await user.hover(speed);
+  await expect(
+    screen.findByRole("img", { name: "Output speed" }),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
+    "200 ms",
+  );
+});
+
+test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics({
+    liveRates: {
+      tps: [
+        72,
+        ...Array.from({ length: 29 }, () => {
+          return 0;
+        }),
+      ],
+      averageTtftMs: 500,
+    },
+    context: {
+      runtime: "pi",
+      input: 420,
+      window: 1000,
+      bytes: {
+        user: 25,
+        assistant: 0,
+        instructions: 0,
+        calls: 0,
+        results: 75,
+      },
+    },
+    usage: {
+      input: 200,
+      cacheRead: 100,
+      cacheCreation: 0,
+      output: 60,
+      requests: 2,
+      partial: true,
+      timing: {
+        generated: 60,
+        generationMs: 1500,
+        firstTokenMs: 325,
+        toolCalls: 12,
+      },
+    },
+  });
+  const service = await show(
+    [
+      input(run, 1, "Review order"),
+      output(run, 2, "Reading order"),
+      output(run, 3, "Checking total"),
+    ],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Checking total"));
+  const indicator = await findEnabledButton("Thinking...", pane);
+  const user = userEvent.setup({ delay: null });
+  await user.hover(indicator);
+  const panel = within(await screen.findByRole("dialog"));
+  const total = panel.getByText("Total tokens");
+  expect(total.parentElement).toHaveTextContent("360");
+  expect(screen.getByText("Peak 72.0 t/s")).toBeVisible();
+  expect(screen.getByText("Average TTFT").parentElement).toHaveTextContent(
+    "500 ms",
+  );
+  expect(screen.getByText("Average speed").parentElement).toHaveTextContent(
+    "40.0 t/s",
+  );
+  expect(screen.getByText("Tool calls").parentElement).toHaveTextContent("12");
+  const contextRow = panel.getByText("Context used");
+  expect(contextRow.parentElement).toHaveTextContent("42%");
+  service.completeRun();
+  await expect(within(pane).findByText(/^Worked for /u)).resolves.toBeVisible();
+  expect(indicator).not.toBeInTheDocument();
+  click(await findEnabledButton("Expand work history", pane));
+  await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
 });

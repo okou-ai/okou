@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.rememberContentReadSkeleton
@@ -37,9 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -233,24 +232,11 @@ internal fun VideoViewerPage(
                 model != null &&
                 !unavailable
         ) {
-            key(
-                model,
+            model.rememberThumbnail(
                 independentThumbnail,
-                model.thumbnailRevision,
+                preview?.info?.item,
                 preview?.access?.version,
-                preview?.info?.item?.catalogImageIdentity,
-            ) {
-                val result by
-                    produceState<Bitmap?>(null) {
-                        value =
-                            model.thumbnail(
-                                independentThumbnail,
-                                cacheOnly = false,
-                                item = preview?.info?.item,
-                            )
-                    }
-                result
-            }
+            )
         } else null
     val posterBitmap =
         (thumbnail.takeIf { useOpeningThumbnail } ?: readPoster).takeUnless { unavailable }
@@ -289,14 +275,14 @@ internal fun VideoViewerPage(
             val focusOnEntry: (() -> Boolean)? =
                 if (!focusForPaging || remember(adjacent) { preserveEntryFocus() }) null
                 else ({ !preserveEntryFocus() })
-            if (focusOnEntry != null || onViewportFocusRestored != null) {
-                LaunchedEffect(focus, onViewportFocusRestored != null) {
-                    if (
-                        (onViewportFocusRestored != null || focusOnEntry?.invoke() == true) &&
-                            focus.requestFocus()
-                    ) {
-                        onViewportFocusRestored?.invoke()
-                    }
+            if (focusOnEntry != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focusOnEntry()) focus.requestFocus()
+                }
+            }
+            if (onViewportFocusRestored != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focus.requestFocus()) onViewportFocusRestored()
                 }
             }
             Modifier.focusRequester(focus).focusable().semantics {

@@ -18,6 +18,7 @@ import {
 
 export interface ExecutionPublicationRun extends ExecutionContextRun {
   readonly prompt: string;
+  readonly voice?: ExecutionContext["voice"];
   readonly appendSystemPrompt: string | null;
   readonly isFirstRun: boolean;
 }
@@ -118,6 +119,7 @@ export function buildExecutionContext(args: {
     runId: args.run.id,
     reuseKey: args.reuseKey,
     prompt: args.run.prompt,
+    ...(args.run.voice && { voice: args.run.voice }),
     appendSystemPrompt: args.run.appendSystemPrompt,
     vars: { ...args.run.vars, ...args.preparedContext.vars },
     sandboxToken: generateSandboxToken(

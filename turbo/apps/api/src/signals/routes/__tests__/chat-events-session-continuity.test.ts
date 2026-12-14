@@ -180,11 +180,11 @@ describe("CHAT-02: run-level model overrides", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledChatActor();
-      const accountA = await fixture.connectSubscriptionPiModel(actor, {
+      const accountA = await fixture.connectCodexSubscription(actor, {
         accountId: "chat-codex-account-a",
         refreshToken: "rt_codex_account_a_high_entropy",
       });
-      const accountB = await fixture.connectSubscriptionPiModel(actor, {
+      const accountB = await fixture.connectCodexSubscription(actor, {
         accountId: "chat-codex-account-b",
         refreshToken: "rt_codex_account_b_high_entropy",
       });
@@ -288,7 +288,7 @@ describe("CHAT-02: run-level model overrides", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledChatActor();
-      await fixture.configureSubscriptionPiModel(actor, {}, "gpt-6-luna");
+      await fixture.configureCodexSubscriptionModel(actor, {}, "gpt-6-luna");
 
       const first = await fixture.sendChatRun(actor, {
         prompt: "Start on the Codex subscription",
@@ -408,11 +408,74 @@ describe("CHAT-02: run-level model overrides", () => {
   );
 
   it(
+    "chat-events-session-continuity-022 accepts changed native session identities and resumes the completion's session",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.entitledNativeChatActor();
+      const first = await fixture.sendChatRun(actor, {
+        prompt: "Runner reports more than one native session",
+        model: "claude-fable-5-1",
+      });
+      const firstExec = await fixture.runExecution(first.runId);
+      const suffix = randomUUID().slice(0, 8);
+
+      for (const [sequenceNumber, sessionId] of [
+        `init-a-${suffix}`,
+        `init-b-${suffix}`,
+      ].entries()) {
+        await webhooks.requestAgentEvents(
+          {
+            runId: first.runId,
+            events: [
+              {
+                type: "system",
+                subtype: "init",
+                session_id: sessionId,
+                sequenceNumber,
+              },
+            ],
+          },
+          firstExec.sandboxHeaders,
+          [200],
+        );
+      }
+      const completedSessionId = `completed-${suffix}`;
+      await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
+        cliAgentSessionId: completedSessionId,
+      });
+      await flushWaitUntilForTest();
+      expect(
+        (
+          await fixture.api.readThreadRunOutcome(
+            actor,
+            first.threadId,
+            first.runId,
+          )
+        ).status,
+      ).toBe("completed");
+
+      const second = await fixture.sendChatRun(actor, {
+        threadId: first.threadId,
+        prompt: "Resume after the identity change",
+      });
+      const secondExec = await fixture.runExecution(second.runId);
+      trackForCleanup(second.runId, secondExec.sandboxHeaders);
+
+      expect(secondExec.execution.nativeContinuation.sessionId).toBe(
+        completedSessionId,
+      );
+      expect(secondExec.execution.nativeContinuation.generationRunId).toBe(
+        first.runId,
+      );
+    },
+  );
+
+  it(
     "chat-events-session-continuity-014 uses the previous Run's resource and recovers native context across claude-fable-5-1 -> gpt-6-astra -> claude-fable-5-1",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, runnerGroup } = await fixture.entitledNativeChatActor();
-      await fixture.connectSubscriptionPiModel(actor, {
+      await fixture.connectCodexSubscription(actor, {
         accountId: "codex-cross-framework-account",
       });
       await fixture.api.updateUserModelPreference(actor, "claude-fable-5-1");
@@ -543,7 +606,7 @@ describe("CHAT-02: run-level model overrides", () => {
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor } = await fixture.entitledNativeChatActor();
-      await fixture.connectSubscriptionPiModel(actor, {
+      await fixture.connectCodexSubscription(actor, {
         accountId: "codex-framework-switch",
       });
 

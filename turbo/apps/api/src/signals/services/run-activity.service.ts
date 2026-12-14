@@ -82,7 +82,7 @@ export const releaseStaleTerminalActiveAgentRuns$ = command(
     signal.throwIfAborted();
     if (outcome.ok) {
       set(scheduleReleasedSlotPicks$, outcome.value.released, signal);
-      // A released chat slot changes shell approval eligibility for its owner.
+      // A released chat slot changes authorization card eligibility for its owner.
       const releasedRunIds = new Set(
         outcome.value.released.map((slot) => {
           return slot.runId;

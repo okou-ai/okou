@@ -10,6 +10,29 @@
     <string name="mail_review_sending">Invio in corso…</string>
     <string name="mail_review_sent">Inviata</string>
     <string name="mail_review_bounced">Respinto</string>
+    <string name="mail_review_bounce_address_not_found">Indirizzo non trovato</string>
+    <string name="mail_review_bounce_domain_not_found">Dominio non trovato</string>
+    <string name="mail_review_bounce_mailbox_full">Casella di posta piena</string>
+    <string name="mail_review_bounce_rejected">Rifiutato dal server del destinatario</string>
+    <string name="mail_review_bounce_sending_limit">Limite di invio raggiunto</string>
+    <string name="mail_review_bounce_undeliverable">Impossibile consegnare</string>
+    <string name="mail_review_bounce_show_addresses">Mostra indirizzi</string>
+    <string name="mail_review_bounce_show_less">Mostra meno</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="one">%d respinta</item>
+        <item quantity="many">%d respinte</item>
+        <item quantity="other">%d respinte</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="one">Respinta per %d destinatario</item>
+        <item quantity="many">Respinta per tutti i %d destinatari</item>
+        <item quantity="other">Respinta per tutti i %d destinatari</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="one">%d altro indirizzo respinto</item>
+        <item quantity="many">%d altri indirizzi respinti</item>
+        <item quantity="other">%d altri indirizzi respinti</item>
+    </plurals>
     <string name="mail_review_deleted">Eliminata</string>
     <string name="mail_review_unavailable">Bozza non disponibile</string>
     <string name="mail_review_read_failed">Impossibile caricare questa bozza.</string>

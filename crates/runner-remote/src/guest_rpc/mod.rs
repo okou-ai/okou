@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use runner_types::{ids::RunId, types::ExecutionContext};
 
-use crate::{browser, native, run_usage, ssh, vnc};
+use crate::{browser, run_usage};
 
 const RUN_REQUEST_CAPACITY: usize = 8;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -56,15 +56,10 @@ pub(crate) fn decode_published_token_claims<T: serde::de::DeserializeOwned>(
 pub enum CleanupError {
     #[error("guest RPC owner failed during required cleanup")]
     Owner,
-    #[error("native resource cleanup was not confirmed")]
-    Native,
 }
 
 #[derive(Clone)]
 pub struct Runtime {
-    native: native::Runtime,
-    pub ssh: Option<Arc<ssh::SshRuntime>>,
-    pub vnc: Option<Arc<vnc::VncRuntime>>,
     browser: Option<Arc<browser::BrowserRuntime>>,
     pub usage: Option<run_usage::Runtime>,
     pub debug_events: Option<crate::debug_events::Sink>,
@@ -73,20 +68,9 @@ pub struct Runtime {
 
 impl runner_provider::AblySideMessageHandler for Runtime {
     fn handle(&self, message: &ably_subscriber::Message) -> bool {
-        let ssh = self
-            .ssh
+        self.browser
             .as_ref()
-            .is_some_and(|runtime| runtime.handle(message));
-        // Both owners must see SSH revocation: VNC can depend on that route.
-        let vnc = self
-            .vnc
-            .as_ref()
-            .is_some_and(|runtime| runtime.handle(message));
-        let browser = self
-            .browser
-            .as_ref()
-            .is_some_and(|runtime| runtime.handle(message));
-        ssh || vnc || browser
+            .is_some_and(|runtime| runtime.handle(message))
     }
 }
 
@@ -105,34 +89,22 @@ pub(crate) struct Request {
 
 #[derive(Clone)]
 struct Consumers {
-    ssh: Option<Arc<ssh::Run>>,
-    vnc: Option<Arc<vnc::Run>>,
     browser: Option<Arc<browser::Run>>,
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
-    diagnostics: crate::diagnostics::Handle,
-    authority: Option<Arc<crate::diagnostics::Authority>>,
 }
 
 #[derive(Default)]
 struct RunServices {
     usage: Option<Arc<run_usage::Run>>,
-    authority: Option<Arc<crate::diagnostics::Authority>>,
     debug_events: Option<crate::debug_events::RunSink>,
     browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
 }
 
 impl Runtime {
-    pub fn new(
-        ssh: Option<Arc<ssh::SshRuntime>>,
-        vnc: Option<Arc<vnc::VncRuntime>>,
-        usage: Option<run_usage::Runtime>,
-    ) -> Self {
+    pub fn new(usage: Option<run_usage::Runtime>) -> Self {
         Self {
-            native: native::Runtime::new(),
-            ssh,
-            vnc,
             browser: None,
             usage,
             connectors: None,
@@ -176,17 +148,6 @@ impl Runtime {
         } else {
             None
         };
-        let authority = context
-            .platform_environment
-            .get("OKOU_TOKEN")
-            .and_then(|token| {
-                let http = self
-                    .ssh
-                    .as_ref()
-                    .map(|s| s.http_client())
-                    .or_else(|| self.vnc.as_ref().map(|v| v.http_client()))?;
-                Some(Arc::new(crate::diagnostics::Authority::new(http, token)))
-            });
         Some(self.start_assigned(
             acceptor,
             sandbox.id().to_owned(),
@@ -194,7 +155,6 @@ impl Runtime {
             cancel,
             RunServices {
                 usage,
-                authority,
                 debug_events,
                 browser_endpoint,
             },
@@ -243,55 +203,30 @@ impl Runtime {
     ) -> Run {
         let RunServices {
             usage,
-            authority,
             debug_events,
             browser_endpoint,
         } = services;
         let cancel = cancel.child_token();
-        let native = self
-            .native
-            .register_with_diagnostics(run, &cancel, authority.is_some());
-        let ssh = self
-            .ssh
-            .as_ref()
-            .map(|runtime| runtime.for_run(run, &cancel, Arc::clone(&native)));
-        let vnc = self
-            .vnc
-            .as_ref()
-            .map(|runtime| runtime.for_run(run, &cancel, ssh.clone(), Arc::clone(&native)));
-        if let Some(vnc) = &vnc {
-            vnc.set_diagnostics(native.diagnostics.clone());
-        }
         let browser = self
             .browser
             .as_ref()
             .zip(browser_endpoint)
             .map(|(runtime, endpoint)| runtime.for_run(run, sandbox.clone(), &cancel, endpoint));
-        let task_ssh = ssh.clone();
-        let task_vnc = vnc.clone();
-        let task_native = Arc::clone(&native);
         let task = tokio::spawn(serve(
             acceptor,
             sandbox,
             run,
-            task_native,
+            cancel.clone(),
             Consumers {
-                ssh: task_ssh,
-                vnc: task_vnc,
                 browser: browser.clone(),
                 usage,
                 debug_events,
                 connectors: self.connectors.clone(),
-                diagnostics: native.diagnostics.clone(),
-                authority,
             },
         ));
         Run {
             cancel,
             task: Some(task),
-            native,
-            ssh,
-            vnc,
             browser,
         }
     }
@@ -301,25 +236,16 @@ async fn serve(
     acceptor: Arc<dyn GuestRpcAcceptor>,
     sandbox: String,
     run: RunId,
-    native: Arc<native::Run>,
+    cancel: CancellationToken,
     consumers: Consumers,
 ) {
-    let ssh = consumers.ssh.clone();
-    let vnc = consumers.vnc.clone();
     let browser = consumers.browser.clone();
-    let cancel = native.cancelled();
     let permits = Arc::new(Semaphore::new(RUN_REQUEST_CAPACITY));
-    let mut prune = tokio::time::interval(Duration::from_secs(30));
-    prune.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tasks = JoinSet::new();
     loop {
         let accepted = tokio::select! {
             biased;
             () = cancel.cancelled() => break,
-            _ = prune.tick(), if ssh.is_some() => {
-                if let Some(ssh) = &ssh { ssh.prune(); }
-                continue;
-            }
             result = tasks.join_next(), if !tasks.is_empty() => {
                 if result.is_some_and(|result| result.is_err()) {
                     tracing::warn!(run_id = %run, "Guest RPC request task failed");
@@ -353,29 +279,13 @@ async fn serve(
         ));
     }
     cancel.cancel();
-    native.close();
-    if let Some(ssh) = &ssh {
-        ssh.close();
-    }
-    if let Some(vnc) = &vnc {
-        vnc.close();
-    }
     if let Some(browser) = &browser {
         browser.close();
     }
     while tasks.join_next().await.is_some() {}
-    if let Some(ssh) = &ssh {
-        ssh.shutdown().await;
-    }
-    if let Some(vnc) = &vnc {
-        vnc.shutdown().await;
-    }
     if let Some(browser) = &browser {
         browser.shutdown().await;
     }
-    // The Registry keeps any failure sticky for shutdown() and later replacement.
-    // Settling here also retains physical cleanup when its external waiter is gone.
-    let _ = native.shutdown().await;
 }
 
 async fn dispatch(
@@ -386,14 +296,10 @@ async fn dispatch(
     consumers: Consumers,
 ) {
     let Consumers {
-        ssh,
-        vnc,
         browser,
         usage,
         debug_events,
         connectors,
-        diagnostics,
-        authority,
     } = consumers;
     let _cancel_on_drop = scope.cancelled.clone().drop_guard();
     let started = Instant::now();
@@ -407,109 +313,6 @@ async fn dispatch(
     if request.method == runner_rpc_proto::debug_events::METHOD {
         if let Some(sink) = debug_events {
             sink.receive(input, &request.params, started, scope).await;
-        } else {
-            scope.error(input, ErrorCode::Unavailable).await;
-        }
-    } else if matches!(request.method.as_str(), "ssh.check" | "vnc.check") {
-        let protocol = if request.method == "ssh.check" {
-            crate::diagnostics::Protocol::Ssh
-        } else {
-            crate::diagnostics::Protocol::Vnc
-        };
-        if !diagnostics.enabled()
-            || !diagnostics.current()
-            || !authority
-                .as_ref()
-                .is_some_and(|a| a.permits_check(run, protocol))
-        {
-            scope.error(input, ErrorCode::Unavailable).await;
-            return;
-        }
-        let request = Request {
-            input,
-            lease,
-            run,
-            started,
-            deadline: scope.deadline,
-            cancelled: scope.cancelled.clone(),
-            sandbox_cancelled: scope.sandbox_cancelled.clone(),
-            request,
-        };
-        match protocol {
-            crate::diagnostics::Protocol::Ssh => {
-                if let Some(ssh) = ssh {
-                    ssh.check(request).await;
-                } else {
-                    scope.error(request.input, ErrorCode::Unavailable).await;
-                }
-            }
-            crate::diagnostics::Protocol::Vnc => {
-                if let Some(vnc) = vnc {
-                    vnc.check(request).await;
-                } else {
-                    scope.error(request.input, ErrorCode::Unavailable).await;
-                }
-            }
-        }
-    } else if matches!(request.method.as_str(), "ssh.diagnose" | "vnc.diagnose") {
-        diagnostics
-            .dispatch(
-                Request {
-                    input,
-                    lease,
-                    run,
-                    started,
-                    deadline: scope.deadline,
-                    cancelled: scope.cancelled,
-                    sandbox_cancelled: scope.sandbox_cancelled,
-                    request,
-                },
-                authority,
-            )
-            .await;
-    } else if matches!(
-        request.method.as_str(),
-        "ssh.exec" | "ssh.file.upload" | "ssh.file.download"
-    ) || request.method.starts_with("ssh.session.")
-    {
-        if let Some(ssh) = ssh {
-            // Only request parsing uses the setup deadline here. The consumer
-            // owns execution budgets, including the longer file-transfer bound.
-            ssh.dispatch(Request {
-                input,
-                lease,
-                run,
-                started,
-                deadline: scope.deadline,
-                cancelled: scope.cancelled,
-                sandbox_cancelled: scope.sandbox_cancelled,
-                request,
-            })
-            .await;
-        } else {
-            scope.error(input, ErrorCode::Unavailable).await;
-        }
-    } else if matches!(
-        request.method.as_str(),
-        "vnc.session.start"
-            | "vnc.session.list"
-            | "vnc.session.status"
-            | "vnc.session.close"
-            | "vnc.capture"
-            | "vnc.input"
-    ) {
-        if let Some(vnc) = vnc {
-            vnc.dispatch(Request {
-                input,
-                lease,
-                run,
-                started,
-                deadline: scope.deadline,
-                cancelled: scope.cancelled,
-                sandbox_cancelled: scope.sandbox_cancelled,
-                request,
-            })
-            .await;
         } else {
             scope.error(input, ErrorCode::Unavailable).await;
         }
@@ -552,7 +355,7 @@ async fn dispatch(
         } else {
             scope.error(input, ErrorCode::Unavailable).await;
         }
-    } else if request.method == "run.usage" {
+    } else if matches!(request.method.as_str(), "run.usage" | "run.diagnostics") {
         if let Some(usage) = usage {
             usage
                 .dispatch(Request {
@@ -612,32 +415,12 @@ async fn reject(accepted: AcceptedGuestRpc, cancel: &CancellationToken) {
 pub struct Run {
     cancel: CancellationToken,
     task: Option<JoinHandle<()>>,
-    native: Arc<native::Run>,
-    ssh: Option<Arc<ssh::Run>>,
-    vnc: Option<Arc<vnc::Run>>,
     browser: Option<Arc<browser::Run>>,
 }
 
 impl Run {
-    #[cfg(test)]
-    pub(crate) fn native(&self) -> Arc<native::Run> {
-        Arc::clone(&self.native)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn ssh(&self) -> Option<Arc<ssh::Run>> {
-        self.ssh.clone()
-    }
-
     fn close(&self) {
         self.cancel.cancel();
-        self.native.close();
-        if let Some(ssh) = &self.ssh {
-            ssh.close();
-        }
-        if let Some(vnc) = &self.vnc {
-            vnc.close();
-        }
         if let Some(browser) = &self.browser {
             browser.close();
         }
@@ -645,37 +428,10 @@ impl Run {
 
     pub async fn shutdown(mut self) -> Result<(), CleanupError> {
         self.close();
-        let task = self.task.take();
-        let Some(task) = task else {
-            return self
-                .native
-                .shutdown()
-                .await
-                .map_err(|_| CleanupError::Native);
-        };
-        // Transfer join ownership before any cleanup await. Dropping this waiter
-        // cannot detach the ordinary serve epilogue or its retained native owners.
-        let mut joined = self.native.retain_cleanup(task);
-        let outcome = |result| match result {
-            Ok(true) => Ok(()),
-            _ => Err(CleanupError::Owner),
-        };
-        // A native failure must reach the executor at its five-second deadline,
-        // even if the ordinary serve epilogue is still waiting for host work.
-        let native = async {
-            self.native
-                .shutdown()
-                .await
-                .map_err(|_| CleanupError::Native)
-        };
-        tokio::pin!(native);
-        tokio::select! {
-            result = &mut native => match result {
-                Ok(()) => outcome(joined.await),
-                Err(error) => Err(error),
-            },
-            result = &mut joined => native.await.and(outcome(result)),
+        if let Some(task) = self.task.take() {
+            task.await.map_err(|_| CleanupError::Owner)?;
         }
+        Ok(())
     }
 }
 

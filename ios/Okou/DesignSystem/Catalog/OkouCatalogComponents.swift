@@ -133,7 +133,7 @@
             Divider().padding(.leading, OkouControl.rowLeadingSlot + OkouSpace.md)
             OkouValueRow(value: Text(verbatim: "Off")) {
               OkouRowLabel(
-                Text(verbatim: "Build Mac"), detail: Text(verbatim: "2 connections · SSH · VNC")
+                Text(verbatim: "Build Mac"), detail: Text(verbatim: "Desktop")
               ) {
                 OkouIcon("monitor", size: OkouIconSize.standard)
               }
@@ -383,12 +383,12 @@
             showsApprovalSheet = true
           } label: {
             ChatCardSummary(
-              title: "SSH access", icon: "terminal", subtitle: "staging Mac",
+              title: "Remote access", icon: "terminal", subtitle: "staging Mac",
               status: "Review access")
           }
           .buttonStyle(.plain)
           ChatCardSummary(
-            title: "SSH access allowed", icon: "check", subtitle: "staging Mac", status: nil)
+            title: "Access allowed", icon: "check", subtitle: "staging Mac", status: nil)
           ChatCardSummary(
             title: "Run paused", icon: "circle-pause", subtitle: "Resume anytime.", status: nil,
             showsDisclosure: false)
@@ -439,7 +439,7 @@
       OkouApprovalSheet(title: "Access details") {
         Section {
           OkouApprovalStatusRow(
-            message: "SSH access allowed in this chat", icon: "circle-check", tone: .success)
+            message: "Access allowed in this chat", icon: "circle-check", tone: .success)
         }
         Section {
           OkouApprovalDetailRow(title: "Host", value: "staging Mac")

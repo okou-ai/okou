@@ -31,6 +31,10 @@ retired_billing_issuance_floor=$(<"${repo_root}/.github/rollback-floors/retired-
 pi_codex_writer_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-codex-writer-retired")
 pi_route_class_reader_retired_floor=$(<"${repo_root}/.github/rollback-floors/pi-route-class-reader-retired")
 antigravity_member_profiles_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-member-profiles-independent-api")
+remote_shell_command_tables_floor=$(<"${repo_root}/.github/rollback-floors/remote-shell-command-tables-independent-api")
+active_agent_runs_only_floor=$(<"${repo_root}/.github/rollback-floors/active-agent-runs-only-api")
+run_history_tables_dropped_floor=$(<"${repo_root}/.github/rollback-floors/run-history-tables-dropped-api")
+active_run_retired_columns_dropped_floor=$(<"${repo_root}/.github/rollback-floors/active-run-retired-columns-dropped-api")
 invitation_attempt_storage_floor=$(<"${repo_root}/.github/rollback-floors/invitation-attempt-storage-independent-api")
 run_built_in_admissions_floor=$(<"${repo_root}/.github/rollback-floors/run-built-in-admissions-independent-api")
 chat_event_v9_release_2_floor=$(<"${repo_root}/.github/rollback-floors/chat-event-v9-release-2-api")
@@ -41,9 +45,12 @@ billing_ledger_agent_runs_floor=$(<"${repo_root}/.github/rollback-floors/billing
 decoded_storage_reader_floor=$(<"${repo_root}/.github/rollback-floors/decoded-storage-capacity-reader")
 run_events_columns_independent_api=$(<"${repo_root}/.github/rollback-floors/run-events-columns-independent-api")
 runner_firewall_catalog_get_floor=$(<"${repo_root}/.github/rollback-floors/runner-firewall-catalog-get")
+retired_remote_storage_floor=$(<"${repo_root}/.github/rollback-floors/retired-remote-storage")
+legacy_remote_auth_retired_api_floor=$(<"${repo_root}/.github/rollback-floors/legacy-remote-auth-retired-api")
 runner_browser_rpc_floor=$(<"${repo_root}/.github/rollback-floors/runner-browser-rpc")
+antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravity-guest-auth-synthesis")
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
-remote_direct_pipe_release_1_floor=$(<"${repo_root}/.github/rollback-floors/remote-direct-pipe-release-1")
+node_tunnel_v2_floor=$(<"${repo_root}/.github/rollback-floors/node-tunnel-v2")
 data_router_response_id_floor=$(<"${repo_root}/.github/rollback-floors/data-router-response-id")
 connector_diagnostic_targets_floor=$(<"${repo_root}/.github/rollback-floors/connector-diagnostic-targets")
 desktop_manifest_r2_reader_floor=$(<"${repo_root}/.github/rollback-floors/desktop-manifest-r2-reader")
@@ -64,6 +71,7 @@ connector_skill_view_floor=$(<"${repo_root}/.github/rollback-floors/custom-conne
 member_connector_policy_floor=$(<"${repo_root}/.github/rollback-floors/member-connector-account-policy")
 optional_storage_mount_path_floor=$(<"${repo_root}/.github/rollback-floors/optional-storage-mount-path-completion-reader")
 feishu_active_installation_api_floor=$(<"${repo_root}/.github/rollback-floors/feishu-active-installation-api")
+artifact_url_scanner_floor=$(<"${repo_root}/.github/rollback-floors/artifact-url-scanner-api")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -78,6 +86,13 @@ case "${1:-}" in
     ;;
   merge-base)
     case "${3:-}" in
+      "facefeedfacefeedfacefeedfacefeedfacefeed")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_WORKFLOW_TASK_FACT_READER_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_WORKFLOW_TASK_FACT_READER_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
       "${MOCK_CONNECTOR_IDENTITY_PREPARATION_COMMIT-c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3c1d3}")
         [ "${MOCK_CONNECTOR_IDENTITY_PREPARATION_VALID:-1}" = "1" ]
         ;;
@@ -211,12 +226,29 @@ case "${1:-}" in
           *) [ "${MOCK_RUNNER_FIREWALL_CATALOG_GET_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
+      "$MOCK_RETIRED_REMOTE_STORAGE_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_RETIRED_REMOTE_STORAGE_ON_MAIN:-1}" = "1" ] ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RETIRED_REMOTE_STORAGE_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_RETIRED_REMOTE_STORAGE_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_ON_MAIN:-1}" = "1" ] ;;
+          *) [ "${MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
       "$MOCK_RUNNER_BROWSER_RPC_FLOOR")
         case "${4:-}" in
           origin/main) [ "${MOCK_RUNNER_BROWSER_RPC_ON_MAIN:-1}" = "1" ] ;;
           bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_RUNNER_BROWSER_RPC_RUNNER_VALID:-1}" = "1" ] ;;
           *) [ "${MOCK_RUNNER_BROWSER_RPC_API_VALID:-1}" = "1" ] ;;
         esac
+        ;;
+      "$MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR")
+        [ "${4:-}" != bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ] ||
+          [ "${MOCK_ANTIGRAVITY_GUEST_AUTH_RUNNER_VALID:-1}" = "1" ]
         ;;
       "$MOCK_RUN_EVENTS_FLOOR")
         case "${4:-}" in
@@ -225,11 +257,11 @@ case "${1:-}" in
           *) [ "${MOCK_RUN_EVENTS_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
-      "$MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR")
+      "$MOCK_NODE_TUNNEL_V2_FLOOR")
         case "${4:-}" in
           origin/main) exit 0 ;;
-          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_RUNNER_VALID:-1}" = "1" ] ;;
-          *) [ "${MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_API_VALID:-1}" = "1" ] ;;
+          bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) [ "${MOCK_NODE_TUNNEL_V2_RUNNER_VALID:-1}" = "1" ] ;;
+          *) [ "${MOCK_NODE_TUNNEL_V2_API_VALID:-1}" = "1" ] ;;
         esac
         ;;
       "$MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR")
@@ -293,6 +325,34 @@ case "${1:-}" in
           [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_ON_MAIN:-1}" = "1" ]
         else
           [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_RUN_HISTORY_TABLES_DROPPED_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_RUN_HISTORY_TABLES_DROPPED_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_RUN_HISTORY_TABLES_DROPPED_TARGET_VALID:-1}" = "1" ]
+        fi
+        ;;
+      "$MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_FLOOR")
+        if [ "${4:-}" = "origin/main" ]; then
+          [ "${MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_ON_MAIN:-1}" = "1" ]
+        else
+          [ "${MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_TARGET_VALID:-1}" = "1" ]
         fi
         ;;
       "$MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR")
@@ -551,6 +611,13 @@ case "${1:-}" in
           [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_VALID:-1}" = "1" ]
         fi
         ;;
+      "$MOCK_ARTIFACT_URL_SCANNER_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_ARTIFACT_URL_SCANNER_ON_MAIN:-1}" = "1" ] ;;
+          "$TARGET_COMMIT") [ "${MOCK_ARTIFACT_URL_SCANNER_TARGET_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
+        ;;
       "$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR")
         if [ "${4:-}" = "origin/main" ]; then
           [ "${MOCK_MEMBER_MEMORY_PROTOCOL_ON_MAIN:-1}" = "1" ]
@@ -591,6 +658,9 @@ case "${1:-}" in
         ;;
       "6666666666666666666666666666666666666666")
         [ "${MOCK_STRIPE_PORTAL_FLOOR_VALID:-1}" = "1" ]
+        ;;
+      "ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56")
+        [ "${MOCK_STRIPE_REWARDS_FLOOR_VALID:-1}" = "1" ]
         ;;
       "7777777777777777777777777777777777777777")
         [ "${MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID:-1}" = "1" ]
@@ -758,6 +828,9 @@ case "${1:-}" in
       *packages/core/src/official-workflow-artifact.ts*)
         printf '%s\n' "${MOCK_OFFICIAL_WORKFLOW_ARTIFACT_READER_COMMIT-bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc}"
         ;;
+      *rollback-floors/workflow-task-fact-reader-api*)
+        printf '%s\n' "${MOCK_WORKFLOW_TASK_FACT_READER_COMMIT-facefeedfacefeedfacefeedfacefeedfacefeed}"
+        ;;
       *rollback-floors/content-bundle-archive-reader*)
         printf '%s\n' "${MOCK_CONTENT_BUNDLE_ARCHIVE_READER_COMMIT-7272727272727272727272727272727272727272}"
         ;;
@@ -799,6 +872,9 @@ case "${1:-}" in
         ;;
       *stripe-portal-purpose-only*)
         printf '%s\n' "${MOCK_STRIPE_PORTAL_COMMIT-6666666666666666666666666666666666666666}"
+        ;;
+      *stripe-only-external-rewards*)
+        printf '%s\n' "${MOCK_STRIPE_REWARDS_COMMIT-ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56}"
         ;;
       *chat-event-schema-header-retired*)
         printf '%s\n' '7777777777777777777777777777777777777777'
@@ -980,6 +1056,10 @@ case "${1:-}" in
         [ "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_FEISHU_ACTIVE_INSTALLATION_API_COMMIT-$MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/artifact-url-scanner-api")
+        [ "${MOCK_ARTIFACT_URL_SCANNER_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ARTIFACT_URL_SCANNER_COMMIT-$MOCK_ARTIFACT_URL_SCANNER_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/member-memory-dual-writer")
         [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -1002,15 +1082,26 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/runner-firewall-catalog-get")
         printf '%s\n' "$MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR"
         ;;
+      "origin/main:.github/rollback-floors/retired-remote-storage")
+        [ "${MOCK_RETIRED_REMOTE_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RETIRED_REMOTE_STORAGE_COMMIT-$MOCK_RETIRED_REMOTE_STORAGE_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/legacy-remote-auth-retired-api")
+        [ "${MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_COMMIT-$MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/runner-browser-rpc")
         [ "${MOCK_RUNNER_BROWSER_RPC_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_RUNNER_BROWSER_RPC_COMMIT-$MOCK_RUNNER_BROWSER_RPC_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/antigravity-guest-auth-synthesis")
+        printf '%s\n' "$MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR"
+        ;;
       "origin/main:.github/rollback-floors/run-events-release-1")
         printf '%s\n' "$MOCK_RUN_EVENTS_FLOOR"
         ;;
-      "origin/main:.github/rollback-floors/remote-direct-pipe-release-1")
-        printf '%s\n' "$MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR"
+      "origin/main:.github/rollback-floors/node-tunnel-v2")
+        printf '%s\n' "$MOCK_NODE_TUNNEL_V2_FLOOR"
         ;;
       "origin/main:.github/rollback-floors/data-router-response-id")
         [ "${MOCK_DATA_ROUTER_RESPONSE_ID_AVAILABLE:-1}" = "1" ] || exit 128
@@ -1047,6 +1138,22 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/antigravity-member-profiles-independent-api")
         [ "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT-$MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/remote-shell-command-tables-independent-api")
+        [ "${MOCK_REMOTE_SHELL_COMMAND_TABLES_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_REMOTE_SHELL_COMMAND_TABLES_COMMIT-$MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/active-agent-runs-only-api")
+        [ "${MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT-$MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/run-history-tables-dropped-api")
+        [ "${MOCK_RUN_HISTORY_TABLES_DROPPED_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_RUN_HISTORY_TABLES_DROPPED_COMMIT-$MOCK_RUN_HISTORY_TABLES_DROPPED_FLOOR}"
+        ;;
+      "origin/main:.github/rollback-floors/active-run-retired-columns-dropped-api")
+        [ "${MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_COMMIT-$MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_FLOOR}"
         ;;
       "origin/main:.github/rollback-floors/invitation-attempt-storage-independent-api")
         [ "${MOCK_INVITATION_ATTEMPT_STORAGE_AVAILABLE:-1}" = "1" ] || exit 128
@@ -1177,6 +1284,10 @@ run_resolver() {
     MOCK_PI_CODEX_WRITER_RETIRED_FLOOR="$pi_codex_writer_retired_floor" \
     MOCK_PI_ROUTE_CLASS_READER_RETIRED_FLOOR="$pi_route_class_reader_retired_floor" \
     MOCK_ANTIGRAVITY_MEMBER_PROFILES_FLOOR="$antigravity_member_profiles_floor" \
+    MOCK_REMOTE_SHELL_COMMAND_TABLES_FLOOR="$remote_shell_command_tables_floor" \
+    MOCK_ACTIVE_AGENT_RUNS_ONLY_FLOOR="$active_agent_runs_only_floor" \
+    MOCK_RUN_HISTORY_TABLES_DROPPED_FLOOR="$run_history_tables_dropped_floor" \
+    MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_FLOOR="$active_run_retired_columns_dropped_floor" \
     MOCK_INVITATION_ATTEMPT_STORAGE_FLOOR="$invitation_attempt_storage_floor" \
     MOCK_RUN_BUILT_IN_ADMISSIONS_FLOOR="$run_built_in_admissions_floor" \
     MOCK_CHAT_EVENT_V9_RELEASE_2_FLOOR="$chat_event_v9_release_2_floor" \
@@ -1187,9 +1298,12 @@ run_resolver() {
     MOCK_DECODED_STORAGE_READER_FLOOR="$decoded_storage_reader_floor" \
     MOCK_RUN_EVENTS_COLUMNS_INDEPENDENT_API="$run_events_columns_independent_api" \
     MOCK_RUNNER_FIREWALL_CATALOG_GET_FLOOR="$runner_firewall_catalog_get_floor" \
+    MOCK_RETIRED_REMOTE_STORAGE_FLOOR="$retired_remote_storage_floor" \
+    MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_FLOOR="$legacy_remote_auth_retired_api_floor" \
     MOCK_RUNNER_BROWSER_RPC_FLOOR="$runner_browser_rpc_floor" \
+    MOCK_ANTIGRAVITY_GUEST_AUTH_FLOOR="$antigravity_guest_auth_floor" \
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
-    MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_FLOOR="$remote_direct_pipe_release_1_floor" \
+    MOCK_NODE_TUNNEL_V2_FLOOR="$node_tunnel_v2_floor" \
     MOCK_DATA_ROUTER_RESPONSE_ID_FLOOR="$data_router_response_id_floor" \
     MOCK_CONNECTOR_DIAGNOSTIC_TARGETS_FLOOR="$connector_diagnostic_targets_floor" \
     MOCK_DESKTOP_MANIFEST_R2_READER_FLOOR="$desktop_manifest_r2_reader_floor" \
@@ -1204,6 +1318,7 @@ run_resolver() {
     MOCK_MEMBER_CONNECTOR_POLICY_FLOOR="$member_connector_policy_floor" \
     MOCK_OPTIONAL_STORAGE_MOUNT_PATH_FLOOR="$optional_storage_mount_path_floor" \
     MOCK_FEISHU_ACTIVE_INSTALLATION_API_FLOOR="$feishu_active_installation_api_floor" \
+    MOCK_ARTIFACT_URL_SCANNER_FLOOR="$artifact_url_scanner_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -1315,6 +1430,15 @@ assert_failure() {
   fi
 }
 
+# Reject publishers that could copy an external URL suffix without a preview warning.
+for scanner_case in \
+  "MOCK_ARTIFACT_URL_SCANNER_TARGET_VALID=0|Rollback API target predates the artifact URL scanner fix" \
+  "MOCK_ARTIFACT_URL_SCANNER_AVAILABLE=0|Cannot read the artifact URL scanner rollback floor from main" \
+  "MOCK_ARTIFACT_URL_SCANNER_COMMIT=invalid|Missing or invalid artifact URL scanner rollback floor" \
+  "MOCK_ARTIFACT_URL_SCANNER_ON_MAIN=0|Artifact URL scanner rollback floor is not on main"; do
+  queue_rejection "${scanner_case#*|}" '^(curl|ssh) ' '' '' "${scanner_case%%|*}"
+done
+
 # Identity constraints require the prepared writer, including during rollback.
 # Representative git-log loader error matrix: invalid history and old writers
 # must fail before any provider or host access.
@@ -1380,6 +1504,15 @@ queue_rejection "Rollback target cannot preserve sole Marketing reward ownership
 queue_rejection "Rollback target predates chat indicator change signals" '^(curl|ssh) ' '' '' \
   MOCK_CHAT_INDICATORS_CHANGED_PUBLISHER_TARGET_VALID=0
 
+# Job-only API readers must be rejected before contacting providers or hosts.
+for workflow_task_reader_case in \
+  "MOCK_WORKFLOW_TASK_FACT_READER_COMMIT=|Cannot resolve the merged Workflow task-fact reader on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_COMMIT=invalid|Cannot resolve the merged Workflow task-fact reader on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_ON_MAIN=0|Workflow task-fact reader rollback floor is not on main" \
+  "MOCK_WORKFLOW_TASK_FACT_READER_TARGET_VALID=0|Rollback target predates the Workflow task-fact reader"; do
+  queue_rejection "${workflow_task_reader_case#*|}" '^(curl|ssh) ' '' '' "${workflow_task_reader_case%%|*}"
+done
+
 # Representative git-show API floor loader error matrix (missing/malformed/off-main/old-target).
 # The template reader case below also covers an empty floor file.
 for home_cache_case in \
@@ -1439,6 +1572,38 @@ queue_rejection "Cannot read the Antigravity member profiles rollback floor from
   MOCK_ANTIGRAVITY_MEMBER_PROFILES_AVAILABLE=0
 queue_rejection "Missing or invalid Antigravity member profiles rollback floor" '^(curl|ssh) ' '' '' \
   MOCK_ANTIGRAVITY_MEMBER_PROFILES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the remote shell command table retirement" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_SHELL_COMMAND_TABLES_TARGET_VALID=0
+queue_rejection "Remote shell command tables rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_SHELL_COMMAND_TABLES_ON_MAIN=0
+queue_rejection "Cannot read the remote shell command tables rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_SHELL_COMMAND_TABLES_AVAILABLE=0
+queue_rejection "Missing or invalid remote shell command tables rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_SHELL_COMMAND_TABLES_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the active_agent_runs read cutover" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_TARGET_VALID=0
+queue_rejection "Active-agent-runs-only rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_ON_MAIN=0
+queue_rejection "Cannot read the active-agent-runs-only rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_AVAILABLE=0
+queue_rejection "Missing or invalid active-agent-runs-only rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_AGENT_RUNS_ONLY_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the agent_runs and chat_output_materializations drop" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_HISTORY_TABLES_DROPPED_TARGET_VALID=0
+queue_rejection "Run-history-tables-dropped rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_HISTORY_TABLES_DROPPED_ON_MAIN=0
+queue_rejection "Cannot read the run-history-tables-dropped rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_HISTORY_TABLES_DROPPED_AVAILABLE=0
+queue_rejection "Missing or invalid run-history-tables-dropped rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_RUN_HISTORY_TABLES_DROPPED_COMMIT=not-a-commit
+queue_rejection "Rollback target predates the retired active_agent_runs column drop" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_TARGET_VALID=0
+queue_rejection "Active-run-retired-columns-dropped rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_ON_MAIN=0
+queue_rejection "Cannot read the active-run-retired-columns-dropped rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_AVAILABLE=0
+queue_rejection "Missing or invalid active-run-retired-columns-dropped rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_COMMIT=not-a-commit
 queue_rejection "Rollback target predates the invitation-attempt storage retirement" '^(curl|ssh) ' '' '' \
   MOCK_INVITATION_ATTEMPT_STORAGE_TARGET_VALID=0
 queue_rejection "Invitation-attempt storage rollback floor is not on main" '^(curl|ssh) ' '' '' \
@@ -1522,6 +1687,9 @@ grep -Fxq "git merge-base --is-ancestor ${home_cache_capacity_reader_floor} ${ta
 grep -Fxq "git show origin/main:.github/rollback-floors/connector-diagnostic-targets" "${tmp_dir}/boundaries.log" || fail "diagnostic floor must come from current main"
 grep -Fxq "git merge-base --is-ancestor ${connector_diagnostic_targets_floor} origin/main" "${tmp_dir}/boundaries.log" || fail "diagnostic floor must name a merged main commit"
 grep -Fxq "git merge-base --is-ancestor ${connector_diagnostic_targets_floor} ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API must return canonical diagnostic targets"
+grep -Fxq "git show origin/main:.github/rollback-floors/active-run-retired-columns-dropped-api" "${tmp_dir}/boundaries.log" || fail "retired active run column floor must come from current main"
+grep -Fxq "git merge-base --is-ancestor ${active_run_retired_columns_dropped_floor} origin/main" "${tmp_dir}/boundaries.log" || fail "retired active run column floor must name a merged main commit"
+grep -Fxq "git merge-base --is-ancestor ${active_run_retired_columns_dropped_floor} ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired active run column drop floor"
 grep -Fxq "git merge-base --is-ancestor e01702c7d762b5d2a76d557db77ccaf19c4f95c8 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must accept structured-only disk telemetry"
 grep -Fxq "git merge-base --is-ancestor 625c4607ccdcd2d46a5c7227f61419928035e13f bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" "${tmp_dir}/boundaries.log" || fail "retained Runner artifact must contain the pair-free disk telemetry writer"
 grep -Fxq "git merge-base --is-ancestor 5757575757575757575757575757575757575757 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "eligible API artifact must satisfy the canonical VNC producer floor"
@@ -1542,6 +1710,7 @@ grep -Fxq "git merge-base --is-ancestor fd5104417a0cf41116ce9cb9c1aeb2fa3b5e14da
 grep -Fxq "git merge-base --is-ancestor 45b537a596a153a91b76c3bc7223187840f52775 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the video generation retirement floor"
 grep -Fxq "git merge-base --is-ancestor 5555555555555555555555555555555555555555 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the chat thread snapshot JSONB drop floor"
 grep -Fxq "git merge-base --is-ancestor 6666666666666666666666666666666666666666 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Stripe Portal purpose-only floor"
+grep -Fxq "git merge-base --is-ancestor ab56ab56ab56ab56ab56ab56ab56ab56ab56ab56 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the Stripe-only external reward floor"
 grep -Fxq "git merge-base --is-ancestor 8888888888888888888888888888888888888888 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired preference column drop floor"
 grep -Fxq "git merge-base --is-ancestor 1212121212121212121212121212121212121212 ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the retired integration agent table drop floor"
 grep -Fxq "git merge-base --is-ancestor eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee ${target_commit}" "${tmp_dir}/boundaries.log" || fail "compatible API target must pass the video model column drop floor"
@@ -1615,6 +1784,24 @@ queue_rejection "predates Runner firewall catalog GET" '^(curl|ssh) ' '' '' \
 queue_rejection "Runner release runner-rs-v1.2.3 predates Runner firewall catalog GET" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_RUNNER_FIREWALL_CATALOG_GET_RUNNER_VALID=0
 
+queue_rejection "Cannot read the retired remote storage rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_AVAILABLE=0
+queue_rejection "Missing or invalid retired remote storage rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_COMMIT=not-a-commit
+queue_rejection "retired remote storage rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_ON_MAIN=0
+queue_rejection "Rollback API target predates remote storage retirement preparation" '^(curl|ssh) ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_API_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates remote storage retirement preparation" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_RETIRED_REMOTE_STORAGE_RUNNER_VALID=0
+queue_rejection "Cannot read the legacy remote authorization retirement rollback floor from main" '^(curl|ssh) ' '' '' \
+  MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_AVAILABLE=0
+queue_rejection "Missing or invalid legacy remote authorization retirement rollback floor" '^(curl|ssh) ' '' '' \
+  MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_COMMIT=not-a-commit
+queue_rejection "Legacy remote authorization retirement rollback floor is not on main" '^(curl|ssh) ' '' '' \
+  MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_ON_MAIN=0
+queue_rejection "Rollback API target predates legacy remote authorization retirement" '^(curl|ssh) ' '' '' \
+  MOCK_LEGACY_REMOTE_AUTH_RETIRED_API_VALID=0
 queue_rejection "Cannot read the Runner Browser RPC rollback floor from main" '^(curl|ssh) ' '' '' \
   MOCK_RUNNER_BROWSER_RPC_AVAILABLE=0
 queue_rejection "Missing or invalid Runner Browser RPC rollback floor" '^(curl|ssh) ' '' '' \
@@ -1625,6 +1812,8 @@ queue_rejection "Rollback API target predates Runner Browser RPC cutover" '^(cur
   MOCK_RUNNER_BROWSER_RPC_API_VALID=0
 queue_rejection "Runner release runner-rs-v1.2.3 predates Runner Browser RPC cutover" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_RUNNER_BROWSER_RPC_RUNNER_VALID=0
+queue_rejection "Runner release runner-rs-v1.2.3 predates Antigravity Guest auth synthesis" '^curl .*releases/tags/|^ssh ' '' '' \
+  MOCK_ANTIGRAVITY_GUEST_AUTH_RUNNER_VALID=0
 
 browser_rpc_boundary=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 run_resolver "${tmp_dir}/browser-rpc-exact.output" \
@@ -1636,8 +1825,8 @@ grep -Fxq "target_commit=${browser_rpc_boundary}" "${tmp_dir}/browser-rpc-exact.
 for component in API RUNNER; do
   queue_rejection "predates Run events Release 1" '^curl .*releases/tags/|^ssh ' '' '' \
     "MOCK_RUN_EVENTS_${component}_VALID=0"
-  queue_rejection "predates remote direct pipe Release 1" '^curl .*releases/tags/|^ssh ' '' '' \
-    "MOCK_REMOTE_DIRECT_PIPE_RELEASE_1_${component}_VALID=0"
+  queue_rejection "predates node tunnel v2" '^curl .*releases/tags/|^ssh ' '' '' \
+    "MOCK_NODE_TUNNEL_V2_${component}_VALID=0"
 done
 
 queue_rejection "predates gzip direct dispatch" '^curl .*releases/tags/|^ssh ' '' '' \
@@ -1692,6 +1881,12 @@ queue_rejection "Rollback target predates the video generation retirement" \
 queue_rejection "Rollback target predates the Stripe Portal purpose-only cutover" \
   '^(curl|ssh|git (show|rev-list)) ' '' '' \
   MOCK_STRIPE_PORTAL_FLOOR_VALID=0
+queue_rejection "Rollback target predates the Stripe-only external reward cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_REWARDS_FLOOR_VALID=0
+queue_rejection "Cannot resolve the merged Stripe-only external reward cutover" \
+  '^(curl|ssh|git (show|rev-list)) ' '' '' \
+  MOCK_STRIPE_REWARDS_COMMIT=
 queue_rejection "Rollback target predates the Chat Event schema header retirement" \
   '^(curl|ssh|git (show|rev-list)) ' '' '' \
   MOCK_CHAT_EVENT_SCHEMA_HEADER_FLOOR_VALID=0

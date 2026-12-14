@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { emailSubscriptionContract } from "@okouai/api-contracts/contracts/email-subscription";
-import { emailInboundContract } from "@okouai/api-contracts/contracts/email";
 import {
   notificationsContract,
   type NotifyMailBody,
@@ -9,18 +8,13 @@ import { expect, test } from "vitest";
 import { array, object, string, union } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import {
-  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-} from "../../../__tests__/test-timeouts";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { emailSubscriptionRoutes } from "../email-subscription";
-import { emailInboundRoutes } from "../email-inbound";
 import { notificationsRoutes } from "../notifications";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
-import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
@@ -29,17 +23,12 @@ const context = testContext();
 const notifications = setupApp({ context, routes: notificationsRoutes })(
   notificationsContract,
 );
-const received = setupApp({ context, routes: emailInboundRoutes })(
-  emailInboundContract,
-);
-const callbacks = createWebhookCallbackApi(context);
 const api = createRunsApi(context);
 
 function configureEmail() {
   mockEnv("RESEND_API_KEY", "test-notification-transport");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.ai");
   mockOptionalEnv("EMAIL_OUTBOX_DRAIN_DELAY_MS", "0");
-  callbacks.configureResendWebhookSecret();
 }
 
 function session(actor: ApiTestUser) {
@@ -110,19 +99,6 @@ async function receipt(actor: ApiTestUser, id: string) {
   ).body;
 }
 
-async function providerEvent(body: unknown) {
-  const response = await accept(
-    received.post({
-      headers: {},
-      extraHeaders: { ...callbacks.signedResendWebhookHeaders(body) },
-      body,
-    }),
-    [200],
-  );
-  expect(response.body.received).toBeTruthy();
-  await flushWaitUntilForTest();
-}
-
 test(
   "notifications-007 keeps one delivery receipt across concurrent submissions and Run cancellation",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -180,73 +156,31 @@ test(
 );
 
 test(
-  "notifications-011 records a suppression after a signed Resend bounce",
-  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const current = await notificationRun();
-    const attempts = mailProvider();
-    await providerEvent({
-      type: "email.bounced",
-      data: { email_id: randomUUID(), to: [current.actor.email] },
-    });
-    const result = await accept(
-      notifications.mail({
-        headers: current.authorization,
-        body: request("Notes from the review", "Here is your summary."),
-      }),
-      [200],
-    );
-    expect(result.body).toMatchObject({
-      status: "skipped",
-      reason: "suppressed",
-    });
-    await expect(
-      receipt(current.actor, result.body.notificationId),
-    ).resolves.toMatchObject({
-      status: "skipped",
-      reason: "suppressed",
-    });
-    expect(attempts).toStrictEqual([]);
-  },
-);
-
-test(
-  "notifications-002 preserves regular mail and denies Morning Brief purpose in an ordinary Chat",
+  "notifications-002 denies Morning Brief purpose in an ordinary Chat",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const current = await notificationRun();
     const attempts = mailProvider();
-    const { kind, idempotencyKey, ...mail } = request(
-      "Customer notes",
-      "The review is ready.",
+    const denied = await accept(
+      notifications.mail({
+        headers: current.authorization,
+        body: {
+          to: "me",
+          subject: "Customer notes",
+          text: "The review is ready.",
+          kind: "morning-brief",
+        },
+      }),
+      [403],
     );
-    const plain = { ...mail, idempotencyKey };
-    const send = (body: Parameters<typeof notifications.mail>[0]["body"]) => {
-      return notifications.mail({ headers: current.authorization, body });
-    };
-    const morningBrief = { ...mail, kind: "morning-brief" } as const;
-    const denied = await accept(send(morningBrief), [403]);
     expect(denied.body).toMatchObject({
       error: {
         code: "FORBIDDEN",
         message: expect.stringMatching(/scheduled Morning Brief run/iu),
       },
     });
-    const first = await accept(send(plain), [200]);
-    expect(first.body).toMatchObject({ status: "sent", deduplicated: false });
-    const replay = await accept(send({ ...plain, kind }), [200]);
-    expect(replay.body).toMatchObject({
-      notificationId: first.body.notificationId,
-      deduplicated: true,
-    });
-    await accept(send(morningBrief), [403]);
     await flushWaitUntilForTest();
-    expect(attempts).toMatchObject([
-      { subject: plain.subject, text: expect.stringContaining(plain.text) },
-    ]);
-    await expect(
-      receipt(current.actor, first.body.notificationId),
-    ).resolves.toMatchObject({ status: "sent" });
+    expect(attempts).toStrictEqual([]);
   },
 );
 

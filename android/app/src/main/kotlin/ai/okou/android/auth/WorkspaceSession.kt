@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
@@ -33,12 +34,14 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SetThreadModelRequest
+import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UpdateInstructionsRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.UpdateWorkflowRequest
+import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
@@ -161,6 +164,8 @@ interface WorkspaceSession :
 
     suspend fun usagePackCredits(): ai.okou.android.api.generated.UsagePackCredits
 
+    suspend fun subscriptionTokenUsage(query: SubscriptionTokenUsageQuery): UsageSubscriptionTokens
+
     suspend fun activateModelAccount(
         accountId: String,
     ): ai.okou.android.api.generated.ActivatedModelAccount
@@ -260,8 +265,14 @@ class CanonicalWorkspaceSession(
 
     override suspend fun remoteDeviceDirectory() = api.remoteDeviceDirectory()
 
-    override suspend fun approveRemoteDevice(threadId: String, deviceId: String) =
-        api.approveRemoteDevice(threadId, deviceId)
+    override suspend fun approveRemoteConnection(threadId: String, deviceId: String) =
+        api.approveRemoteConnection(threadId, deviceId)
+
+    override suspend fun approveRemoteDeviceService(
+        deviceId: String,
+        target: RemoteDeviceAccessTarget,
+        threadId: String,
+    ) = api.approveRemoteDeviceService(deviceId, target, threadId)
 
     private val transfers = SignedTransferClient()
     override val browserUserActions =
@@ -465,6 +476,9 @@ class CanonicalWorkspaceSession(
     override suspend fun recoveryBilling() = api.recoveryBilling()
 
     override suspend fun usagePackCredits() = api.usagePackCredits()
+
+    override suspend fun subscriptionTokenUsage(query: SubscriptionTokenUsageQuery) =
+        api.subscriptionTokenUsage(query)
 
     override suspend fun activateModelAccount(accountId: String) =
         api.activateModelAccount(accountId)

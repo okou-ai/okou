@@ -1,26 +1,17 @@
+import type { LiveRunDiagnostics } from "@okouai/api-contracts/validators/run-diagnostics";
 import type { TranscriptPages } from "./chat-transcript-pages.ts";
 import type { ChatRunUsageSignals } from "./chat-run-usage.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
-import type { Root } from "hast";
 import type { Command, Computed } from "ccstate";
-import type {
-  GenerationTemplateRequest,
-  ChatThreadDraft,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ChatClipboardPayload } from "../okou-page/clipboard.ts";
-import type {
-  ChatEventGroup,
-  UserMessageRenderDocument,
-} from "./chat-event.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 import type { HeaderAutomationSignals } from "./header-automation-menu.ts";
 import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
 import type { ThreadImageNavigationSignals } from "./event-image-navigation.ts";
 import type { BrowserSessionSignals } from "./browser-session-block.ts";
 import type { BrowserPresenceSignals } from "./browser-presence.ts";
-import type { EditorDocumentSnapshot } from "../okou-page/user-message-document-codec.ts";
 import type {
   createChatThreadScrollSignals,
   ThreadScrollPosition,
@@ -31,7 +22,6 @@ import type { ChatThreadFeedbackSignals } from "./chat-thread-feedback.ts";
 import type { ChatResponseFeedbackSignals } from "./chat-response-feedback.ts";
 import type { ChatThreadSharingSignals } from "./chat-thread-sharing.ts";
 import type { ChatThreadPinSignals } from "./chat-thread-pin.ts";
-import type { ChatForwardContext } from "./chat-forward.ts";
 import type { ChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import type { ChatResourceSignals } from "./chat-resources.ts";
 import type { ThreadMailSignals } from "./thread-mail.ts";
@@ -50,17 +40,6 @@ export type ThinkingIndicators =
       readonly messages: readonly ThinkingMessage[];
     };
 
-export interface EventImageGroupProjection {
-  readonly id: string;
-  readonly role: ChatEventGroup["role"];
-  readonly events: readonly {
-    readonly id: string;
-    readonly userMessage?: UserMessageDocument;
-    readonly userMessageRenderDocument?: UserMessageRenderDocument;
-    readonly tree?: Root;
-  }[];
-}
-
 /**
  * Message rendering and interaction signals owned by a chat thread.
  *
@@ -75,8 +54,8 @@ export interface MessageListSignals {
   readonly sidebar: ThreadSidebarSignals;
   readonly latestRunId$: Computed<string | null>;
   readonly liveRunId$: Computed<string | null>;
+  readonly liveDiagnostics$: Computed<LiveRunDiagnostics | null>;
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
-  readonly latestAssistantTextCreatedAt$: Computed<Promise<string | undefined>>;
   readonly transcriptPages: TranscriptPages;
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;
   readonly visibleRunUsageSignals$: Computed<readonly ChatRunUsageSignals[]>;
@@ -104,22 +83,6 @@ export interface MessageListSignals {
     Promise<boolean>,
     [AbortSignal]
   >;
-}
-
-export interface SendMessageOptions {
-  readonly revokesEventId?: string;
-  readonly includeDraftAttachments?: boolean;
-  readonly generationTemplate?: GenerationTemplateRequest;
-  readonly editorDocument?: EditorDocumentSnapshot;
-  readonly forward?: ChatForwardContext;
-  readonly onOptimisticSend?: () => void;
-}
-
-export interface QueueMessageOptions {
-  readonly generationTemplate: GenerationTemplateRequest | undefined;
-  readonly editorDocument: EditorDocumentSnapshot;
-  readonly forward?: ChatForwardContext;
-  readonly onOptimisticSend?: () => void;
 }
 
 export interface ChatPanelSignals {
@@ -160,7 +123,6 @@ export interface ChatPanelSignals {
   /** The mounted scroll viewport, for readers that measure it themselves. */
   readonly scrollContainer$: Computed<HTMLElement | null>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
-  readonly scrollTo$: Command<void, [ThreadScrollPosition]>;
   readonly scrollToBottom$: Command<Promise<void>, [AbortSignal]>;
   readonly restoreScrollPosition$: Command<Promise<void>, [AbortSignal]>;
   readonly restoreScrollPositionForLayout$: Command<
@@ -200,9 +162,10 @@ export interface ChatPanelSignals {
     Promise<boolean>,
     [ChatClipboardPayload, AbortSignal]
   >;
+  readonly liveDiagnostics$: Computed<LiveRunDiagnostics | null>;
+
   // -- Paged events (sole rendering path) ----------------------------------
   readonly latestRunFinishCreatedAt$: Computed<Promise<string | undefined>>;
-  readonly latestAssistantTextCreatedAt$: Computed<Promise<string | undefined>>;
   readonly initialEventsReady$: Computed<boolean>;
   readonly transcriptPages: TranscriptPages;
   readonly visibleRows$: Computed<readonly ChatThreadRowSignals[]>;

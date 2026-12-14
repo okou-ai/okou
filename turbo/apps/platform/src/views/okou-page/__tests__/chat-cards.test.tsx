@@ -49,6 +49,8 @@ import {
   findEnabledButton,
   findLink,
   queryButton,
+  publishRunUpdate,
+  revokedInputEvent,
   RUN_THREAD_ID,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
@@ -486,6 +488,14 @@ test.each([
     const sent = context.mocks.deferred<string>();
     context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
       expect(body.threadId).toBe(RUN_THREAD_ID);
+      const expectedId =
+        target === "exact"
+          ? "9148b345-42a2-3383-bf30-32e5410143d0"
+          : "bdf48060-39e6-3cea-8eec-2bfaf4f9c0d1";
+      expect(body).toMatchObject({
+        clientEventId: expectedId,
+        chatThreadSortEventId: expectedId,
+      });
       if (typeof body.prompt === "string") {
         sent.resolve(body.prompt);
       }
@@ -641,6 +651,33 @@ test.each([
   },
 );
 
+test("A rejected follow-up keeps the same connector card and skips reconnect", async () => {
+  reconnectAccount();
+  await open(origin + reconnectRequest(workId));
+  const card = await screen.findByTestId("connector-action-card");
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "rejected",
+      input: {
+        eventId: params.eventId,
+        seqId: 5,
+        createdAt: new Date(0).toISOString(),
+      },
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  click(await reconnectCard());
+  await within(card).findByText("Follow-up rejected");
+  expect(card).toBeInTheDocument();
+  expect(card).toHaveTextContent("GitHub · Work GitHub");
+  expect(queryAllByRoleFast("button", card)).toHaveLength(0);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 test("chat-cards-025 an account removed after rendering cannot open a reconnect dialog", async () => {
   const service = reconnectAccount();
   await open(origin + reconnectRequest(workId));
@@ -749,17 +786,25 @@ test("A standalone workspace bank review names the requested purpose and its rea
   ).not.toBeInTheDocument();
 });
 
-function mockMemberApprovalReceipt(requestId: string, submitted = false) {
+function mockMemberApprovalReceipt(
+  requestId: string,
+  status: "queued" | "revoked" | "unavailable" = "unavailable",
+) {
   context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
     expect(params.threadId).toBe(RUN_THREAD_ID);
     expect(params.eventId).toBe(requestId);
     return respond(200, {
       threadId: params.threadId,
       eventId: params.eventId,
-      status: submitted ? "queued" : "unavailable",
-      input: submitted
-        ? { eventId: requestId, seqId: 3, createdAt: new Date(0).toISOString() }
-        : null,
+      status,
+      input:
+        status !== "unavailable"
+          ? {
+              eventId: requestId,
+              seqId: 3,
+              createdAt: new Date(0).toISOString(),
+            }
+          : null,
       replacement: null,
       runId: null,
       terminal: null,
@@ -889,15 +934,21 @@ test.each([
 test.each([
   {
     scenario: "access was revoked after review",
-    submitted: false,
+    status: "unavailable" as const,
     button: "Continue",
     result: "Allow for 1h",
   },
   {
     scenario: "this request already sent a continuation",
-    submitted: true,
+    status: "queued" as const,
     button: "Allow for 1h",
     result: "Continuation sent",
+  },
+  {
+    scenario: "the recorded follow-up was revoked",
+    status: "revoked" as const,
+    button: "Allow for 1h",
+    result: "Follow-up revoked",
   },
 ])("Member approval does not grant when $scenario", async (scenario) => {
   const account = workAccount();
@@ -907,8 +958,8 @@ test.each([
     "Continue the account-specific task",
     { kind: "builtin", connectorSlug: "github", requestId },
   );
-  let allowed = !scenario.submitted;
-  mockMemberApprovalReceipt(requestId, scenario.submitted);
+  let allowed = scenario.status === "unavailable";
+  mockMemberApprovalReceipt(requestId, scenario.status);
   mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
   context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
     return respond(200, account);
@@ -951,6 +1002,56 @@ test.each([
   click(confirm);
   await expect(within(card).findByText(scenario.result)).resolves.toBeVisible();
   expect(writes).toStrictEqual([]);
+});
+
+test("A late receipt resolves a failed member continuation and keeps the reconnect notice", async () => {
+  const account = workAccount();
+  const requestId = crypto.randomUUID();
+  const path = approvalPath(
+    `/connectors/accounts/${account.id}/member-approval`,
+    "Continue the account-specific task",
+    { kind: "builtin", connectorSlug: "github", requestId },
+  );
+  const runId = crypto.randomUUID();
+  const events = [
+    assistantEvent({ id: "review-copy", runId, seqId: 1, text: origin + path }),
+    completedEvent({ id: "review-done", runId, seqId: 2 }),
+  ];
+  createChatRunFixtures(context).installRunChat({ chatEvents: events });
+  mockMemberApprovalReceipt(requestId);
+  context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+    return respond(200, account);
+  });
+  context.mocks.api(
+    chatConnectorAccessContract.accountPolicies,
+    ({ respond }) => {
+      return respond(200, [
+        {
+          connectionId: account.id,
+          allowed: true,
+          enabled: true,
+          expiresAt: null,
+        },
+      ]);
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ respond }) => {
+    return respond(503, {
+      error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
+    });
+  });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  const card = await screen.findByTestId("connector-account-action-card");
+  click(await findEnabledButton("Continue", card));
+  await within(card).findByText(/Couldn't confirm account access/);
+  events.push(revokedInputEvent(requestId, 4));
+  publishRunUpdate();
+  await within(card).findByText("Follow-up revoked");
+  expect(
+    within(card).queryByText(/Couldn't confirm account access/),
+  ).toBeNull();
+  expect(within(card).getByText(/Reconnect required/)).toBeInTheDocument();
+  expect(queryButton("Continue", card)).toBeNull();
 });
 
 test("Member approval reflects transcript continuation on load and reloads on connectorAccountAccessChanged", async () => {

@@ -10,6 +10,29 @@
     <string name="mail_review_sending">Envoi en cours…</string>
     <string name="mail_review_sent">Envoyé</string>
     <string name="mail_review_bounced">Non remis</string>
+    <string name="mail_review_bounce_address_not_found">Adresse introuvable</string>
+    <string name="mail_review_bounce_domain_not_found">Domaine introuvable</string>
+    <string name="mail_review_bounce_mailbox_full">Boîte de réception pleine</string>
+    <string name="mail_review_bounce_rejected">Refusé par le serveur du destinataire</string>
+    <string name="mail_review_bounce_sending_limit">Limite d’envoi atteinte</string>
+    <string name="mail_review_bounce_undeliverable">Impossible à remettre</string>
+    <string name="mail_review_bounce_show_addresses">Afficher les adresses</string>
+    <string name="mail_review_bounce_show_less">Afficher moins</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="one">%d non remis</item>
+        <item quantity="many">%d non remis</item>
+        <item quantity="other">%d non remis</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="one">Non remis à %d destinataire</item>
+        <item quantity="many">Non remis aux %d destinataires</item>
+        <item quantity="other">Non remis aux %d destinataires</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="one">%d autre adresse non remise</item>
+        <item quantity="many">%d autres adresses non remises</item>
+        <item quantity="other">%d autres adresses non remises</item>
+    </plurals>
     <string name="mail_review_deleted">Supprimé</string>
     <string name="mail_review_unavailable">Brouillon indisponible</string>
     <string name="mail_review_read_failed">Impossible de charger ce brouillon.</string>

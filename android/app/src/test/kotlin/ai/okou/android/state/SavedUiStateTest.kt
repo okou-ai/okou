@@ -37,7 +37,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -73,6 +75,7 @@ import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -665,7 +668,7 @@ class SavedUiStateTest {
                 messagesReadStartedAt = startedAt,
             )
         restoration.setContent {
-            val search = rememberChatSearchState { startedAt.elapsedNow().inWholeMilliseconds }
+            val search = rememberChatSearchHost { startedAt.elapsedNow().inWholeMilliseconds }.visit
             OkouTheme(false) {
                 WorkspaceSearchScreen(
                     state = ChatListUiState(confirmedAt = 1),
@@ -725,7 +728,7 @@ class SavedUiStateTest {
         var remote by mutableStateOf(loaded)
         var detailsOpen by mutableStateOf(false)
         restoration.setContent {
-            val search = rememberChatSearchState()
+            val search = rememberChatSearchHost().visit
             OkouTheme(false) {
                 if (detailsOpen) {
                     Text("Workflow detail")
@@ -792,7 +795,7 @@ class SavedUiStateTest {
                         else rows.filterNot { it.title == targetTitle }
                 }
             }
-            val search = rememberChatSearchState()
+            val search = rememberChatSearchHost().visit
             SideEffect { currentSearch = search }
             OkouTheme(false) {
                 WorkspaceSearchScreen(
@@ -868,11 +871,7 @@ class SavedUiStateTest {
             val editing = rememberJournalEditor(text, "thread")
             OkouTheme(false) {
                 OutlinedTextField(
-                    value = editing.value,
-                    onValueChange = {
-                        editing.edit(it)
-                        text = it.text
-                    },
+                    state = editing.state,
                     enabled = text != null,
                     modifier = Modifier.testTag("journal_editor"),
                 )
@@ -1058,6 +1057,82 @@ class HubArtifactNavigationTest {
             assertEquals(source, navigation.takeConnectorSource())
             assertSame(current, navigation.active)
         }
+    }
+
+    @Test
+    fun retainsPreviewTracksActiveAndSuspendedDetourVisits() {
+        val connectorSource =
+            WorkspaceNavigation(
+                artifacts = ArtifactsDestination(sourceId = "chat", searchResultId = "search-art"),
+            )
+        lateinit var navigation: HubArtifactNavigation
+        compose.setContent {
+            val state = rememberHubArtifactNavigation { null }
+            SideEffect { navigation = state }
+        }
+        compose.runOnIdle {
+            val original = navigation.active
+            original.page.selectedId = "catalog-art"
+            assertTrue(navigation.retainsPreview(original, "catalog-art", null))
+            assertFalse(navigation.retainsPreview(original, "catalog-art", "search-art"))
+            assertTrue(navigation.retainsPreview(original, "search-art", "search-art"))
+
+            navigation.suspendForConnectors(connectorSource)
+            val detourVisit = navigation.active
+            detourVisit.page.selectedId = "detour-art"
+            assertTrue(navigation.retainsPreview(original, "search-art", null))
+            assertFalse(navigation.retainsPreview(original, "catalog-art", null))
+            assertTrue(navigation.retainsPreview(detourVisit, "detour-art", null))
+
+            navigation.abandonConnectorSource(currentId = "detour-art", keepCurrentVisit = true)
+            assertFalse(navigation.retainsPreview(original, "search-art", null))
+            assertTrue(navigation.retainsPreview(detourVisit, "detour-art", null))
+
+            navigation.suspendForWorkflowDraft("detour-art")
+            val workflowVisit = navigation.active
+            assertTrue(navigation.retainsPreview(detourVisit, "detour-art", null))
+            assertFalse(navigation.retainsPreview(workflowVisit, "detour-art", null))
+
+            navigation.finishWorkflowDraft(currentId = null, restore = true)
+            assertTrue(navigation.retainsPreview(detourVisit, "detour-art", null))
+            assertFalse(navigation.retainsPreview(workflowVisit, "detour-art", null))
+        }
+    }
+
+    @Test
+    fun hubPreviewStateDefersEvictionWhileMountedAndEvictsOnUnretainedDetach() {
+        var mounted by mutableStateOf(true)
+        var retained by mutableStateOf(true)
+        lateinit var navigation: HubArtifactNavigation
+        compose.setContent {
+            val state = rememberHubArtifactNavigation { null }
+            SideEffect { navigation = state }
+            if (mounted) {
+                state.active.previews.Content("art-1", retain = { retained }) {
+                    var count by rememberSaveable { mutableIntStateOf(0) }
+                    Button(onClick = { count++ }) { Text("Preview $count") }
+                }
+            }
+        }
+        compose.onNodeWithText("Preview 0").performClick()
+        compose.onNodeWithText("Preview 1").assertIsDisplayed()
+
+        // Removing state while mounted must not orphan the live provider if the visit stays open.
+        compose.runOnIdle { navigation.active.previews.removeState("art-1") }
+        compose.runOnIdle { mounted = false }
+        compose.runOnIdle { mounted = true }
+        compose.onNodeWithText("Preview 1").assertIsDisplayed()
+
+        // Detaching once unretained evicts saved state for future visits.
+        compose.runOnIdle {
+            retained = false
+            mounted = false
+        }
+        compose.runOnIdle {
+            retained = true
+            mounted = true
+        }
+        compose.onNodeWithText("Preview 0").assertIsDisplayed()
     }
 }
 

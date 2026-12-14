@@ -9,7 +9,7 @@ import { accept } from "../../../lib/accept.ts";
 import { now } from "../../../lib/time.ts";
 import { apiClient$ } from "../../api-client.ts";
 import { featureSwitches$ } from "../../external/feature-switch.ts";
-import { reloadPersonalModelProvider$ } from "../model-first-personal-oauth.ts";
+import { reloadThirdPartySubscriptions$ } from "../../external/third-party-subscriptions.ts";
 
 /** Staff members who opted into the Antigravity pilot may connect accounts. */
 export const antigravitySignInEnabled$ = computed(async (get) => {
@@ -32,7 +32,6 @@ const internalSession$ = state<SignInSession | null>(null);
 const internalAddress$ = state("");
 const internalError$ = state<string | null>(null);
 const internalStart$ = state<Promise<void> | null>(null);
-const internalStartId$ = state(0);
 const internalAddressEditedSinceSubmit$ = state(false);
 
 export const antigravitySignInDialog$ = computed((get) => {
@@ -71,12 +70,7 @@ const cancelSession$ = command(
 );
 
 const startSession$ = command(
-  async (
-    { get, set },
-    dialog: SignInDialog,
-    startId: number,
-    signal: AbortSignal,
-  ) => {
+  async ({ get, set }, dialog: SignInDialog, signal: AbortSignal) => {
     const client = get(apiClient$)(antigravityDeviceAuthContract, {
       apiBase: "api",
     });
@@ -94,7 +88,7 @@ const startSession$ = command(
     );
     signal.throwIfAborted();
     // Closing, reopening, or restarting the dialog supersedes this start.
-    if (get(internalDialog$) !== dialog || get(internalStartId$) !== startId) {
+    if (get(internalDialog$) !== dialog) {
       await set(cancelSession$, started.body.sessionToken, signal);
       return;
     }
@@ -107,17 +101,21 @@ const startSession$ = command(
 );
 
 const beginSession$ = command(
-  async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const dialog = get(internalDialog$);
-    if (!dialog) {
+  async (
+    { set },
+    current: SignInDialog | null,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    set(internalError$, null);
+    if (!current) {
       return;
     }
-    const startId = get(internalStartId$) + 1;
-    set(internalStartId$, startId);
+    const dialog = { ...current };
+    set(internalDialog$, dialog);
     set(internalSession$, null);
     set(internalAddress$, "");
     set(internalAddressEditedSinceSubmit$, false);
-    const started = set(startSession$, dialog, startId, signal);
+    const started = set(startSession$, dialog, signal);
     set(internalStart$, started);
     await started;
   },
@@ -131,20 +129,22 @@ export const openAntigravitySignIn$ = command(
       | { readonly mode: "reconnect"; readonly modelProviderId: string },
     signal: AbortSignal,
   ) => {
-    set(internalDialog$, {
-      mode: args.mode,
-      modelProviderId: args.mode === "reconnect" ? args.modelProviderId : null,
-    });
-    set(internalError$, null);
-    await set(beginSession$, signal);
+    await set(
+      beginSession$,
+      {
+        mode: args.mode,
+        modelProviderId:
+          args.mode === "reconnect" ? args.modelProviderId : null,
+      },
+      signal,
+    );
   },
 );
 
 /** Start a fresh sign-in after the previous one expired or failed. */
 export const restartAntigravitySignIn$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    set(internalError$, null);
-    await set(beginSession$, signal);
+  async ({ get, set }, signal: AbortSignal) => {
+    await set(beginSession$, get(internalDialog$), signal);
   },
 );
 
@@ -156,8 +156,7 @@ export const setAntigravitySignInAddress$ = command(
   },
 );
 
-const clearSignIn$ = command(({ get, set }) => {
-  set(internalStartId$, get(internalStartId$) + 1);
+const clearSignIn$ = command(({ set }) => {
   set(internalDialog$, null);
   set(internalSession$, null);
   set(internalAddress$, "");
@@ -213,7 +212,7 @@ export const submitAntigravitySignIn$ = command(
       completed.status === 404 ||
       completed.status === 409
     ) {
-      set(reloadPersonalModelProvider$);
+      set(reloadThirdPartySubscriptions$);
     }
     if (get(internalSession$) !== session) {
       return;

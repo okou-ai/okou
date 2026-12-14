@@ -14,7 +14,7 @@ import {
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
 import { and, eq, exists, inArray, or, sql } from "drizzle-orm";
-import { OAuth2Client } from "google-auth-library";
+
 import { Buffer } from "node:buffer";
 import {
   array,
@@ -28,11 +28,17 @@ import {
 } from "zod";
 
 import { optionalEnv } from "../../lib/env";
+import { gmailFetchJson } from "./google-watch-http.service";
+import {
+  verifyGooglePubSubPush,
+  type GooglePubSubResult,
+} from "./google-pubsub.service";
 import { logger } from "../../lib/log";
-import { testOverride } from "../../lib/singleton";
+
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { safeJsonParse, settle, tapError } from "../utils";
+import { safeJsonParse, settle } from "../utils";
+import { resolveGmailAccess$ } from "./automation-connector-access.service";
 import {
   AutomationEventSourceTiming,
   type AutomationEventRunTiming,
@@ -55,8 +61,6 @@ import {
   GMAIL_EVENT_TYPES,
   type GmailAccess,
   type GmailWatchStateRow,
-  resolveGmailAccess$,
-  gmailFetchJson,
   normalizeGmailAddress,
   ensureGmailWatchForUser$,
   reconcileGmailPhysicalScope$,
@@ -191,23 +195,6 @@ type GmailHistoryResult =
       readonly labelsAdded: readonly GmailHistoryLabelAdded[];
     }
   | ReturnType<typeof classifyGmailHistoryReadError>;
-
-interface PubSubOidcClaims {
-  readonly email: string | null;
-  readonly emailVerified: boolean;
-}
-
-type PubSubOidcVerifier = (
-  token: string,
-  audience: string,
-  signal: AbortSignal,
-) => Promise<PubSubOidcClaims>;
-
-const pubSubOidcVerifierOverride = testOverride<PubSubOidcVerifier | undefined>(
-  () => {
-    return undefined;
-  },
-);
 
 const renewGmailPhysicalScopes$ = command(
   async (
@@ -478,58 +465,6 @@ function gmailMessageMatchesConfig(
   return true;
 }
 
-async function defaultPubSubOidcVerifier(
-  token: string,
-  audience: string,
-  signal: AbortSignal,
-): Promise<PubSubOidcClaims> {
-  const client = new OAuth2Client();
-  const ticket = await client.verifyIdToken({ idToken: token, audience });
-  signal.throwIfAborted();
-  const payload = ticket.getPayload();
-  return {
-    email: payload?.email ?? null,
-    emailVerified: payload?.email_verified === true,
-  };
-}
-
-async function verifyPubSubOidc(
-  args: {
-    readonly authorization: string | null;
-  },
-  signal: AbortSignal,
-): Promise<
-  | { readonly kind: "ok" }
-  | { readonly kind: "unauthorized" }
-  | { readonly kind: "config_error"; readonly message: string }
-> {
-  const audience = optionalEnv("GMAIL_PUBSUB_PUSH_AUDIENCE");
-  const expectedEmail = optionalEnv("GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL");
-  if (!audience || !expectedEmail) {
-    return {
-      kind: "config_error",
-      message: "Gmail Pub/Sub push OIDC env vars are not configured",
-    };
-  }
-
-  if (!args.authorization?.startsWith("Bearer ")) {
-    return { kind: "unauthorized" };
-  }
-
-  const token = args.authorization.slice("Bearer ".length);
-  const verifier =
-    pubSubOidcVerifierOverride.get() ?? defaultPubSubOidcVerifier;
-  const claims = await tapError(verifier(token, audience, signal));
-  signal.throwIfAborted();
-  if (!claims) {
-    return { kind: "unauthorized" };
-  }
-
-  return claims.email === expectedEmail && claims.emailVerified
-    ? { kind: "ok" }
-    : { kind: "unauthorized" };
-}
-
 function decodePubSubPush(rawBody: string):
   | {
       readonly kind: "ok";
@@ -566,17 +501,8 @@ function decodePubSubPush(rawBody: string):
 }
 
 type GmailPubSubPushResult =
-  | {
-      readonly kind: "ok";
-      readonly watchStates: number;
-      readonly dispatched: number;
-      readonly duplicates: number;
-    }
-  | { readonly kind: "unauthorized" }
-  | { readonly kind: "bad_request"; readonly message: string }
-  | { readonly kind: "config_error"; readonly message: string }
-  | { readonly kind: "retryable_error"; readonly message: string }
-  | { readonly kind: "run_error"; readonly message: string };
+  | GooglePubSubResult
+  | { readonly kind: "retryable_error"; readonly message: string };
 
 type DecodedGmailPubSubPush = Extract<
   ReturnType<typeof decodePubSubPush>,
@@ -762,21 +688,12 @@ function gmailTriggerContext(args: {
   readonly emailAddress: string;
   readonly message: GmailMessageContext;
 }): WorkflowAutomationContext {
-  const matched =
-    args.automationConfig.event === "label_applied"
-      ? `Gmail label "${args.automationConfig.labelName}" was applied to a message`
-      : "a new inbound Gmail message arrived";
   return {
     workflowName: args.workflowName,
     eventType:
       args.automationConfig.event === "label_applied"
         ? "gmail-label-applied"
         : "gmail-new-message",
-    trigger: `${matched} on ${args.emailAddress} (Gmail message ${args.message.messageId}).`,
-    notes: [
-      "Not included below: the email body. Connected Gmail tools return the message and thread content.",
-      "Sending is a user action. This automation prepares drafts; the user sends them.",
-    ],
     event: {
       automationId: args.automationId,
       event: args.automationConfig.event,
@@ -1491,10 +1408,9 @@ export const dispatchGmailPubSubPush$ = command(
     },
     signal: AbortSignal,
   ): Promise<GmailPubSubPushResult> => {
-    const auth = await verifyPubSubOidc(
-      {
-        authorization: args.authorization,
-      },
+    const auth = await verifyGooglePubSubPush(
+      "gmail",
+      args.authorization,
       signal,
     );
     signal.throwIfAborted();

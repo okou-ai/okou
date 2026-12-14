@@ -53,18 +53,6 @@ final class ConnectorPollingClock: Sendable {
   }
 }
 
-struct ConnectorCardHarness: View {
-  let action: ChatConnectorAction
-  let store: ConnectorActionStore
-  var body: some View {
-    // The authorization presentation reads the session Store the store writes to.
-    StoreProvider(store.graph) {
-      ConnectorActionCard(action: action, store: store, loadsState: false)
-        .connectorAuthorization(store: store, failureTitle: "Unable to open connection")
-    }
-  }
-}
-
 @MainActor
 extension XCTestCase {
   func descriptor(
@@ -123,15 +111,6 @@ extension ConnectorHTTPFixtures {
     return true
   }
 
-  static func startsCustomAuthorization(_ request: URLRequest) throws -> Bool {
-    let path = "/api/custom-connectors/\(customID)/oauth2/start"
-    guard matchesChatRequest(request, method: "POST", path: path) else { return false }
-    let body = try? JSONDecoder().decode(
-      [String: [String: String]].self, from: chatRequestBody(request))
-    guard body == ["account": ["intent": "add"]] else { throw URLError(.unsupportedURL) }
-    return true
-  }
-
   static func pollsDeviceSession(_ request: URLRequest) throws -> Bool {
     let path = "/api/connectors/slack/oauth/device/sessions/\(attemptID)/poll"
     guard matchesChatRequest(request, method: "POST", path: path) else { return false }
@@ -150,15 +129,5 @@ extension ConnectorHTTPFixtures {
       body["sessionToken"] == "synthetic-session", let code = body["code"]
     else { throw URLError(.unsupportedURL) }
     return code
-  }
-
-  static func requireCallback(_ request: URLRequest, prompt: String) throws {
-    struct Callback: Decodable {
-      let threadId: String
-      let prompt: String
-    }
-    guard let event = try? JSONDecoder().decode(Callback.self, from: chatRequestBody(request)),
-      event.threadId == threadID, event.prompt == prompt
-    else { throw URLError(.unsupportedURL) }
   }
 }

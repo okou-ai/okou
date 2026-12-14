@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import android.graphics.Insets
+import android.view.View
 import android.view.WindowInsets
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -18,13 +19,14 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,13 +48,27 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         compose.onNodeWithText(fixture.summary.title).performClick()
         val previewBack = compose.onNodeWithContentDescription("Back to chat resources")
         previewBack.assertIsDisplayed()
+        val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
+        awaitText(body, partial = true)
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(previewBack)
+        compose.onNodeWithTag("chat_resources_list", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("chat_resources_list").assertDoesNotExist()
-        back.commit()
+        compose.mainClock.autoAdvance = false
+        try {
+            back.commit()
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("chat_resources_list").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(body, substring = true, useUnmergedTree = true).assertExists()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText(body, substring = true, useUnmergedTree = true).assertDoesNotExist()
         val resources = compose.onNodeWithTag("chat_artifact_resources").assertIsDisplayed()
         awaitText(fixture.summary.title)
         back.assertShrinks(resources)
+        compose.onNodeWithTag("conversation", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("conversation").assertDoesNotExist()
         back.commit()
         compose.onNodeWithTag("conversation").assertIsDisplayed()
@@ -67,15 +83,16 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         awaitText(fixture.summary.title)
         compose.onNode(hasText(fixture.summary.title) and hasClickAction()).performClick()
 
+        awaitText(fixture.summaryBody.lineSequence().first().removePrefix("1. "), partial = true)
         val preview = compose.onNodeWithTag("artifact_preview_surface")
-        waitUntilMainIdle(10_000) {
-            compose.onAllNodesWithTag("artifact_preview_surface").fetchSemanticsNodes().isNotEmpty()
-        }
         val back = PredictiveBackGesture(compose)
         val bounds = preview.getUnclippedBoundsInRoot()
         back.assertShrinks(preview)
+        compose.onNodeWithTag("conversation", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
         back.cancel()
         assertEquals(bounds, preview.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("conversation", useUnmergedTree = true).assertDoesNotExist()
         back.assertShrinks(preview)
         back.commit()
         compose.onNodeWithTag("conversation").assertIsDisplayed()
@@ -87,6 +104,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val code = openFullCode()
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(code)
+        compose.onNodeWithTag("conversation", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
         back.commit()
         awaitText("View full code")
         code.assertDoesNotExist()
@@ -145,6 +164,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.cancel()
         assertEquals(expanded, code.getUnclippedBoundsInRoot())
         back.assertShrinks(code)
+        compose.onNodeWithTag("conversation", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
 
         val listRow =
             compose.onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
@@ -170,6 +191,177 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             compose.mainClock.autoAdvance = true
         }
         awaitText("View full code")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackRevealsTheWideCodeReader() {
+        openFullCode()
+        assertSettingsBackRevealsWidePane("conversation_full_code")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackRevealsWideChatResources() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+
+        assertSettingsBackRevealsWidePane("chat_artifact_resources")
+        awaitText(fixture.summary.title)
+    }
+
+    @Test
+    fun backDragPausesTheResourceVideoAndCancellationDoesNotRestartIt() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.video.title)
+        compose.onNodeWithText(fixture.video.title).performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.waitUntil(10_000) { compose.runOnIdle { players.current?.isPlaying == true } }
+        val player = checkNotNull(players.current)
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(compose.onNodeWithTag("artifact_preview_surface"))
+        compose.runOnIdle { assertTrue(!player.playWhenReady && !player.released) }
+        back.cancel()
+        compose.runOnIdle { assertTrue(!player.playWhenReady && players.current === player) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackRevealsWideResourceVideoWithoutPreparingItBeforeCommit() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.video.title)
+        compose.onNodeWithText(fixture.video.title).performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.runOnIdle {
+            val player = checkNotNull(players.current)
+            player.pause()
+            player.seekTo(3_750L)
+        }
+
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        val prepared = compose.runOnIdle {
+            assertNull(players.current)
+            players.created.size
+        }
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(settings)
+        compose
+            .onNodeWithContentDescription("Back to chat resources", useUnmergedTree = true)
+            .assertExists()
+        compose.runOnIdle { assertEquals(prepared, players.created.size) }
+        back.commit()
+
+        compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+        assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackDefersThePresentationLoadUntilCommit() {
+        val fixture = ArtifactApiFixture(app.fixture).apply { install() }
+        app.responseGate.countDown()
+        openChatResources(fixture.sourceTitle)
+        awaitText(fixture.slides.title)
+        compose.onNodeWithText(fixture.slides.title).performClick()
+        compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
+        val initialUrl = loadedWebsiteUrl()
+
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        assertNull(websiteView())
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(settings)
+        val presentation =
+            compose.onNode(
+                hasTestTag("artifact_preview_surface") and
+                    hasAnyAncestor(hasContentDescription(fixture.slides.title)),
+                useUnmergedTree = true,
+            )
+        presentation.assertExists()
+        assertNull(websiteView())
+        back.cancel()
+        settings.assertIsDisplayed()
+        assertNull(websiteView())
+
+        back.assertShrinks(settings)
+        presentation.assertExists()
+        assertNull(websiteView())
+        back.commit()
+        // Returning from Settings refreshes the grant and replaces the cached WebView.
+        compose.waitUntil(10_000) { loadedWebsiteUrl()?.let { it != initialUrl } == true }
+        val web = checkNotNull(websiteView())
+        back.start()
+        compose.runOnIdle {
+            assertEquals(
+                View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS,
+                web.importantForAccessibility,
+            )
+        }
+        back.cancel()
+        assertTrue(web === websiteView())
+        compose.runOnIdle {
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, web.importantForAccessibility)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackRevealsTheWideInlineArtifact() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        fixture.installInlineHistory()
+        openChat(fixture.sourceTitle)
+        awaitText(fixture.summary.title)
+        compose.onNode(hasText(fixture.summary.title) and hasClickAction()).performClick()
+        awaitText(fixture.summaryBody.lineSequence().first().removePrefix("1. "), partial = true)
+
+        assertSettingsBackRevealsWidePane("artifact_preview_surface")
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun settingsBackRevealsWideFindWithItsQuery() {
+        app.fixture.historyReply = "Launch checklist"
+        openChat()
+        awaitText("Launch checklist")
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Find messages").performClick()
+        val query = compose.onNodeWithTag("conversation_find_query")
+        query.performTextReplacement("checklist")
+
+        assertSettingsBackRevealsWidePane("conversation_find")
+        query.assertTextContains("checklist")
+    }
+
+    private fun assertSettingsBackRevealsWidePane(tag: String) {
+        val pane = compose.onNodeWithTag(tag)
+        val bounds = pane.getUnclippedBoundsInRoot()
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        pane.assertDoesNotExist()
+
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(settings)
+        val revealed = compose.onNodeWithTag(tag, useUnmergedTree = true)
+        assertEquals(bounds, revealed.getUnclippedBoundsInRoot())
+        pane.assertDoesNotExist()
+
+        back.commit()
+        assertEquals(bounds, pane.getUnclippedBoundsInRoot())
     }
 
     @Test
@@ -210,8 +402,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val find = compose.onNodeWithTag("conversation_find")
         val findQuery = compose.onNodeWithTag("conversation_find_query")
         val back = PredictiveBackGesture(compose)
-        // Search seeks only after Home has drawn a compatible preview.
-        compose.onRoot().captureToImage()
         entry.performClick()
         search.performTextReplacement("personal")
         compose.onNodeWithContentDescription("Chat actions").performClick()
@@ -237,7 +427,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
             .performClick()
         val hit = compose.onNodeWithTag("conversation_find_hit").assertIsDisplayed()
-        compose.onRoot().captureToImage()
         entry.performClick()
         val hitBounds = hit.getUnclippedBoundsInRoot()
         back.assertShrinks(search)
@@ -252,7 +441,17 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun linkedChatRevealsItsSourceWithoutMovingTheWideList() {
+    fun linkedChatHandlesBackOnReleaseWithoutMovingTheWideList() {
+        val sourceRequests = CopyOnWriteArrayList<String>()
+        app.fixture.beforeHistoryResponse = { request ->
+            val path = checkNotNull(request.requestUrl).encodedPath
+            if (path.startsWith("/api/chat-threads/$CHAT_PERSONAL")) sourceRequests.add(path)
+        }
+        val catchUp = app.fixture.historyCatchUp
+        app.fixture.historyCatchUp = { request ->
+            if (CHAT_PERSONAL in request.body.clone().readUtf8()) sourceRequests.add("catch-up")
+            catchUp(request)
+        }
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
         app.fixture.setHistoryEvents(
             CHAT_IN_PROJECT,
@@ -270,12 +469,63 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
         awaitText("Peer transcript")
         val conversation = compose.onNodeWithTag("conversation")
+        val conversationBounds = conversation.getUnclippedBoundsInRoot()
         val back = PredictiveBackGesture(compose)
-        back.assertShrinks(conversation)
+        val before = sourceRequests.toList()
+        assertTrue(before.isNotEmpty())
+        val source =
+            compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
+        back.start()
+        assertEquals(conversationBounds, conversation.getUnclippedBoundsInRoot())
+        source.assertDoesNotExist()
+        compose.onNodeWithText("Peer transcript").assertIsDisplayed()
+        back.cancel()
+        assertEquals(before, sourceRequests.toList())
         assertEquals(startBounds, list.getUnclippedBoundsInRoot())
+        back.start()
+        assertEquals(conversationBounds, conversation.getUnclippedBoundsInRoot())
+        source.assertDoesNotExist()
         back.commit()
         awaitText("Project update", partial = true)
         assertEquals(startBounds, list.getUnclippedBoundsInRoot())
+    }
+
+    @Test
+    fun resourcesBackKeepsConversationInlineImagesCacheOnlyUntilCommit() {
+        val image = InlineImageFixture(app.fixture)
+        val imageSource = "/artifacts/${image.readyReference}"
+        image.install(
+            latest = "![${image.readyAlt}]($imageSource)",
+            earlier = false,
+        )
+        openChat()
+        val images = ready.chatArtifacts.inlineImages
+        waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
+        val beforeImages = image.references.toList()
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Chat resources").performClick()
+        val resources = compose.onNodeWithTag("chat_artifact_resources").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        val cachedImage =
+            compose.onNode(
+                hasContentDescription(image.readyAlt) and hasClickAction(),
+                useUnmergedTree = true,
+            )
+        back.assertShrinks(resources)
+        cachedImage.assertExists()
+        compose.runOnIdle { images.invalidate(setOf(CHAT_PERSONAL)) }
+        cachedImage.assertDoesNotExist()
+        back.cancel()
+        resources.assertIsDisplayed()
+        assertEquals(beforeImages, image.references.toList())
+
+        back.assertShrinks(resources)
+        cachedImage.assertDoesNotExist()
+        assertEquals(beforeImages, image.references.toList())
+        back.commit()
+        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
+        assertTrue(image.references.size > beforeImages.size)
     }
 
     @Test
@@ -283,14 +533,23 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         app.fixture.historyReply = "[Jump to reply](/chats/$CHAT_PERSONAL#run-$HISTORY_RUN)"
         openChat()
         awaitText("Jump to reply", partial = true)
-        compose.onNodeWithText("Jump to reply", substring = true).performFirstLinkClick()
+        val link = compose.onNodeWithText("Jump to reply", substring = true)
+        link.performFirstLinkClick()
         val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
         val bounds = chat.getUnclippedBoundsInRoot()
         val back = PredictiveBackGesture(compose)
         back.start()
         assertEquals(bounds, chat.getUnclippedBoundsInRoot())
+        link.performFirstLinkClick()
         back.commit()
-        chat.assertIsDisplayed()
+
+        // Releasing the interrupted gesture must leave both jumps on the stack.
+        repeat(2) {
+            back.start()
+            assertEquals(bounds, chat.getUnclippedBoundsInRoot())
+            back.commit()
+            chat.assertIsDisplayed()
+        }
         back.assertShrinks(chat)
         back.commit()
         compose.onNodeWithTag("chat_list").assertIsDisplayed()
@@ -306,13 +565,44 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         awaitText(fixture.summary.title)
         compose.onNodeWithText(fixture.summary.title).performClick()
         awaitSource()
+        val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
+        awaitText(body, partial = true)
         compose.onNodeWithTag("artifact_source_conversation").performClick()
         val chat = compose.onNodeWithTag("conversation").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
         back.assertShrinks(chat)
+        compose.onNodeWithText(body, substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(body, substring = true).assertDoesNotExist()
         back.commit()
         awaitSource()
         chat.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun wideArtifactSourceBackFromSettingsKeepsTheChatListInTheUnderlay() {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitSource()
+        compose.onNodeWithTag("artifact_source_conversation").performClick()
+        val list = compose.onNodeWithTag("chat_list").assertIsDisplayed()
+        val listBounds = list.getUnclippedBoundsInRoot()
+
+        compose.openChatListSettings()
+        val settings = compose.onNodeWithText("Settings").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        back.assertShrinks(settings)
+        val revealedList = compose.onNodeWithTag("chat_list", useUnmergedTree = true)
+        assertEquals(listBounds, revealedList.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
+
+        back.commit()
+        assertEquals(listBounds, list.getUnclippedBoundsInRoot())
     }
 
     private fun openChat(title: String = "Personal chat") {

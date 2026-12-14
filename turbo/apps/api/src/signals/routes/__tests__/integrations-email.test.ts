@@ -2120,7 +2120,7 @@ describe("Email integration runs", () => {
             await runsApi.requestCancelRun(
               entry.actor,
               entry.execution.runId,
-              [200, 400],
+              [200, 404],
             );
             await webhooksApi.requestAgentComplete(
               {

@@ -33,21 +33,19 @@ import { accept } from "../../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import { reloadUserConnectedConnectors$ } from "../connector-overview.ts";
 import { customConnectorAccountProjectionVersion$ } from "../connector-account-projection.ts";
-import { resetSignal, waitLoopUntil, withCleanup } from "../../utils.ts";
+import { resetSignal, waitLoopUntil } from "../../utils.ts";
 import type { PlatformConnectorAccountMutationIntent } from "../../connector-domain.ts";
 import {
   resolveCustomConnectorAccountMutation,
   readConnectorOAuthCompletion,
   readConnectorAccountCompletion,
 } from "./connector-accounts.ts";
-import type { ConnectorConnectSuccess } from "./connectors.ts";
+import type { ConfirmedConnectorConnection } from "./connectors.ts";
 import type {
-  ConnectorAccountConnectMode,
   CustomConnectorAccountMutationIntent,
   CustomConnectorAccountMutationOptions,
 } from "./connector-account-dialogs.ts";
 import { showCreatedDirectoryConnector$ } from "./connector-directory-route.ts";
-import { invalidateCloudflareAccess$ } from "../../cloudflare-access.ts";
 import { isOrgAdmin$ } from "../../org.ts";
 import { replaceSearchParams$, searchParams$ } from "../../route.ts";
 
@@ -77,11 +75,6 @@ const bumpReload$ = command(({ set }) => {
   });
   set(reloadUserConnectedConnectors$);
 });
-
-type CustomConnectorConnectionResult = {} & (
-  | { readonly connected: true; readonly connectionId: string }
-  | { readonly connected: false; readonly connectionId: string | null }
-);
 
 async function readCustomConnectorCompletion(
   createClient: ApiClientFactory,
@@ -128,9 +121,6 @@ export const createCustomConnector$ = command(
     signal.throwIfAborted();
     const connector = customConnectorResponseSchema.parse(result.body);
     set(bumpReload$);
-    if (connector.networkBinding) {
-      set(invalidateCloudflareAccess$);
-    }
     toast.success(
       i18n.t(
         ($) => {
@@ -172,9 +162,6 @@ export const updateCustomConnector$ = command(
     signal.throwIfAborted();
     const connector = customConnectorResponseSchema.parse(result.body);
     set(bumpReload$);
-    if (connector.networkBinding || args.body.networkBinding !== undefined) {
-      set(invalidateCloudflareAccess$);
-    }
     toast.success(
       i18n.t(
         ($) => {
@@ -204,9 +191,6 @@ export const deleteCustomConnector$ = command(
     );
     signal.throwIfAborted();
     set(bumpReload$);
-    if (dialog.kind === "delete" && dialog.connector.networkBinding) {
-      set(invalidateCloudflareAccess$);
-    }
     toast.success(
       i18n.t(($) => {
         return $.connectors.custom.toasts.deleted;
@@ -218,7 +202,7 @@ export const deleteCustomConnector$ = command(
   },
 );
 
-export const setCustomConnectorValues$ = command(
+const setCustomConnectorValues$ = command(
   async (
     { get, set },
     args: {
@@ -227,7 +211,7 @@ export const setCustomConnectorValues$ = command(
       readonly account: PlatformConnectorAccountMutationIntent;
     },
     signal: AbortSignal,
-  ): Promise<CustomConnectorConnectionResult> => {
+  ): Promise<ConfirmedConnectorConnection | false> => {
     const createClient = get(apiClient$);
     const client = createClient(customConnectorValuesContract);
     const result = await accept(
@@ -244,13 +228,10 @@ export const setCustomConnectorValues$ = command(
     signal.throwIfAborted();
     const connector = setCustomConnectorValuesResponseSchema.parse(result.body);
     set(bumpReload$);
-    const connectionId = connector.connectionId;
-    if (
-      args.account.intent === "reconnect" &&
-      connectionId !== args.account.connectionId
-    ) {
-      throw new Error("Connector account response identity mismatch.");
-    }
+    const connectionId = completedCustomConnectorAccountId(
+      connector,
+      args.account,
+    );
     const connected = await readCustomConnectorCompletion(
       createClient,
       connector,
@@ -259,10 +240,7 @@ export const setCustomConnectorValues$ = command(
       signal,
     );
     if (!connected) {
-      return {
-        connected: false,
-        connectionId: null,
-      };
+      return false;
     }
     signal.throwIfAborted();
     toast.success(
@@ -270,20 +248,13 @@ export const setCustomConnectorValues$ = command(
         return $.connectors.custom.toasts.connected;
       }),
     );
-    return {
-      connected: true,
-      connectionId,
-    };
+    return { connectionId, attemptSignal: signal };
   },
 );
 
 interface CustomConnectorAuthorizationArgs {
   readonly id: string;
   readonly account: CustomConnectorAccountMutationIntent;
-  readonly onSuccess?: (
-    result: CustomConnectorConnectionResult,
-    signal: AbortSignal,
-  ) => Promise<void>;
 }
 
 const startCustomConnectorAuthorization$ = command(
@@ -376,43 +347,40 @@ function completedCustomConnectorAccountId(
   return connectionId;
 }
 
-const connectCustomConnectorAuthorizationCommand$ = command(
+const authorizeCustomConnector$ = command(
   async (
     { get, set },
     args: CustomConnectorAuthorizationArgs,
     signal: AbortSignal,
-  ): Promise<CustomConnectorConnectionResult> => {
+  ): Promise<ConfirmedConnectorConnection | false> => {
     const authWindow = openCustomConnectorAuthorizationWindow(signal);
     let navigated = false;
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    const { startResult, account } = await withCleanup(
-      (async () => {
-        const createClient = get(apiClient$);
-        const account = await resolveCustomConnectorAccountMutation(
-          createClient,
-          args.id,
-          args.account,
-          signal,
-        );
-        signal.throwIfAborted();
-        const result = await set(
-          startCustomConnectorAuthorization$,
-          { id: args.id, account },
-          signal,
-        );
-        signal.throwIfAborted();
-        if (result.body.result === "authorization") {
-          authWindow.location.href = result.body.authorizationUrl;
-          navigated = true;
-        }
-        return { startResult: result.body, account };
-      })(),
-      () => {
-        if (!navigated) {
-          authWindow.close();
-        }
-      },
-    );
+    const launch = async () => {
+      const createClient = get(apiClient$);
+      const account = await resolveCustomConnectorAccountMutation(
+        createClient,
+        args.id,
+        args.account,
+        signal,
+      );
+      signal.throwIfAborted();
+      const result = await set(
+        startCustomConnectorAuthorization$,
+        { id: args.id, account },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (result.body.result === "authorization") {
+        authWindow.location.href = result.body.authorizationUrl;
+        navigated = true;
+      }
+      return { startResult: result.body, account };
+    };
+    const { startResult, account } = await launch().finally(() => {
+      if (!navigated) {
+        authWindow.close();
+      }
+    });
     signal.throwIfAborted();
     if (startResult.result === "connected") {
       const connectionId = completedCustomConnectorAccountId(
@@ -427,10 +395,8 @@ const connectCustomConnectorAuthorizationCommand$ = command(
         signal,
       );
       set(bumpReload$);
-      return {
-        connected,
-        connectionId,
-      };
+      signal.throwIfAborted();
+      return connected ? { connectionId, attemptSignal: signal } : false;
     }
     await waitForCustomConnectorAuthorizationWindow(authWindow, signal);
     set(bumpReload$);
@@ -448,10 +414,7 @@ const connectCustomConnectorAuthorizationCommand$ = command(
     );
     signal.throwIfAborted();
     if (connectionId === null) {
-      return {
-        connected: false,
-        connectionId: null,
-      };
+      return false;
     }
     const connected = await readCustomConnectorCompletion(
       get(apiClient$),
@@ -460,154 +423,69 @@ const connectCustomConnectorAuthorizationCommand$ = command(
       connectionId,
       signal,
     );
-    return {
-      connected,
-      connectionId,
-    };
+    signal.throwIfAborted();
+    return connected ? { connectionId, attemptSignal: signal } : false;
   },
 );
+
+// A new inline authorization supersedes another card. A dialog submission
+// owns a separate lifetime. Explicit cancellation stops both.
+const resetCustomConnectorAuthorizationSignal$ = resetSignal();
+const resetCustomConnectorConnectionSignal$ = resetSignal();
 
 export const connectCustomConnectorAuthorization$ = command(
-  async (
+  (
     { set },
     args: CustomConnectorAuthorizationArgs,
-    signal: AbortSignal,
-  ) => {
-    const result = await set(
-      connectCustomConnectorAuthorizationCommand$,
-      args,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.connected) {
-      await args.onSuccess?.(result, signal);
-      signal.throwIfAborted();
-    }
-    return result;
-  },
-);
-
-const resetCustomConnectorAuthorizationSignal$ = resetSignal();
-
-/** Complete a card-triggered connection and its continuation. */
-export const connectCustomConnectorAuthorizationAndSettle$ = command(
-  async (
-    { set },
-    args: {
-      readonly id: string;
-      readonly account: CustomConnectorAccountMutationIntent;
-      readonly onSuccess: ConnectorConnectSuccess;
-    },
     parentSignal: AbortSignal,
   ) => {
     const signal = set(resetCustomConnectorAuthorizationSignal$, parentSignal);
-    const result = await set(
-      connectCustomConnectorAuthorization$,
-      { id: args.id, account: args.account },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.connected) {
-      await args.onSuccess(result.connectionId, signal);
-    }
+    return set(authorizeCustomConnector$, args, signal);
   },
 );
 
-const resetCustomConnectorConnectionSignal$ = resetSignal();
-const closeCustomConnectorConnection$ = command(
-  ({ set }, onClose: (() => void) | undefined) => {
-    set(resetCustomConnectorConnectInput$);
-    if (onClose) {
-      onClose();
-    } else {
-      set(closeCustomConnectorDialog$);
-    }
-  },
-);
-export const cancelCustomConnectorConnection$ = command(
-  ({ set }, onClose: (() => void) | undefined) => {
-    set(resetCustomConnectorAuthorizationSignal$);
-    set(resetCustomConnectorConnectionSignal$);
-    set(closeCustomConnectorConnection$, onClose);
-  },
-);
+export const cancelCustomConnectorConnection$ = command(({ set }) => {
+  set(resetCustomConnectorAuthorizationSignal$);
+  set(resetCustomConnectorConnectionSignal$);
+  set(resetCustomConnectorConnectInput$);
+});
 
-interface CustomConnectorConnectionInput {
-  readonly connector: CustomConnectorResponse;
-  readonly values: readonly CustomConnectorValueInput[];
-  readonly accountOptions: CustomConnectorAccountMutationOptions;
-  readonly accountMode?: ConnectorAccountConnectMode;
-  readonly onConnected?: ConnectorConnectSuccess;
-  readonly onSuccess?: ConnectorConnectSuccess;
-  readonly onClose?: () => void;
-}
+export const cancelCustomConnectorDirectoryConnection$ = command(({ set }) => {
+  set(cancelCustomConnectorConnection$);
+  set(closeCustomConnectorDialog$);
+});
 
-const runCustomConnectorConnection$ = command(
+export const submitCustomConnectorConnection$ = command(
   async (
     { get, set },
-    args: CustomConnectorConnectionInput,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const finish = async (
-      result: CustomConnectorConnectionResult,
-      attemptSignal: AbortSignal,
-    ) => {
-      if (result.connected) {
-        await args.onConnected?.(result.connectionId, attemptSignal);
-        attemptSignal.throwIfAborted();
-      }
-      if (result.connected) {
-        await args.onSuccess?.(result.connectionId, attemptSignal);
-        attemptSignal.throwIfAborted();
-      }
-    };
-    if (
-      args.connector.authMode === "oauth" ||
-      args.connector.authMode === "automatic"
-    ) {
-      const options = {
-        id: args.connector.id,
-        ...args.accountOptions,
-        onSuccess: finish,
-      };
-      const result = await set(
-        connectCustomConnectorAuthorization$,
-        options,
+    args: {
+      readonly connector: CustomConnectorResponse;
+      readonly values: readonly CustomConnectorValueInput[];
+      readonly accountOptions: CustomConnectorAccountMutationOptions;
+    },
+    parentSignal: AbortSignal,
+  ) => {
+    const signal = set(resetCustomConnectorConnectionSignal$, parentSignal);
+    const { id, authMode } = args.connector;
+    if (authMode === "oauth" || authMode === "automatic") {
+      return await set(
+        authorizeCustomConnector$,
+        { id, account: args.accountOptions.account },
         signal,
       );
-      return result.connected;
     }
     const account = await resolveCustomConnectorAccountMutation(
       get(apiClient$),
-      args.connector.id,
+      id,
       args.accountOptions.account,
       signal,
     );
     signal.throwIfAborted();
-    const options = {
-      id: args.connector.id,
-      values: args.values,
-      account,
-    };
-    const result = await set(setCustomConnectorValues$, options, signal);
-    await finish(result, signal);
-    return result.connected;
-  },
-);
-
-/** One loadable owns connection, success callbacks, and dialog completion. */
-export const submitCustomConnectorConnection$ = command(
-  async (
-    { set },
-    args: CustomConnectorConnectionInput,
-    parentSignal: AbortSignal,
-  ): Promise<void> => {
-    const signal = set(resetCustomConnectorConnectionSignal$, parentSignal);
-    const connected = await set(runCustomConnectorConnection$, args, signal);
-    signal.throwIfAborted();
-    if (connected) {
-      set(closeCustomConnectorConnection$, args.onClose);
-    }
+    return await set(
+      setCustomConnectorValues$,
+      { id, values: args.values, account },
+      signal,
+    );
   },
 );
 
@@ -711,7 +589,7 @@ export const openLinkedCustomConnector$ = command(
     } else {
       toast.error(
         i18n.t(($) => {
-          return $.cloudflareAccess.connectorMissing;
+          return $.connectors.custom.toasts.connectorMissing;
         }),
       );
     }
@@ -728,7 +606,6 @@ export interface CustomConnectorCreateForm {
   iconDataUrl: string;
   prefixesRaw: string;
   mcpEndpoint: string;
-  cloudflareConfigId: string;
   headerName: string;
   headerTemplate: string;
   authMethodTypes: readonly CustomConnectorAuthMethodType[];
@@ -780,7 +657,6 @@ const CREATE_FORM_DEFAULTS = {
   iconDataUrl: "",
   prefixesRaw: "",
   mcpEndpoint: "",
-  cloudflareConfigId: "",
   headerName: "Authorization",
   headerTemplate: "Bearer {{secret}}",
   authMethodTypes: [],
@@ -821,7 +697,6 @@ function createFormFromConnector(
     prefixesRaw:
       connector.kind === "http" ? connector.prefixTemplates.join("\n") : "",
     mcpEndpoint: connector.kind === "mcp" ? connector.endpoint : "",
-    cloudflareConfigId: connector.networkBinding?.configId ?? "",
     headerName: firstHeader?.name ?? CREATE_FORM_DEFAULTS.headerName,
     headerTemplate:
       firstHeader?.valueTemplate.replaceAll(

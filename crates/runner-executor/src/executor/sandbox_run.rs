@@ -2317,6 +2317,10 @@ pub(super) async fn register_proxy(
         run_id: &run_id_str,
         cli_agent_type,
         sandbox_token: &context.sandbox_token,
+        okou_token: context
+            .platform_environment
+            .get("OKOU_TOKEN")
+            .map(String::as_str),
         firewall_token: context.firewall_token.as_deref(),
         network_log_path: &network_log_path,
         proxy_log_path: &proxy_log_path,
@@ -2336,10 +2340,14 @@ pub(super) async fn register_proxy(
     };
     let publication = config
         .registry
-        .register_sandbox_with_observer(
+        .register_run(
             source_ip,
             &registration,
             &mut ProxyRegistrationTelemetry { telemetry },
+            context
+                .platform_environment
+                .get("OKOU_LIVE_AGENT_CONTEXT")
+                .is_some_and(|v| v == "1"),
         )
         .await
         .map_err(|e| RunnerError::Internal(format!("register sandbox in proxy registry: {e}")))?;

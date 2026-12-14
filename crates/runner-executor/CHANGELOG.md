@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.32.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.6...runner-executor-v0.32.7) (2026-12-13)
+
+## [0.32.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.5...runner-executor-v0.32.6) (2026-12-13)
+
+## [0.32.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.4...runner-executor-v0.32.5) (2026-12-13)
+
+## [0.32.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.3...runner-executor-v0.32.4) (2026-12-13)
+
+## [0.32.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.2...runner-executor-v0.32.3) (2026-12-13)
+
+## [0.32.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.1...runner-executor-v0.32.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+## [0.32.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.0...runner-executor-v0.32.1) (2026-12-13)
+
+## [0.32.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.31.0...runner-executor-v0.32.0) (2026-12-13)
+
+
+### Features
+
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
+## [0.31.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.18...runner-executor-v0.31.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+## [0.30.18](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.17...runner-executor-v0.30.18) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runner:** keep signed agent tokens outside the sandbox ([#55836](https://github.com/okou-ai/okou/issues/55836)) ([e876a36](https://github.com/okou-ai/okou/commit/e876a36ee7f68b4130f1ee1bc7d9b1c7a105ca7c))
+
+## [0.30.17](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.16...runner-executor-v0.30.17) (2026-12-11)
+
+## [0.30.16](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.15...runner-executor-v0.30.16) (2026-12-11)
+
+## [0.30.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.14...runner-executor-v0.30.15) (2026-12-11)
+
+## [0.30.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.13...runner-executor-v0.30.14) (2026-12-11)
+
+## [0.30.13](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.12...runner-executor-v0.30.13) (2026-12-11)
+
+
+### Performance Improvements
+
+* **runner:** pipeline large ordered storage pairs ([#55629](https://github.com/okou-ai/okou/issues/55629)) ([1ffe687](https://github.com/okou-ai/okou/commit/1ffe687ad6589191a20ecd1a02330b59e77badbb))
+
 ## [0.30.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.11...runner-executor-v0.30.12) (2026-12-11)
 
 ## [0.30.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.30.10...runner-executor-v0.30.11) (2026-12-11)

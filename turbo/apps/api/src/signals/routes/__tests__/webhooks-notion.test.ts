@@ -1,9 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
-import {
-  chatThreadConnectorSelectionContract,
-  chatThreadsContract,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
 import { builtinConnectorsSlugCallbackContract } from "@okouai/api-contracts/contracts/connectors-slug-callback";
@@ -24,16 +21,11 @@ import { builtinConnectorsRoutes } from "../connectors";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
-import { chatThreadConnectorSelectionRoutes } from "../chat-threads-connector-selections";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunConnectorSelectionHelper } from "./helpers/run-connector-selection";
 
 const context = testContext();
-
-function connectorSelections() {
-  return setupApp({ context, routes: chatThreadConnectorSelectionRoutes })(
-    chatThreadConnectorSelectionContract,
-  );
-}
+const runSelections = createRunConnectorSelectionHelper(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const NOTION_TARGET = Object.freeze({
   kind: "builtin" as const,
@@ -175,9 +167,16 @@ async function setupNotionChatAutomation(
     readonly pageTokenRules?: Readonly<Record<string, readonly string[]>>;
   } = {},
 ) {
-  const userId = `user_${randomUUID()}`;
-  const orgId = `org_${randomUUID()}`;
-  createRouteMocks(context).clerk.session(userId, orgId, "org:member");
+  const actor = {
+    userId: `user_${randomUUID()}`,
+    orgId: `org_${randomUUID()}`,
+    orgRole: "org:member" as const,
+  };
+  createRouteMocks(context).clerk.session(
+    actor.userId,
+    actor.orgId,
+    actor.orgRole,
+  );
   setupNotionBoundaries(options.pageTokenRules);
 
   const indices = Array.from({ length: accountCount }, (_unused, offset) => {
@@ -257,6 +256,7 @@ async function setupNotionChatAutomation(
   });
 
   return {
+    actor,
     accountIds,
     accountTokens,
     threadId: thread.body.id,
@@ -286,8 +286,7 @@ async function readAutomationConnectorId(
 
 describe("POST /api/webhooks/notion", () => {
   it("webhooks-notion-021 does not reactivate a denied Notion default when deletion leaves no allowed account", async () => {
-    const { accountIds, threadId, automationId } =
-      await setupNotionChatAutomation(2);
+    const { accountIds, automationId } = await setupNotionChatAutomation(2);
     const [firstAccount, secondAccount] = accountIds;
     if (!firstAccount || !secondAccount) {
       throw new Error("Expected two Notion accounts");
@@ -301,15 +300,31 @@ describe("POST /api/webhooks/notion", () => {
       }),
       [200],
     );
-    const afterDeny = await accept(
-      chatConnectorAccess.getThread({
-        headers,
-        params: { threadId },
-        query: NOTION_TARGET,
-      }),
-      [200],
-    );
-    expect(afterDeny.body.currentConnectionId).toBe(secondAccount);
+    const [policiesAfterDeny, listenerAfterDeny] = await Promise.all([
+      accept(
+        chatConnectorAccess.accountPolicies({
+          headers,
+          query: NOTION_TARGET,
+        }),
+        [200],
+      ),
+      readAutomationConnectorId(automationId),
+    ]);
+    expect(policiesAfterDeny.body).toStrictEqual([
+      {
+        connectionId: firstAccount,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+      {
+        connectionId: secondAccount,
+        allowed: true,
+        enabled: true,
+        expiresAt: null,
+      },
+    ]);
+    expect(listenerAfterDeny).toBe(secondAccount);
 
     await accept(
       connectorAccounts.delete({
@@ -320,11 +335,10 @@ describe("POST /api/webhooks/notion", () => {
       [200],
     );
 
-    const [access] = await Promise.all([
+    const [policiesAfterDelete] = await Promise.all([
       accept(
-        chatConnectorAccess.getThread({
+        chatConnectorAccess.accountPolicies({
           headers,
-          params: { threadId },
           query: NOTION_TARGET,
         }),
         [200],
@@ -337,8 +351,14 @@ describe("POST /api/webhooks/notion", () => {
         [400],
       ),
     ]);
-    expect(access.body.currentConnectionId).toBeNull();
-    expect(access.body.available).toBeFalsy();
+    expect(policiesAfterDelete.body).toStrictEqual([
+      {
+        connectionId: firstAccount,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+    ]);
   });
 
   it("webhooks-notion-009 (1/2) moves the Notion automation to the new default account", async () => {
@@ -460,8 +480,14 @@ describe("POST /api/webhooks/notion", () => {
   it("webhooks-notion-012 inherits explicit Notion account selection in new automations", async () => {
     const secondParentPageId = randomUUID();
     const pageTokenRules: Record<string, readonly string[]> = {};
-    const { accountIds, accountTokens, threadId, workflowId, automationId } =
-      await setupNotionChatAutomation(2, { pageTokenRules });
+    const {
+      actor,
+      accountIds,
+      accountTokens,
+      threadId,
+      workflowId,
+      automationId,
+    } = await setupNotionChatAutomation(2, { pageTokenRules });
     const [, secondAccount] = accountIds;
     const [, secondToken] = accountTokens;
     if (!secondAccount || !secondToken) {
@@ -469,14 +495,10 @@ describe("POST /api/webhooks/notion", () => {
     }
     pageTokenRules[secondParentPageId] = [secondToken];
 
-    await accept(
-      connectorSelections().update({
-        headers,
-        params: { id: threadId },
-        body: { target: NOTION_TARGET, connectionId: secondAccount },
-      }),
-      [200],
-    );
+    await runSelections.select(actor, threadId, {
+      target: NOTION_TARGET,
+      connectionId: secondAccount,
+    });
     const [existingConnectorId, created] = await Promise.all([
       readAutomationConnectorId(automationId),
       accept(
@@ -509,7 +531,7 @@ describe("POST /api/webhooks/notion", () => {
   });
 
   it("webhooks-notion-019 (1/2) listens on the Chat's selected third Notion account before deletion", async () => {
-    const { accountIds, threadId, automationId } =
+    const { actor, accountIds, threadId, automationId } =
       await setupNotionChatAutomation(3);
     const [firstAccount, , thirdAccount] = accountIds;
     if (!firstAccount || !thirdAccount) {
@@ -524,21 +546,17 @@ describe("POST /api/webhooks/notion", () => {
       }),
       [200],
     );
-    await accept(
-      connectorSelections().update({
-        headers,
-        params: { id: threadId },
-        body: { target: NOTION_TARGET, connectionId: thirdAccount },
-      }),
-      [200],
-    );
+    await runSelections.select(actor, threadId, {
+      target: NOTION_TARGET,
+      connectionId: thirdAccount,
+    });
     await expect(readAutomationConnectorId(automationId)).resolves.toBe(
       thirdAccount,
     );
   });
 
   it("webhooks-notion-019 (2/2) falls back to the allowed second Notion account after deleting the selected third account", async () => {
-    const { accountIds, threadId, automationId } =
+    const { actor, accountIds, threadId, automationId } =
       await setupNotionChatAutomation(3);
     const [firstAccount, secondAccount, thirdAccount] = accountIds;
     if (!firstAccount || !secondAccount || !thirdAccount) {
@@ -553,14 +571,10 @@ describe("POST /api/webhooks/notion", () => {
       }),
       [200],
     );
-    await accept(
-      connectorSelections().update({
-        headers,
-        params: { id: threadId },
-        body: { target: NOTION_TARGET, connectionId: thirdAccount },
-      }),
-      [200],
-    );
+    await runSelections.select(actor, threadId, {
+      target: NOTION_TARGET,
+      connectionId: thirdAccount,
+    });
     await accept(
       connectorAccounts.delete({
         headers,
@@ -570,18 +584,30 @@ describe("POST /api/webhooks/notion", () => {
       [200],
     );
 
-    const [access, listenerConnectorId] = await Promise.all([
+    const [policies, listenerConnectorId] = await Promise.all([
       accept(
-        chatConnectorAccess.getThread({
+        chatConnectorAccess.accountPolicies({
           headers,
-          params: { threadId },
           query: NOTION_TARGET,
         }),
         [200],
       ),
       readAutomationConnectorId(automationId),
     ]);
-    expect(access.body.currentConnectionId).toBe(secondAccount);
+    expect(policies.body).toStrictEqual([
+      {
+        connectionId: firstAccount,
+        allowed: false,
+        enabled: false,
+        expiresAt: null,
+      },
+      {
+        connectionId: secondAccount,
+        allowed: true,
+        enabled: true,
+        expiresAt: null,
+      },
+    ]);
     expect(listenerConnectorId).toBe(secondAccount);
   });
 });

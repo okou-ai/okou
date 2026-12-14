@@ -587,25 +587,24 @@ export const getArtifactVisibility$ = command(
   },
 );
 
+interface VisibilityUpdate {
+  readonly visibility: ArtifactVisibilityValue;
+  readonly expectedVisibility?: ArtifactVisibilityValue;
+  readonly expectedPolicy?: ChannelSharingPolicy;
+  readonly audienceRole?: ArtifactShareRole;
+}
+
 const updateSiteArtifactVisibility$ = command(
   async (
     { set },
-    args: {
-      readonly resolved: Extract<
-        ResolvedArtifactAccessTarget,
-        { targetKind: "site" }
-      >;
-      readonly visibility: ArtifactVisibilityValue;
-      readonly expectedPolicy?: ChannelSharingPolicy;
-      readonly audienceRole?: ArtifactShareRole;
-    },
+    resolved: Extract<ResolvedArtifactAccessTarget, { targetKind: "site" }>,
+    args: VisibilityUpdate,
     signal: AbortSignal,
   ): Promise<
     | { readonly status: "ok"; readonly body: ArtifactVisibilityResponse }
     | { readonly status: "not_found" }
     | { readonly status: "conflict" }
   > => {
-    const { resolved } = args;
     const current = await set(
       getHostedSiteVisibility$,
       {
@@ -625,6 +624,7 @@ const updateSiteArtifactVisibility$ = command(
         userId: resolved.userId,
         orgId: resolved.orgId,
         visibility: args.visibility,
+        expectedVisibility: args.expectedVisibility,
         expectedRevision: current.revision,
         expectedPolicy: args.expectedPolicy,
         audienceRole: args.audienceRole,
@@ -659,11 +659,7 @@ const updateSiteArtifactVisibility$ = command(
 export const updateArtifactVisibility$ = command(
   async (
     { set },
-    args: OwnedArtifactOwner & {
-      readonly visibility: ArtifactVisibilityValue;
-      readonly expectedPolicy?: ChannelSharingPolicy;
-      readonly audienceRole?: ArtifactShareRole;
-    },
+    args: OwnedArtifactOwner & VisibilityUpdate,
     signal: AbortSignal,
   ): Promise<
     | { readonly status: "ok"; readonly body: ArtifactVisibilityResponse }
@@ -687,16 +683,7 @@ export const updateArtifactVisibility$ = command(
       };
     }
     if (resolved.targetKind === "site") {
-      return await set(
-        updateSiteArtifactVisibility$,
-        {
-          resolved,
-          visibility: args.visibility,
-          expectedPolicy: args.expectedPolicy,
-          audienceRole: args.audienceRole,
-        },
-        signal,
-      );
+      return await set(updateSiteArtifactVisibility$, resolved, args, signal);
     }
 
     if (resolved.targetKind === "legacy-html-deployment") {
@@ -747,6 +734,8 @@ export const updateArtifactVisibility$ = command(
         and(
           eq(artifacts.id, resolved.artifactId),
           isNull(artifacts.deletedAt),
+          args.expectedVisibility &&
+            eq(artifacts.visibility, args.expectedVisibility),
           args.expectedPolicy &&
             matchesChannelSharingPolicy(args.expectedPolicy),
         ),
@@ -758,7 +747,10 @@ export const updateArtifactVisibility$ = command(
     signal.throwIfAborted();
     if (!changed) {
       return {
-        status: args.expectedPolicy ? "conflict" : "not_found",
+        status:
+          args.expectedVisibility || args.expectedPolicy
+            ? "conflict"
+            : "not_found",
       };
     }
     const [ownerUrl, organization] = await Promise.all([

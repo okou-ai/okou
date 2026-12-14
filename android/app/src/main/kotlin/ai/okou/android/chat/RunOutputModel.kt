@@ -15,6 +15,9 @@ data class RunOutputState(
     val phase: RunOutputPhase = RunOutputPhase.Waiting,
 )
 
+internal fun RunOutputState.runIdsFor(thread: String?): List<String> =
+    if (threadId == thread) messages.mapNotNull { it.runId } else emptyList()
+
 /** Workspace-owned optimistic text, projected for the visible conversation on Main. */
 class RunOutputModel(
     private val history: () -> ConversationUiState,

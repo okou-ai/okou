@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">स्रोत चैट का काम पूरा हुआ।</string>
     <string name="conversation_trigger_body_chat_failed">स्रोत चैट का काम विफल हुआ।</string>
     <string name="conversation_trigger_body_chat_cancelled">स्रोत चैट का काम रद्द हुआ।</string>
+    <string name="conversation_fork_here">यहाँ से शाखा बनाएँ</string>
+    <string name="conversation_fork_title">चैट की शाखा बनाएँ</string>
+    <string name="conversation_fork_from">%1$s से बनी शाखा</string>
+    <string name="conversation_fork_created">नई चैट बनाई गई</string>
+    <string name="conversation_fork_open">खोलें</string>
 </resources>

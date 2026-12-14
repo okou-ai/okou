@@ -19,14 +19,18 @@ final class AuthenticationService {
   private var workspaceSwitch: WorkspaceSwitch?
   private(set) var membershipResources: AccountMembershipResources?
   private var membershipRefresh: (id: UUID, task: Task<Void, Never>)?
-  // Confirmed membership input for SDK activation and presentation persistence.
-  // Resource loading/failure stays in the original account-scoped Task.
-  private(set) var workspaces: [Workspace] = []
+  var currentMemberships: AccountMembershipResources? {
+    guard let resources = membershipResources, resources.sessionID == clerk?.session?.id,
+      resources.userID == userID
+    else { return nil }
+    return resources
+  }
+
+  var workspaces: [Workspace] { currentMemberships?.confirmed ?? [] }
+
   // Outcome of identity/workspace resolution, including activation, not a read phase.
   private(set) var errorMessage: String?
   private var refreshGeneration = 0
-  private var workspacesSessionID: String?
-  private var workspacesUserID: String?
 
   private struct ClientRefresh {
     let id: UUID
@@ -120,8 +124,8 @@ final class AuthenticationService {
       imageURL: URL(string: user.imageUrl), hasImage: user.hasImage)
   }
 
-  func workspacePresentation(_ id: String) -> Workspace? {
-    if workspacesUserID == userID, let workspace = workspaces.first(where: { $0.id == id }) {
+  func workspacePresentation(_ id: String, in memberships: [Workspace]?) -> Workspace? {
+    if let workspace = memberships?.first(where: { $0.id == id }) {
       return workspace
     }
     if presentation?.userID == userID, let workspace = presentation?.workspace(id) {
@@ -152,7 +156,7 @@ final class AuthenticationService {
     }
     guard let presentation, presentation.userID == userID, presentationScopeID == scope
     else { return }
-    if workspacesSessionID == clerk.session?.id, workspacesUserID == userID {
+    if let workspaces = currentMemberships?.confirmed {
       await presentation.replaceWorkspaces(workspaces, activeID: workspaceID)
     }
     guard presentationScopeID == scope, !Task.isCancelled else { return }
@@ -164,11 +168,13 @@ final class AuthenticationService {
   /// A restored SDK session can present its own local cache before network verification.
   /// This does not authorize requests; accessToken waits for the refreshed identity.
   var presentationWorkspaceID: String? {
+    presentationWorkspaceID(in: currentMemberships?.confirmed)
+  }
+
+  func presentationWorkspaceID(in memberships: [Workspace]?) -> String? {
     guard isAuthenticated, let identity = workspaceIdentity, let id = identity.workspaceID
     else { return nil }
-    if workspacesSessionID == identity.sessionID, workspacesUserID == identity.userID,
-      !workspaces.contains(where: { $0.id == id })
-    {
+    if let memberships, !memberships.contains(where: { $0.id == id }) {
       return nil
     }
     return id
@@ -182,7 +188,13 @@ final class AuthenticationService {
   }
 
   var presentationScopeID: String? {
-    guard let userID, let sessionID = clerk?.session?.id, let presentationWorkspaceID else {
+    presentationScopeID(in: currentMemberships?.confirmed)
+  }
+
+  func presentationScopeID(in memberships: [Workspace]?) -> String? {
+    guard let userID, let sessionID = clerk?.session?.id,
+      let presentationWorkspaceID = presentationWorkspaceID(in: memberships)
+    else {
       return nil
     }
     return "\(userID):\(sessionID):\(presentationWorkspaceID)"
@@ -353,9 +365,7 @@ final class AuthenticationService {
               pending = try resources.refresh()
               continue
             }
-            workspaces = result
-            workspacesSessionID = session.id
-            workspacesUserID = user.id
+            try resources.confirm(result)
             errorMessage = nil
             try await resolveWorkspace(resources, clerk: clerk, user: user, session: session)
             guard !Task.isCancelled, generation == refreshGeneration,
@@ -425,9 +435,6 @@ final class AuthenticationService {
     membershipRefresh = nil
     membershipResources?.close()
     membershipResources = nil
-    workspaces = []
-    workspacesSessionID = nil
-    workspacesUserID = nil
   }
 
   func switchWorkspace(_ workspaceID: String) async throws {
@@ -435,7 +442,7 @@ final class AuthenticationService {
       throw AuthenticationError.signedOut
     }
     // A notification can target another workspace before its switcher list arrives.
-    if workspacesSessionID != session.id || workspacesUserID != userID {
+    if currentMemberships?.confirmed == nil {
       await refresh()
       try Task.checkCancellation()
       guard clerk.session?.id == session.id, clerk.user?.id == userID else {
@@ -443,8 +450,7 @@ final class AuthenticationService {
       }
     }
     guard !isSwitchingWorkspace else { throw AuthenticationError.workspaceChanged }
-    guard workspacesSessionID == session.id, workspacesUserID == userID,
-      workspaces.contains(where: { $0.id == workspaceID })
+    guard workspaces.contains(where: { $0.id == workspaceID })
     else {
       throw AuthenticationError.workspaceUnavailable
     }
@@ -461,8 +467,6 @@ final class AuthenticationService {
         clerk.session?.id == session.id,
         clerk.user?.id == userID,
         clerk.session?.lastActiveOrganizationId == workspaceID,
-        workspacesSessionID == session.id,
-        workspacesUserID == userID,
         workspaces.contains(where: { $0.id == workspaceID })
       else { throw AuthenticationError.workspaceChanged }
       resolvedWorkspaceIdentity = workspaceIdentity
@@ -567,7 +571,7 @@ extension AuthenticationService {
       guard membershipResources === resources, clerk.session?.id == session.id,
         clerk.user?.id == user.id
       else { throw CancellationError() }
-      workspaces = confirmed
+      try resources.confirm(confirmed)
     }
     guard clerk.session?.id == session.id, clerk.user?.id == user.id,
       clerk.session?.lastActiveOrganizationId == startingID

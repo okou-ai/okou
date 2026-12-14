@@ -11,7 +11,14 @@ sealed interface ChatResourceOrigin {
     data class External(val kind: String, val href: String?, val clientName: String?) :
         ChatResourceOrigin
 
-    data class Forwarded(val threadId: String, val runId: String) : ChatResourceOrigin
+    data class Forwarded(val threadId: String, val runId: String, val eventId: String? = null) :
+        ChatResourceOrigin {
+        internal fun link() =
+            ConversationLink.Chat(
+                threadId,
+                MessageLinkAnchor(eventId ?: runId, isRun = eventId == null),
+            )
+    }
 }
 
 private val resourceId = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -41,10 +48,14 @@ internal fun JsonObject.chatResourceOrigin(): ChatResourceOrigin? =
     when (text("type")) {
         "source" ->
             text("kind")?.let { ChatResourceOrigin.External(it, text("href"), text("clientName")) }
-        "chat_thread" -> {
+        "chat_thread",
+        "chat_fork" -> {
             val thread = resourceId("threadId")
             val run = resourceId("runId")
-            if (thread == null || run == null) null else ChatResourceOrigin.Forwarded(thread, run)
+            val fork = text("type") == "chat_fork"
+            val event = if (fork) resourceId("eventId") else null
+            if (thread == null || run == null || fork && event == null) null
+            else ChatResourceOrigin.Forwarded(thread, run, event)
         }
         else -> null
     }

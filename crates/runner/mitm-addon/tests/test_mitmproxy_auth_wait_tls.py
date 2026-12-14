@@ -44,7 +44,7 @@ def _tls_material(
     tmp_path: Path, certificate_case: CertificateCase, *, hostname: str = _HOST
 ) -> tuple[Path, SSL.Context]:
     now = datetime.now(UTC)
-    trusted_key = ec.generate_private_key(ec.SECP256R1())
+    trusted_key = ec.generate_private_key(ec.SECP384R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Synthetic trust root")])
     root = (
         x509.CertificateBuilder()
@@ -60,9 +60,9 @@ def _tls_material(
     trusted_ca = tmp_path / "upstream-root.pem"
     trusted_ca.write_bytes(root.public_bytes(serialization.Encoding.PEM))
     signer = (
-        ec.generate_private_key(ec.SECP256R1()) if certificate_case == "untrusted" else trusted_key
+        ec.generate_private_key(ec.SECP384R1()) if certificate_case == "untrusted" else trusted_key
     )
-    server_key = ec.generate_private_key(ec.SECP256R1())
+    server_key = ec.generate_private_key(ec.SECP384R1())
     host = "other.example" if certificate_case == "wrong-host" else hostname
     leaf = (
         x509.CertificateBuilder()

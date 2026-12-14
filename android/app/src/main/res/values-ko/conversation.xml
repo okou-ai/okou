@@ -54,11 +54,15 @@
         <item quantity="other">일치하는 메시지 %d개</item>
     </plurals>
     <string name="conversation_link_unavailable">이 대화 링크를 사용할 수 없습니다</string>
-    <string name="chat_model_save_failed">이 채팅의 모델을 저장하지 못했습니다.</string>
+    <string name="chat_model_save_failed">이 채팅의 모델 변경을 확인하지 못했습니다.</string>
     <string name="conversation_code_generic">코드</string>
     <string name="conversation_code_copy">코드 복사</string>
     <string name="conversation_code_copied">코드가 복사됨</string>
     <string name="conversation_code_copy_failed">코드를 복사할 수 없음</string>
+    <string name="conversation_table">표</string>
+    <string name="conversation_table_copy">표 복사</string>
+    <string name="conversation_table_copied">표가 복사됨</string>
+    <string name="conversation_table_copy_failed">표를 복사할 수 없음</string>
     <string name="conversation_mermaid_show_source">소스 보기</string>
     <string name="conversation_mermaid_hide_source">소스 숨기기</string>
     <string name="conversation_mermaid_unavailable">이 다이어그램을 표시할 수 없습니다</string>

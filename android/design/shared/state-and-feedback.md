@@ -10,8 +10,8 @@ remains current and authorized.
 | Pattern                                        | Use                                                                                                                                                                                                                             |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits and quotas. Confirmed content and confirmed empty results survive process restart.                   |
-| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workflow management, automations, connectors, [connector firewall permission catalogs and grants](../features/connectors.md#firewall-permissions), and [Feature switches](../features/settings.md#feature-switches-in-developer-options) in `_debug` Developer options. Evaluate freshness at reopen per scope. |
-| Process-memory cache by event or run           | For [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups), keep the latest usable result per chat in the current authorized account and workspace while its completed input is still eligible. Keep settled [Credit usage](../features/conversation.md#credit-usage) in a bounded account-and-workspace cache keyed by chat and run IDs. Refresh visible runs on newer non-revoked usage hints. Clear affected usage on access loss or scope retirement. |
+| Ten-minute memory cache and confirmed updates  | Personal Instructions and the [catalog memory cache](#catalog-memory-cache) for workspace artifacts, workflow management, automations, connectors, [connector firewall permission catalogs and grants](../features/connectors.md#firewall-permissions), and [Feature switches](../features/settings.md#feature-switches-in-developer-options) in `_debug` Developer options. Evaluate freshness at reopen per scope. |
+| Process-memory cache by event or run           | For [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups), keep the latest usable result per chat in the current authorized account and workspace while its completed input is still eligible. Keep settled [Credit usage](../features/conversation.md#credit-usage) in a bounded account-and-workspace cache keyed by chat and run IDs. Refresh visible ended runs on a usage update for that chat or a realtime resync. Clear affected usage on access loss or scope retirement.           |
 | Bundled offline asset in process memory        | Read and validate [Open source licenses](../features/settings.md#open-source-licenses) from the installed app on first entry. Retain a successful read for the current process, independent of workspace and network sync. Apply shared [read-failure presentation](#content-reads) if unavailable. |
 | On-demand query                                | Workspace search and Find. Keep usable results for the same query. Report which part is unavailable when one source fails.                                                                                                      |
 | One operation with bounded retry               | Preview, link and access reads, access changes, and export preparation. Retry safe steps. Use confirmed server values for address and access scope. Retain known content while mounted [conversation action cards](../features/conversation.md#conversation-action-cards), [Cloud Browser session previews](../features/conversation.md#cloud-browser-session-preview), and [Mail draft review cards](../features/conversation.md#mail-draft-review) refresh on entry, foreground return, or matching realtime changes. |
@@ -47,18 +47,18 @@ projection defined in the feature chapter while events continue.
 
 ## Catalog memory cache
 
-Scope workflow catalog, detail, automation rules, connector catalog,
+Scope workspace artifact catalog, workflow catalog, detail, automation rules, connector catalog,
 account detail, connector firewall permission catalogs and grants, and
 `_debug` Feature switches caches independently by
 account, workspace, and read range. Time their ten-minute lifetime from successful read or
 confirmed write. On each open or tab entry, reuse a valid entry
 immediately and refresh, coalescing overlapping requests for that range.
-Filter a loaded catalog locally. If the snapshot expires while the page
+Filter a loaded catalog locally (or by query for workspace artifacts). If the snapshot expires while the page
 stays open, retain its current content. On reentry after expiry, use
 [first-read feedback](#content-reads), as on a cold or restarted open,
 even if the previous visit still showed content. This entry-time expiry
 applies to catalog memory. Usable [persisted data](#data-patterns), such as
-chat list and history snapshots, stays eligible to display at any age.
+chat list, history, and conversation resource snapshots, stays eligible to display at any age.
 A terminal refresh failure preserves content, location and edits with the
 originating pane's Snackbar.
 
@@ -141,9 +141,17 @@ The [image viewer](../features/artifacts-and-sharing.md#image-viewer) and
 [video viewer](../features/artifacts-and-sharing.md#video-and-audio-playback)
 share the app's only pulsing skeleton exception. At normal motion, the active
 page's placeholder loops opacity from 100% to 60% and back to 100% over 1.6s,
-with standard easing on each half. Adjacent pages and reduced motion use the
-same placeholder at steady 100% opacity, and at normal motion a neighboring
-static placeholder begins pulsing after settling. All other content-read
+with standard easing on each half and no visible text. With animations off,
+keep the active placeholder at 100% opacity and center `Loading image…` or
+`Loading video…` inside it. Use `BodyMedium` in `OnSurface` with 8dp padding.
+Allow wrapping and expand the fitted rectangle only as needed for the label,
+within the viewport and the 260dp width limit.
+
+On startup and after paging settles, announce the active loading label once
+as a polite live region at the usual 250ms read threshold. Show the visible
+label at that same point only with animations off. Adjacent placeholders
+remain static at 100% opacity without text or announcements. A page that
+becomes active starts pulsing at normal motion. All other content-read
 skeletons stay static.
 
 ### Refresh priority
@@ -208,6 +216,12 @@ Full-page empty and load failure use the original region and center the group
 horizontally. Use 16dp above and below the group and divide remaining space
 above and below 2:3. In a panel align an empty group to the body start.
 
+Use 24dp of bottom list padding for workspace search empty states without a
+catalog header (completed keyword no-match views across all categories and empty
+`Artifacts` and `Connectors` views). Measure the empty group from the body below
+the shared category strip so equivalent empty states line up when switching
+categories or clearing a keyword.
+
 | Element | Empty                                                                                                                             | Terminal load failure                                                                                             |
 | ------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | Art     | Static seated WebP, max 160 × 130dp or 112 × 91dp in compact height, panels, or constrained space                                 | Transparent kneeling-with-sign PNG at 978:793 aspect ratio, max width 160dp or 112dp in compact height and panels |
@@ -268,12 +282,18 @@ See [outlined fields](components.md#outlined-fields-and-form-actions).
 
 ## Write results and reconciliation
 
-Apply an explicit receipt to its original operation. A normal write with
-an unknown result after timeout or disconnect settles as failed for the
-current UI. Remove only its unconfirmed projection or retain the local
-value as specified. Keep the form and later edits. Continue ordinary
-server synchronization and apply valid receipts and events to the right
-resource. A bounded retry requires a recoverable failure, an authorized
+Apply an explicit receipt to its original operation. If a timeout or
+disconnect leaves an ordinary write unconfirmed, end the local attempt.
+Remove only its optimistic change or retain the draft as specified. Preserve
+the form and later edits. A local rollback cannot establish what the server
+saved. Report only what is known. Continue normal sync and apply valid
+receipts and events to the right resource.
+
+When a decision depends on current permissions, stop presenting the old
+value as effective. Reuse the existing read when needed on screen or on
+reentry. Keep actions that require confirmed access unavailable until then.
+
+A bounded retry requires a recoverable failure, an authorized
 target, remaining budget, and a known-unexecuted attempt or the specific
 safe-resend guarantee for an exception. Queries and normal sync leave the
 write budget intact.
@@ -358,14 +378,14 @@ Use Material Design 3 UX writing conventions across all user-facing English
 error and failure copy. Feature chapters inherit these patterns unless a
 specific exception is documented.
 
-| Scenario                               | Standard English pattern                                                                                                                                                     |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Single-action failure                  | `Couldn’t <verb>…` (natural spoken contraction; avoid `Could not …`, action-style `Unable to …`, and passive `could not`)                                                    |
-| Failed save or submit with kept input  | `Couldn’t <verb>[ <object>]. Your <changes / draft / name> is/are kept.` (avoid `still here`, `has been kept`, `is/are preserved`)                                           |
-| Optimistic setting rollback            | `Couldn’t save <setting>. Restored the previous <setting / policy / time zone / values>.` Use `Couldn’t save <target>.` when confirmed state was not optimistically mutated. |
-| Background refresh failure with cache  | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` in a Snackbar                                                                                               |
-| Uncached read or load-more failure     | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure                                                                  |
-| No browser available for external link | `Couldn’t open a browser.` in the feedback surface defined by [External links](layout-and-navigation.md#external-links)                                                       |
+| Scenario                               | Standard English pattern                                                                                                               |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Single-action failure                  | `Couldn’t <verb>…` (natural spoken contraction; avoid `Could not …`, action-style `Unable to …`, and passive `could not`)              |
+| Failed save or submit with kept input  | `Couldn’t <verb>[ <object>]. Your <changes / draft / name> is/are kept.` (avoid `still here`, `has been kept`, `is/are preserved`)     |
+| Unconfirmed save                       | `Couldn’t confirm the change to <setting>.` Use this for shared failure paths too. A known rejection can say `Couldn’t save <target>.` |
+| Background refresh failure with cache  | `Couldn’t refresh[ <object>]. Showing the last loaded <object>.` in a Snackbar                                                         |
+| Uncached read or load-more failure     | `Couldn’t load[ <object>]` for initial/local read failure; `Couldn’t load more` for paged list tail failure                            |
+| No browser available for external link | `Couldn’t open a browser.` in the feedback surface defined by [External links](layout-and-navigation.md#external-links)                |
 
 - **End-of-sentence punctuation:** End complete sentences in Snackbars,
   form `supportingText`, banners, full-sentence read/action notices, and

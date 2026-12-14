@@ -76,8 +76,14 @@ if [[ "$ios_test_phase" != run ]]; then
 fi
 
 if [[ "$ios_test_phase" == all || "$ios_test_phase" == build || "$ios_test_phase" == prepare ]]; then
-  # Resolve against the locked graph before invoking the compiler.
-  xcodebuild "${xcode_args[@]}" -resolvePackageDependencies
+  # A warm producer can let build-for-testing resolve the graph once. The
+  # compiler still enforces the lockfile, including on this path.
+  if [[ "$ios_test_phase" == build && "${IOS_SWIFTPM_CACHE_HIT:-}" == true ]] &&
+    python3 ios/scripts/prepare-package-sources.py --check-cache "$resolved" "$build_root"; then
+    echo "Verified locked checkouts. Resolving with build-for-testing."
+  else
+    xcodebuild "${xcode_args[@]}" -resolvePackageDependencies
+  fi
   cmp "$resolved" "$build_root/Package.resolved.before"
   for repository in "$build_root"/SourcePackages/repositories/*; do
     printf 'Resolved package repository %s shallow: ' "${repository##*/}"

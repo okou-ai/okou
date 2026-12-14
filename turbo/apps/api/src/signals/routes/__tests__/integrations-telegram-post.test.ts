@@ -705,7 +705,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
     onTestFinished(async () => {
       for (const execution of activeRuns.values()) {
         await settleIncludingAbort(async () => {
-          await runsApi.requestCancelRun(actor, execution.runId, [200, 400]);
+          await runsApi.requestCancelRun(actor, execution.runId, [200, 404]);
           await webhooksApi.requestAgentComplete(
             {
               runId: execution.runId,

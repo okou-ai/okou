@@ -156,6 +156,20 @@ class LicenseCatalogTest(unittest.TestCase):
             texts_for(catalog, entry, "notices"), ["Mermaid Native notices."]
         )
 
+    def test_includes_ratex_code_and_bundled_katex_font_terms(self):
+        coordinate = "io.github.erweixin:ratex-android:0.1.16"
+        self.write_policy({coordinate: "ratex-android.txt"})
+        (self.licenses / "ratex-android.txt").write_text("RaTeX MIT terms.", encoding="utf-8")
+        (self.bundled / "KaTeX-fonts-OFL-1.1.txt").write_text("KaTeX OFL terms.", encoding="utf-8")
+        (self.bundled / "KaTeX-fonts-NOTICE.txt").write_text("KaTeX attribution.", encoding="utf-8")
+        module = Module(coordinate, None, [self.archive("ratex.aar", {})], [pom("MIT")])
+        catalog = json.loads(self.generate([module]))
+        entry = entry_for(catalog, coordinate)
+        self.assertCountEqual(
+            texts_for(catalog, entry, "licenses"), ["RaTeX MIT terms.", "KaTeX OFL terms."]
+        )
+        self.assertEqual(texts_for(catalog, entry, "notices"), ["KaTeX attribution."])
+
     def test_resolves_redirects_deterministically_and_prefers_https(self):
         self.write_policy({"other:bsd:1": "upstream-bsd.txt"})
         bsd_text = "Copyright © 2026 Upstream BSD\n\nBSD terms."

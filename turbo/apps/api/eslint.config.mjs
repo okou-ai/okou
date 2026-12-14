@@ -370,22 +370,6 @@ export default [
     },
   },
   {
-    files: ["src/**/*.ts"],
-    ignores: [
-      "src/**/__tests__/**",
-      "src/**/test/**",
-      "src/**/tests/**",
-      "src/**/test-fixtures/**",
-      "src/**/*.test.ts",
-      "src/**/*.spec.ts",
-      "src/signals/services/agent-run-metadata-write.service.ts",
-      "src/signals/services/agent-run-terminal-transition.service.ts",
-    ],
-    rules: {
-      "api/no-direct-agent-run-terminal-update": "error",
-    },
-  },
-  {
     files: ["src/signals/services/telegram-data.service.ts"],
     rules: {
       // #39897 needs both failed and successful readiness probes to explain
@@ -394,18 +378,6 @@ export default [
       "api/no-logger-info": [
         "error",
         { allowedMessages: ["Telegram connection readiness checked"] },
-      ],
-    },
-  },
-  {
-    files: ["src/signals/services/conversation-history-deletion.service.ts"],
-    rules: {
-      // One content-free aggregate per committed lifecycle deletion, never on
-      // rollback/no-op. Debug is dropped by Axiom; this receipt establishes
-      // actual forward accounting activity for #33973 production acceptance.
-      "api/no-logger-info": [
-        "error",
-        { allowedMessages: ["Conversation history deletion committed"] },
       ],
     },
   },

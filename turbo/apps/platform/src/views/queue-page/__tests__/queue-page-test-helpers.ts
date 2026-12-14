@@ -21,6 +21,8 @@ export function billingStatus(
   overrides: Partial<BillingStatusResponse>,
 ): BillingStatusResponse {
   return {
+    orgId: "org_1",
+    planKey: null,
     showUsagePack: false,
     tier: "team",
     ...billingPlanCapabilities("team"),

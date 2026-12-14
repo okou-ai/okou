@@ -1,10 +1,9 @@
+import type { RemoteJobStatus } from "./job";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
-  appendFileSync,
   chmodSync,
   closeSync,
-  copyFileSync,
   existsSync,
   openSync,
   readFileSync,
@@ -18,32 +17,17 @@ import {
   type Socket,
 } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
-import { createDesktopShellPipeGrant } from "../api/domains/computer-use";
-import type { PipeThreadMetadata } from "../pipe/client";
-import type { PipeConnection, PipeStream } from "../pipe/connection";
-import { PIPE_PROTOCOL_VERSION } from "../pipe/frames";
+import { openCliTunnel, type CliTunnel } from "./tunnel";
 import {
-  EXEC_MSG,
-  ExecMessageDecoder,
-  REMOTE_PIPE_PORT,
-  decodeExecJson,
-  type RemoteExecError,
-  type RemoteExecExited,
-  type RemoteExecRequest,
-  type RemoteExecStarted,
-  type RemoteExecTruncated,
-  type RemoteJobStatus,
-} from "../pipe/remote-protocol";
-import { deliverTo, pumpToStream } from "../pipe/streams";
-import { connectGrantPipe } from "../../commands/pipe/wake";
+  handleTunnelExecRequest,
+  handleTunnelRsyncRequest,
+} from "./tunnel-daemon";
 import {
   connectionDir,
   daemonLockPath,
   daemonLogPath,
   daemonSocketPath,
   ensurePrivateDir,
-  jobFilePaths,
-  writeJobStatus,
 } from "./paths";
 
 export type DaemonRequest =
@@ -144,315 +128,22 @@ function parseFirstLine(
   });
 }
 
-async function handleExecRequest(
-  connection: PipeConnection,
-  connectionId: string,
-  req: Extract<DaemonRequest, { readonly type: "exec" }>,
-  socket: Socket,
-  thread?: PipeThreadMetadata,
-): Promise<void> {
-  const jobId = req.jobId ?? randomUUID();
-  const paths = jobFilePaths(connectionId, jobId);
-  ensurePrivateDir(paths.dir);
-  writeFileSync(paths.stdout, "", { mode: 0o600 });
-  writeFileSync(paths.stderr, "", { mode: 0o600 });
-
-  let status: RemoteJobStatus = {
-    jobId,
-    connectionId,
-    pid: null,
-    state: "running",
-    exitCode: null,
-    signal: null,
-    stdoutBytes: 0,
-    stderrBytes: 0,
-    stdoutTruncatedRemote: false,
-    stderrTruncatedRemote: false,
-    remoteStdoutPath: null,
-    remoteStderrPath: null,
-    startedAt: new Date().toISOString(),
-    finishedAt: null,
-    error: null,
-  };
-  writeJobStatus(paths.status, status);
-
-  let clientSocket: Socket | null = socket;
-  const detachClient = () => {
-    clientSocket = null;
-  };
-  socket.once("close", detachClient);
-  socket.once("error", detachClient);
-
-  writeLine(clientSocket, {
-    type: "created",
-    jobId,
-    dir: paths.dir,
-    stdoutPath: paths.stdout,
-    stderrPath: paths.stderr,
-    statusPath: paths.status,
-  } satisfies DaemonExecEvent);
-
-  let stream: PipeStream;
-  try {
-    stream = await connection.openStream({
-      v: PIPE_PROTOCOL_VERSION,
-      port: REMOTE_PIPE_PORT,
-      service: "exec",
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    status = {
-      ...status,
-      state: "failed",
-      finishedAt: new Date().toISOString(),
-      error: message,
-    };
-    writeJobStatus(paths.status, status);
-    writeLine(clientSocket, {
-      type: "error",
-      message,
-    } satisfies DaemonExecEvent);
-    clientSocket?.end();
-    return;
-  }
-
-  const decoder = new ExecMessageDecoder();
-  let terminal = false;
-
-  const failJob = (message: string) => {
-    if (terminal) return;
-    terminal = true;
-    status = {
-      ...status,
-      state: "failed",
-      finishedAt: new Date().toISOString(),
-      error: message,
-    };
-    writeJobStatus(paths.status, status);
-    writeLine(clientSocket, {
-      type: "error",
-      message,
-    } satisfies DaemonExecEvent);
-    clientSocket?.end();
-  };
-
-  stream.handlers = {
-    onData: (chunk) => {
-      try {
-        const messages = decoder.push(chunk);
-        for (const message of messages) {
-          switch (message.tag) {
-            case EXEC_MSG.STARTED: {
-              const started = decodeExecJson<RemoteExecStarted>(
-                message.payload,
-              );
-              status = {
-                ...status,
-                pid: started.pid,
-              };
-              writeJobStatus(paths.status, status);
-              writeLine(clientSocket, {
-                type: "started",
-                pid: started.pid,
-              } satisfies DaemonExecEvent);
-              break;
-            }
-            case EXEC_MSG.STDOUT: {
-              appendFileSync(paths.stdout, message.payload);
-              status = {
-                ...status,
-                stdoutBytes: status.stdoutBytes + message.payload.byteLength,
-              };
-              writeLine(clientSocket, {
-                type: "data",
-                stream: "stdout",
-                base64: Buffer.from(message.payload).toString("base64"),
-              } satisfies DaemonExecEvent);
-              break;
-            }
-            case EXEC_MSG.STDERR: {
-              appendFileSync(paths.stderr, message.payload);
-              status = {
-                ...status,
-                stderrBytes: status.stderrBytes + message.payload.byteLength,
-              };
-              writeLine(clientSocket, {
-                type: "data",
-                stream: "stderr",
-                base64: Buffer.from(message.payload).toString("base64"),
-              } satisfies DaemonExecEvent);
-              break;
-            }
-            case EXEC_MSG.TRUNCATED: {
-              const truncated = decodeExecJson<RemoteExecTruncated>(
-                message.payload,
-              );
-              status = {
-                ...status,
-                ...(truncated.stream === "stdout"
-                  ? {
-                      stdoutTruncatedRemote: true,
-                      remoteStdoutPath: truncated.remotePath,
-                    }
-                  : {
-                      stderrTruncatedRemote: true,
-                      remoteStderrPath: truncated.remotePath,
-                    }),
-              };
-              writeJobStatus(paths.status, status);
-              writeLine(clientSocket, {
-                type: "truncated",
-                stream: truncated.stream,
-                bytesSent: truncated.bytesSent,
-                remotePath: truncated.remotePath,
-              } satisfies DaemonExecEvent);
-              break;
-            }
-            case EXEC_MSG.EXITED: {
-              const exited = decodeExecJson<RemoteExecExited>(message.payload);
-              terminal = true;
-              if (req.outFile) {
-                copyFileSync(paths.stdout, req.outFile);
-              }
-              status = {
-                ...status,
-                state: "exited",
-                exitCode: exited.exitCode,
-                signal: exited.signal,
-                stdoutBytes: exited.stdoutBytes,
-                stderrBytes: exited.stderrBytes,
-                stdoutTruncatedRemote: exited.stdoutTruncated,
-                stderrTruncatedRemote: exited.stderrTruncated,
-                remoteStdoutPath: exited.remoteStdoutPath,
-                remoteStderrPath: exited.remoteStderrPath,
-                finishedAt: new Date().toISOString(),
-              };
-              writeJobStatus(paths.status, status);
-              writeLine(clientSocket, {
-                type: "exited",
-                status,
-              } satisfies DaemonExecEvent);
-              clientSocket?.end();
-              break;
-            }
-            case EXEC_MSG.ERROR: {
-              const err = decodeExecJson<RemoteExecError>(message.payload);
-              failJob(err.message);
-              break;
-            }
-          }
-        }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        failJob(`Invalid exec stream frame: ${message}`);
-        stream.reset(message);
-      } finally {
-        stream.consumed(chunk.byteLength);
-      }
-    },
-    onEnd: () => {
-      if (!terminal) {
-        failJob("Remote exec stream ended before exit status");
-      }
-    },
-    onReset: (message) => {
-      failJob(message);
-    },
-  };
-
-  const wireReq: RemoteExecRequest = {
-    jobId,
-    command: req.command,
-    ...(req.cwd !== undefined ? { cwd: req.cwd } : {}),
-    ...(req.reason !== undefined ? { reason: req.reason } : {}),
-    ...(thread?.threadId !== undefined ? { threadId: thread.threadId } : {}),
-    ...(thread?.threadTitle !== undefined
-      ? { threadTitle: thread.threadTitle }
-      : {}),
-    maxTransferBytes: req.maxTransferBytes,
-  };
-  try {
-    await stream.write(
-      new TextEncoder().encode(`${JSON.stringify(wireReq)}\n`),
-    );
-    stream.end();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    failJob(message);
-  }
-}
-
-async function handleRsyncRequest(
-  connection: PipeConnection,
-  req: Extract<DaemonRequest, { readonly type: "rsync" }>,
-  socket: Socket,
-  initialRest: Buffer,
-  thread?: PipeThreadMetadata,
-): Promise<void> {
-  socket.pause();
-  let stream: PipeStream;
-  try {
-    stream = await connection.openStream({
-      v: PIPE_PROTOCOL_VERSION,
-      port: REMOTE_PIPE_PORT,
-      service: "rsync",
-      args: req.args,
-      ...(req.reason !== undefined ? { reason: req.reason } : {}),
-      ...(thread?.threadId !== undefined ? { threadId: thread.threadId } : {}),
-      ...(thread?.threadTitle !== undefined
-        ? { threadTitle: thread.threadTitle }
-        : {}),
-    });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    writeLine(socket, { ok: false, error: message });
-    socket.end();
-    return;
-  }
-
-  stream.handlers = {
-    onData: deliverTo(socket, stream),
-    onEnd: () => {
-      socket.end();
-    },
-    onReset: () => {
-      socket.destroy();
-    },
-  };
-
-  socket.on("error", (error) => {
-    stream.reset(`Local rsync bridge error: ${error.message}`);
-  });
-
-  writeLine(socket, { ok: true });
-  if (initialRest.byteLength > 0) {
-    try {
-      await stream.write(initialRest);
-    } catch {
-      socket.destroy();
-      return;
-    }
-  }
-  void pumpToStream(socket, stream).catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    stream.reset(`Local rsync bridge closed: ${message}`);
-  });
-}
-
 export interface RemoteDaemonHandle {
   readonly socketPath: string;
   readonly close: () => Promise<void>;
 }
 
 /**
- * Serves local Unix-socket requests for one remote Desktop/Gateway connection
- * over a shared persistent `PipeConnection`.
+ * Serves local Unix-socket requests for one remote Desktop/Node connection
+ * over a shared persistent Yamux session.
  */
 export async function serveRemoteDaemon(
   connectionId: string,
-  connection: PipeConnection,
-  thread?: PipeThreadMetadata,
+  tunnel: CliTunnel,
 ): Promise<RemoteDaemonHandle> {
+  const log = (message: string) => {
+    console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
+  };
   const dir = connectionDir(connectionId);
   ensurePrivateDir(dir);
   const sockPath = daemonSocketPath(connectionId);
@@ -480,17 +171,30 @@ export async function serveRemoteDaemon(
           return;
         }
         if (req.type === "exec") {
-          await handleExecRequest(
-            connection,
+          await handleTunnelExecRequest(
+            tunnel,
             connectionId,
             req,
             socket,
-            thread,
+            randomUUID,
           );
           return;
         }
         if (req.type === "rsync") {
-          await handleRsyncRequest(connection, req, socket, rest, thread);
+          // Keep the transfer independent of the command-only pipe. Revoking
+          // file access must not tear down unrelated commands on this host.
+          const transfer = tunnel.managed
+            ? await openCliTunnel({
+                connectionId,
+                services: ["svc:exec", "svc:fs"],
+                log,
+              })
+            : tunnel;
+          try {
+            await handleTunnelRsyncRequest(transfer, req, socket, rest, log);
+          } finally {
+            if (transfer !== tunnel) transfer.close("Transfer ended");
+          }
           return;
         }
         writeLine(socket, { ok: false, error: "Unknown daemon request" });
@@ -528,13 +232,10 @@ export async function serveRemoteDaemon(
       });
     });
     rmSync(sockPath, { force: true });
-    if (!connection.closed) {
-      connection.close("Remote daemon stopped");
-    }
+    tunnel.close("Remote daemon stopped");
   };
 
-  connection
-    .waitForClose()
+  tunnel.session.closed
     .then(() => {
       return close();
     })
@@ -550,35 +251,26 @@ export async function runRemoteDaemonProcess(
   const log = (message: string) => {
     console.error(`${new Date().toISOString()} okou remote daemon: ${message}`);
   };
-  const grant = await createDesktopShellPipeGrant({
-    hostId: connectionId,
-    port: REMOTE_PIPE_PORT,
-    mode: "remote",
-  });
-  const connection = await connectGrantPipe({
+  const tunnel = await openCliTunnel({
     connectionId,
-    grant,
-    mode: "remote",
+    services: ["svc:exec"],
     log,
   });
-  const handle = await serveRemoteDaemon(connectionId, connection, {
-    threadId: grant.threadId,
-    threadTitle: grant.threadTitle,
-  });
-  const stop = () => {
-    connection.close("Remote daemon terminated");
+  const handle = await serveRemoteDaemon(connectionId, tunnel);
+  const stopTunnel = () => {
+    tunnel.close("Remote daemon terminated");
   };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  process.once("SIGINT", stopTunnel);
+  process.once("SIGTERM", stopTunnel);
   try {
-    await connection.waitForClose();
+    const reason = await tunnel.session.closed;
+    log(`device tunnel closed: ${reason}`);
   } finally {
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
+    process.off("SIGINT", stopTunnel);
+    process.off("SIGTERM", stopTunnel);
     await handle.close();
   }
 }
-
 export async function pingDaemon(sockPath: string): Promise<boolean> {
   if (!existsSync(sockPath)) return false;
   return new Promise<boolean>((resolve) => {

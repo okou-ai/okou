@@ -49,7 +49,7 @@ internal class WorkflowApiFixture(
     private val githubEnabled = AtomicBoolean(false)
     @Volatile private var sharedAutomation: SharedSchedule? = null
     @Volatile var githubAppInstalled: Boolean? = null
-    @Volatile var additionalGithubRules: List<String> = emptyList()
+    @Volatile var additionalRules: List<String> = emptyList()
     @Volatile var githubAccountConnected = false
     @Volatile var calendarId: String? = null
     @Volatile var calendarEvent = "created"
@@ -362,7 +362,7 @@ internal class WorkflowApiFixture(
     }
 
     private fun releaseRules() =
-        additionalGithubRules +
+        additionalRules +
             listOfNotNull(
                 schedule(),
                 gmail(),

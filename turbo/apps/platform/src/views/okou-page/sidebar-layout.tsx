@@ -6,7 +6,7 @@ import {
   activeThreadSidebarFullscreen$,
   threadSidebarLayoutRootRef$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { ChatThreadSidebarShell } from "./chat-thread-sidebar-shell.tsx";
+import { PageFrame, type RightSidebar } from "./page-frame.tsx";
 import type { ReactNode } from "react";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -14,7 +14,7 @@ import { Share2, UserPlus } from "lucide-react";
 import type { RouteKey } from "../../signals/route-paths.ts";
 import { Button, cn } from "@okouai/ui";
 import {
-  ChatListPane,
+  ChatListColumn,
   Sidebar,
   ThreeColumnSearchDialogContainer,
 } from "./sidebar.tsx";
@@ -32,7 +32,7 @@ import {
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 
 import { QueueDrawer } from "../queue-page/queue-drawer.tsx";
-import { sidebarOff$, isChatRoute } from "../../signals/okou-page/nav.ts";
+import { isChatRoute } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts";
 import { Link } from "../router/link.tsx";
@@ -55,10 +55,6 @@ import { MarkdownTableConnectionDialog } from "../components/markdown-table.tsx"
 import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-dialog.ts";
 import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
 import { paletteColorTheme$ } from "../../signals/theme.ts";
-import {
-  SHEET_PANE_LEADING_CORNERS,
-  WorkspaceInset,
-} from "./workspace-inset.tsx";
 import { MobileChatThreadMoreMenu } from "./chat-thread-header-actions.tsx";
 import { ThreadMailButton } from "./thread-mail.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
@@ -74,13 +70,11 @@ import {
 } from "./pwa-navigation.tsx";
 import { ChatThreadDialogs } from "./sidebar-threads.tsx";
 import { NotFoundPage } from "../not-found-page.tsx";
-import { ThreadRemoteAccessDialog } from "./remote-access-controls.tsx";
 import { ChatForwardDialogMount } from "./chat-feedback-selection.tsx";
 
 function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
-      <ThreadRemoteAccessDialog signals={thread.composer} />
       <ChatForwardDialogMount feedback={thread.feedback} />
     </>
   );
@@ -323,17 +317,7 @@ function SkillImportDialogMount() {
   return open ? <SkillImportDialog /> : null;
 }
 
-function ChatWorkspace({
-  children,
-  header,
-  footer,
-  pwaNavigation,
-}: {
-  readonly children: ReactNode;
-  readonly header: ReactNode;
-  readonly footer: ReactNode;
-  readonly pwaNavigation: boolean;
-}) {
+export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
   const route = useGet(activeRoute$);
   const threadSidebar = useGet(activeThreadSidebar$);
   const threadFullscreen = useGet(activeThreadSidebarFullscreen$);
@@ -341,66 +325,31 @@ function ChatWorkspace({
   const active = route === "chat" ? threadSidebar : null;
   const fullscreen = active !== null && threadFullscreen;
   return (
-    <ChatThreadSidebarShell
-      animateEntry={active?.animateEntry ?? true}
-      open={active !== null}
-      sidebar={active ? <ChatThreadSidebarPane /> : null}
-      // Each panel kind remembers its own width, so widening the browser or a
-      // preview never carries over to a list.
-      widthKey={active?.target.type}
-      workspace={{ header, footer, pwaNavigation, fullscreen }}
+    <PageLayout
+      leftSidebar={<ChatListColumn />}
+      rightSidebar={{
+        open: active !== null,
+        content: active ? <ChatThreadSidebarPane /> : null,
+        widthKey: active?.target.type,
+        animateEntry: active?.animateEntry,
+        fullscreen,
+      }}
     >
-      <WorkspaceInset
-        surface="transparent"
-        // The side panel, when open, holds the sheet's trailing corners.
-        className={cn(
-          SHEET_PANE_LEADING_CORNERS,
-          !active && "md:rounded-r-2xl",
-        )}
-      >
-        {children}
-      </WorkspaceInset>
-    </ChatThreadSidebarShell>
+      {children}
+    </PageLayout>
   );
 }
 
-function SidebarWorkspaceFrame({
+export function PageLayout({
   children,
-  header,
-  footer,
-  pwaNavigation,
-  chatWorkspace,
+  leftSidebar,
+  rightSidebar,
 }: {
-  children: ReactNode;
-  header: ReactNode;
-  footer: ReactNode;
-  pwaNavigation: boolean;
-  chatWorkspace: boolean;
+  readonly children: ReactNode;
+  readonly leftSidebar?: ReactNode;
+  readonly rightSidebar?: RightSidebar;
 }) {
-  return chatWorkspace ? (
-    <ChatWorkspace
-      header={header}
-      footer={footer}
-      pwaNavigation={pwaNavigation}
-    >
-      {children}
-    </ChatWorkspace>
-  ) : (
-    <WorkspaceInset>
-      {header}
-      {children}
-      {footer}
-    </WorkspaceInset>
-  );
-}
-
-function SidebarWorkspace({
-  children,
-  pwaNavigation,
-}: {
-  children: ReactNode;
-  pwaNavigation: boolean;
-}) {
+  const pwaNavigation = useGet(mobileChatViewport$);
   const chatListVisible = useGet(pwaChatListVisible$);
   const activeRoute = useGet(activeRoute$);
 
@@ -429,56 +378,19 @@ function SidebarWorkspace({
   );
   const workspaceFooter = pwaNavigation ? <PwaBottomNavigation /> : null;
   return (
-    <SidebarWorkspaceFrame
-      chatWorkspace={
-        Boolean(agentChatPage) ||
-        activeRoute === "chat" ||
-        activeRoute === "project"
-      }
+    <PageFrame
+      leftSidebar={leftSidebar}
+      rightSidebar={rightSidebar}
       header={workspaceHeader}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}
     >
       {workspaceContent}
-    </SidebarWorkspaceFrame>
+    </PageFrame>
   );
 }
 
-/**
- * The workspace sheet: one framed card holding the chat list and the
- * workspace pane, in the shape of shadcn's inset sidebar. Its left edge stays
- * against the desktop nav rail as the chat list expands or collapses. Descendants
- * read the list's state from `data-chat-list` through the `workspace-sheet`
- * group rather than a prop.
- *
- * The sheet must not establish a stacking context or containing block: the
- * thread sidebar's fixed surface competes inside #root.
- */
-function WorkspaceSheet({
-  chatList,
-  children,
-}: {
-  readonly chatList: ReactNode;
-  readonly children: ReactNode;
-}) {
-  const chatListHidden = useGet(sidebarOff$);
-  // Keep the workspace in the same child slot whether or not the list
-  // renders, so crossing the mobile breakpoint does not remount it.
-  return (
-    <div
-      data-slot="workspace-sheet"
-      data-chat-list={chatList && !chatListHidden ? "expanded" : "collapsed"}
-      // The panel stays mounted through its exit transition. Once it unmounts,
-      // the collapsed divider's hit target can extend back into the nav rail.
-      className="group/workspace-sheet flex min-h-0 min-w-0 flex-1 md:my-2 md:mr-2 md:rounded-2xl md:border md:border-border md:has-[[data-sidebar-layout-owner=chat-list]]:overflow-clip"
-    >
-      {chatList}
-      {children}
-    </div>
-  );
-}
-
-function SidebarLayoutInner({ children }: { children: ReactNode }) {
+function AppLayoutInner({ children }: { children: ReactNode }) {
   const paletteColorTheme = useGet(paletteColorTheme$);
   const shellRef = useSet(threadSidebarLayoutRootRef$);
   const pwaNavigation = useGet(mobileChatViewport$);
@@ -520,11 +432,7 @@ function SidebarLayoutInner({ children }: { children: ReactNode }) {
       ) : (
         <Sidebar />
       )}
-      <WorkspaceSheet chatList={pwaNavigation ? null : <ChatListPane />}>
-        <SidebarWorkspace pwaNavigation={pwaNavigation}>
-          {children}
-        </SidebarWorkspace>
-      </WorkspaceSheet>
+      {children}
     </div>
   );
 }
@@ -536,12 +444,12 @@ function SidebarRouteGuard({ children }: { children: ReactNode }) {
   return activeRoute === "me" && !pwaNavigation ? <NotFoundPage /> : children;
 }
 
-export function SidebarLayout({ children }: { children: ReactNode }) {
+export function AppLayout({ children }: { children: ReactNode }) {
   // Route availability updates the guard while the shell keeps its element
   // identity. Route-specific workspace and navigation own their subscriptions.
   return (
     <SidebarRouteGuard>
-      <SidebarLayoutInner>{children}</SidebarLayoutInner>
+      <AppLayoutInner>{children}</AppLayoutInner>
     </SidebarRouteGuard>
   );
 }

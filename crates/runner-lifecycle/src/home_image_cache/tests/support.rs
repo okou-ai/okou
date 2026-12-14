@@ -3,8 +3,11 @@ use super::super::*;
 use crate::storage_fingerprints::StorageFingerprints;
 use runner_host::paths::{HomePaths, RunnerPaths};
 use runner_types::ids::RunId;
+use std::future::poll_fn;
 use std::os::unix::fs::{FileExt, PermissionsExt};
 use std::path::Path;
+use std::pin::Pin;
+use std::task::Poll;
 
 pub(super) const SIZE: u64 = 1024 * 1024;
 pub(super) const ROOTFS: &str = "test-rootfs-full-hash";
@@ -13,6 +16,39 @@ pub(super) const CWD: &str = "/home/user/workspace";
 
 pub(super) fn reclamation_deadline() -> tokio::time::Instant {
     tokio::time::Instant::now() + sandbox::HOME_DRIVE_RECLAIM_OBSERVATION
+}
+
+impl HomeImageCache {
+    pub(crate) async fn wait_for_reclamation_checkout(
+        &self,
+        request: &HomeImagePrepareRequest<'_>,
+        mut checkout: Pin<&mut impl Future>,
+        count: usize,
+    ) {
+        let identity = &request.identity;
+        let key = self.scoped_cache_key(
+            identity.profile_name,
+            identity.reuse_key.unwrap(),
+            identity.image_size_bytes,
+        );
+        poll_fn(|cx| {
+            assert!(
+                checkout.as_mut().poll(cx).is_pending(),
+                "checkout finished before subscribing"
+            );
+            let owners = self.inner.entry_lock_owners.lock().unwrap();
+            let subscribed = owners
+                .get(&key)
+                .and_then(|registered| registered.reclamation_wait.as_ref())
+                .is_some_and(|sender| sender.receiver_count() >= count);
+            if subscribed {
+                Poll::Ready(())
+            } else {
+                Poll::Pending
+            }
+        })
+        .await;
+    }
 }
 
 pub(super) struct Fixture {
@@ -50,19 +86,22 @@ impl Fixture {
     }
     pub async fn lease_at_rootfs(&self, reuse: &str, rootfs: &str) -> HomeImageLease {
         self.cache
-            .prepare(HomeImagePrepareRequest {
-                identity: HomeImageLeaseIdentity {
-                    run_id: RunId::new_v4(),
-                    sandbox_id: sandbox::SandboxId::new_v4(),
-                    profile_name: PROFILE,
-                    rootfs_hash: rootfs,
-                    reuse_key: Some(reuse),
-                    working_dir: CWD,
-                    image_size_bytes: SIZE,
-                },
-                home_drive_required: true,
-            })
+            .prepare(Self::prepare_request(reuse, rootfs))
             .await
+    }
+    pub fn prepare_request<'a>(reuse: &'a str, rootfs: &'a str) -> HomeImagePrepareRequest<'a> {
+        HomeImagePrepareRequest {
+            identity: HomeImageLeaseIdentity {
+                run_id: RunId::new_v4(),
+                sandbox_id: sandbox::SandboxId::new_v4(),
+                profile_name: PROFILE,
+                rootfs_hash: rootfs,
+                reuse_key: Some(reuse),
+                working_dir: CWD,
+                image_size_bytes: SIZE,
+            },
+            home_drive_required: true,
+        }
     }
     pub async fn context(
         &self,

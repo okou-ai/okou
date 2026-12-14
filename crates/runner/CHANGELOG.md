@@ -1,5 +1,229 @@
 # Changelog
 
+## [0.269.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.4...runner-rs-v0.269.5) (2026-12-14)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.3...runner-rs-v0.269.4) (2026-12-14)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.2...runner-rs-v0.269.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify antigravity stream error notices ([#56116](https://github.com/okou-ai/okou/issues/56116)) ([6558ae5](https://github.com/okou-ai/okou/commit/6558ae555eaebfbf6f9d9a21d8cd812cceec4556))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.1...runner-rs-v0.269.2) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.0...runner-rs-v0.269.1) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.269.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.268.1...runner-rs-v0.269.0) (2026-12-13)
+
+
+### Features
+
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.268.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.268.0...runner-rs-v0.268.1) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.268.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.5...runner-rs-v0.268.0) (2026-12-13)
+
+
+### Features
+
+* show live output speed, 30-second history and average ttft ([#56008](https://github.com/okou-ai/okou/issues/56008)) ([6e37bab](https://github.com/okou-ai/okou/commit/6e37bab6ab4b6b6e14d57d8f7cdb5653e36c5232))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.267.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.4...runner-rs-v0.267.5) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.267.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.3...runner-rs-v0.267.4) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.267.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.2...runner-rs-v0.267.3) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.267.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.1...runner-rs-v0.267.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.267.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.267.0...runner-rs-v0.267.1) (2026-12-13)
+
+
+### Performance Improvements
+
+* **runner:** reuse unchanged skills across framework switches ([#55975](https://github.com/okou-ai/okou/issues/55975)) ([87432f1](https://github.com/okou-ai/okou/commit/87432f1f49591f7dcd540a794e711f2302a1220b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.267.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.266.0...runner-rs-v0.267.0) (2026-12-13)
+
+
+### Features
+
+* scope gateway access to registered connections and retire standalone remote hosts ([#55955](https://github.com/okou-ai/okou/issues/55955)) ([2066090](https://github.com/okou-ai/okou/commit/20660909a345b88f641fc6f0b76910e3fa99da3b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.266.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.20...runner-rs-v0.266.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.19...runner-rs-v0.265.20) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.18...runner-rs-v0.265.19) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.17...runner-rs-v0.265.18) (2026-12-12)
+
+
+### Bug Fixes
+
+* **connectors:** match firewall permissions on the raw request path ([#55833](https://github.com/okou-ai/okou/issues/55833)) ([3474edb](https://github.com/okou-ai/okou/commit/3474edb11fe72ecb2e3e0eb6f4a9edb8d7581639))
+* **runner:** keep signed agent tokens outside the sandbox ([#55836](https://github.com/okou-ai/okou/issues/55836)) ([e876a36](https://github.com/okou-ai/okou/commit/e876a36ee7f68b4130f1ee1bc7d9b1c7a105ca7c))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.17](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.16...runner-rs-v0.265.17) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.16](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.15...runner-rs-v0.265.16) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.14...runner-rs-v0.265.15) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.13...runner-rs-v0.265.14) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.12...runner-rs-v0.265.13) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runner:** upgrade Codex CLI to 0.177.3 ([#55758](https://github.com/okou-ai/okou/issues/55758)) ([de157b4](https://github.com/okou-ai/okou/commit/de157b4d908a7fcf92c6c80edb3c52a61d04d5b2))
+
+## [0.265.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.11...runner-rs-v0.265.12) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.10...runner-rs-v0.265.11) (2026-12-11)
+
+## [0.265.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.9...runner-rs-v0.265.10) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.8...runner-rs-v0.265.9) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.7...runner-rs-v0.265.8) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.6...runner-rs-v0.265.7) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.5...runner-rs-v0.265.6) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.265.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.4...runner-rs-v0.265.5) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.265.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.265.3...runner-rs-v0.265.4) (2026-12-11)
 
 ### Release Dependencies

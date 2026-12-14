@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">원본 채팅의 작업이 완료되었습니다.</string>
     <string name="conversation_trigger_body_chat_failed">원본 채팅의 작업이 실패했습니다.</string>
     <string name="conversation_trigger_body_chat_cancelled">원본 채팅의 작업이 취소되었습니다.</string>
+    <string name="conversation_fork_here">여기서 분기</string>
+    <string name="conversation_fork_title">채팅 분기</string>
+    <string name="conversation_fork_from">%1$s에서 분기됨</string>
+    <string name="conversation_fork_created">새 채팅을 만들었습니다</string>
+    <string name="conversation_fork_open">열기</string>
 </resources>

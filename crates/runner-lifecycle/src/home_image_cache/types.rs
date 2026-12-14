@@ -82,6 +82,8 @@ pub enum HomeImagePreparePolicy {
     #[default]
     TryCacheWithLockWait,
     TryCacheWithoutLockWait,
+    /// Wait only for active terminal reclamation of this home in this cache instance.
+    TryCacheWaitForLocalReclamation,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HomeImageLeaseRequest<'a> {

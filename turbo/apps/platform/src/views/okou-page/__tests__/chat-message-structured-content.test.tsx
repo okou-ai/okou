@@ -1,4 +1,7 @@
-import type { UserMessageDocument } from "@okouai/api-contracts/contracts/chat-threads";
+import type {
+  FeedbackNotePart,
+  UserMessageDocument,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -92,6 +95,24 @@ test("chat-message-structured-content-002 associates each prompt with its own MC
       exact: true,
     }),
   ).toBeInTheDocument();
+});
+
+test("a fork links the first message to the precise source reply", async () => {
+  const eventId = "d27b90d8-6b0e-49ef-9ce8-98fdf18584e7";
+  await openReview([
+    entry([
+      {
+        ...reference,
+        type: "chat_fork",
+        runId: "02820622-1539-4230-80e0-e613d36bd0d2",
+        eventId,
+      },
+      { type: "text", text: "Compare both options" },
+    ]),
+  ]);
+  const turn = await messageAt("Compare both options");
+  const link = getNamedLink("Forked from Project Alpha", turn);
+  expect(link).toHaveAttribute("href", `/chats/${sourceChat}#event-${eventId}`);
 });
 
 test("chat-message-structured-content-003 gives the delegated prompt a run anchor and links to the source run", async () => {
@@ -208,6 +229,52 @@ test("history displays artifact-only messages and nested catalog references by t
   }
   const artifactOnly = await messageAt("Budget table");
   expect(within(artifactOnly).getByText("Budget table")).toBeInTheDocument();
+});
+
+test("restored messages keep workspace and template references in order in both the prompt and the quoted note", async () => {
+  const workspaceId = "7a9797ae-1684-4088-ad84-806cb5e0f118";
+  const references = [
+    {
+      type: "workspace_skill",
+      workspaceId,
+      name: "review",
+      path: ".claude/skills/review/SKILL.md",
+      scope: "workspace",
+    },
+    { type: "text", text: " using " },
+    {
+      type: "workspace_file",
+      workspaceId,
+      path: "launch/brief.md",
+      entryKind: "file",
+    },
+    { type: "text", text: " for " },
+    {
+      type: "template",
+      titleSnapshot: "Launch page",
+      template: {
+        type: "website",
+        selection: { websiteTemplateId: "editorial" },
+      },
+    },
+  ] satisfies FeedbackNotePart[];
+  await openReview([
+    entry([
+      ...references,
+      {
+        type: "feedback",
+        quote: "Please check the deadline",
+        note: references,
+      },
+    ]),
+  ]);
+
+  const turn = await messageAt("Please check the deadline");
+  const instruction = "/review using @launch/brief.md for Launch page";
+  expect(turn.textContent?.split("Please check the deadline")).toStrictEqual([
+    expect.stringContaining(instruction),
+    expect.stringContaining(instruction),
+  ]);
 });
 
 test("chat-message-structured-content-008 keeps the original file and source in their chat while opening a companion", async () => {

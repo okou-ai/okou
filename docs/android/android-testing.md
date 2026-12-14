@@ -103,7 +103,7 @@ Use a real registered saved-state provider to establish that oversized nested
 Jetpack payloads reach the checker, and verify a small provider restores normally.
 Cover the minimum supported API as well as the standard API 35 host cohort when
 changing callback ordering; a post-save callback available only on API 29 cannot
-establish behavior on API 24-28. Keep host and device evidence distinct.
+establish behavior on API 28. Keep host and device evidence distinct.
 
 Exercise bounded presentation retention through observable scroll/expansion
 state and restore recent entries. `StateRestorationTester` is appropriate for

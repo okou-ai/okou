@@ -1,5 +1,4 @@
 import type { WorkspaceSkill } from "@okouai/api-contracts/validators/workspaces";
-import type { JsonObject } from "./shared";
 
 export type ComputerUseSupportedCapabilities = string[];
 export type ComputerUseHostPersonalSkills = WorkspaceSkill[];
@@ -22,8 +21,3 @@ export interface ComputerUsePermissions {
     };
   };
 }
-
-export type ComputerUseCommandPayload = JsonObject;
-export type ComputerUseCommandResult = JsonObject;
-export type ComputerUseCommandAuditRedactedResult = JsonObject;
-export type ComputerUseCommandAuditError = JsonObject;

@@ -15,7 +15,6 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findButton, queryButton } from "./chat-run-test-fixtures.ts";
-import { findNamedLink } from "./chat-attachment-test-helpers.ts";
 import {
   mockSavedConnectorAccounts,
   mockConnectors,
@@ -120,21 +119,6 @@ test("connector-directory-003 the email tag narrows the catalog to Gmail", async
   expect(queryButton("Connect Notion", catalog)).toBeNull();
 });
 
-test("connector-directory-011 searching ssh offers the remote host manager", async () => {
-  const catalog = await directory();
-  await findButton("Connect Gmail");
-  await fill(within(catalog).getByRole("textbox"), "ssh");
-  await within(catalog).findByRole("heading", { name: "Remote access" });
-  await expect(
-    findNamedLink("Manage SSH hosts", catalog),
-  ).resolves.toHaveAttribute(
-    "href",
-    "/connectors?scope=remote-control&type=ssh",
-  );
-  expect(
-    within(catalog).queryByText("No connector matches “ssh”"),
-  ).not.toBeInTheDocument();
-});
 test("connector-directory-004 GitHub connection details return to the named catalog", async () => {
   mockConnectors(context, [{ connectorSlug: "github" }]);
   const catalog = await directory();

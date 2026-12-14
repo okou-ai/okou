@@ -11,14 +11,17 @@ import {
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
-import { OAuth2Client } from "google-auth-library";
+
 import { Buffer } from "node:buffer";
 import { object, string, record as zRecord, type infer as zInfer } from "zod";
 
-import { optionalEnv } from "../../lib/env";
+import {
+  verifyGooglePubSubPush,
+  type GooglePubSubResult,
+} from "./google-pubsub.service";
 import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { safeJsonParse, settle, tapError } from "../utils";
+import { safeJsonParse, settle } from "../utils";
 import { AutomationEventSourceTiming } from "./automation-event-source-timing.service";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
@@ -98,81 +101,6 @@ interface GoogleMeetEventAutomationRow {
   readonly workflowName: string;
   readonly workflowTitle: string;
   readonly chatThreadId: string;
-}
-
-type GoogleWorkspaceWebhookResult =
-  | {
-      readonly kind: "ok";
-      readonly watchStates: number;
-      readonly dispatched: number;
-      readonly duplicates: number;
-    }
-  | { readonly kind: "unauthorized" }
-  | { readonly kind: "bad_request"; readonly message: string }
-  | { readonly kind: "config_error"; readonly message: string }
-  | { readonly kind: "run_error"; readonly message: string };
-
-type PubSubOidcClaims = {
-  readonly email: string | null;
-  readonly emailVerified: boolean;
-};
-
-async function defaultPubSubOidcVerifier(
-  token: string,
-  audience: string,
-  signal: AbortSignal,
-): Promise<PubSubOidcClaims> {
-  const client = new OAuth2Client();
-  const ticket = await client.verifyIdToken({
-    idToken: token,
-    audience,
-  });
-  signal.throwIfAborted();
-  const payload = ticket.getPayload();
-  return {
-    email: payload?.email ?? null,
-    emailVerified: payload?.email_verified === true,
-  };
-}
-
-async function verifyGoogleWorkspacePubSubOidc(
-  args: {
-    readonly authorization: string | null;
-  },
-  signal: AbortSignal,
-): Promise<
-  | { readonly kind: "ok" }
-  | { readonly kind: "unauthorized" }
-  | { readonly kind: "config_error"; readonly message: string }
-> {
-  const audience = optionalEnv("GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_AUDIENCE");
-  const expectedEmail = optionalEnv(
-    "GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL",
-  );
-  if (!audience || !expectedEmail) {
-    return {
-      kind: "config_error",
-      message:
-        "Google Workspace Events Pub/Sub push OIDC env vars are not configured",
-    };
-  }
-
-  if (!args.authorization?.startsWith("Bearer ")) {
-    return { kind: "unauthorized" };
-  }
-
-  const token = args.authorization.slice("Bearer ".length);
-  const claims = await tapError(
-    defaultPubSubOidcVerifier(token, audience, signal),
-  );
-  signal.throwIfAborted();
-  if (!claims) {
-    return { kind: "unauthorized" };
-  }
-
-  return claims.email === expectedEmail && claims.emailVerified
-    ? { kind: "ok" }
-    : { kind: "unauthorized" };
 }
 
 function decodeBase64Json(input: string | undefined): unknown {
@@ -566,10 +494,6 @@ function googleMeetTriggerContext(args: {
   return {
     workflowName: args.workflowName,
     eventType: "google-meet-transcript-generated",
-    trigger: `Google Meet generated transcript ${args.event.transcriptName} for a meeting organized by the connected account (cloud event ${args.event.cloudEventId}).`,
-    notes: [
-      "Not included below: the transcript text. Connected Google Meet tools return transcript metadata and entries.",
-    ],
     event: {
       automationId: args.automationId,
       eventType: GOOGLE_MEET_TRANSCRIPT_GENERATED_EVENT_TYPE,
@@ -720,9 +644,10 @@ async function authenticateAndDecodeGoogleWorkspacePush(
     readonly rawBody: string;
   },
   signal: AbortSignal,
-): Promise<DecodedWorkspacePubSubPush | GoogleWorkspaceWebhookResult> {
-  const auth = await verifyGoogleWorkspacePubSubOidc(
-    { authorization: args.authorization },
+): Promise<DecodedWorkspacePubSubPush | GooglePubSubResult> {
+  const auth = await verifyGooglePubSubPush(
+    "workspace",
+    args.authorization,
     signal,
   );
   signal.throwIfAborted();
@@ -770,7 +695,7 @@ export const dispatchGoogleWorkspaceEventsPubSubPush$ = command(
       readonly apiStartTime: number;
     },
     signal: AbortSignal,
-  ): Promise<GoogleWorkspaceWebhookResult> => {
+  ): Promise<GooglePubSubResult> => {
     const decoded = await authenticateAndDecodeGoogleWorkspacePush(
       args,
       signal,

@@ -6,11 +6,9 @@ import {
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { and, desc, eq, exists, isNull, sql } from "drizzle-orm";
-import type { infer as zInfer } from "zod";
 import type {
   HostedSiteAccessDecision,
   HostedSiteVisibility,
-  hostedSiteVisibilitySchema,
 } from "@okouai/api-contracts/contracts/hosted-site-access";
 import {
   CURRENT_LINK_LAYOUT,
@@ -372,7 +370,8 @@ export const updateHostedSiteVisibility$ = command(
   async (
     { set },
     args: Owner & {
-      readonly visibility: zInfer<typeof hostedSiteVisibilitySchema>;
+      readonly visibility: HostedSiteVisibility;
+      readonly expectedVisibility?: HostedSiteVisibility;
       readonly expectedRevision: string | null;
       readonly audienceRole?: ArtifactShareRole;
       readonly expectedPolicy?: ChannelSharingPolicy;
@@ -399,6 +398,8 @@ export const updateHostedSiteVisibility$ = command(
       .where(
         and(
           eq(artifacts.id, current.artifactId),
+          args.expectedVisibility &&
+            eq(artifacts.visibility, args.expectedVisibility),
           args.expectedPolicy &&
             matchesChannelSharingPolicy(args.expectedPolicy),
           isNull(artifacts.deletedAt),

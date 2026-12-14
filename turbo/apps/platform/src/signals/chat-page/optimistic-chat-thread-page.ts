@@ -1,5 +1,4 @@
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
-import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
   ChatThreadWorkspace,
@@ -8,18 +7,15 @@ import type {
   UserMessageDocument,
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { phoneUseContract } from "@okouai/api-contracts/client/phone-use";
-import type { PhoneUseSelection } from "@okouai/api-contracts/contracts/phone-use";
 import type { ModelSettings } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { nowDate } from "../../lib/time.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
-import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
@@ -47,7 +43,6 @@ import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
 import { registerOptimisticChatThreadEvent$ } from "./chat-thread-event-sourcing.ts";
-import { loadRightThread$ } from "./chat-thread-pane-navigation.ts";
 import {
   apiServiceTierFromSelection,
   runOptionsFromModelProviderSelection,
@@ -60,20 +55,10 @@ import {
 } from "./optimistic-chat-events.ts";
 import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 
-export type NewChatThreadPane = "main" | "sidebar";
-
-interface NewChatThreadTarget {
-  readonly projectId?: string;
-}
-
 const SIDEBAR_PARAM = "sidebar";
 const PWA_COMPOSE_PARAM = "compose";
 
 const L = logger("NewChatThread");
-
-export const newChatThreadDisabled$ = computed(() => {
-  return false;
-});
 
 interface SendNewThreadMessageRequest {
   /** A prepared title skips automatic title generation. */
@@ -93,8 +78,6 @@ interface SendNewThreadMessageRequest {
   forward?: ChatForwardContext;
   /** Runs once the new thread is published, before its send is confirmed. */
   onOptimisticSend?: (threadId: string) => void;
-  initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
-  initialPhoneUse?: PhoneUseSelection;
   workspace?: ChatThreadWorkspace;
 }
 
@@ -170,7 +153,7 @@ function newThreadSendBody({
   modelSelection,
   realAgentInPreviewEnabled,
   userMessage,
-  sourceRunId,
+  forward,
 }: {
   threadId: string;
   clientEventId: string;
@@ -178,7 +161,7 @@ function newThreadSendBody({
   modelSelection: ModelProviderSelection;
   realAgentInPreviewEnabled: boolean;
   userMessage: UserMessageDocument;
-  sourceRunId?: string;
+  forward?: ChatForwardContext;
 }) {
   const runOptions = runOptionsFromModelProviderSelection(modelSelection);
   return {
@@ -189,7 +172,10 @@ function newThreadSendBody({
     ...(runOptions ? { runOptions } : {}),
     ...(realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
     userMessage,
-    ...(sourceRunId === undefined ? {} : { sourceRunId }),
+    ...(forward ? { sourceRunId: forward.runId } : {}),
+    ...(forward && "forkEventId" in forward
+      ? { sourceEventId: forward.forkEventId }
+      : {}),
   };
 }
 
@@ -247,7 +233,9 @@ const routeMainChatThread$ = command(
       readonly threadId: string;
       readonly searchParams?: URLSearchParams;
     },
+    signal: AbortSignal,
   ) => {
+    signal.throwIfAborted();
     const next = new URLSearchParams(args.searchParams ?? get(searchParams$));
     if (next.get(SIDEBAR_PARAM) === args.threadId) {
       next.delete(SIDEBAR_PARAM);
@@ -258,42 +246,6 @@ const routeMainChatThread$ = command(
       pathParams: { threadId: args.threadId },
       searchParams: next,
     });
-  },
-);
-
-const routeSidebarChatThread$ = command(
-  ({ get, set }, threadId: string): void => {
-    if (!get(currentChatThreadId$)) {
-      return;
-    }
-    set(loadRightThread$, threadId);
-  },
-);
-
-const routeChatThread$ = command(
-  async (
-    { set },
-    {
-      pane,
-      threadId,
-      searchParams,
-    }: {
-      readonly pane: NewChatThreadPane;
-      readonly threadId: string;
-      readonly searchParams?: URLSearchParams;
-    },
-    signal: AbortSignal,
-  ) => {
-    signal.throwIfAborted();
-
-    if (pane === "main") {
-      set(routeMainChatThread$, {
-        threadId,
-        ...(searchParams ? { searchParams } : {}),
-      });
-    } else {
-      await set(routeSidebarChatThread$, threadId);
-    }
   },
 );
 
@@ -339,8 +291,6 @@ async function createChatThread(
     readonly eventId: string;
     readonly modelSelection: ModelProviderSelection;
     readonly models: V2ModelsResponse;
-    readonly initialRemoteAccessOverrides?: readonly InitialRemoteAccessOverride[];
-    readonly initialPhoneUse?: PhoneUseSelection;
     readonly workspace?: ChatThreadWorkspace;
   },
   signal: AbortSignal,
@@ -364,13 +314,6 @@ async function createChatThread(
           : { reasoningEffort: selectedEffort }),
         ...(args.title ? { title: args.title } : {}),
         ...(args.workspace ? { workspace: args.workspace } : {}),
-        ...(args.initialRemoteAccessOverrides?.length
-          ? {
-              initialRemoteAccessOverrides: [
-                ...args.initialRemoteAccessOverrides,
-              ],
-            }
-          : {}),
       },
       fetchOptions: { signal },
     }),
@@ -378,99 +321,7 @@ async function createChatThread(
     signal,
   );
   signal.throwIfAborted();
-  // The Chat must exist before its scoped preferences can be saved, and all
-  // preferences must be accepted before its first event starts a Run.
-  if (args.initialPhoneUse) {
-    await accept(
-      args.createClient(phoneUseContract).grant({
-        body: {
-          ...args.initialPhoneUse,
-          threadId: args.clientThreadId,
-          allow: true,
-        },
-        fetchOptions: { signal },
-      }),
-      [200],
-      signal,
-    );
-  }
 }
-
-export const startNewChatThreadCreate$ = command(
-  async (
-    { get, set },
-    target: NewChatThreadTarget,
-    signal: AbortSignal,
-  ): Promise<{
-    readonly threadId: string;
-    readonly createResult: Promise<void>;
-  }> => {
-    const { projectId } = target;
-    const threadId = crypto.randomUUID();
-    const eventId = crypto.randomUUID();
-    const models = await get(userModels$);
-    signal.throwIfAborted();
-    const modelSelection = resolveNewThreadModelSelection(null, models);
-    if (!modelSelection) {
-      throw new Error("A model selection is required");
-    }
-    signal.throwIfAborted();
-    await set(
-      mintOptimisticThreadWithEvent$,
-      {
-        threadId,
-        eventId,
-        projectId,
-        selectedModel: modelSelection.selectedModel,
-        modelSettings: modelSelection.modelSettings ?? {},
-        serviceTier: apiServiceTierFromSelection(modelSelection),
-        workspace: null,
-      },
-      signal,
-    );
-
-    const createClient = get(apiClient$);
-    L.debug("startNewChatThreadCreate$ POST chat-threads start", { threadId });
-    const createResult = (async (): Promise<void> => {
-      await createChatThread(
-        {
-          createClient,
-          projectId,
-          title: undefined,
-          clientThreadId: threadId,
-          eventId,
-          modelSelection,
-          models,
-        },
-        signal,
-      );
-      L.debug("startNewChatThreadCreate$ POST chat-threads 201", { threadId });
-      signal.throwIfAborted();
-    })();
-
-    return { threadId, createResult };
-  },
-);
-
-export const createNewChatThread$ = command(
-  async (
-    { get, set },
-    target: NewChatThreadTarget,
-    pane: NewChatThreadPane,
-    signal: AbortSignal,
-  ) => {
-    const targetPane =
-      pane === "sidebar" && get(currentChatThreadId$) ? "sidebar" : "main";
-    const result = await set(startNewChatThreadCreate$, target, signal);
-
-    await set(
-      routeChatThread$,
-      { pane: targetPane, threadId: result.threadId },
-      signal,
-    );
-    await result.createResult;
-  },
-);
 
 /** The thread row, created alongside the send it is about to carry. */
 async function createNewThreadRecord(
@@ -587,8 +438,6 @@ const reserveNewThreadSubmissionIdentity$ = command(
             title: request.title,
             userMessage,
             modelSelection,
-            initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
-            initialPhoneUse: request.initialPhoneUse,
             workspace: request.workspace,
           }),
         );
@@ -647,8 +496,6 @@ function newThreadRecordOptions(args: {
     eventId: identity.chatThreadEventId,
     modelSelection: resolved.modelSelection,
     models: resolved.models,
-    initialRemoteAccessOverrides: request.initialRemoteAccessOverrides,
-    initialPhoneUse: request.initialPhoneUse,
     workspace: request.workspace,
   };
 }
@@ -657,9 +504,7 @@ function requiresThreadBeforeSend(
   request: SendNewThreadMessageRequest,
   customDirection: boolean,
 ): boolean {
-  return Boolean(
-    request.initialPhoneUse || request.workspace || customDirection,
-  );
+  return Boolean(request.workspace || customDirection);
 }
 
 const sendNewThreadMessage$ = command(
@@ -739,7 +584,7 @@ const sendNewThreadMessage$ = command(
       realAgentInPreviewEnabled:
         features[FeatureSwitchKey.RealAgentInPreview] ?? false,
       userMessage: annotatedUserMessage,
-      sourceRunId: request.forward?.runId,
+      forward: request.forward,
     });
     // Custom follow-ups keep the complete composer and card until the input is
     // durably accepted. A failed or unknown delivery can replay the same IDs.
@@ -799,9 +644,8 @@ export const sendNewThread$ = command(
     }
 
     await set(
-      routeChatThread$,
+      routeMainChatThread$,
       {
-        pane: "main",
         threadId: result.threadId,
         ...(request.routeSearchParams
           ? { searchParams: request.routeSearchParams }

@@ -1,3 +1,4 @@
+import { runDiagnosticsSchema } from "../validators/run-diagnostics";
 import {
   chatThreadArtifactGoogleDriveRecoverySchema,
   chatThreadArtifactGoogleDriveSyncSchema,
@@ -582,6 +583,27 @@ const chatThreadThreadIdPathParamsSchema = object({
 
 /** Bounded read: money comes from settled usage, independent of chat hints. */
 export const chatThreadUsageContract = c.router({
+  diagnostics: {
+    method: "POST",
+    path: "/api/chat-threads/:id/run-diagnostics",
+    headers: authHeadersSchema,
+    pathParams: chatThreadIdPathParamsSchema,
+    body: object({
+      runIds: array(uuid()).min(1).max(CHAT_THREAD_USAGE_RUN_LIMIT),
+    }),
+    responses: {
+      200: object({
+        runs: array(
+          object({ runId: uuid(), diagnostics: runDiagnosticsSchema }),
+        ),
+      }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read recent run diagnostics for a private chat thread",
+  },
   read: {
     method: "POST",
     path: "/api/chat-threads/:id/usage",
@@ -1141,58 +1163,6 @@ export const chatThreadWorkspaceContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Set or remove a chat thread's Desktop folder workspace",
-  },
-  createDirectoryPipe: {
-    method: "POST",
-    path: "/api/chat-threads/workspaces/directories/pipe",
-    headers: authHeadersSchema,
-    body: object({
-      connectionId: uuid(),
-    }).strict(),
-    responses: {
-      200: object({
-        mode: literal("pipe"),
-        pipeId: string().regex(/^[A-Za-z0-9_-]{43}$/),
-        sub: string().regex(/^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$/),
-        port: number().int().min(1).max(65_535),
-        exp: number().int().positive(),
-        clientSig: string().regex(/^[A-Za-z0-9_-]{43}$/),
-        relayUrl: string().min(1),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      409: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary:
-      "Authorize a direct pipe session for browsing subdirectories on a Desktop or Gateway host",
-  },
-  wakeDirectoryPipe: {
-    method: "POST",
-    path: "/api/chat-threads/workspaces/directories/pipe/wake",
-    headers: authHeadersSchema,
-    body: object({
-      connectionId: uuid(),
-      pipeId: string().regex(/^[A-Za-z0-9_-]{43}$/),
-      port: number().int().min(1).max(65_535),
-      exp: number().int().positive(),
-      clientSig: string().regex(/^[A-Za-z0-9_-]{43}$/),
-    }).strict(),
-    responses: {
-      200: object({
-        ok: literal(true),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      409: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary:
-      "Idempotently re-publish a direct pipe wake signal for an active workspace directory pipe",
   },
 });
 

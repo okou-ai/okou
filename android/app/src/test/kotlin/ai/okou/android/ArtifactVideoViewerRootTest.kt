@@ -1015,7 +1015,7 @@ internal class ChatPendingMediaPlaybackRootTest : ArtifactCatalogRootTestFixture
             compose
                 .onNodeWithContentDescription(app.getString(R.string.composer_send))
                 .performClick()
-            compose.waitUntil(10_000) { pendingApp.pending.count == 0L }
+            waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
 
             val videoTile =
                 hasContentDescription("Demo clip.mp4") and

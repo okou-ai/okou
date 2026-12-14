@@ -1,355 +1,295 @@
 import { randomUUID } from "node:crypto";
-import { Command } from "commander";
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
-import { server } from "../../../mocks/server";
-import { registerCommands, registerRequestedCommand } from "../../../okou";
-import { historyCommand } from "../message/history";
-import { sendCommand } from "../message/send";
-import { listCommand } from "../channel/list";
-import { connectCommand } from "../connect";
-const origin = "http://localhost:3000/api/integrations/wechat";
-const channelId = randomUUID();
-const binding = {
-  workspace: { id: "org_team", name: "Operations" },
-  accountId: "scanner-owner",
-};
-const messageId = randomUUID();
-const before = randomUUID();
-const message = {
-  id: messageId,
-  providerMessageId: "18446744073709551615",
-  direction: "inbound",
-  status: "received",
-  content: "Project Orchid",
-  quotedText: null,
-  attachments: [{ id: "1", kind: "file", filename: "report.pdf", size: 123 }],
-  timestamp: "2026-10-15T00:00:00.000Z",
-};
-async function run(args: string[]) {
-  const argv = ["node", "okou", "wechat", ...args];
-  const program = new Command();
-  await registerRequestedCommand(program, argv);
-  await program.parseAsync(argv);
-}
-describe("okou wechat", () => {
-  const output = vi.spyOn(console, "log").mockImplementation(() => {});
-  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.spyOn(process, "exit").mockImplementation(() => {
-    throw new Error("process.exit");
-  });
-  beforeEach(() => {
-    vi.stubEnv("OKOU_TOKEN", "test-token");
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
-    for (const command of [
-      historyCommand,
-      sendCommand,
-      listCommand,
-      connectCommand,
-    ]) {
-      for (const option of [
-        "channelId",
-        "before",
-        "oldest",
-        "latest",
-        "to",
-        "text",
-        "operationId",
-        "json",
-      ])
-        command.setOptionValue(option, undefined);
-    }
-    historyCommand.setOptionValue("limit", "50");
-  });
-  it("hands connection to Works without claiming it is complete", async () => {
-    await run(["connect", "--json"]);
-    expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toStrictEqual({
-      url: "https://app.okou.ai/works",
-      flow: "connect",
-    });
-  });
-  it("discovers the verified conversation", async () => {
-    const channels = [
-      { id: channelId, name: "WeChat", status: "active", binding },
-    ];
-    server.use(
-      http.get(`${origin}/channels`, () => {
-        return HttpResponse.json({ channels });
-      }),
-    );
-    await run(["channel", "list", "--json"]);
-    expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toStrictEqual({
-      channels,
-    });
-  });
-  it("shows the bound workspace and WeChat account", async () => {
-    server.use(
-      http.get(`${origin}/channels`, () => {
-        return HttpResponse.json({
-          channels: [
-            {
-              id: channelId,
-              name: "WeChat",
-              status: "active",
-              binding: {
-                workspace: { id: "org_team", name: "Operations" },
-                accountId: "scanner-owner",
-              },
-            },
-          ],
-        });
-      }),
-    );
-    await run(["channel", "list"]);
-    expect(output.mock.calls.flat().join("\n")).toContain(
-      "Workspace: Operations (org_team)",
-    );
-    expect(output.mock.calls.flat().join("\n")).toContain(
-      "WeChat account: scanner-owner",
-    );
-  });
-  it("resolves --to me through the current owner's verified conversation", async () => {
-    const operationId = randomUUID();
-    let sent: unknown;
-    server.use(
-      http.get(`${origin}/channels`, () => {
-        return HttpResponse.json({
-          channels: [
-            { id: channelId, name: "WeChat", status: "active", binding },
-          ],
-        });
-      }),
-      http.post(`${origin}/message`, async ({ request }) => {
-        sent = await request.json();
-        return HttpResponse.json({
-          operationId,
-          messages: [
-            { id: messageId, channelId, providerMessageId: null, url: null },
-          ],
-        });
-      }),
-    );
-    await run([
-      "message",
-      "send",
-      "--to",
-      "me",
-      "--text",
-      "Hello",
-      "--operation-id",
-      operationId,
-    ]);
-    expect(sent).toStrictEqual({ channelId, operationId, text: "Hello" });
-  });
-  it.each(["missing", "reconnect_required", "multiple"])(
-    "does not send --to me for %s bindings",
-    async (state) => {
-      const channel = {
-        id: channelId,
-        name: "WeChat",
-        status: state === "reconnect_required" ? state : "active",
-        binding,
-      };
-      let sends = 0;
-      server.use(
-        http.get(`${origin}/channels`, () => {
-          return HttpResponse.json({
-            channels:
-              state === "missing"
-                ? []
-                : state === "multiple"
-                  ? [channel, { ...channel, id: randomUUID() }]
-                  : [channel],
-          });
-        }),
-        http.post(`${origin}/message`, () => {
-          sends++;
-          return new HttpResponse(null, { status: 500 });
-        }),
+import { describe, expect, it, vi } from "vitest";
+import { testContext } from "../../../test/cli-context";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
+import { api, conversation, directory } from "./conversation";
+
+const cli = testContext();
+
+describe("finding a WeChat destination", () => {
+  it.each(["wechat:write", "discord:read", "wechat:read"])(
+    "advertises only authorized commands with %s",
+    async (capability) => {
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken([capability]));
+      const help = await cli.runCli(["--help"]);
+      expect(help.code).toBe(0);
+      expect(/^\s+wechat\b/m.test(help.stdout)).toBe(
+        capability !== "discord:read",
       );
-      await expect(
-        run(["message", "send", "--to", "me", "--text", "Hello"]),
-      ).rejects.toThrow("process.exit");
-      expect(sends).toBe(0);
     },
   );
-  it("keeps exact provider IDs and bounded pagination", async () => {
-    let query: URLSearchParams | undefined;
-    const response = {
-      channelId,
-      messages: [message],
-      nextBefore: before,
-      historyScope: "okou_received_and_sent",
-    };
-    server.use(
-      http.get(`${origin}/messages`, ({ request }) => {
-        query = new URL(request.url).searchParams;
-        return HttpResponse.json(response);
-      }),
-    );
-    await run([
-      "message",
-      "history",
-      "--channel-id",
-      channelId,
-      "--before",
-      before,
-      "--limit",
-      "25",
-      "--oldest",
-      "2026-10-01T00:00:00+08:00",
-      "--latest",
-      "2026-11-01T00:00:00Z",
-      "--json",
-    ]);
-    expect(Object.fromEntries(query ?? [])).toStrictEqual({
-      channelId,
-      before,
-      limit: "25",
-      oldest: "2026-10-01T00:00:00+08:00",
-      latest: "2026-11-01T00:00:00Z",
-    });
-    expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toStrictEqual(
-      response,
-    );
-  });
-  it("prints history scope, uncertainty and continuation", async () => {
-    server.use(
-      http.get(`${origin}/messages`, () => {
-        return HttpResponse.json({
-          channelId,
-          messages: [{ ...message, direction: "outbound", status: "unknown" }],
-          nextBefore: before,
-          historyScope: "okou_received_and_sent",
-        });
-      }),
-    );
-    await run(["message", "history", "--channel-id", channelId]);
-    const printed = output.mock.calls.flat().join("\n");
-    expect(printed).toContain("recorded by this Okou connection only");
-    expect(printed).toContain("unknown");
-    expect(printed).toContain("report.pdf");
-    expect(printed).toContain(`--before ${before}`);
-  });
-  it("sends full text with a reusable operation and no invented permalink", async () => {
-    const operationId = randomUUID();
-    const text = "界".repeat(2100);
-    let body: unknown;
-    server.use(
-      http.post(`${origin}/message`, async ({ request }) => {
-        body = await request.json();
-        return HttpResponse.json({
-          operationId,
-          messages: [
-            { id: messageId, channelId, providerMessageId: null, url: null },
-          ],
-        });
-      }),
-    );
-    await run([
-      "message",
-      "send",
-      "--to",
-      `chat:${channelId}`,
-      "--text",
-      text,
-      "--operation-id",
-      operationId,
-      "--json",
-    ]);
-    expect(body).toStrictEqual({ channelId, operationId, text });
-    expect(JSON.parse(String(output.mock.calls[0]?.[0]))).toStrictEqual({
-      integration: "wechat",
-      chatId: channelId,
-      messages: [{ id: messageId, url: null }],
+  it("directs the user to Works to finish pairing", async () => {
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+    const start = await cli.runCli(["wechat", "connect", "--json"]);
+    expect(start.code).toBe(0);
+    expect(JSON.parse(start.stdout)).toEqual({
+      flow: "connect",
+      url: "https://app.okou.ai/works",
     });
   });
-  it("preserves partial receipts and unknown delivery on failure", async () => {
-    const operationId = randomUUID();
-    server.use(
-      http.post(`${origin}/message`, () => {
+  it("identifies the same binding in JSON and in the next plain listing", async () => {
+    const linked = conversation();
+    cli.use(directory(linked));
+    const machine = await cli.runCli(["wechat", "channel", "list", "--json"]);
+    expect(machine.code).toBe(0);
+    expect(JSON.parse(machine.stdout)).toEqual({ channels: [linked] });
+    const human = await cli.runCli(["wechat", "channel", "list"]);
+    expect(human.code).toBe(0);
+    expect(human.stdout).toContain(linked.id);
+    expect(human.stdout).toContain("Workspace: Ledger (org_ledger)");
+    expect(human.stdout).toContain("WeChat account: account-42");
+  });
+});
+
+describe("WeChat delivery", () => {
+  it.each([
+    { state: "unlinked", advice: "No WeChat connection" },
+    { state: "expired", advice: "renewed" },
+    { state: "ambiguous", advice: "explicit ID" },
+  ])(
+    "refuses to guess the recipient when me is $state",
+    async ({ state, advice }) => {
+      const destinations =
+        state === "expired"
+          ? [conversation("reconnect_required")]
+          : state === "ambiguous"
+            ? [conversation(), conversation()]
+            : [];
+      let attempted = false;
+      cli.use(
+        directory(...destinations),
+        http.post(api + "/message", () => {
+          attempted = true;
+          return HttpResponse.error();
+        }),
+      );
+      const refusal = await cli.runCli([
+        "wechat",
+        "message",
+        "send",
+        "--text",
+        "Ledger ready",
+        "--to",
+        "me",
+      ]);
+      expect(refusal.code).toBe(1);
+      expect(refusal.stderr).toContain(advice);
+      expect(attempted).toBe(false);
+    },
+  );
+
+  it.each(["me", "chat ID"])(
+    "submits all Unicode text to %s and preserves the operation and receipt",
+    async (mode) => {
+      const channel = conversation();
+      const operationId = randomUUID();
+      const id = randomUUID();
+      const text = "Monthly result 📈\n".repeat(210);
+      const requests: unknown[] = [];
+      cli.use(
+        directory(channel),
+        http.post(api + "/message", async ({ request }) => {
+          requests.push(await request.json());
+          return HttpResponse.json({
+            operationId,
+            messages: [
+              { id, channelId: channel.id, providerMessageId: null, url: null },
+            ],
+          });
+        }),
+      );
+      const result = await cli.runCli([
+        "wechat",
+        "message",
+        "send",
+        ...(mode === "me" ? [] : ["--json"]),
+        "--operation-id",
+        operationId,
+        "--text",
+        text,
+        "--to",
+        mode === "me" ? "me" : "chat:" + channel.id,
+      ]);
+      expect(result.code).toBe(0);
+      expect(requests).toEqual([{ text, operationId, channelId: channel.id }]);
+      if (mode === "me") {
+        expect(result.stdout).toContain("Message sent");
+        expect(result.stdout).toContain(id);
+        expect(result.stdout).toContain(channel.id);
+        expect(result.stdout).not.toContain("permalink:");
+        return;
+      }
+      expect(JSON.parse(result.stdout)).toEqual({
+        integration: "wechat",
+        chatId: channel.id,
+        messages: [{ id, url: null }],
+      });
+    },
+  );
+
+  it("distinguishes delivered and uncertain parts without retrying the send", async () => {
+    const [operation, delivered, uncertain, target] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    const submissions: unknown[] = [];
+    cli.use(
+      http.post(api + "/message", async ({ request }) => {
+        submissions.push(await request.json());
         return HttpResponse.json(
           {
             error: {
               code: "WECHAT_DELIVERY_UNKNOWN",
-              message: "Delivery unknown",
+              message: "No final acknowledgement",
+              uncertainMessageId: uncertain,
               deliveredMessages: [
                 {
-                  id: messageId,
-                  channelId,
-                  providerMessageId: null,
+                  channelId: target,
+                  id: delivered,
                   url: null,
+                  providerMessageId: null,
                 },
               ],
-              uncertainMessageId: before,
             },
           },
           { status: 502 },
         );
       }),
     );
-    await expect(
-      run([
-        "message",
-        "send",
-        "--to",
-        channelId,
-        "--text",
-        "hello",
-        "--operation-id",
-        operationId,
-      ]),
-    ).rejects.toThrow("process.exit");
-    const printed = errors.mock.calls.flat().join("\n");
-    expect(printed).toContain(messageId);
-    expect(printed).toContain(before);
-    expect(printed).toContain(operationId);
-    expect(printed).toContain("do not resend");
-    expect(output).not.toHaveBeenCalled();
-  });
-  it.each([
-    ["message", "history", "--channel-id", channelId, "--limit", "101"],
-    ["message", "history", "--channel-id", "not-a-conversation"],
-    ["message", "history", "--channel-id", channelId, "--oldest", "yesterday"],
-    [
+    const result = await cli.runCli([
+      "wechat",
       "message",
-      "history",
-      "--channel-id",
-      channelId,
-      "--oldest",
-      "2026-11-01T00:00:00Z",
-      "--latest",
-      "2026-10-01T00:00:00Z",
-    ],
-    ["message", "send", "--to", channelId, "--text", "   "],
-  ])("rejects invalid command input %j", async (...args) => {
-    await expect(run(args)).rejects.toThrow("process.exit");
-    expect(output).not.toHaveBeenCalled();
+      "send",
+      "--operation-id",
+      operation,
+      "--to",
+      target,
+      "--text",
+      "Payment report",
+    ]);
+    expect(submissions).toHaveLength(1);
+    expect(result.code).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("Operation: " + operation);
+    expect(result.stderr).toContain("do not resend");
+    expect(result.stderr).toContain(delivered);
+    expect(result.stderr).toContain("Delivery unknown: " + uncertain);
   });
-  it.each([
-    { capabilities: ["wechat:read"], visible: true },
-    { capabilities: ["wechat:write"], visible: true },
-    { capabilities: ["discord:read"], visible: false },
-  ])("gates discovery for $capabilities", async ({ capabilities, visible }) => {
-    const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
-      "base64url",
+});
+
+describe("WeChat history", () => {
+  it("preserves provider IDs and time bounds, then reads a fresh page with defaults", async () => {
+    const channelId = randomUUID();
+    const before = randomUUID();
+    const nextBefore = randomUUID();
+    const oldest = "2026-05-01T00:00:00+08:00";
+    const latest = "2026-05-02T00:00:00+08:00";
+    const page = {
+      channelId,
+      nextBefore,
+      historyScope: "okou_received_and_sent",
+      messages: [
+        {
+          id: randomUUID(),
+          providerMessageId: "98765432101234567890",
+          direction: "outbound",
+          status: "unknown",
+          content: "Monthly results",
+          quotedText: null,
+          timestamp: "2026-05-01T12:00:00Z",
+          attachments: [
+            { id: "0", kind: "file", filename: "ledger.csv", size: 30 },
+          ],
+        },
+      ],
+    };
+    const queries: unknown[] = [];
+    cli.use(
+      http.get(api + "/messages", ({ request }) => {
+        queries.push(Object.fromEntries(new URL(request.url).searchParams));
+        return HttpResponse.json(page);
+      }),
     );
-    const body = Buffer.from(
-      JSON.stringify({ scope: "okou", capabilities }),
-    ).toString("base64url");
-    vi.stubEnv("OKOU_TOKEN", `vm0_sandbox_${header}.${body}.test-signature`);
-    let help = "";
-    const program = new Command().exitOverride().configureOutput({
-      writeOut: (text) => {
-        help += text;
-      },
-    });
-    registerCommands(program);
-    await expect(
-      program.parseAsync(["node", "okou", "--help"]),
-    ).rejects.toThrow("(outputHelp)");
-    expect(help.includes("wechat")).toBe(visible);
+    const history = ["wechat", "message", "history", "--channel-id", channelId];
+    const bounded = await cli.runCli([
+      ...history,
+      "--before",
+      before,
+      "--limit",
+      "7",
+      "--json",
+      "--latest",
+      latest,
+      "--oldest",
+      oldest,
+    ]);
+    expect(bounded.code).toBe(0);
+    expect(JSON.parse(bounded.stdout)).toEqual(page);
+    const plain = await cli.runCli(history);
+    expect(plain.code).toBe(0);
+    expect(queries).toEqual([
+      { channelId, limit: "7", before, oldest, latest },
+      { channelId, limit: "50" },
+    ]);
+    expect(plain.stdout).toContain("recorded by this Okou connection only");
+    expect(plain.stdout).toContain("outbound  unknown");
+    expect(plain.stdout).toContain("ledger.csv");
+    expect(plain.stdout).toContain("--before " + nextBefore);
+  });
+
+  it.each([
+    { field: "limit", value: "101" },
+    { field: "oldest", value: "last week" },
+    {
+      field: "oldest",
+      value: "2026-03-01T00:00:00Z",
+      latest: "2026-02-01T00:00:00Z",
+    },
+    { field: "channelId", value: "bad-id" },
+  ])(
+    "rejects an invalid $field ($value) before requesting history",
+    async ({ field, value, latest }) => {
+      const args = [
+        "wechat",
+        "message",
+        "history",
+        "--channel-id",
+        field === "channelId" ? value : randomUUID(),
+      ];
+      if (field !== "channelId") args.push("--" + field, value);
+      if (latest) args.push("--latest", latest);
+      let requested = false;
+      cli.use(
+        http.get(api + "/messages", () => {
+          requested = true;
+          return HttpResponse.error();
+        }),
+      );
+      const result = await cli.runCli(args);
+      expect(requested).toBe(false);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain(field);
+      expect(result.stdout).toBe("");
+    },
+  );
+});
+
+describe("WeChat input", () => {
+  it("rejects a whitespace-only message without printing a receipt", async () => {
+    const result = await cli.runCli([
+      "wechat",
+      "message",
+      "send",
+      "--to",
+      randomUUID(),
+      "--text",
+      " \t ",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("blank");
+    expect(result.stdout).toBe("");
   });
 });

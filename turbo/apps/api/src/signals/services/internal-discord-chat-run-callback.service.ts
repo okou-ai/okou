@@ -24,10 +24,7 @@ import {
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { requireDiscordOutputAccess$ } from "./discord-output-destination.service";
 import type { DiscordDeliveryTarget } from "./discord-chat-callback-payload";
-import {
-  integrationAdmissionFailurePresentation,
-  integrationAgentResponsePresentation,
-} from "./integration-agent-response-presentation.service";
+import { replyToFooter } from "./channel-chat-delivery.service";
 
 const L = logger("DiscordChatDelivery");
 
@@ -198,12 +195,10 @@ function discordModelRecoveryComponents(
     : undefined;
 }
 
-const readDiscordResponsePresentation$ = command(
+const readDiscordReplyFooter$ = command(
   async (
     { get },
     args: {
-      readonly orgId: string;
-      readonly runId: string | null;
       readonly channelId: string;
       readonly discordUserId: string;
     },
@@ -222,21 +217,9 @@ const readDiscordResponsePresentation$ = command(
     if (!mentionerCount) {
       throw new Error("Discord reply mentioner count is unavailable");
     }
-    const replyToMention =
-      mentionerCount.count > 1 ? `<@${args.discordUserId}>` : undefined;
-
-    signal.throwIfAborted();
-    // Admission notices keep their existing sender-attribution wording.
-    if (args.runId === null) {
-      return integrationAdmissionFailurePresentation({
-        agentLabel: undefined,
-        replyToMention,
-      });
-    }
-    return integrationAgentResponsePresentation({
-      agentLabel: undefined,
-      replyToMention,
-    });
+    return replyToFooter(
+      mentionerCount.count > 1 ? `<@${args.discordUserId}>` : undefined,
+    );
   },
 );
 
@@ -297,11 +280,9 @@ export const sendDiscordChatReply$ = command(
           return;
         }
         const binding = access.binding;
-        const presentation = await set(
-          readDiscordResponsePresentation$,
+        const footerText = await set(
+          readDiscordReplyFooter$,
           {
-            orgId: request.orgId,
-            runId: event.runId,
             channelId: request.target.channelId,
             discordUserId: binding.discordUserId,
           },
@@ -319,9 +300,7 @@ export const sendDiscordChatReply$ = command(
           },
           signal,
         );
-        const content = presentation.footerText
-          ? `${message}\n\n_${presentation.footerText}_`
-          : message;
+        const content = footerText ? `${message}\n\n_${footerText}_` : message;
         const recovery = await set(
           integrationModelRecoveryForDelivery$,
           {

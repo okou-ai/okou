@@ -278,7 +278,7 @@ fn upstream_diagnostics_report_stage_without_exposing_provider_credentials() {
     let captured = tracing_test_support::CapturedEvents::default();
     let subscriber = tracing_subscriber::registry()
         .with(tracing_subscriber::filter::filter_fn(
-            crate::ssh::safe_log_metadata,
+            crate::safe_log_metadata,
         ))
         .with(captured.clone());
     tracing::subscriber::with_default(subscriber, || {

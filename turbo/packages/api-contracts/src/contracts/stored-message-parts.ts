@@ -29,6 +29,7 @@ const notePartTypes = {
 
 const messagePartTypes = {
   ...notePartTypes,
+  chat_fork: true,
   additional_info: true,
   automation: true,
   feedback: true,

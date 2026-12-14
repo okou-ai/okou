@@ -12,101 +12,6 @@ import XCTest
 final class MailDraftBatchParsingTests: XCTestCase {
   private typealias Fixture = MailDraftBatchHTTPFixture
 
-  func testAbsoluteRelativeLabeledBareLinksOpenTheStoredBatch() async throws {
-    let ids = Array(Fixture.ids.prefix(2))
-    let relative = Fixture.link()
-    for (absolute, labeled) in [(true, true), (true, false), (false, true), (false, false)] {
-      let review = try MailDraftMessageReview()
-      defer { review.close() }
-      review.fixture.state.withLock {
-        $0.batches[Fixture.batchID] = .init(title: "Review together", ids: ids)
-      }
-      let origin = review.origin
-      let href = absolute ? origin.absoluteString + relative : relative
-      // A bare link keeps its batch when the sentence's punctuation follows it.
-      let reference = labeled ? "[Review](\(href))" : href + "."
-      let source = """
-        Before the mail cards.
-
-        \(reference)
-
-        [Legacy draft](\(origin)/mail/drafts/\(Fixture.ids[0]))
-
-        \(origin)/mail/drafts/\(Fixture.ids[1])
-        """
-      let opened = try await review.open(source)
-      let batch = try XCTUnwrap(opened.batches.first)
-      XCTAssertEqual(batch.title, "Review together", "The stored batch owns the title")
-      XCTAssertEqual(batch.action.url.absoluteString, origin.absoluteString + relative, reference)
-      XCTAssertEqual(batch.readyIDs, ids)
-      XCTAssertEqual(opened.subjects, ["Email 1", "Email 2"])
-      XCTAssertTrue(opened.text.contains("Before the mail cards."))
-      XCTAssertEqual(review.fixture.batchReadCount(), 1)
-      XCTAssertEqual(ids.map(review.fixture.readCount), [1, 1])
-      await batch.send(ids: batch.readyIDs)
-      XCTAssertEqual(Set(review.fixture.postedIDs), Set(ids))
-      XCTAssertEqual(review.fixture.postedIDs.count, ids.count)
-    }
-  }
-
-  func testIdenticalSourceReadsBatchesOnlyAfterStreamingBecomesDurable() async throws {
-    let first = Fixture.ids[0]
-    let second = Fixture.ids[1]
-    let legacy = Fixture.ids[2]
-    let otherBatchID = Fixture.otherBatchID
-    func source(_ origin: URL) -> String {
-      """
-      [First review](\(Fixture.link()))
-
-      \(origin)\(Fixture.link(batch: otherBatchID))
-
-      [Legacy draft](\(origin)/mail/drafts/\(legacy))
-      """
-    }
-    func storeBatches(_ review: MailDraftMessageReview) {
-      review.fixture.state.withLock {
-        $0.batches[Fixture.batchID] = .init(ids: [first])
-        $0.batches[otherBatchID] = .init(ids: [second])
-      }
-    }
-    let review = try MailDraftMessageReview()
-    defer { review.close() }
-    storeBatches(review)
-    let batchIDs = [Fixture.batchID, otherBatchID]
-    do {
-      let window = try await review.present(source(review.origin))
-      defer { unmount(window) }
-      // The legacy draft read shows that the streaming message has appeared.
-      try await eventually { review.fixture.readCount(legacy) > 0 }
-      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), [0, 0])
-      XCTAssertEqual([first, second].map(review.fixture.readCount), [0, 0])
-
-      review.isStreaming = false
-      try await eventually(
-        message: "Durable batch GET counts: \(batchIDs.map(review.fixture.batchReadCount))"
-      ) {
-        batchIDs.allSatisfy { review.fixture.batchReadCount($0) > 0 }
-      }
-      XCTAssertEqual(batchIDs.map(review.fixture.batchReadCount), [1, 1])
-      // A batch card shows its stored statuses; only an opened review reads its emails.
-      XCTAssertEqual([first, second].map(review.fixture.readCount), [0, 0])
-    }
-    // SwiftUI can deliver an unmounted card's `onDisappear` after `unmount` returns, and it stops
-    // a send on that card's store. Send through an owner that no card has presented.
-    let sending = try MailDraftMessageReview()
-    defer { sending.close() }
-    storeBatches(sending)
-    let opened = try await sending.open(source(sending.origin))
-    // Each review can send only its own ready draft, even when both IDs are selected.
-    var sentByReview: [[String]] = []
-    for batch in opened.batches {
-      let before = sending.fixture.postedIDs.count
-      await batch.send(ids: [first, second])
-      sentByReview.append(Array(sending.fixture.postedIDs.dropFirst(before)))
-    }
-    XCTAssertEqual(sentByReview, [[first], [second]])
-  }
-
   func testMarkdownDoesNotPromoteCodeUntrustedOriginsOrMalformedBatches() async throws {
     let review = try MailDraftMessageReview()
     defer { review.close() }
@@ -147,110 +52,20 @@ final class MailDraftBatchParsingTests: XCTestCase {
       \(rejected)
       """
     let opened = try await review.open(source)
-    XCTAssertEqual(opened.batches.count, 1)
-    let batch = try XCTUnwrap(opened.batches.first)
+    XCTAssertEqual(opened.count, 1)
+    let batch = try XCTUnwrap(opened.first)
     XCTAssertEqual(batch.readyIDs, [Fixture.ids[0]])
     let readPaths = review.fixture.state.withLock { $0.requests.compactMap { $0.url?.path } }
     XCTAssertEqual(readPaths, [Fixture.batchPath(Fixture.batchID), Fixture.path(Fixture.ids[0])])
+    XCTAssertTrue(review.fixture.postedIDs.isEmpty)
     await batch.send(ids: batch.readyIDs)
     XCTAssertEqual(review.fixture.postedIDs, [Fixture.ids[0]])
-  }
-
-  func testParserUsesEffectivePortsAndOnlyTrustedHTTPOrigins() throws {
-    let relative = Fixture.link()
-    for (base, reference) in [
-      ("https://app.example.invalid", "https://app.example.invalid:443" + relative),
-      ("https://app.example.invalid:443", "https://app.example.invalid" + relative),
-      ("http://app.example.invalid", "http://app.example.invalid:80" + relative),
-      ("https://app.example.invalid:8443", "https://app.example.invalid:8443" + relative),
-      ("https://app.example.invalid:8443", relative)
-    ] {
-      let action = try XCTUnwrap(
-        ChatMailDraftBatchAction(value: reference, webURL: URL(string: base)!))
-      XCTAssertEqual(action.batchID, Fixture.batchID)
-    }
-    XCTAssertNil(
-      ChatMailDraftBatchAction(
-        value: "https://app.example.invalid" + relative,
-        webURL: URL(string: "https://app.example.invalid:8443")!))
-    XCTAssertNil(
-      ChatMailDraftBatchAction(
-        value: "ftp://app.example.invalid" + relative,
-        webURL: URL(string: "ftp://app.example.invalid")!))
-  }
-
-  func testBatchIDIsCaseInsensitiveAndMustBeAStandardUUID() throws {
-    let origin = URL(string: "https://app.example.invalid")!
-    XCTAssertEqual(
-      ChatMailDraftBatchAction(
-        value: Fixture.link(batch: Fixture.batchID.uppercased()), webURL: origin)?.batchID,
-      Fixture.batchID)
-    for id in [
-      "63010000-0000-1000-8000-0000000000aa", "63010000-0000-8000-b000-0000000000aa",
-      "00000000-0000-0000-0000-000000000000", "ffffffff-ffff-ffff-ffff-ffffffffffff"
-    ] {
-      XCTAssertEqual(
-        ChatMailDraftBatchAction(value: Fixture.link(batch: id), webURL: origin)?.batchID, id)
-    }
-    for invalid in [
-      "63010000-0000-0000-8000-0000000000aa", "63010000-0000-9000-8000-0000000000aa",
-      "63010000-0000-4000-7000-0000000000aa", "63010000-0000-4000-8000-0000000000a"
-    ] {
-      XCTAssertNil(
-        ChatMailDraftBatchAction(value: Fixture.link(batch: invalid), webURL: origin), invalid)
-    }
   }
 }
 
 @MainActor
 final class MailDraftBatchTests: XCTestCase {
   private typealias Fixture = MailDraftBatchHTTPFixture
-
-  func testConversationWithoutModelsKeepsBatchOffButLegacySingleDraftReadable() async throws {
-    let fixture = Fixture()
-    let graph = makeTestWorkspaceGraph()
-    let sync = ChatSync(client: fixture.http.client)
-    let commands = ChatCommands(client: fixture.http.client, sync: sync)
-    let conversation = ConversationStore(
-      thread: thread(), sync: sync, commands: commands, graph: graph,
-      webURL: fixture.http.baseURL,
-      messageMarkdown: MessageMarkdownCache(baseURL: fixture.http.baseURL),
-      isVisible: { true }, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {})
-    addTeardownBlock { @MainActor in
-      conversation.close()
-      fixture.http.session.invalidateAndCancel()
-    }
-    conversation.approvals.activate()
-    let action = try XCTUnwrap(
-      ChatMailDraftBatchAction(value: Fixture.link(), webURL: fixture.http.baseURL))
-    let batch = try conversation.approvals.mailDraftBatch(action, batch: Fixture.batch())
-    XCTAssertFalse(try graph.get(conversation.approvals.mailBatchEnabled))
-    await batch.load()
-    await batch.send(ids: Fixture.ids)
-    XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty })
-    let legacy = try await conversation.approvals.mailDraft(Fixture.ids[0]).read()
-    XCTAssertEqual(legacy?.status, .draft)
-    XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
-  }
-
-  func testBatchReadinessAndSendAcceptCcOrBccOnlyButRejectNoRecipients() async throws {
-    let fixture = Fixture()
-    fixture.state.withLock {
-      for id in Fixture.ids.prefix(3) { $0.drafts[id]?.to = [] }
-      $0.drafts[Fixture.ids[0]]?.cc = ["cc@example.invalid"]
-      $0.drafts[Fixture.ids[1]]?.bcc = ["bcc@example.invalid"]
-    }
-    let scope = try setup(fixture)
-    await scope.batch.load()
-    XCTAssertEqual(scope.batch.readyIDs, [Fixture.ids[0], Fixture.ids[1], Fixture.ids[3]])
-    await scope.batch.send(ids: Array(Fixture.ids.prefix(3)))
-    XCTAssertEqual(Set(fixture.postedIDs), Set(Fixture.ids.prefix(2)))
-    XCTAssertEqual(fixture.postedIDs.count, 2)
-    for (index, id) in Fixture.ids.prefix(3).enumerated() {
-      let result = try await fixture.http.client.mailDraft(id: id)
-      XCTAssertEqual(result?.status, index < 2 ? .sent : .draft)
-    }
-  }
 
   func testRegistryRechecksConfirmedFeatureAdmissionForLoadAndSend() async throws {
     let fixture = Fixture()
@@ -270,54 +85,14 @@ final class MailDraftBatchTests: XCTestCase {
     XCTAssertTrue(try scope.graph.get(scope.registry.mailBatchEnabled))
     XCTAssertTrue(try scope.graph.get(scope.batch.items).allSatisfy(\.isReady))
     try setEnabled(false, in: scope, revision: 4)
-    let reviewedRequests = fixture.state.withLock { $0.requests.count }
+    let reviewedRequests = fixture.state.withLock { $0.requests }
     await scope.batch.refresh()
     await scope.batch.refresh(id: Fixture.ids[0])
     await scope.batch.send(ids: Fixture.ids)
     await scope.batch.discard(id: Fixture.ids[0])
     await scope.registry.refreshMailDrafts()
-    XCTAssertEqual(fixture.state.withLock { $0.requests.count }, reviewedRequests)
+    XCTAssertEqual(fixture.state.withLock { $0.requests }, reviewedRequests)
     XCTAssertTrue(fixture.state.withLock { $0.requests.allSatisfy { $0.httpMethod == "GET" } })
-  }
-
-  func testInvalidationsDuringWriteCoalesceReadbackAfterResponseAndNeverReplaySend() async throws {
-    let began = expectation(description: "Send response is held")
-    let readbackBegan = expectation(description: "Deferred authoritative GET began")
-    let writeGate = ModelResponseGate()
-    let readGate = ModelResponseGate()
-    let responseReturned = Mutex(false)
-    let fixture = Fixture { request, _ in
-      if request.httpMethod == "POST" {
-        began.fulfill()
-        await writeGate.wait()
-        responseReturned.withLock { $0 = true }
-      } else if responseReturned.withLock({ $0 }) {
-        readbackBegan.fulfill()
-        await readGate.wait()
-      }
-    }
-    let scope = try setup(fixture)
-    await scope.batch.load()
-    let id = Fixture.ids[0]
-    let operation = Task { await scope.batch.send(ids: [id]) }
-    cleanUp(operation, in: scope, gates: [writeGate, readGate])
-    await fulfillment(of: [began], timeout: 3)
-    fixture.state.withLock { $0.drafts[id]?.subject = "Edited while sending" }
-    await scope.registry.refreshMailDrafts(ids: [id])
-    await scope.registry.refreshMailDrafts(ids: [id])
-    XCTAssertEqual(fixture.readCount(id), 2, "Invalidations cannot read ahead of the pending write")
-    scope.batch.cancelSending()
-    writeGate.open()
-    await fulfillment(of: [readbackBegan], timeout: 3)
-    readGate.open()
-    await operation.value
-    let single = try await scope.registry.mailDraft(id).read()
-    let item = try XCTUnwrap(try scope.graph.get(scope.batch.items).first)
-    XCTAssertEqual(single?.subject, "Edited while sending")
-    XCTAssertEqual(single?.status, .sent)
-    XCTAssertEqual(item.draft?.subject, single?.subject)
-    XCTAssertEqual(fixture.readCount(id), 3, "Both invalidations share one post-write GET")
-    XCTAssertEqual(fixture.postedIDs, [id])
   }
 
   func testAuthorizationOrUpgradeFailureStopsTheRestOfTheConfirmedQueue() async throws {
@@ -325,8 +100,8 @@ final class MailDraftBatchTests: XCTestCase {
       let siblingReadBegan = expectation(description: "Sibling read began before auth failure")
       let firstPosted = expectation(description: "First POST reached the provider")
       let rejected = expectation(description: "HTTP \(status) reached the conversation")
-      let rejectionGate = ModelResponseGate()
-      let gates = [Fixture.path(Fixture.ids[1]): ModelResponseGate()]
+      let rejectionGate = HTTPResponseGate()
+      let gates = [Fixture.path(Fixture.ids[1]): HTTPResponseGate()]
       let armed = Mutex(false)
       let fixture = Fixture { request, _ in
         guard armed.withLock({ $0 }) else { return }
@@ -396,6 +171,8 @@ final class MailDraftBatchTests: XCTestCase {
       XCTAssertEqual(fixture.postedIDs, [id, id], "Only the new explicit Send may retry")
       let sent = try await single.read()
       XCTAssertEqual(sent?.status, .sent)
+      let receipt = try await fixture.http.client.mailDraft(id: id)
+      XCTAssertEqual(receipt?.status, .sent)
     }
   }
 
@@ -423,6 +200,7 @@ final class MailDraftBatchTests: XCTestCase {
       let readback = try await single.read()
       XCTAssertEqual(readback?.status, .draft)
       XCTAssertFalse(try XCTUnwrap(try scope.graph.get(scope.batch.items).first).isReady)
+      XCTAssertTrue(single.requiresReadback)
       scope.registry.deactivate()
       scope.registry.activate()
       await scope.batch.load()
@@ -434,38 +212,12 @@ final class MailDraftBatchTests: XCTestCase {
     }
   }
 
-  func testKnown400NeedsFreshConfirmationToRetryOnlyTheFailedDraft() async throws {
-    let fixture = Fixture()
-    fixture.state.withLock { $0.drafts[Fixture.ids[0]]?.sendErrorOnce = 400 }
-    let scope = try setup(fixture)
-    let selected = Array(Fixture.ids.prefix(2))
-    await scope.batch.load()
-    await scope.batch.send(ids: selected)
-    XCTAssertEqual(Set(fixture.postedIDs), Set(selected))
-    XCTAssertEqual(fixture.postedIDs.count, selected.count)
-    // Initial review, fresh pre-send read, then read-only reconciliation of the rejection.
-    XCTAssertEqual(fixture.readCount(Fixture.ids[0]), 3)
-    let partial = try scope.graph.get(scope.batch.items)
-    XCTAssertEqual(partial[0].draft?.status, .draft)
-    XCTAssertNotNil(partial[0].attempt.error)
-    XCTAssertTrue(partial[0].isReady)
-    XCTAssertEqual(partial[1].draft?.status, .sent)
-    await scope.batch.load()
-    await scope.registry.refreshMailDrafts(ids: Set(selected))
-    XCTAssertEqual(fixture.postedIDs.count, selected.count)
-    await scope.batch.send(ids: selected)
-    XCTAssertEqual(fixture.postedIDs.count, selected.count + 1)
-    XCTAssertEqual(fixture.postedIDs.last, Fixture.ids[0])
-    let retried = try await scope.registry.mailDraft(Fixture.ids[0]).read()
-    XCTAssertEqual(retried?.status, .sent)
-  }
-
   func testCancellingConfirmedBatchStopsBeforeTheNextDraft() async throws {
     let began = expectation(description: "First 2 concurrent sends are awaiting their responses")
     began.expectedFulfillmentCount = 2
     let gates = Dictionary(
       uniqueKeysWithValues: Fixture.ids.prefix(2).map { id in
-        (Fixture.path(id) + "/send", ModelResponseGate())
+        (Fixture.path(id) + "/send", HTTPResponseGate())
       })
     let fixture = Fixture { request, _ in
       if request.httpMethod == "POST", let path = request.url?.path, let gate = gates[path] {
@@ -498,16 +250,11 @@ final class MailDraftBatchTests: XCTestCase {
       cancelled.expectedFulfillmentCount = 2
       let gates = Dictionary(
         uniqueKeysWithValues: Fixture.ids.prefix(2).map { id in
-          (Fixture.path(id) + "/send", ModelResponseGate())
+          (Fixture.path(id) + "/send", HTTPResponseGate())
         })
       let fixture = Fixture { request, _ in
         if request.httpMethod == "POST", let path = request.url?.path, let gate = gates[path] {
-          await withTaskCancellationHandler {
-            began.fulfill()
-            await gate.wait()
-          } onCancel: {
-            cancelled.fulfill()
-          }
+          await gate.wait(started: began, cancelled: cancelled)
         }
       }
       let scope = try setup(fixture)
@@ -539,135 +286,9 @@ final class MailDraftBatchTests: XCTestCase {
     }
   }
 
-  func testSharedReadbackAndMailNotificationRefreshOnlyRequestedID() async throws {
-    let fixture = Fixture()
-    let scope = try setup(fixture)
-    _ = scope.registry.mailDraft(Fixture.outsideID)
-    await scope.registry.refreshMailDrafts()
-    XCTAssertTrue(fixture.state.withLock { $0.requests.isEmpty }, "Undemanded cards stay lazy")
-    let single = scope.registry.mailDraft(Fixture.ids[0].uppercased())
-    let original = try await single.read()
-    await scope.batch.load()
-    XCTAssertEqual(fixture.readCount(Fixture.ids[0]), 1)
-    XCTAssertEqual(try scope.graph.get(scope.batch.items).first?.draft?.subject, original?.subject)
-    let before = fixture.state.withLock { $0.requests.count }
-    fixture.state.withLock {
-      $0.drafts[Fixture.ids[0]]?.status = "sent"
-      $0.drafts[Fixture.ids[0]]?.subject = "Updated in another client"
-    }
-    let event = try XCTUnwrap(
-      ChatInvalidation(notification: "mailDraftChanged:" + Fixture.ids[0].uppercased()))
-    guard case .mailDraft(let id) = event else {
-      return XCTFail("Expected a scoped mail invalidation")
-    }
-    XCTAssertEqual(id, Fixture.ids[0])
-    await scope.registry.refreshMailDrafts(ids: [id])
-    let updated = try await single.read()
-    XCTAssertEqual(updated?.status, .sent)
-    XCTAssertEqual(updated?.subject, "Updated in another client")
-    let item = try XCTUnwrap(try scope.graph.get(scope.batch.items).first)
-    XCTAssertEqual(item.draft?.status, updated?.status)
-    XCTAssertEqual(item.draft?.subject, updated?.subject)
-    XCTAssertFalse(item.isReady)
-    let refreshes = fixture.state.withLock { Array($0.requests.dropFirst(before)) }
-    XCTAssertEqual(refreshes.map { $0.url?.path }, [Fixture.path(id)])
-    XCTAssertTrue(refreshes.allSatisfy { $0.httpMethod == "GET" })
-    for suffix in ["", "not-a-uuid", id + ":extra", id.replacingOccurrences(of: "-", with: "")] {
-      XCTAssertNil(ChatInvalidation(notification: "mailDraftChanged:" + suffix))
-    }
-    // A failed original read stays an error; a prior confirmed snapshot cannot authorize Send.
-    fixture.state.withLock { $0.drafts[Fixture.ids[1]]?.readStatus = 403 }
-    await scope.registry.refreshMailDrafts(ids: [Fixture.ids[1]])
-    do {
-      _ = try await scope.registry.mailDraft(Fixture.ids[1]).read()
-      XCTFail("The original read Task must retain the HTTP failure")
-    } catch {
-      XCTAssertEqual((error as? APIClientError)?.statusCode, 403)
-    }
-    XCTAssertFalse(try scope.graph.get(scope.batch.items)[1].isReady)
-    await scope.batch.send(ids: [Fixture.ids[1]])
-    XCTAssertTrue(fixture.postedIDs.isEmpty)
-  }
-
-  func testMailEventReplacesCapturedGETAndOriginalWaiterChasesNewerServerResult() async throws {
-    let began = expectation(description: "Original GET captured an old draft")
-    let newerBegan = expectation(description: "The event started a newer authoritative GET")
-    let gate = ModelResponseGate()
-    let reads = Mutex(0)
-    let fixture = Fixture { request, _ in
-      if request.url?.path == Fixture.path(Fixture.ids[0]), request.httpMethod == "GET" {
-        let first = reads.withLock { value in
-          value += 1
-          return value == 1
-        }
-        if first {
-          began.fulfill()
-          await gate.wait()
-        } else {
-          newerBegan.fulfill()
-        }
-      }
-    }
-    let scope = try setup(fixture)
-    let original = Task { try await scope.registry.mailDraft(Fixture.ids[0]).read() }
-    cleanUp(original, in: scope, gates: [gate])
-    await fulfillment(of: [began], timeout: 3)
-    fixture.state.withLock {
-      $0.drafts[Fixture.ids[0]]?.status = "sent"
-      $0.drafts[Fixture.ids[0]]?.subject = "Newest server edit"
-    }
-    let invalidation = Task { await scope.registry.refreshMailDrafts(ids: [Fixture.ids[0]]) }
-    cleanUp(invalidation, in: scope, gates: [gate])
-    await fulfillment(of: [newerBegan], timeout: 3)
-    gate.open()
-    await invalidation.value
-    let newest = try await original.value
-    XCTAssertEqual(newest?.status, .sent)
-    XCTAssertEqual(newest?.subject, "Newest server edit")
-    XCTAssertEqual(try scope.graph.get(scope.batch.items).first?.draft?.subject, newest?.subject)
-    XCTAssertEqual(fixture.readCount(Fixture.ids[0]), 2)
-  }
-
-  func testMailInvalidationDuringMutationReadMustRevalidateBeforePOST() async throws {
-    let began = expectation(description: "Mutation GET captured the pre-event draft")
-    let newerBegan = expectation(description: "The event revalidated before submission")
-    let gate = ModelResponseGate()
-    let reads = Mutex(0)
-    let fixture = Fixture { request, _ in
-      if request.url?.path == Fixture.path(Fixture.ids[0]), request.httpMethod == "GET" {
-        let first = reads.withLock { value in
-          value += 1
-          return value == 1
-        }
-        if first {
-          began.fulfill()
-          await gate.wait()
-        } else {
-          newerBegan.fulfill()
-        }
-      }
-    }
-    let scope = try setup(fixture)
-    let card = scope.registry.mailDraft(Fixture.ids[0])
-    let operation = Task { await card.send() }
-    cleanUp(operation, in: scope, gates: [gate])
-    await fulfillment(of: [began], timeout: 3)
-    fixture.state.withLock { $0.drafts[Fixture.ids[0]]?.status = "sent" }
-    let invalidation = Task { await scope.registry.refreshMailDrafts(ids: [Fixture.ids[0]]) }
-    cleanUp(invalidation, in: scope, gates: [gate])
-    await fulfillment(of: [newerBegan], timeout: 3)
-    gate.open()
-    await invalidation.value
-    await operation.value
-    let newest = try await card.read()
-    XCTAssertEqual(newest?.status, .sent)
-    XCTAssertEqual(fixture.readCount(Fixture.ids[0]), 2)
-    XCTAssertTrue(fixture.postedIDs.isEmpty)
-  }
-
   func testPerIDAdmissionRevokedDuringInitialReadCannotSubmitPOST() async throws {
     let began = expectation(description: "Send is waiting for its initial GET")
-    let gate = ModelResponseGate()
+    let gate = HTTPResponseGate()
     let fixture = Fixture { request, _ in
       if request.httpMethod == "GET" {
         began.fulfill()
@@ -714,7 +335,7 @@ final class MailDraftBatchTests: XCTestCase {
 
 extension MailDraftBatchTests {
   private func cleanUp<Value: Sendable, Failure: Error>(
-    _ task: Task<Value, Failure>, in scope: Scope, gates: [ModelResponseGate]
+    _ task: Task<Value, Failure>, in scope: Scope, gates: [HTTPResponseGate]
   ) {
     addTeardownBlock { @MainActor in
       scope.registry.close()

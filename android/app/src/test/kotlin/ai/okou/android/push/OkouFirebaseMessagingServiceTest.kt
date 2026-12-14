@@ -42,7 +42,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 28, 35], application = TestOkouApplication::class)
+@Config(sdk = [28, 35], application = TestOkouApplication::class)
 class PushManifestAndChannelTest {
     @Test
     fun firebaseInitProviderIsRemovedAndMessagingServiceRemainsPrivate() {
@@ -71,25 +71,22 @@ class PushManifestAndChannelTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         PushNotificationRenderer.ensureChatRunsChannel(context)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(NotificationManager::class.java)
-            val channel =
-                manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
-            assertNotNull(channel)
-            assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
-            assertEquals("Chat updates", channel.name.toString())
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
+        assertNotNull(channel)
+        assertEquals(NotificationManager.IMPORTANCE_HIGH, channel.importance)
+        assertEquals("Chat updates", channel.name.toString())
 
-            val zhConfig =
-                Configuration(context.resources.configuration).apply {
-                    setLocales(LocaleList.forLanguageTags("zh-Hans"))
-                }
-            PushNotificationRenderer.ensureChatRunsChannel(
-                context.createConfigurationContext(zhConfig),
-            )
-            val localizedChannel =
-                manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
-            assertEquals("对话更新", localizedChannel.name.toString())
-        }
+        val zhConfig =
+            Configuration(context.resources.configuration).apply {
+                setLocales(LocaleList.forLanguageTags("zh-Hans"))
+            }
+        PushNotificationRenderer.ensureChatRunsChannel(
+            context.createConfigurationContext(zhConfig),
+        )
+        val localizedChannel =
+            manager.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS)
+        assertEquals("对话更新", localizedChannel.name.toString())
 
         val locales =
             listOf(
@@ -141,18 +138,16 @@ class PushManifestAndChannelTest {
         assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload))
         assertEquals(1, shadowNm.allNotifications.size)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel =
-                checkNotNull(
-                    notificationManager.getNotificationChannel(
-                        PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
-                    ),
-                )
-            channel.importance = NotificationManager.IMPORTANCE_NONE
-            notificationManager.createNotificationChannel(channel)
-            assertFalse(PushNotificationRenderer.canPostNotifications(app))
-            assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
-        }
+        val channel =
+            checkNotNull(
+                notificationManager.getNotificationChannel(
+                    PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS,
+                ),
+            )
+        channel.importance = NotificationManager.IMPORTANCE_NONE
+        notificationManager.createNotificationChannel(channel)
+        assertFalse(PushNotificationRenderer.canPostNotifications(app))
+        assertEquals(NotificationPostResult.Blocked, app.notificationTray.post(payload))
     }
 }
 

@@ -9,7 +9,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -76,6 +77,9 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.view.WindowCompat
 
+// Dialogs and full-screen panels have no sheet expansion to wait for.
+internal val LocalSettingsSheetExpanded = compositionLocalOf { true }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsModal(
@@ -89,6 +93,7 @@ internal fun SettingsModal(
     handleBackInContent: Boolean = false,
     content: @Composable (centered: Boolean) -> Unit,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {
@@ -155,6 +160,14 @@ internal fun SettingsModal(
         val allowDismiss by rememberUpdatedState(dismissible)
         val confirm by rememberUpdatedState(confirmDismiss)
         var escapePressed by remember { mutableStateOf(false) }
+        val sheetState =
+            rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+                confirmValueChange = {
+                    it != SheetValue.Hidden || allowDismiss && confirm?.invoke() != false
+                },
+            )
         ModalBottomSheet(
             onDismissRequest = onDismiss,
             // Keep the content viewport stable as the sheet moves below the status bar.
@@ -180,14 +193,7 @@ internal fun SettingsModal(
                             else -> false
                         }
                     },
-            sheetState =
-                rememberBottomSheetState(
-                    initialValue = SheetValue.Hidden,
-                    enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-                    confirmValueChange = {
-                        it != SheetValue.Hidden || allowDismiss && confirm?.invoke() != false
-                    },
-                ),
+            sheetState = sheetState,
             sheetGesturesEnabled = dismissible,
             dragHandle = {
                 if (snackbar == null) BottomSheetDefaults.DragHandle()
@@ -212,7 +218,12 @@ internal fun SettingsModal(
                     confirmDismiss,
                 )
             }
-            content(false)
+            CompositionLocalProvider(
+                LocalSettingsSheetExpanded provides
+                    (sheetState.currentValue == SheetValue.Expanded),
+            ) {
+                content(false)
+            }
         }
     }
 }
@@ -270,6 +281,7 @@ internal fun SettingsModalSnackbar(
     above: Boolean,
     bodyBottom: Int? = null,
 ) {
+    if (!LocalDestinationInteractive.current) return
     val state = feedback.state
     var hasContent by remember(state) { mutableStateOf(false) }
     if (state.currentSnackbarData == null && !hasContent) return
@@ -314,9 +326,6 @@ private class SettingsModalSnackbarPosition(
     }
 }
 
-internal fun settingsPanelContentPadding(compactHeight: Boolean) =
-    PaddingValues(start = 16.dp, end = 16.dp, bottom = if (compactHeight) 12.dp else 22.dp)
-
 internal val CompactPanelDividerThickness = 1.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -345,7 +354,11 @@ internal fun CompactPanelTopAppBar(
             },
             navigationIcon = {
                 val focus = if (backFocus == null) Modifier else Modifier.focusRequester(backFocus)
-                IconButton(back, focus.size(48.dp), enabled = backEnabled) {
+                IconButton(
+                    back,
+                    focus.size(48.dp).workspaceSearchFocusOutline(CircleShape),
+                    enabled = backEnabled,
+                ) {
                     Icon(
                         painterResource(R.drawable.ic_arrow_back),
                         stringResource(R.string.back),

@@ -21,6 +21,7 @@ const context = testContext();
 const bdd = createBddApi(context);
 const execution = createRunExecutionCredentials(context, {
   plan: "limited-free",
+  preferences: false,
 });
 const memberExecution = createRunExecutionCredentials(context);
 const email = setupApp({ context, routes: emailSubscriptionRoutes })(

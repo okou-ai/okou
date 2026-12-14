@@ -168,7 +168,7 @@ jobs:
           SEMGREP_SCAN_MODE: ${{ github.event_name == 'push' && 'full' || 'diff' }}
 
       - name: Upload Semgrep SARIF
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         if: always() && github.event_name != 'merge_group'
         with:
           sarif_file: semgrep-results-for-code-scanning.sarif
@@ -218,7 +218,7 @@ jobs:
 
       - name: Initialize CodeQL
         id: init
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: javascript-typescript
           # A restored database must use the producing CLI. Cold scans follow GitHub's recommendation.
@@ -227,7 +227,7 @@ jobs:
           trap-caching: false
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: codeql
           # Preserve the overlay evaluation cache until the R2 publish step cleans and archives it.
@@ -316,8 +316,7 @@ jobs:
           set -euo pipefail
           find .github/actions .github/scripts \
             crates/runner/tests/behavior crates/sandbox-firecracker/tests/native \
-            crates/nbd-cow/tests crates/kerberos-worker/tests crates/rfb-client/tests \
-            crates/runner-remote/tests -type f -name '*.sh' -print0 |
+            crates/nbd-cow/tests -type f -name '*.sh' -print0 |
             xargs -0 -r -n 1 bash -n
           # Syntax checks recursively cover the owned directories above.
           # ShellCheck keeps an explicit allowlist, with source-aware checks below.
@@ -334,7 +333,6 @@ jobs:
             .github/scripts/checks/crates-coverage-needed.sh \
             .github/scripts/tests/crates-coverage-workflow-test.sh \
             .github/scripts/runner/start-stripe-listener.sh \
-            .github/scripts/runner/stage-native-test-binary.sh \
             .github/scripts/tests/stage-native-test-binary-test.sh \
             .github/scripts/tests/runner-image-operation-test.sh \
             .github/scripts/checks/codeql-overlay-cache.sh \
@@ -345,6 +343,7 @@ jobs:
             .github/scripts/runner/cloudflare-ssh-command.sh \
             .github/scripts/runner/cloudflare-ssh-diagnostics.sh \
             .github/scripts/runner/cloudflare-ssh-preconnect.sh \
+            .github/scripts/runner/cloudflare-ssh-setup.sh \
             .github/scripts/download-verified.sh \
             .github/scripts/deploy-pipe-worker.sh \
             .github/scripts/neon-preview-branch.sh \
@@ -428,9 +427,6 @@ jobs:
             .github/scripts/tests/pass-release-pr-ci-gates-test.sh \
             .github/scripts/tests/runner-binary-build-test.sh \
             .github/scripts/tests/runner-binary-test-inputs-test.sh
-          shellcheck crates/kerberos-worker/native/build.sh crates/kerberos-worker/native/build-dependencies.sh \
-            crates/kerberos-worker/tests/infrastructure/kerberos-native-cache-test.sh
-          shellcheck -x crates/runner-remote/tests/check-native-vnc-kerberos.sh
           shellcheck -x -P .github/scripts/runner/runner-binary-build .github/scripts/runner/runner-binary-build/*.sh
           shellcheck -x -P .github/scripts/artifacts \
             .github/scripts/artifacts/r2-copy.sh \

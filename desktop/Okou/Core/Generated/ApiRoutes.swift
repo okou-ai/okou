@@ -57,8 +57,8 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/stop")
   }
 
-  /// Release 2 compatibility shim for Desktop 1.6.0 and Gateway 1.5.0: validates host
-  /// authority/version floor and returns idle without reading the command queue
+  /// Release 2 compatibility shim for Desktop 1.6.0 and Node 1.5.0: validates host authority/version
+  /// floor and returns idle without reading the command queue
   public static func computerUseHostCommandNext(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",
@@ -132,6 +132,12 @@ public enum ApiRoutes {
     ApiRoute(
       method: "PUT",
       path: "/api/remote-devices/\(pathSegment(deviceId))/access")
+  }
+
+  public static func remoteDeviceSetServiceAccess(deviceId: String) -> ApiRoute {
+    ApiRoute(
+      method: "PUT",
+      path: "/api/remote-devices/\(pathSegment(deviceId))/service-access")
   }
 
   private static let pathSegmentAllowed = CharacterSet.urlPathAllowed.subtracting(

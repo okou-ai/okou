@@ -21,14 +21,17 @@ const CREATE_CONTROL_FOCUS =
  *
  * `leading-5` pairs a line height with the arbitrary font size: `text-[13px]`
  * emits `font-size` alone, so without it the control inherits whatever line
- * height the row it sits in happens to carry.
+ * height the row it sits in happens to carry. Below the width rule its sides
+ * close to the 8px of the icon buttons beside it, where the task chip is an
+ * icon of its own.
  */
 const TASK_CONTROL_SHAPE =
-  "h-8 min-w-0 shrink-0 gap-2 px-2.5 text-[13px] font-normal leading-5";
+  "h-8 min-w-0 shrink-0 gap-2 px-2 text-[13px] font-normal leading-5 composer-wide:px-2.5";
 /**
  * The label appears at the composer's width rule, the same width at which the
- * model picker shows its own, so a narrow composer keeps the icons, the type
- * and send on one line. The icon and the accessible name still carry the type.
+ * model picker shows its own, so in a narrow composer the task's row leaves
+ * its width to the parameters. The icon and the accessible name still carry
+ * the type.
  */
 const TASK_CONTROL_LABEL = "hidden truncate composer-wide:block";
 
@@ -137,27 +140,79 @@ function ComposerSelectedTask({
 }
 
 /**
+ * Where a narrow composer puts the task's line. Every arrangement keeps the
+ * row of actions the same as with no task, so send never moves.
+ *
+ * - `inline`: a chip with nothing beside it is one more icon on that row.
+ * - `above`: a row of its own, ordered above the actions.
+ * - `fitted`: above, until the composer is wide enough for the chip and one
+ *   parameter beside the actions; there the line takes the room the actions
+ *   leave and the parameter truncates.
+ *
+ * At the composer's width rule each dissolves into the icon group.
+ */
+const TASK_LINE = {
+  inline: "flex min-w-0 items-center gap-1 composer-wide:contents",
+  above:
+    "order-first flex min-w-0 basis-full items-center gap-1 composer-wide:contents",
+  fitted:
+    "order-first flex min-w-0 basis-full items-center gap-1 composer-task-inline:order-none composer-task-inline:basis-0 composer-task-inline:grow composer-wide:contents",
+} as const;
+
+/**
  * What the run will make, at the end of the footer's icon row.
  *
- * The selected task applies to the next send. Its parameters follow it on the same
- * line, so a value sits beside the task it belongs to.
+ * The selected task applies to the next send. Its parameters and `children`
+ * follow it on the same line, so a value sits beside the task it belongs to.
+ *
+ * In a narrow composer the footer's icon group dissolves into the footer, so
+ * the task's line can join the actions or order itself above them
+ * (`TASK_LINE`). The composer-task-inline width is measured against one
+ * parameter beside the actions alone; a Project or local folder chip in the
+ * same row takes that room, so the line goes above. At the composer's
+ * width rule the line dissolves back into the icon group, after a divider.
+ * DOM order, and so focus order, is the same at every width.
  */
 export function ComposerTaskControls({
   signals,
   showImageModel,
+  children,
 }: {
   readonly signals: ComposerSignals;
   readonly showImageModel: boolean;
+  readonly children?: ReactNode;
 }) {
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
+  const localProject = useGet(signals.localProject$);
   const task = homeTask ?? selectedTask;
   if (task === null) {
     return null;
   }
+  const rowHasChip =
+    Boolean(signals.project?.projectId) || Boolean(localProject?.path);
+  const parameters =
+    task === "presentation"
+      ? 2
+      : (task === "image" && showImageModel) ||
+          task === "visualization" ||
+          task === "search" ||
+          task === "research"
+        ? 1
+        : 0;
+  const line = rowHasChip
+    ? "above"
+    : parameters === 0
+      ? "inline"
+      : parameters === 1
+        ? "fitted"
+        : "above";
   return (
-    <>
-      <div className="h-5 w-px shrink-0 bg-divider/60" aria-hidden />
+    <div className={TASK_LINE[line]}>
+      <div
+        className="hidden h-5 w-px shrink-0 bg-divider/60 composer-wide:block"
+        aria-hidden
+      />
       <ComposerSelectedTask signals={signals} task={task} />
       {task === "presentation" && (
         <ComposerPresentationOptions signals={signals} />
@@ -168,6 +223,7 @@ export function ComposerTaskControls({
       {task === "visualization" && (
         <ComposerVisualizationPreferences signals={signals} />
       )}
-    </>
+      {children}
+    </div>
   );
 }

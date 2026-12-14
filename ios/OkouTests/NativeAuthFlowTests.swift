@@ -8,98 +8,84 @@ import XCTest
 
 @MainActor
 final class NativeAuthFlowTests: XCTestCase {
-  func testEmailCodeFailureCanRetryWithoutCompletingAnUnverifiedIdentity() async throws {
-    let fixture = try AuthenticationHTTPFixture()
-    addTeardownBlock { await fixture.close() }
-    let authentication = try await fixture.authentication()
-    let clerk = try XCTUnwrap(authentication.clerk)
-    try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture()
-    fixture.identityOverride.withLock { $0 = { try server.response($0) } }
-    var completions = 0
-    let flow = NativeAuthFlow(clerk: clerk) { completions += 1 }
-    addTeardownBlock { @MainActor in flow.cancel() }
-    flow.email = "member@example.invalid"
-    await flow.startEmail()?.value
-    XCTAssertNil(flow.error)
-    XCTAssertFalse(flow.canUsePassword)
-    XCTAssertNil(clerk.session)
-    XCTAssertEqual(completions, 0)
-
-    flow.code = "000000"
-    await flow.verify()?.value
-    XCTAssertNotNil(flow.error)
-    XCTAssertNil(clerk.session)
-    XCTAssertEqual(completions, 0)
-
-    flow.code = "123456"
-    await flow.verify()?.value
-    XCTAssertNil(flow.error)
-    XCTAssertEqual(clerk.session?.user?.id, "user_native_auth")
-    XCTAssertEqual(completions, 1)
-    XCTAssertEqual(server.requests.withLock { $0.first?["identifier"] }, "member@example.invalid")
-  }
-
-  func testExistingAccountCanSwitchFromAnEmailCodeAndSignInWithItsPassword() async throws {
-    let fixture = try AuthenticationHTTPFixture()
-    addTeardownBlock { await fixture.close() }
-    let authentication = try await fixture.authentication()
-    let clerk = try XCTUnwrap(authentication.clerk)
-    try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture(supportsPassword: true)
-    fixture.identityOverride.withLock { $0 = { try server.response($0) } }
-    let flow = NativeAuthFlow(clerk: clerk) {}
-    addTeardownBlock { @MainActor in flow.cancel() }
-    flow.email = "member@example.invalid"
-    await flow.startEmail()?.value
-    XCTAssertTrue(flow.canUsePassword)
-
-    flow.code = "000000"
-    await flow.verify()?.value
-    XCTAssertNotNil(flow.error)
-    flow.usePassword()
-    XCTAssertEqual(flow.step, .password)
-    XCTAssertTrue(flow.code.isEmpty)
-    XCTAssertNil(flow.error)
-
-    flow.password = "synthetic-test-password"
-    await flow.submitPassword()?.value
-    XCTAssertNil(flow.error)
-    XCTAssertEqual(clerk.session?.user?.id, "user_native_auth")
-  }
-
-  func testSecondFactorRequirementNeverActivatesOrCompletesTheAccount() async throws {
-    let fixture = try AuthenticationHTTPFixture()
-    addTeardownBlock { await fixture.close() }
-    let authentication = try await fixture.authentication()
-    let clerk = try XCTUnwrap(authentication.clerk)
-    try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture(requiresMFA: true)
-    fixture.identityOverride.withLock { $0 = { try server.response($0) } }
-    var completed = false
-    let flow = NativeAuthFlow(clerk: clerk) { completed = true }
-    addTeardownBlock { @MainActor in flow.cancel() }
-    flow.email = "member@example.invalid"
-    await flow.startEmail()?.value
-    flow.code = "123456"
-    await flow.verify()?.value
-    XCTAssertNil(flow.error)
-    XCTAssertFalse(completed)
-    XCTAssertNil(clerk.session)
-    XCTAssertFalse(clerk.isAuthFlowComplete)
-    XCTAssertEqual(clerk.client?.signIn?.status, .needsSecondFactor)
-  }
-
-  func testNewEmailCreatesTheAccountFromTheSameContinueWithConsentBeforeVerification()
-    async throws
+  private func begin(password: Bool = false, secondFactor: Bool = false) async throws
+    -> (Clerk, NativeAuthIdentityFixture)
   {
     let fixture = try AuthenticationHTTPFixture()
     addTeardownBlock { await fixture.close() }
     let authentication = try await fixture.authentication()
     let clerk = try XCTUnwrap(authentication.clerk)
     try await clerk.auth.signOut()
-    let server = NativeAuthIdentityFixture()
+    let server = NativeAuthIdentityFixture(
+      provider: fixture, requiresMFA: secondFactor, supportsPassword: password)
     fixture.identityOverride.withLock { $0 = { try server.response($0) } }
+    return (clerk, server)
+  }
+
+  func testAnotherCodeCanCompleteSignInAfterRejection() async throws {
+    try await verifyMember(usingPassword: false)
+  }
+
+  func testSwitchingToPasswordRetiresTheRejectedCode() async throws {
+    try await verifyMember(usingPassword: true)
+  }
+
+  private func verifyMember(usingPassword: Bool) async throws {
+    let (clerk, server) = try await begin(password: usingPassword)
+    var completions = 0
+    let flow = NativeAuthFlow(clerk: clerk) { completions += 1 }
+    defer { flow.cancel() }
+    flow.email = "member@example.invalid"
+    await flow.startEmail()?.value
+    XCTAssertNil(flow.error)
+    XCTAssertEqual(flow.canUsePassword, usingPassword)
+    XCTAssertNil(clerk.session)
+    XCTAssertEqual(completions, 0)
+    flow.code = "000000"
+    await flow.verify()?.value
+    XCTAssertNotNil(flow.error)
+    XCTAssertNil(clerk.session)
+    XCTAssertEqual(completions, 0)
+    if usingPassword {
+      flow.usePassword()
+      XCTAssertEqual(flow.step, .password)
+      XCTAssertTrue(flow.code.isEmpty)
+      XCTAssertNil(flow.error)
+      flow.password = "synthetic-test-password"
+      await flow.submitPassword()?.value
+    } else {
+      flow.code = "123456"
+      await flow.verify()?.value
+    }
+    XCTAssertNil(flow.error)
+    XCTAssertEqual(clerk.session?.user?.id, "user_native_auth")
+    XCTAssertEqual(completions, 1)
+    let attempts = server.requests.withLock { $0 }
+    XCTAssertEqual(attempts.first?["identifier"], "member@example.invalid")
+    XCTAssertEqual(
+      attempts.compactMap { $0["code"] }, usingPassword ? ["000000"] : ["000000", "123456"])
+    XCTAssertEqual(attempts.last?["strategy"], usingPassword ? "password" : "email_code")
+  }
+
+  func testSecondFactorRequirementNeverActivatesOrCompletesTheAccount() async throws {
+    let (clerk, server) = try await begin(secondFactor: true)
+    let flow = NativeAuthFlow(clerk: clerk) {
+      XCTFail("A first factor alone cannot complete sign-in")
+    }
+    defer { flow.cancel() }
+    flow.email = "member@example.invalid"
+    await flow.startEmail()?.value
+    flow.code = "123456"
+    await flow.verify()?.value
+    XCTAssertNil(flow.error)
+    XCTAssertNil(clerk.session)
+    XCTAssertFalse(clerk.isAuthFlowComplete)
+    XCTAssertEqual(clerk.client?.signIn?.status, .needsSecondFactor)
+    XCTAssertEqual(server.requests.withLock { $0.last?["code"] }, "123456")
+  }
+
+  func testNewEmailRequiresConsentBeforeVerification() async throws {
+    let (clerk, server) = try await begin()
     var completed = false
     let flow = NativeAuthFlow(clerk: clerk) { completed = true }
     addTeardownBlock { @MainActor in flow.cancel() }
@@ -115,6 +101,7 @@ final class NativeAuthFlowTests: XCTestCase {
     flow.password = "synthetic-test-password"
     XCTAssertFalse(flow.canSubmitProfile)
     XCTAssertNil(flow.submitProfile())
+    XCTAssertFalse(server.requests.withLock { $0.contains { $0["password"] != nil } })
     flow.legalAccepted = true
     await flow.submitProfile()?.value
     XCTAssertNil(flow.error)
@@ -138,7 +125,18 @@ private final class NativeAuthIdentityFixture: Sendable {
   private let requiresMFA: Bool
   private let supportsPassword: Bool
 
-  init(requiresMFA: Bool = false, supportsPassword: Bool = false) {
+  private let didSignIn: @Sendable (String, String) -> Void
+
+  init(
+    provider: AuthenticationHTTPFixture, requiresMFA: Bool = false, supportsPassword: Bool = false
+  ) {
+    didSignIn = { [weak provider] session, user in
+      provider?.state.withLock {
+        $0.sessionID = session
+        $0.userID = user
+        $0.signedOut = false
+      }
+    }
     self.requiresMFA = requiresMFA
     self.supportsPassword = supportsPassword
   }
@@ -146,7 +144,26 @@ private final class NativeAuthIdentityFixture: Sendable {
   func response(_ request: URLRequest) throws -> ChatHTTPResponse? {
     let path = request.url!.path
     guard path.contains("/sign_ins") || path.contains("/sign_ups") else { return nil }
-    let parameters = try parameters(request)
+    let parameters = try AuthenticationFixtureRequest.form(request)
+    switch (request.httpMethod, path) {
+    case ("POST", "/v1/client/sign_ins"):
+      guard parameters["identifier"]?.isEmpty == false else { throw URLError(.unsupportedURL) }
+    case ("POST", "/v1/client/sign_ins/sia_native_auth/prepare_first_factor"):
+      guard parameters["strategy"] == "email_code" else { throw URLError(.unsupportedURL) }
+    case ("POST", "/v1/client/sign_ins/sia_native_auth/attempt_first_factor"):
+      let field = parameters["strategy"] == "password" ? "password" : "code"
+      guard let strategy = parameters["strategy"], ["password", "email_code"].contains(strategy),
+        parameters[field]?.isEmpty == false
+      else { throw URLError(.unsupportedURL) }
+    case ("POST", "/v1/client/sign_ups"):
+      guard parameters["email_address"]?.isEmpty == false else { throw URLError(.unsupportedURL) }
+    case ("PATCH", "/v1/client/sign_ups/sua_native_auth"):
+      guard parameters["first_name"]?.isEmpty == false, parameters["password"]?.isEmpty == false
+      else { throw URLError(.unsupportedURL) }
+    case ("POST", "/v1/client/sign_ups/sua_native_auth/prepare_verification"):
+      guard parameters["strategy"] == "email_code" else { throw URLError(.unsupportedURL) }
+    default: throw URLError(.unsupportedURL)
+    }
     requests.withLock { $0.append(parameters) }
     if path == "/v1/client/sign_ins", parameters["identifier"]?.hasPrefix("new-member") == true {
       return ChatHTTPResponse(
@@ -193,6 +210,7 @@ private final class NativeAuthIdentityFixture: Sendable {
         var session = Session.mock
         session.id = "sess_native_auth"
         session.user?.id = "user_native_auth"
+        didSignIn(session.id, "user_native_auth")
         session.status = .active
         session.tasks = []
         client.sessions = [session]
@@ -203,20 +221,6 @@ private final class NativeAuthIdentityFixture: Sendable {
     }
     client.signIn = signIn
     return try json(Envelope(response: signIn, client: client))
-  }
-
-  private func parameters(_ request: URLRequest) throws -> [String: String] {
-    let body = chatRequestBody(request)
-    if let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
-      return json.mapValues { value in
-        if let boolean = value as? Bool { return boolean ? "true" : "false" }
-        return String(describing: value)
-      }
-    }
-    return Dictionary(
-      uniqueKeysWithValues: (URLComponents(
-        string: "?" + (try XCTUnwrap(String(data: body, encoding: .utf8))))?
-        .queryItems ?? []).map { ($0.name, $0.value ?? "") })
   }
 
   private func json(_ value: some Encodable) throws -> ChatHTTPResponse {

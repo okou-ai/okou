@@ -52,11 +52,7 @@ def auth_config_injects_credentials(auth_config: object) -> bool:
 
 
 def api_injects_ordinary_upstream_credentials(api_entry: dict) -> bool:
-    """Include network-only credentials in ordinary upstream admission."""
-    intent = api_entry.get("networkIntent")
-    return (
-        isinstance(intent, dict) and intent.get("kind") == "cloudflare_access"
-    ) or auth_config_injects_ordinary_upstream_credentials(api_entry.get("auth"))
+    return auth_config_injects_ordinary_upstream_credentials(api_entry.get("auth"))
 
 
 def _is_string_record(value: object) -> bool:

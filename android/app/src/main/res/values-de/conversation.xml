@@ -56,11 +56,15 @@
         <item quantity="other">%d passende Nachrichten</item>
     </plurals>
     <string name="conversation_link_unavailable">Dieser Unterhaltungslink ist nicht verfügbar</string>
-    <string name="chat_model_save_failed">Das Modell für diesen Chat konnte nicht gespeichert werden.</string>
+    <string name="chat_model_save_failed">Die Modelländerung für diesen Chat konnte nicht bestätigt werden.</string>
     <string name="conversation_code_generic">Code</string>
     <string name="conversation_code_copy">Code kopieren</string>
     <string name="conversation_code_copied">Code kopiert</string>
     <string name="conversation_code_copy_failed">Code konnte nicht kopiert werden</string>
+    <string name="conversation_table">Tabelle</string>
+    <string name="conversation_table_copy">Tabelle kopieren</string>
+    <string name="conversation_table_copied">Tabelle kopiert</string>
+    <string name="conversation_table_copy_failed">Tabelle konnte nicht kopiert werden</string>
     <string name="conversation_mermaid_show_source">Quellcode anzeigen</string>
     <string name="conversation_mermaid_hide_source">Quellcode ausblenden</string>
     <string name="conversation_mermaid_unavailable">Dieses Diagramm konnte nicht dargestellt werden</string>

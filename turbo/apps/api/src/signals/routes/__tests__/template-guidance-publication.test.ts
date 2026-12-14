@@ -212,7 +212,7 @@ describe("template guidance publication in Runs", () => {
           continue;
         }
         const cleaned = await settleIncludingAbort(async () => {
-          await runs.requestCancelRun(entry.actor, entry.runId, [200, 400]);
+          await runs.requestCancelRun(entry.actor, entry.runId, [200, 404]);
           await webhooks.requestAgentComplete(
             { runId: entry.runId, exitCode: 1, error: "Run cancelled" },
             { authorization: `Bearer ${entry.sandboxToken}` },
@@ -254,7 +254,7 @@ describe("template guidance publication in Runs", () => {
         if (entry.done) {
           return;
         }
-        await runs.requestCancelRun(entry.actor, entry.runId, [200, 400]);
+        await runs.requestCancelRun(entry.actor, entry.runId, [200, 404]);
         await webhooks.requestAgentComplete(
           { runId: entry.runId, exitCode: 1, error: "Run cancelled" },
           { authorization: `Bearer ${entry.sandboxToken}` },

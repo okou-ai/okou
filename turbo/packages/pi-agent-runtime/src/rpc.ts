@@ -87,6 +87,17 @@ export async function runPiOfficialRpcMode(args: {
   /** Sandbox-side session preparation phases. */
   readonly onPreparationTiming?: PiPreparationObserver;
   readonly onFirstTool?: () => void;
+  /** The parent CLI samples the current SDK projection only while a viewer is connected. */
+  readonly onContextReady?: (
+    read: () =>
+      | {
+          tokens: number | null;
+          contextWindow: number;
+          systemPrompt: string;
+          messages: readonly unknown[];
+        }
+      | undefined,
+  ) => () => void;
   readonly sessionFile: string;
 }): Promise<never> {
   let retainImageHistory: () => void;
@@ -128,6 +139,17 @@ export async function runPiOfficialRpcMode(args: {
       );
     }
   });
+  const stopContext = args.onContextReady?.(() => {
+    const session = runtime.session;
+    const usage = session.getContextUsage();
+    if (!usage) return undefined;
+    return {
+      tokens: usage.tokens,
+      contextWindow: usage.contextWindow,
+      systemPrompt: session.systemPrompt,
+      messages: session.messages,
+    };
+  });
   let firstTool = true;
   const unsubscribe = runtime.session.subscribe((event) => {
     if (firstTool && event.type === "tool_execution_start") {
@@ -138,6 +160,7 @@ export async function runPiOfficialRpcMode(args: {
   try {
     return await runRpcMode(runtime);
   } finally {
+    stopContext?.();
     unsubscribe();
   }
 }

@@ -853,6 +853,56 @@ test("workflows-page-039 a submitted Google Forms link creates a visibly paused 
   await screen.findByText(warning);
 });
 
+test("a pending Meet trigger for the organizer leaves a new Gmail label draft editable through refresh", async () => {
+  const { base, sales } = directory();
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(
+    workflowAutomationsContract.create,
+    async ({ body, respond }) => {
+      if (
+        body.kind !== "event" ||
+        body.eventType !== "google-meet-transcript-generated"
+      ) {
+        throw new Error("Expected a Meet transcript trigger");
+      }
+      expect(body.eventConfig.scope).toStrictEqual({ type: "organizer_user" });
+      await gate.promise;
+      const saved = {
+        ...weekday(),
+        kind: body.kind,
+        eventType: body.eventType,
+        eventConfig: body.eventConfig,
+        schedule: null,
+        scheduleSummary: null,
+      };
+      sales.automations = [saved];
+      return respond(201, saved);
+    },
+  );
+  await setupPage({ context, path: base + "/automations" });
+  await chooseAutomation("Calendar", "Google Meet transcript ready");
+  const addMeet = await findAction("button", "Add Meet automation");
+  click(addMeet);
+  try {
+    await waitFor(() => {
+      expect(addMeet).toBeDisabled();
+    });
+    await userEvent.keyboard("{Escape}");
+    await chooseAutomation("Email", "Gmail label applied");
+    const label = await screen.findByLabelText("Label name");
+    expect(label).toBeEnabled();
+    await fill(label, "Follow up");
+  } finally {
+    gate.resolve();
+  }
+  await screen.findByText("Meetings you organize");
+  const draft = within(screen.getByRole("dialog"));
+  expect(draft.getByLabelText("Label name")).toHaveValue("Follow up");
+  await expect(
+    findAction("button", "Add label automation"),
+  ).resolves.toBeEnabled();
+});
+
 test("workflows-page-050 a one-time schedule submits the chosen July time in UTC", async () => {
   const { base, sales } = directory();
   context.mocks.api(workflowAutomationsContract.create, ({ body, respond }) => {

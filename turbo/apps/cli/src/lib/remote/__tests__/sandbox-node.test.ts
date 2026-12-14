@@ -1,0 +1,247 @@
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it, expect } from "vitest";
+import { PassThrough } from "node:stream";
+import { CANONICAL_WORKING_DIR } from "@okouai/api-contracts/contracts/runners";
+import { runDiagnosticsSchema } from "@okouai/api-contracts/validators/run-diagnostics";
+import {
+  type ContextSource,
+  contextService,
+  piContextService,
+  acpContextService,
+} from "../agent-context";
+import { testContext } from "../../../test/cli-context";
+testContext();
+
+async function withContextStream(
+  context: ContextSource,
+  check: (read: () => Promise<unknown>) => Promise<void>,
+) {
+  const controller = new AbortController();
+  const queue = new PassThrough({ objectMode: true });
+  context.start(controller.signal);
+  const writing = context.stream(controller.signal, (chunk) => {
+    queue.write(chunk);
+    return Promise.resolve();
+  });
+  const frames = queue[Symbol.asyncIterator]();
+  try {
+    let previous = "";
+    await check(async () => {
+      // Rate and usage updates are independent of changes to context.
+      for (;;) {
+        const frame: Buffer = (await frames.next()).value;
+        const snapshot = runDiagnosticsSchema.parse(
+          JSON.parse(frame.toString()),
+        ).context;
+        const key = JSON.stringify(snapshot);
+        if (key !== previous) {
+          previous = key;
+          return snapshot;
+        }
+      }
+    });
+  } finally {
+    controller.abort();
+    queue.destroy();
+    await writing.catch((error: unknown) => {
+      if (!(error instanceof Error && error.name === "AbortError")) throw error;
+    });
+  }
+}
+it("streams only the selected Codex thread's last input and resets text shares after compaction", async ({
+  onTestFinished,
+}) => {
+  const home = await mkdtemp(join(tmpdir(), "agent-context-"));
+  const folder = join(home, "sessions", "2026", "12", "11");
+  await mkdir(folder, { recursive: true });
+  const thread = randomUUID();
+  const path = join(folder, `rollout-2026-12-11T01-02-03-${thread}.jsonl`);
+  const row = (type: string, payload: unknown) => {
+    return JSON.stringify({ type, payload }) + "\n";
+  };
+  const usage = (input: number) => {
+    return row("event_msg", {
+      type: "token_count",
+      info: {
+        last_token_usage: { input_tokens: input },
+        total_token_usage: { input_tokens: 999999 },
+        model_context_window: 258400,
+      },
+    });
+  };
+  await writeFile(
+    path,
+    row("response_item", {
+      type: "custom_tool_call_output",
+      output: "private",
+    }) + usage(100),
+  );
+  await writeFile(
+    join(folder, `rollout-other-${randomUUID()}.jsonl`),
+    usage(123),
+  );
+  onTestFinished(() => {
+    return rm(home, { recursive: true, force: true });
+  });
+  await withContextStream(contextService(home, thread), async (read) => {
+    expect(await read()).toEqual({
+      runtime: "codex",
+      input: 100,
+      window: 258400,
+      bytes: { instructions: 0, assistant: 0, user: 0, calls: 0, results: 7 },
+    });
+    await appendFile(
+      path,
+      row("compacted", {
+        replacement_history: [
+          { type: "message", role: "user", content: [{ text: "新" }] },
+        ],
+      }) + usage(30),
+    );
+    expect(await read()).toEqual({
+      runtime: "codex",
+      input: 30,
+      window: 258400,
+      bytes: { instructions: 0, assistant: 0, user: 3, calls: 0, results: 0 },
+    });
+  });
+});
+
+it("streams the Claude parent session, counts cache reads and writes once, and discards pre-compaction messages", async ({
+  onTestFinished,
+}) => {
+  const home = await mkdtemp(join(tmpdir(), "claude-context-"));
+  onTestFinished(() => {
+    return rm(home, { recursive: true, force: true });
+  });
+  const folder = join(
+    home,
+    "projects",
+    CANONICAL_WORKING_DIR.replaceAll("/", "-"),
+  );
+  await mkdir(folder, { recursive: true });
+  const thread = randomUUID();
+  const path = join(folder, thread + ".jsonl");
+  const line = (value: unknown) => {
+    return JSON.stringify(value) + "\n";
+  };
+  const message = { role: "user", content: "hello" };
+  const answer = {
+    role: "assistant",
+    content: [{ type: "text", text: "新" }],
+    usage: {
+      input_tokens: 47,
+      cache_creation_input_tokens: 31,
+      cache_read_input_tokens: 220,
+    },
+  };
+  await writeFile(
+    path,
+    line({
+      type: "api-request-shape",
+      shape: { system: [{ type: "text", text: "sys" }] },
+    }) +
+      line({ type: "api-request-blob", message }) +
+      line({ type: "user", message }) +
+      line({ type: "assistant", message: answer }) +
+      line({
+        type: "assistant",
+        isSidechain: true,
+        message: { ...answer, usage: { input_tokens: 999 } },
+      }),
+  );
+  await withContextStream(contextService(home, thread, true), async (read) => {
+    expect(await read()).toEqual({
+      runtime: "claude-code",
+      input: 298,
+      window: null,
+      bytes: { instructions: 3, user: 5, assistant: 3, calls: 0, results: 0 },
+    });
+    await appendFile(
+      path,
+      line({ type: "system", subtype: "compact_boundary" }) +
+        line({ type: "user", message: { role: "user", content: "sum" } }),
+    );
+    expect(await read()).toEqual({
+      runtime: "claude-code",
+      input: null,
+      window: null,
+      bytes: { instructions: 3, user: 3, assistant: 0, calls: 0, results: 0 },
+    });
+  });
+});
+
+it("uses the Pi SDK projection and clears stale usage while compaction settles", async () => {
+  let compact = false;
+  const service = piContextService(() => {
+    return {
+      tokens: compact ? null : 511,
+      contextWindow: 1000,
+      systemPrompt: "sys",
+      messages: compact
+        ? [{ role: "compactionSummary", summary: "short" }]
+        : [
+            { role: "user", content: "u" },
+            {
+              role: "assistant",
+              content: [
+                { type: "thinking", thinking: "hidden" },
+                { type: "toolCall", arguments: { x: 1 } },
+              ],
+            },
+            {
+              role: "toolResult",
+              content: [
+                { type: "text", text: "ok" },
+                { type: "image", data: "ignored" },
+              ],
+            },
+          ],
+    };
+  });
+  await withContextStream(service, async (read) => {
+    expect(await read()).toEqual({
+      runtime: "pi",
+      input: 511,
+      window: 1000,
+      bytes: { instructions: 3, user: 1, assistant: 0, calls: 7, results: 2 },
+    });
+    compact = true;
+    expect(await read()).toEqual({
+      runtime: "pi",
+      input: null,
+      window: 1000,
+      bytes: { instructions: 8, user: 0, assistant: 0, calls: 0, results: 0 },
+    });
+  });
+});
+
+it("passes the most recent ACP window to the local node and stops on malformed frames", async () => {
+  const input = new PassThrough();
+  const controller = new AbortController();
+  const service = acpContextService(
+    input,
+    () => {
+      return controller.abort();
+    },
+    controller.signal,
+  );
+  const frame = {
+    runtime: "antigravity",
+    input: 31,
+    window: 4096,
+    bytes: { instructions: 0, user: 3, assistant: 2, calls: 4, results: 5 },
+  };
+  input.write(JSON.stringify(frame) + "\n");
+  await withContextStream(service, async (read) => {
+    expect(await read()).toEqual(frame);
+    input.write(JSON.stringify({ ...frame, input: 20 }) + "\n");
+    expect(await read()).toEqual({ ...frame, input: 20 });
+  });
+  input.write(JSON.stringify({ ...frame, content: "private" }) + "\n");
+  expect(controller.signal.aborted).toBe(true);
+  input.destroy();
+});

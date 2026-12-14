@@ -49,6 +49,7 @@ type ActionConnectorCardProps = {
   readonly description?: string;
   readonly connected: boolean;
   readonly complete: boolean;
+  readonly receipt?: string | null;
   readonly reconnectRequired: boolean;
   readonly busy: boolean;
   readonly className?: string;
@@ -417,6 +418,7 @@ function ActionConnectorCard({
   description,
   connected,
   complete,
+  receipt,
   reconnectRequired,
   busy,
   className,
@@ -467,15 +469,21 @@ function ActionConnectorCard({
           )}
         </div>
       </div>
-      <button
-        type="button"
-        disabled={complete || busy}
-        onClick={onActivate}
-        className="inline-flex h-9 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover disabled:cursor-not-allowed disabled:opacity-60 @[640px]:w-auto"
-      >
-        {busy ? <Loader2 size={15} className="animate-spin" /> : null}
-        {actionLabel}
-      </button>
+      {receipt ? (
+        <span role="status" className="shrink-0 text-sm text-muted-foreground">
+          {receipt}
+        </span>
+      ) : (
+        <button
+          type="button"
+          disabled={complete || busy}
+          onClick={onActivate}
+          className="inline-flex h-9 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover disabled:cursor-not-allowed disabled:opacity-60 @[640px]:w-auto"
+        >
+          {busy ? <Loader2 size={15} className="animate-spin" /> : null}
+          {actionLabel}
+        </button>
+      )}
     </div>
   );
 }

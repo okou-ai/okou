@@ -1,8 +1,27 @@
-//! Claude Code tool tracking.
+//! Claude Code skill discovery and tool tracking.
 
 use crate::events;
 use std::collections::HashMap;
+use std::path::Path;
 use tokio::time::Instant;
+
+/// Expose shared skills without replacing user files or persisting links in a cached Home.
+pub(super) fn attach_skills(
+    cmd: &mut Vec<String>,
+    home: &Path,
+) -> std::io::Result<Option<tempfile::TempDir>> {
+    let skills = home.join(guest_contracts::storage_manifest::SHARED_SKILLS_DIR);
+    if !skills.try_exists()? {
+        return Ok(None);
+    }
+    let root = tempfile::tempdir()?;
+    let config = root.path().join(".claude");
+    std::fs::create_dir(&config)?;
+    std::os::unix::fs::symlink(skills, config.join("skills"))?;
+    cmd.push("--add-dir".into());
+    cmd.push(root.path().display().to_string());
+    Ok(Some(root))
+}
 
 /// Maximum number of network tool calls retained by the stuck-tool watchdog.
 ///

@@ -40,24 +40,23 @@ export function projectArtifactDraft<T extends ComposerDraft>(draft: T): T {
   };
 }
 
-// Installed native readers cannot decode artifact parts, even when another
-// client authored them. Keep maxVersion unbounded until supporting builds are
-// published. Remove each client's entries, route mounts and tests only after
-// its enforced minimum excludes the last incompatible reader. Follow-up: #53163.
+// Installed iOS readers cannot decode artifact parts, even when another client
+// authored them. Keep maxVersion unbounded until a supporting build is
+// published. Remove these entries, route mounts and tests only after the
+// enforced iOS minimum excludes the last incompatible reader. Follow-up: #53163.
 export function nativeArtifactTransforms(
   route: AppRoute,
   transform: ClientResponseTransform["transform"],
-  clients: readonly ClientResponseTransform["client"][] = ["ios", "android"],
 ): readonly ClientResponseTransform[] {
-  return clients.map((client) => {
-    return {
-      client,
+  return [
+    {
+      client: "ios",
       method: route.method,
       path: route.path,
       status: 200,
       maxVersion: null,
       since: "#53066",
       transform,
-    };
-  });
+    },
+  ];
 }

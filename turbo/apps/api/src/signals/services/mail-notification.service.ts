@@ -1,21 +1,15 @@
-import {
-  morningBriefReceiptSql,
-  proactiveRunReceipt$,
-} from "./proactive-run-context.service";
+import { proactiveRunReceipt$ } from "./proactive-run-context.service";
 import { createHash } from "node:crypto";
 import { MORNING_BRIEF_PREFERENCES_PATH } from "../../lib/proactive-constants";
+import type { EmailSubscriptionResponse } from "@okouai/api-contracts/contracts/email-subscription";
 import type {
   NotificationResponse,
   NotifyMailBody,
 } from "@okouai/api-contracts/contracts/notifications";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { emailSuppressions } from "@okouai/db/schema/email-suppression";
 import { mailNotifications } from "@okouai/db/schema/mail-notification";
-import { users } from "@okouai/db/runtime/user";
 import { command, computed } from "ccstate";
-import { and, eq, sql } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
-import { boolean, strictObject, string, enum as zEnum } from "zod";
+import { and, eq } from "drizzle-orm";
 import {
   conflict,
   notConfigured,
@@ -23,7 +17,6 @@ import {
   resourceUnavailable,
 } from "../../lib/error";
 import { env, optionalEnv } from "../../lib/env";
-import { parseRawRows } from "../../lib/db-raw-rows";
 import { db$, writeDb$ } from "../external/db";
 import { emailSubscription$ } from "./email-subscription.service";
 import {
@@ -70,15 +63,6 @@ function notificationKeyScope(owner: Owner, key: string) {
     eq(mailNotifications.orgId, owner.orgId),
     eq(mailNotifications.userId, owner.userId),
     eq(mailNotifications.idempotencyKey, key),
-  );
-}
-
-function activeRunScope(owner: Owner & { readonly runId: string }) {
-  return and(
-    eq(activeAgentRuns.runId, owner.runId),
-    eq(activeAgentRuns.userId, owner.userId),
-    eq(activeAgentRuns.orgId, owner.orgId),
-    eq(activeAgentRuns.status, "running"),
   );
 }
 
@@ -129,174 +113,63 @@ function buildNotificationOutboundEmail(
   };
 }
 
-interface NotificationDelivery {
-  readonly idempotencyKey: string;
-  readonly payloadHash: string;
-  readonly email: string | null;
-  readonly chatThreadId: string | null;
-}
-
 const MORNING_BRIEF_SOURCE_REQUIRED =
   "morning-brief notifications require a scheduled Morning Brief run. Use --kind notification for ordinary updates.";
 
-const mailAdmissionSchema = strictObject({
-  active: boolean(),
-  sourceAllowed: boolean(),
-  reason: zEnum(["unsubscribed", "no-email", "suppressed"]).nullable(),
-  inserted: boolean(),
-  receipt: strictObject({
-    id: string(),
-    payloadHash: string(),
-    status: zEnum(["queued", "sent", "skipped", "failed"]),
-    reason: zEnum([
-      "unsubscribed",
-      "suppressed",
-      "no-email",
-      "expired",
-      "delivery-failed",
-    ]).nullable(),
-  }).nullable(),
-});
-
-function mailAdmissionSql(
-  owner: Owner & { readonly runId: string },
-  body: NotifyMailBody,
-  delivery: NotificationDelivery,
-  configured: boolean,
-) {
-  const query = new QueryBuilder();
-  const run = query
-    .select({ id: activeAgentRuns.runId })
-    .from(activeAgentRuns)
-    .where(activeRunScope(owner))
-    .for("update");
-  const winner = query
-    .select(receiptSelection())
-    .from(mailNotifications)
-    .where(notificationKeyScope(owner, delivery.idempotencyKey))
-    .limit(1);
-  const suppression = query
-    .select({ id: emailSuppressions.id })
-    .from(emailSuppressions)
-    .where(
-      eq(
-        sql`lower(${emailSuppressions.emailAddress})`,
-        delivery.email?.toLowerCase() ?? "",
-      ),
-    );
-  const sourceAllowed =
-    body.kind === "morning-brief"
-      ? morningBriefReceiptSql(sql`active_run.id`, owner.orgId, owner.userId)
-      : sql`true`;
-  return sql`WITH active_run AS MATERIALIZED (${run}),
-    preference AS (
-      INSERT INTO ${users} (id) SELECT ${owner.userId} FROM active_run WHERE true
-      ON CONFLICT (id) DO UPDATE SET id = EXCLUDED.id
-      RETURNING email_unsubscribed
-    ), visible_winner AS MATERIALIZED (${winner}),
-    eligibility AS MATERIALIZED (
-      SELECT ${sourceAllowed} AS source_allowed,
-        CASE WHEN preference.email_unsubscribed THEN 'unsubscribed'
-          WHEN ${!delivery.email} THEN 'no-email'
-          WHEN EXISTS (${suppression}) THEN 'suppressed'
-          ELSE NULL END AS reason
-      FROM active_run CROSS JOIN preference
-    ), inserted_receipt AS (
-      INSERT INTO ${mailNotifications} (
-        org_id, user_id, source_run_id, idempotency_key, payload_hash,
-        status, reason
-      ) SELECT ${owner.orgId}, ${owner.userId}, ${owner.runId}::uuid,
-        ${delivery.idempotencyKey}, ${delivery.payloadHash},
-        CASE WHEN reason IS NULL THEN 'sent' ELSE 'skipped' END, reason
-      FROM eligibility
-      WHERE source_allowed AND (reason IS NOT NULL OR ${configured})
-        AND NOT EXISTS (SELECT 1 FROM visible_winner)
-      ON CONFLICT (org_id, user_id, idempotency_key) DO NOTHING
-      RETURNING id, payload_hash, status, reason
+// The default purpose keeps its established byte encoding. An explicit
+// Morning Brief purpose adds a discriminator, so changing kind conflicts.
+function mailPayloadHash(body: NotifyMailBody) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        body.to,
+        body.subject,
+        body.text,
+        ...(body.kind === "morning-brief" ? [body.kind] : []),
+      ]),
     )
-    SELECT EXISTS (SELECT 1 FROM active_run) AS active,
-      COALESCE((SELECT source_allowed FROM eligibility), false) AS "sourceAllowed",
-      (SELECT reason FROM eligibility) AS reason,
-      EXISTS (SELECT 1 FROM inserted_receipt) AS inserted,
-      (SELECT jsonb_build_object('id', id, 'payloadHash', payload_hash,
-          'status', status, 'reason', reason)
-        FROM (SELECT id, payload_hash, status, reason FROM inserted_receipt
-          UNION ALL SELECT id, payload_hash, status, reason FROM visible_winner
-        ) AS receipt LIMIT 1) AS receipt`;
+    .digest("hex");
 }
 
-const commitMailNotification$ = command(
+function skipReason(subscription: EmailSubscriptionResponse) {
+  if (!subscription.subscribed) {
+    return "unsubscribed" as const;
+  }
+  return subscription.deliveryStatus === "available"
+    ? null
+    : subscription.deliveryStatus;
+}
+
+const mailReceipt$ = command(
+  async ({ set }, owner: Owner, key: string, signal: AbortSignal) => {
+    const [receipt] = await set(writeDb$)
+      .select(receiptSelection())
+      .from(mailNotifications)
+      .where(notificationKeyScope(owner, key))
+      .limit(1);
+    signal.throwIfAborted();
+    return receipt ?? null;
+  },
+);
+
+interface MailAdmission {
+  readonly idempotencyKey: string;
+  readonly payloadHash: string;
+  readonly chatThreadId: string | null;
+}
+
+const admitMailNotification$ = command(
   async (
     { set },
     owner: Owner & { readonly runId: string },
     body: NotifyMailBody,
-    delivery: NotificationDelivery,
+    admission: MailAdmission,
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
-    const { idempotencyKey, payloadHash } = delivery;
-    const keyScope = notificationKeyScope(owner, idempotencyKey);
-    const configured = Boolean(optionalEnv("RESEND_API_KEY"));
-    // The preference upsert returns the current opt-out after any row wait.
+    const subscription = await set(emailSubscription$, owner.userId, signal);
     signal.throwIfAborted();
-    const rows = parseRawRows(
-      mailAdmissionSchema,
-      await db.execute(mailAdmissionSql(owner, body, delivery, configured)),
-    );
-    signal.throwIfAborted();
-    if (rows.length !== 1 || !rows[0]) {
-      throw new Error("Expected one mail notification admission outcome");
-    }
-    const result = rows[0];
-    if (!result.active) {
-      return {
-        response: resourceUnavailable(
-          "Mail notifications require an active run owned by you in this workspace.",
-        ),
-        outbound: null,
-      };
-    }
-    if (result.receipt) {
-      if (!result.inserted) {
-        return {
-          response: replay(result.receipt, body, payloadHash),
-          outbound: null,
-        };
-      }
-      return {
-        response: {
-          status: 200 as const,
-          body: response(result.receipt, false),
-        },
-        outbound:
-          result.receipt.status === "sent" && delivery.email
-            ? buildNotificationOutboundEmail(
-                owner,
-                body,
-                delivery.email,
-                delivery.chatThreadId,
-              )
-            : null,
-      };
-    }
-    // A uniqueness winner can commit while this statement waits for Run/user.
-    // Read a new snapshot before returning source/configuration errors too.
-    const [winner] = await db
-      .select(receiptSelection())
-      .from(mailNotifications)
-      .where(keyScope)
-      .limit(1);
-    signal.throwIfAborted();
-    if (winner) {
-      return { response: replay(winner, body, payloadHash), outbound: null };
-    }
-    if (!result.sourceAllowed) {
-      return {
-        response: resourceUnavailable(MORNING_BRIEF_SOURCE_REQUIRED),
-        outbound: null,
-      };
-    }
-    if (!result.reason && !configured) {
+    const reason = skipReason(subscription);
+    if (!reason && !optionalEnv("RESEND_API_KEY")) {
       return {
         response: notConfigured(
           "Okou email delivery is not configured. Retry with the same key after configuration is restored.",
@@ -304,7 +177,55 @@ const commitMailNotification$ = command(
         outbound: null,
       };
     }
-    throw new Error("Mail notification claim missing after conflict");
+    // The owner/key unique index admits exactly one receipt per key.
+    const [inserted] = await set(writeDb$)
+      .insert(mailNotifications)
+      .values({
+        orgId: owner.orgId,
+        userId: owner.userId,
+        sourceRunId: owner.runId,
+        idempotencyKey: admission.idempotencyKey,
+        payloadHash: admission.payloadHash,
+        status: reason ? "skipped" : "sent",
+        reason,
+      })
+      .onConflictDoNothing({
+        target: [
+          mailNotifications.orgId,
+          mailNotifications.userId,
+          mailNotifications.idempotencyKey,
+        ],
+      })
+      .returning(receiptSelection());
+    signal.throwIfAborted();
+    if (!inserted) {
+      const winner = await set(
+        mailReceipt$,
+        owner,
+        admission.idempotencyKey,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!winner) {
+        throw new Error("Mail notification claim missing after conflict");
+      }
+      return {
+        response: replay(winner, body, admission.payloadHash),
+        outbound: null,
+      };
+    }
+    return {
+      response: { status: 200 as const, body: response(inserted, false) },
+      outbound:
+        inserted.status === "sent" && subscription.email
+          ? buildNotificationOutboundEmail(
+              owner,
+              body,
+              subscription.email,
+              admission.chatThreadId,
+            )
+          : null,
+    };
   },
 );
 
@@ -315,8 +236,7 @@ export const prepareMailNotification$ = command(
     body: NotifyMailBody,
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
-    const [run] = await db
+    const [run] = await set(writeDb$)
       .select({
         triggerSource: activeAgentRuns.triggerSource,
         status: activeAgentRuns.status,
@@ -356,29 +276,13 @@ export const prepareMailNotification$ = command(
         outbound: null,
       };
     }
-    const keyScope = notificationKeyScope(owner, idempotencyKey);
-    // The default purpose keeps its established byte encoding. An explicit
-    // Morning Brief purpose adds a discriminator, so changing kind conflicts.
-    const payloadHash = createHash("sha256")
-      .update(
-        JSON.stringify([
-          body.to,
-          body.subject,
-          body.text,
-          ...(body.kind === "morning-brief" ? [body.kind] : []),
-        ]),
-      )
-      .digest("hex");
-    const [existing] = await db
-      .select(receiptSelection())
-      .from(mailNotifications)
-      .where(keyScope)
-      .limit(1);
+    const payloadHash = mailPayloadHash(body);
+    // Replays succeed even after the Run has ended.
+    const existing = await set(mailReceipt$, owner, idempotencyKey, signal);
     signal.throwIfAborted();
     if (existing) {
       return { response: replay(existing, body, payloadHash), outbound: null };
     }
-
     if (run?.status !== "running") {
       return {
         response: resourceUnavailable(
@@ -387,17 +291,11 @@ export const prepareMailNotification$ = command(
         outbound: null,
       };
     }
-    const subscription = await set(emailSubscription$, owner.userId, signal);
     return await set(
-      commitMailNotification$,
+      admitMailNotification$,
       owner,
       body,
-      {
-        idempotencyKey,
-        payloadHash,
-        email: subscription.email,
-        chatThreadId: run.chatThreadId,
-      },
+      { idempotencyKey, payloadHash, chatThreadId: run.chatThreadId },
       signal,
     );
   },

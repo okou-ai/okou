@@ -10,21 +10,15 @@ import XCTest
 final class FailureRecoveryFixture: Sendable {
   struct State {
     var rows: [String]
-    var lastID = FailureRecoveryFixture.failureID
     var model = "codex-model"
-    var modelResponses: [String: ChatHTTPResponse] = [:]
-    var metadataStatus = 200
-    var metadataGate: ModelResponseGate?
-    var metadataRequested: (@Sendable () -> Void)?
     var modelSaveStatus = 204
-    var modelSaveGate: ModelResponseGate?
+    var modelSaveGate: HTTPResponseGate?
     var modelSaveRequested: (@Sendable () -> Void)?
     var threadEvents: [String] = []
-    var threadEventsGate: ModelResponseGate?
+    var threadEventsGate: HTTPResponseGate?
     var threadEventsRequested: (@Sendable () -> Void)?
     var failNextSend = false
-    var markReadStatus = 200
-    var markReadGate: ModelResponseGate?
+    var markReadGate: HTTPResponseGate?
     var markReadRequested: (@Sendable () -> Void)?
     var accounts = ModelHTTPFixtures.subscriptions.replacingOccurrences(
       of: "\"remainingPercent\":80", with: "\"remainingPercent\":0"
@@ -36,14 +30,12 @@ final class FailureRecoveryFixture: Sendable {
     var persistSend = true
     var resetOutcome = "reset"
     var resetKeys: [String] = []
-    var resetGate: ModelResponseGate?
+    var resetGate: HTTPResponseGate?
     var resetRequested: (@Sendable () -> Void)?
-    var accountGate: ModelResponseGate?
-    var accountRequested: (@Sendable () -> Void)?
     var accountStatus = 200
     var accountStatusAfterReset: Int?
     var billingStatus = 200
-    var billingGate: ModelResponseGate?
+    var billingGate: HTTPResponseGate?
     var billingRequested: (@Sendable () -> Void)?
     var billingCancelled: (@Sendable () -> Void)?
     var billingAdmin = true
@@ -75,7 +67,7 @@ final class FailureRecoveryFixture: Sendable {
     initial.draft = draft
     let state = FailureRecoveryState(initial)
     self.state = state
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       let path = request.url!.path
       let threadID = ModelHTTPFixtures.threadID
       let threadPath = "/api/chat-threads/\(threadID)"
@@ -98,19 +90,8 @@ final class FailureRecoveryFixture: Sendable {
       case ("GET", "/api/chat-threads/events"):
         return try await Self.threadEventsResponse(request, state: state)
       case ("GET", threadPath + "/event-rows"):
-        return try state.value.withLock { value in
-          let page = try requireChatEventRowsRequest(request, threadID: threadID) { seq in
-            guard seq <= value.rows.count else { return nil }
-            struct Row: Decodable { let id: String }
-            return try JSONDecoder().decode(Row.self, from: Data(value.rows[seq - 1].utf8)).id
-          }
-          let last = value.rows.count
-          let id = value.lastID
-          return ChatHTTPResponse(
-            body:
-              "{\"rows\":[\(value.rows.dropFirst(page.after).joined(separator: ","))],\"cursor\":{\"lastEventId\":\"\(id)\",\"lastSeqId\":\(last)},\"hasMore\":false}"
-          )
-        }
+        return try chatEventRowsResponse(
+          request, threadID: threadID, rows: state.value.withLock { $0.rows })
       case ("PATCH", threadPath + "/composer-draft"):
         let draft = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
         state.value.withLock { $0.draft = draft }
@@ -120,13 +101,20 @@ final class FailureRecoveryFixture: Sendable {
       case ("POST", threadPath + "/mark-read"):
         return await Self.readReceiptResponse(state: state)
       case ("GET", threadPath + "/metadata"):
-        return await Self.metadataResponse(state: state)
+        let model = state.value.withLock { $0.model }
+        return ChatHTTPResponse(
+          body: ModelHTTPFixtures.metadata.replacingOccurrences(of: "codex-model", with: model))
       case ("POST", threadPath + "/model-selection"):
         return try await Self.modelSelectionResponse(request, state: state)
       case ("POST", "/api/chat/events"):
         return try Self.sendResponse(request, state: state)
       case ("GET", "/api/me/3rd-party-subscriptions"):
-        return await Self.accountsResponse(state: state)
+        return state.value.withLock { value in
+          value.accountStatus == 200
+            ? ChatHTTPResponse(body: value.accounts)
+            : ChatHTTPResponse(
+              status: value.accountStatus, body: #"{"error":{"message":"Accounts unavailable"}}"#)
+        }
       case ("GET", "/api/billing/status"):
         return await Self.billingResponse(state: state)
       case ("GET", "/api/org"):
@@ -138,8 +126,7 @@ final class FailureRecoveryFixture: Sendable {
       ):
         return try await Self.resetResponse(request, state: state)
       default:
-        let response = try ModelHTTPFixtures.response(request)
-        return state.value.withLock { $0.modelResponses[path] } ?? response
+        return try ModelHTTPFixtures.response(request)
       }
     }
   }
@@ -151,9 +138,7 @@ final class FailureRecoveryFixture: Sendable {
     case ("GET", "/api/indicators"):
       return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
     case ("GET", threadPath + "/event-snapshot"):
-      return ChatHTTPResponse(
-        status: 404,
-        body: #"{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"No snapshot"}}"#)
+      return missingHistorySnapshot()
     case ("GET", threadPath):
       return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
     case ("GET", "/api/web/file-url"):
@@ -177,8 +162,6 @@ final class FailureRecoveryFixture: Sendable {
     case ("POST", threadPath + "/usage"):
       try requireRunUsageRequest(request, threadID: ModelHTTPFixtures.threadID, runIDs: [runID])
       return ChatHTTPResponse(body: #"{"runs":[]}"#)
-    case ("GET", threadPath + "/connector-selections"):
-      return ChatHTTPResponse(body: #"{"selections":[]}"#)
     default:
       return nil
     }
@@ -209,17 +192,7 @@ final class FailureRecoveryFixture: Sendable {
     _ request: URLRequest, state: FailureRecoveryState
   ) async throws -> ChatHTTPResponse {
     let path = "/api/chat-threads/events"
-    let since: Int
-    if matchesChatRequest(request, method: "GET", path: path) {
-      since = 0
-    } else {
-      guard let url = request.url,
-        let raw = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
-        let seq = Int(raw), seq > 0,
-        matchesChatRequest(request, method: "GET", path: path, query: ["sinceSeqId": String(seq)])
-      else { throw URLError(.unsupportedURL) }
-      since = seq
-    }
+    let since = try listEventsCursor(request, path: path)
     let (response, gate, requested) = try state.value.withLock { value in
       guard since <= value.threadEvents.count else { throw URLError(.unsupportedURL) }
       let response = ChatHTTPResponse(
@@ -249,35 +222,7 @@ final class FailureRecoveryFixture: Sendable {
     }
     requested?()
     if let gate { await gate.wait() }
-    let status = state.value.withLock { $0.markReadStatus }
-    return ChatHTTPResponse(
-      status: status,
-      body: status == 200
-        ? #"{"lastReadAt":"2030-01-01T00:00:00Z"}"#
-        : #"{"error":{"message":"Read receipt unavailable"}}"#)
-  }
-
-  private static func metadataResponse(
-    state: FailureRecoveryState
-  ) async -> ChatHTTPResponse {
-    let (response, gate, requested) = state.value.withLock { value in
-      let response =
-        value.metadataStatus == 200
-        ? ChatHTTPResponse(
-          body: ModelHTTPFixtures.metadata.replacingOccurrences(
-            of: "codex-model", with: value.model))
-        : ChatHTTPResponse(
-          status: value.metadataStatus,
-          body: #"{"error":{"message":"Model selection unavailable"}}"#)
-      let gate = value.metadataGate
-      let requested = value.metadataRequested
-      value.metadataGate = nil
-      value.metadataRequested = nil
-      return (response, gate, requested)
-    }
-    requested?()
-    if let gate { await gate.wait() }
-    return response
+    return ChatHTTPResponse(body: #"{"lastReadAt":"2030-01-01T00:00:00Z"}"#)
   }
 
   private static func modelSelectionResponse(
@@ -321,7 +266,6 @@ final class FailureRecoveryFixture: Sendable {
           Self.row(
             value.rows.count + 1, type: "input.prompt",
             payload: String(data: document, encoding: .utf8)!, id: id))
-        value.lastID = id
         if value.failNextSend {
           value.failNextSend = false
           let seq = value.rows.count + 1
@@ -329,7 +273,6 @@ final class FailureRecoveryFixture: Sendable {
             Self.row(
               seq, type: "run.failed",
               payload: #"{"error":"Unavailable"}"#, failureReason: "provider_server_error"))
-          value.lastID = Self.id(seq)
         }
       }
       return value.sendStatus == 200
@@ -337,26 +280,6 @@ final class FailureRecoveryFixture: Sendable {
         : ChatHTTPResponse(
           status: value.sendStatus, body: #"{"error":{"message":"Response lost"}}"#)
     }
-  }
-
-  private static func accountsResponse(
-    state: FailureRecoveryState
-  ) async -> ChatHTTPResponse {
-    let (response, gate, requested) = state.value.withLock { value in
-      let response =
-        value.accountStatus == 200
-        ? ChatHTTPResponse(body: value.accounts)
-        : ChatHTTPResponse(
-          status: value.accountStatus, body: #"{"error":{"message":"Accounts unavailable"}}"#)
-      let gate = value.accountGate
-      let requested = value.accountRequested
-      value.accountGate = nil
-      value.accountRequested = nil
-      return (response, gate, requested)
-    }
-    requested?()
-    if let gate { await gate.wait() }
-    return response
   }
 
   private static func billingResponse(
@@ -386,30 +309,50 @@ final class FailureRecoveryFixture: Sendable {
     }
   }
 
-  @MainActor func conversation(
+  @MainActor struct Session {
+    let chat: ConversationStore
+    let models: ChatModelStore
+
+    func close() {
+      chat.close()
+      models.close()
+    }
+  }
+
+  struct Send: Decodable {
+    let clientEventId: String
+    let prompt: String
+  }
+
+  func sent() throws -> [Send] {
+    try state.value.withLock { $0.sends }.map { try JSONDecoder().decode(Send.self, from: $0) }
+  }
+
+  @MainActor func open(
     cache: ChatCache? = nil, draftStorage: ChatDraftStorage? = nil,
     isVisible: @escaping @MainActor () -> Bool = { false }
-  ) async -> (ConversationStore, ChatModelStore) {
+  ) async -> Session {
+    let client = http.client
     let resource = ChatModelStore(
-      client: http.client, webURL: http.baseURL, readRetrySleep: { _ in }, didFail: { _ in })
+      client: client, webURL: http.baseURL, readRetrySleep: { _ in }, didFail: { _ in })
     let thread = ChatThread(
       id: ModelHTTPFixtures.threadID,
       title: "Failure recovery", selectedModel: "codex-model", createdAt: .now, updatedAt: .now,
       sortAt: .now)
     let selection = ChatModelSelectionStore(models: resource, thread: thread)
     await selection.open()
-    let sync = ChatSync(client: http.client, cache: cache)
+    let sync = ChatSync(client: client, cache: cache)
     let conversation = ConversationStore(
-      thread: thread, sync: sync, commands: ChatCommands(client: http.client, sync: sync),
+      thread: thread, sync: sync, commands: ChatCommands(client: client, sync: sync),
       graph: makeTestWorkspaceGraph(),
       webURL: http.baseURL, messageMarkdown: MessageMarkdownCache(baseURL: http.baseURL),
       isVisible: isVisible, didMarkRead: { _ in }, didSend: {}, didFail: { _ in }, didSettle: {},
       modelSelection: selection,
-      draftRepository: ChatDraftRepository(client: http.client), draftStorage: draftStorage)
+      draftRepository: ChatDraftRepository(client: client), draftStorage: draftStorage)
     await conversation.refresh()
     await conversation.composer.synchronize()
     await conversation.refreshFailureAccounts()
-    return (conversation, resource)
+    return Session(chat: conversation, models: resource)
   }
 
   static func id(_ seq: Int) -> String { String(format: "99000000-0000-4000-8000-%012d", seq) }

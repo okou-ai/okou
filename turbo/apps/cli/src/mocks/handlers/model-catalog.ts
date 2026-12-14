@@ -22,10 +22,11 @@ const CODEX_EFFORTS: ReasoningEffort[] = [
 ];
 
 const FIXTURE_MODELS: V2ModelItem[] = [
-  { id: "auto", name: "Okou", provider: "built-in" },
+  { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
   {
     id: "claude-fable-5-1",
     name: "Claude Fable 5.1",
+    shortName: "Claude Fable 5.1",
     provider: "claude",
     efforts: CLAUDE_EFFORTS,
     defaultEffort: "max",
@@ -33,6 +34,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "claude-opus-5-5",
     name: "Claude Opus 5.5",
+    shortName: "Claude Opus 5.5",
     provider: "claude",
     efforts: CLAUDE_EFFORTS,
     defaultEffort: "medium",
@@ -40,6 +42,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "claude-opus-5",
     name: "Claude Opus 5",
+    shortName: "Claude Opus 5",
     provider: "claude",
     efforts: CLAUDE_EFFORTS,
     defaultEffort: "high",
@@ -47,6 +50,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "claude-sonnet-5-5",
     name: "Claude Sonnet 5.5",
+    shortName: "Claude Sonnet 5.5",
     provider: "claude",
     efforts: CLAUDE_EFFORTS,
     defaultEffort: "high",
@@ -54,6 +58,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "claude-sonnet-5",
     name: "Claude Sonnet 5",
+    shortName: "Claude Sonnet 5",
     provider: "claude",
     efforts: CLAUDE_EFFORTS,
     defaultEffort: "high",
@@ -61,6 +66,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "gpt-6-sol",
     name: "GPT 6 Sol",
+    shortName: "GPT 6 Sol",
     provider: "codex",
     efforts: [...CODEX_EFFORTS, "ultra"],
     defaultEffort: "max",
@@ -68,6 +74,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "gpt-6-luna",
     name: "GPT 6 Luna",
+    shortName: "GPT 6 Luna",
     provider: "codex",
     efforts: CODEX_EFFORTS,
     defaultEffort: "max",
@@ -75,6 +82,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "gpt-5.6-sol",
     name: "GPT 5.6 Sol",
+    shortName: "GPT 5.6 Sol",
     provider: "codex",
     efforts: [...CODEX_EFFORTS, "ultra"],
     defaultEffort: "max",
@@ -82,6 +90,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "gpt-5.6-luna",
     name: "GPT 5.6 Luna",
+    shortName: "GPT 5.6 Luna",
     provider: "codex",
     efforts: CODEX_EFFORTS,
     defaultEffort: "max",
@@ -89,6 +98,7 @@ const FIXTURE_MODELS: V2ModelItem[] = [
   {
     id: "deepseek-v4-flash",
     name: "DeepSeek V4 Flash",
+    shortName: "DeepSeek V4 Flash",
     provider: "codex",
     efforts: ["low", "high", "xhigh", "max"],
     defaultEffort: "high",

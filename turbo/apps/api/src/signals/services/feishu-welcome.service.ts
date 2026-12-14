@@ -5,7 +5,7 @@ import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 
 import { buildFeishuWelcomeMessage } from "../../lib/feishu-message-card";
-import { deliverFeishuMessage$ } from "./feishu-message-delivery.service";
+import { deliverFeishuMessage$ } from "../external/feishu-client";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { logger } from "../../lib/log";

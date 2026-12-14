@@ -13,7 +13,21 @@ final class AblyCommandNotifications: CommandNotifications {
   private var recoveryTask: Task<Void, Never>?
   private var authenticationTasks: [UUID: Task<Void, Never>] = [:]
   private var lastUnavailable: String?
-  private var presenceReady = false
+  private var latencyTask: Task<Void, Never>?
+  private var presenceReady = false {
+    didSet {
+      latencyTask?.cancel()
+      latencyTask = nil
+      if presenceReady {
+        latencyTask = Task { @MainActor [weak self] in
+          while !Task.isCancelled, self != nil {
+            await self?.reportLatency()
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+          }
+        }
+      }
+    }
+  }
   private var available = true
   private var enteringPresence = false
 
@@ -86,10 +100,11 @@ final class AblyCommandNotifications: CommandNotifications {
         continuation?.yield(.accessChanged)
       }
     }
-    channel.subscribe("accessRevoked") { [weak self] _ in
+    channel.subscribe("accessRevoked") { [weak self] message in
+      let agentsOnly = message.data as? String == "agents"
       Task { @MainActor [weak self] in
         guard let self, generation == expected else { return }
-        continuation?.yield(.accessRevoked)
+        continuation?.yield(agentsOnly ? .agentAccessRevoked : .accessRevoked)
       }
     }
     channel.subscribe(ApiConstants.computerUseWorkspacesChangedEvent) { [weak self] _ in
@@ -156,6 +171,25 @@ final class AblyCommandNotifications: CommandNotifications {
       return try? JSONDecoder().decode(JSONValue.self, from: data)
     }
     return nil
+  }
+
+  private func reportLatency() async {
+    guard let realtime, let subscription, realtime.connection.state == .connected else { return }
+    let start = ContinuousClock.now
+    let succeeded = await withCheckedContinuation { continuation in
+      realtime.connection.ping { error in
+        continuation.resume(returning: error == nil)
+      }
+    }
+    let elapsed = ContinuousClock.now - start
+    guard succeeded, !Task.isCancelled, elapsed < .seconds(10),
+      realtime.connection.state == .connected
+    else { return }
+    let channel = realtime.channels.get(subscription.channelName)
+    guard channel.state == .attached else { return }
+    let parts = elapsed.components
+    let milliseconds = parts.seconds * 1000 + parts.attoseconds / 1_000_000_000_000_000
+    channel.presence.update(["ablyLatencyMs": milliseconds])
   }
 
   private func refreshWhenReady() {
@@ -228,6 +262,7 @@ final class AblyCommandNotifications: CommandNotifications {
   }
 
   func stop() async {
+    presenceReady = false
     generation = UUID()
     recoveryTask?.cancel()
     recoveryTask = nil

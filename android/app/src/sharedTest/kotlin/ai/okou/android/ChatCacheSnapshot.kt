@@ -10,27 +10,27 @@ class ChatCacheSnapshot(private val directory: File, private val cache: ChatCach
         runBlocking { cache.close() }
     }
 
-    private val existed = directory.exists()
+    private data class Saved(val file: File, val bytes: ByteArray?, val modified: Long)
 
-    private data class Saved(val name: String, val bytes: ByteArray, val modified: Long)
-
-    private val files =
-        directory.listFiles().orEmpty().map {
-            check(it.isFile)
-            Saved(it.name, it.readBytes(), it.lastModified())
-        }
+    // Include directories and unfinished removal markers alongside the Room files.
+    private val entries =
+        directory
+            .walkTopDown()
+            .onFail { _, error -> throw error }
+            .map {
+                Saved(it, if (it.isDirectory) null else it.readBytes(), it.lastModified())
+            }
+            .toList()
 
     fun restore() {
         runBlocking { cache.close() }
-        directory.listFiles().orEmpty().forEach { check(it.delete()) }
-        if (existed) {
-            check(directory.isDirectory || directory.mkdirs())
-            files.forEach { saved ->
-                directory.resolve(saved.name).apply {
-                    writeBytes(saved.bytes)
-                    check(setLastModified(saved.modified))
-                }
+        check(directory.deleteRecursively())
+        for ((file, bytes, modified) in entries) {
+            if (bytes == null) check(file.mkdirs())
+            else {
+                file.writeBytes(bytes)
+                check(file.setLastModified(modified))
             }
-        } else if (directory.exists()) check(directory.delete())
+        }
     }
 }

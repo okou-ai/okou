@@ -82,7 +82,7 @@ test("lists the published subscription models and speeds through both model APIs
     "gpt-6-sol",
     "gpt-6-luna",
   ]);
-  expect(models.models[1]?.tiers).toStrictEqual(["priority"]);
+  expect(models.models[1]?.tiers).toStrictEqual(["priority", "ultrafast"]);
   const legacy = await accept(
     app(runModelsMainContract).list({ headers }),
     [200],

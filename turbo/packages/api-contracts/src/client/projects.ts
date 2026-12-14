@@ -55,18 +55,6 @@ export const projectsContract: ClientDescriptor<
       409: true,
     },
   },
-  localConnections: {
-    method: "GET",
-    path: "/api/projects/local-connections",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-    },
-  },
   update: {
     method: "PATCH",
     path: "/api/projects/:id",

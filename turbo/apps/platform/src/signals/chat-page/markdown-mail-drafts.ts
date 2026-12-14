@@ -1,3 +1,4 @@
+import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
 import { command } from "ccstate";
 import type { Element, Root, RootContent } from "hast";
 import { SKIP, visit } from "unist-util-visit";
@@ -69,7 +70,8 @@ export const embedMarkdownMailDrafts$ = command(
         }
         return undefined;
       }
-      const descriptor = parseMailDraftUrl(node.properties.href);
+      const link = parseTrustedPlatformLink(node.properties.href);
+      const descriptor = link && parseMailDraftUrl(link);
       if (descriptor) {
         node.data = {
           ...node.data,

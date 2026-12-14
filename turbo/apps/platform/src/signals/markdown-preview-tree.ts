@@ -44,13 +44,13 @@ export function createMarkdownPreviewTree(
     if (plainTree !== null) {
       return plainTree;
     }
+    const features = await get(featureSwitches$);
     const tree = parseMarkdownTree(source, {
       math: true,
       mermaid: true,
+      footnotes: features[FeatureSwitchKey.MarkdownFootnotes],
       tableExportThreadId: threadId,
-      htmlPreview: (await get(featureSwitches$))[
-        FeatureSwitchKey.MarkdownHtmlPreview
-      ],
+      htmlPreview: features[FeatureSwitchKey.MarkdownHtmlPreview],
     });
     const baseUrl =
       typeof options.baseUrl === "string"
@@ -59,7 +59,9 @@ export function createMarkdownPreviewTree(
           ? await get(options.baseUrl)
           : location.href;
     embedMarkdownHtmlPreviews(tree, baseUrl);
-    const diagrams = createMermaidDiagramRegistry(openDiagram$);
+    const diagrams = createMermaidDiagramRegistry(openDiagram$, {
+      showSource: true,
+    });
     embedMermaidSignals(tree, diagrams.register);
     const images = new Map<string, AttachmentPreviewSignals>();
     visit(tree, "element", (node) => {

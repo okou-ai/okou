@@ -22,6 +22,16 @@ CLIENT_TYPE_MITM_ADDON = "MitmAddon"
 _CLIENT_HEADERS = ("", "")
 
 
+def inject_agent_authorization(headers: http.Headers, sandbox_info: dict) -> None:
+    """Resolve only this registration's placeholder after platform upstream admission."""
+    token = sandbox_info.get("okouToken")
+    if not isinstance(token, str):
+        return
+    claims, separator, signature = token.rpartition(".")
+    if separator and signature and headers.get_all("authorization") == [f"Bearer {claims}.proxy"]:
+        headers["Authorization"] = f"Bearer {token}"
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Reject redirects from credential-bearing platform API requests."""
 

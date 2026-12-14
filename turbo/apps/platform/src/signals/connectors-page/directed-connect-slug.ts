@@ -21,13 +21,9 @@ import {
 } from "../chat-page/connector-action-block.ts";
 import {
   resetBuiltinManualGrantForm$,
-  connectBuiltinConnectorOAuthAuthCodeAndSettle$,
-  connectBuiltinConnectorNoAuthAndSettle$,
-  getBuiltinConnectorStatusConnectLaunchMode,
-  getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail,
-  getOnlyAvailableBuiltinConnectorStatusNoAuthMethod,
-  getOnlyManualBuiltinConnectorStatusAuthMethod,
-  hasBuiltinConnectorStatusProviderDrivenConnectMethod,
+  connectBuiltinConnectorOAuthAuthCode$,
+  connectBuiltinConnectorNoAuth$,
+  getBuiltinConnectorStatusDirectConnectMethod,
 } from "../okou-page/settings/connectors.ts";
 import type { PlatformConnectorCatalogStatusItem } from "../connector-domain.ts";
 import type { ConnectorAccountMutationOptions } from "../okou-page/settings/connector-account-dialogs.ts";
@@ -273,14 +269,12 @@ export const connectDirectedConnector$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const callback = get(routeChatActionCallback$);
-    const launchMode = getBuiltinConnectorStatusConnectLaunchMode(item);
+    const direct = getBuiltinConnectorStatusDirectConnectMethod(item);
     const key = { connectorSlug: item.slug };
-    if (launchMode === "modal") {
-      const manualMethod = getOnlyManualBuiltinConnectorStatusAuthMethod(item);
+    if (!direct) {
       if (
-        !hasBuiltinConnectorStatusProviderDrivenConnectMethod(item) &&
-        manualMethod &&
-        item.authMethods.length === 1
+        item.authMethods.length === 1 &&
+        item.authMethods[0]?.grantKind === "manual"
       ) {
         set(setManualGrantDialogKey$, key, signal);
       } else {
@@ -292,38 +286,32 @@ export const connectDirectedConnector$ = command(
       connectorLabel: item.label,
       ...accountOptions,
     };
-    const onSuccess = (_connectionId: string, attemptSignal: AbortSignal) => {
-      return set(completeDirectedConnectorAction$, callback, attemptSignal);
-    };
-    if (launchMode === "browser-auth") {
-      const method =
-        getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail(item);
-      if (!method) {
-        set(setDirectedConnectModalKey$, key, signal);
-        return;
-      }
-      await set(
-        connectBuiltinConnectorOAuthAuthCodeAndSettle$,
-        {
-          connectorSlug: item.slug,
-          method,
-          options: { ...options, connectorIcon: item.icon },
-          onSuccess,
-        },
-        signal,
-      );
-    } else {
-      const authMethod =
-        getOnlyAvailableBuiltinConnectorStatusNoAuthMethod(item);
-      if (!authMethod) {
-        set(setDirectedConnectModalKey$, key, signal);
-        return;
-      }
-      await set(
-        connectBuiltinConnectorNoAuthAndSettle$,
-        { connectorSlug: item.slug, authMethod, options, onSuccess },
-        signal,
-      );
+    const result =
+      direct.kind === "browser-auth"
+        ? await set(
+            connectBuiltinConnectorOAuthAuthCode$,
+            {
+              connectorSlug: item.slug,
+              method: direct.authMethod,
+              options: { ...options, connectorIcon: item.icon },
+            },
+            signal,
+          )
+        : await set(
+            connectBuiltinConnectorNoAuth$,
+            {
+              connectorSlug: item.slug,
+              authMethod: direct.authMethod,
+              options,
+            },
+            signal,
+          );
+    if (result) {
+      const { attemptSignal } = result;
+      attemptSignal.throwIfAborted();
+      await set(completeDirectedConnectorAction$, callback, attemptSignal);
+      signal.throwIfAborted();
+      attemptSignal.throwIfAborted();
     }
   },
 );

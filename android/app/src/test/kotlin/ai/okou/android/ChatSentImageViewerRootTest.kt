@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import java.nio.file.Files
@@ -53,7 +55,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithContentDescription(fixture.second).performClick()
         awaitImage(fixture.second)
         compose.onNodeWithTag("artifact_preview_scope_title").assertDoesNotExist()
-        compose.waitUntil(10_000) { fixture.originalReads.contains(fixture.second) }
+        waitUntilMainIdle(10_000) { fixture.originalReads.contains(fixture.second) }
         assertEquals(listOf(fixture.second), fixture.originalReads.toList())
 
         compose.activityRule.scenario.recreate()
@@ -71,11 +73,17 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
                     (preview.content is ArtifactContent.OriginalImage ||
                         preview.content is ArtifactContent.Image)
             }
-        } catch (failure: Exception) {
-            val preview = compose.runOnIdle { ready.chatArtifacts.state.value.preview }
+        } catch (failure: ComposeTimeoutException) {
+            val previewSummary = runCatching {
+                val preview = compose.runOnIdle { ready.chatArtifacts.state.value.preview }
+                "${preview?.problem} ${preview?.content?.javaClass?.simpleName}"
+            }
+                .getOrElse { error ->
+                    "diagnosticError=${error.javaClass.simpleName}: ${error.message}"
+                }
             throw AssertionError(
                 "Requests: ${fixture.resolves}; originals: ${fixture.originalReads}; " +
-                    "preview: ${preview?.problem} ${preview?.content?.javaClass?.simpleName}",
+                    "preview: $previewSummary",
                 failure,
             )
         }
@@ -311,6 +319,45 @@ class ChatPendingImageApplication : ChatListApplication() {
 )
 internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    fun startingShareCancelsPendingDraftImagePreview() {
+        val pendingApp = app as ChatPendingImageApplication
+        val gallery = pendingApp.gallery
+        val thumbnail =
+            hasContentDescription(gallery.first) and
+                hasAnyAncestor(hasTestTag("chat-draft-attachments"))
+        try {
+            app.responseGate.countDown()
+            awaitText("Personal chat")
+            compose.onNodeWithText("Personal chat").performClick()
+            compose.waitUntilExactlyOneExists(thumbnail, 10_000)
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { ready.chats.canShareConversation(CHAT_PERSONAL) }
+            }
+
+            // Select Share before the pending thumbnail tap can start its file lookup.
+            compose.onNode(thumbnail).performSemanticsAction(SemanticsActions.OnClick) { click ->
+                assertTrue(click())
+                assertTrue(ready.chats.shareConversation(CHAT_PERSONAL))
+            }
+            awaitText("Selected: 0")
+            compose.runOnIdle { assertNull(ready.composer.draftImageVisit) }
+
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitUntilExactlyOneExists(thumbnail, 10_000)
+            compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
+            compose.onNode(thumbnail).performClick()
+            compose.waitUntilExactlyOneExists(
+                hasTestTag("artifact_image_transform") and hasContentDescription(gallery.first),
+                10_000,
+            )
+        } finally {
+            pendingApp.accept.countDown()
+            compose.runOnIdle { compose.activity.viewModelStore.clear() }
+            pendingApp.closeJournal()
+        }
+    }
+
+    @Test
     fun opensThePendingLocalImageAndKeepsItsPageWhenHistoryConfirmsTheSend() {
         val pendingApp = app as ChatPendingImageApplication
         val gallery = pendingApp.gallery
@@ -323,7 +370,7 @@ internal class ChatPendingImageViewerRootTest : ArtifactCatalogRootTestFixture()
             awaitText(gallery.draftText)
             val sendLabel = app.getString(R.string.composer_send)
             compose.onNodeWithContentDescription(sendLabel).assertIsEnabled().performClick()
-            compose.waitUntil(10_000) { pendingApp.pending.count == 0L }
+            waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
             val tapped =
                 hasContentDescription(gallery.second) and
                     hasAnyAncestor(hasTestTag("chat-message-attachments"))

@@ -100,17 +100,16 @@ function displayedTerminalWatermark(threadId: string, throughEventId: string) {
   });
 }
 
-export function createChatThreadReadPreparation(args: {
+type ThreadReadScope = {
   readonly orgId: string;
   readonly threadId: string;
   readonly userId: string;
-  readonly throughEventId?: string;
-}) {
-  const thread$ = computed(async (get) => {
+};
+
+export function chatThreadReadState(args: ThreadReadScope) {
+  return computed(async (get) => {
     const [thread] = await get(db$)
-      .select({
-        lastReadAt: chatThreads.lastReadAt,
-      })
+      .select({ lastReadAt: chatThreads.lastReadAt })
       .from(chatThreads)
       .where(
         and(
@@ -122,6 +121,12 @@ export function createChatThreadReadPreparation(args: {
       .limit(1);
     return thread;
   });
+}
+
+export function createChatThreadReadPreparation(
+  args: ThreadReadScope & { readonly throughEventId?: string },
+) {
+  const thread$ = chatThreadReadState(args);
   const terminal$ =
     args.throughEventId === undefined
       ? latestTerminalWatermark(args.threadId)

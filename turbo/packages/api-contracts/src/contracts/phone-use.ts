@@ -117,11 +117,6 @@ export const phoneDeviceSchema = object({
   lastSeenAt: string(),
 });
 export type PhoneDevice = zInfer<typeof phoneDeviceSchema>;
-export const phoneUseSelectionSchema = object({
-  deviceId: uuid(),
-  generation: number().int().positive(),
-});
-export type PhoneUseSelection = zInfer<typeof phoneUseSelectionSchema>;
 const errors = {
   400: apiErrorSchema,
   401: apiErrorSchema,
@@ -200,28 +195,6 @@ export const phoneUseContract = c.router({
       200: object({
         chats: array(object({ id: uuid(), title: string().nullable() })),
       }),
-    },
-  },
-  grant: {
-    ...base,
-    method: "POST",
-    path: "/api/phone-use/grants",
-    body: object({
-      deviceId: uuid(),
-      threadId: uuid(),
-      generation: number().int().positive(),
-      allow: boolean(),
-    }),
-    responses: { ...errors, 200: object({ ok: literal(true) }) },
-  },
-  chatGrant: {
-    ...base,
-    method: "GET",
-    path: "/api/phone-use/grants/:threadId",
-    pathParams: object({ threadId: uuid() }),
-    responses: {
-      ...errors,
-      200: object({ selection: phoneUseSelectionSchema.nullable() }),
     },
   },
   create: {

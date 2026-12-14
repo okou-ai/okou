@@ -1,15 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
-import ai.okou.android.chat.RemoteDeviceActionModel.Phase
+import ai.okou.android.api.RemoteDeviceService
+import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -31,38 +32,34 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         model.activate(request)
         onPauseOrDispose { model.deactivate(request) }
     }
-    val snapshot by model.state.collectAsStateWithLifecycle()
-    val phase = snapshot.phase(request)
-    val deviceName = snapshot.devices[request.deviceId]?.displayName
-    if (
-        phase == Phase.Unavailable ||
-            (phase.canRequestGrant || phase == Phase.CheckFailed) &&
-                deviceName == null &&
-                snapshot.directoryStatus == DirectoryStatus.Ready
-    ) {
+    val cardState =
+        remember(model, request) { model.observe(request) }
+            .collectAsStateWithLifecycle(
+                initialValue = remember(model, request) { model.currentState(request) },
+            )
+            .value
+    val status = cardState.status
+    if (status == Status.Unavailable) {
         ConversationUnavailableActionCard(modifier)
         return
     }
-    val directoryFailed =
-        (phase.canRequestGrant || phase == Phase.Allowed) &&
-            snapshot.directoryStatus == DirectoryStatus.Failed
-    val checking = phase == Phase.Initial || phase == Phase.Checking
-    val loading = checking || phase.canRequestGrant && deviceName == null && !directoryFailed
-    val status =
-        when (phase) {
-            Phase.CheckFailed -> R.string.chat_remote_check_failed
-            Phase.ApprovalFailed -> R.string.chat_remote_approval_failed
-            Phase.CheckingBeforeApproval,
-            Phase.Approving -> R.string.chat_remote_approving
-            Phase.ApprovalUnconfirmed -> R.string.chat_remote_approval_unconfirmed
-            Phase.Allowed ->
-                if (directoryFailed) R.string.chat_remote_check_failed
+    val noteRes =
+        when (status) {
+            Status.CheckFailed -> R.string.chat_remote_check_failed
+            Status.ApprovalFailed -> R.string.chat_remote_approval_failed
+            Status.Approving -> R.string.chat_remote_approving
+            Status.ApprovalUnconfirmed -> R.string.chat_remote_approval_unconfirmed
+            Status.Allowed ->
+                if (cardState.directoryFailed) R.string.chat_remote_check_failed
                 else R.string.chat_remote_allowed
-            Phase.Continuing -> R.string.chat_remote_sending_followup
-            Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
-            Phase.Continued -> R.string.chat_remote_followup_sent
-            Phase.Cancelled -> R.string.chat_remote_cancelled
-            else -> if (directoryFailed) R.string.chat_remote_check_failed else null
+            Status.Continuing -> R.string.chat_remote_sending_followup
+            Status.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
+            Status.Continued -> R.string.chat_remote_followup_sent
+            Status.FollowupRefused,
+            Status.FollowupRejected -> R.string.chat_followup_rejected
+            Status.FollowupRevoked -> R.string.chat_followup_revoked
+            Status.Cancelled -> R.string.chat_remote_cancelled
+            else -> if (cardState.directoryFailed) R.string.chat_remote_check_failed else null
         }
 
     FailureFeedbackCard(
@@ -70,51 +67,59 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         modifier,
         testTag = "remote_device_approval_card",
     ) {
-        if (deviceName != null) {
+        if (cardState.deviceName != null) {
             Text(
-                deviceName,
+                cardState.deviceName,
                 Modifier.padding(top = 4.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-        } else if (loading) {
+        } else if (
+            status == Status.Checking || status.canRequestGrant && !cardState.directoryFailed
+        ) {
             ConversationActionSkeleton(request.key, "remote_device_name_skeleton")
         }
+        if (cardState.unifiedAccess) {
+            ConversationActionText(stringResource(R.string.chat_remote_mac_access_scope))
+        } else {
+            request.service?.let { service ->
+                ConversationActionText(stringResource(service.labelRes()))
+            }
+        }
         ConversationActionText(request.reason)
-        status?.let { id ->
+        noteRes?.let { id ->
             RecoveryNote(
                 stringResource(id),
-                error = phase == Phase.ApprovalFailed,
+                error =
+                    status == Status.ApprovalFailed ||
+                        id == R.string.chat_followup_rejected ||
+                        id == R.string.chat_followup_revoked,
                 announced = true,
             )
         }
 
-        val approvalControls =
-            checking ||
-                phase.canRequestGrant ||
-                phase.isSubmittingApproval ||
-                phase == Phase.CheckFailed
-        val canAllow =
-            deviceName != null &&
-                phase.canRequestGrant &&
-                snapshot.directoryStatus == DirectoryStatus.Ready
-        if (approvalControls) {
+        if (
+            status == Status.Checking ||
+                status == Status.CheckFailed ||
+                status.canRequestGrant ||
+                status == Status.Approving
+        ) {
             ConversationActionButtons {
-                Button(onClick = { model.allow(request) }, enabled = canAllow) {
+                Button(onClick = { model.allow(request) }, enabled = cardState.canAllow) {
                     Text(stringResource(R.string.chat_remote_allow))
                 }
                 OutlinedButton(
                     onClick = { model.cancel(request) },
-                    enabled = phase == Phase.CheckFailed || phase.canRequestGrant,
+                    enabled = cardState.canCancel,
                 ) {
                     Text(stringResource(R.string.settings_cancel))
                 }
             }
-        } else if (phase == Phase.Allowed && request.callbackPrompt != null) {
+        } else if (status == Status.Allowed && request.callbackPrompt != null) {
             ConversationActionButtons {
                 Button(
                     onClick = { model.continueAccess(request) },
-                    enabled = snapshot.directoryStatus == DirectoryStatus.Ready,
+                    enabled = cardState.canContinue,
                 ) {
                     Text(stringResource(R.string.recovery_continue))
                 }
@@ -123,33 +128,12 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
     }
 }
 
-@Composable
-internal fun RemoteAuthorizationCard(
-    action: ConversationActionBlock.RemoteAuthorization,
-    links: ConversationLinkActions?,
-    focusKey: String,
-    modifier: Modifier = Modifier,
-) {
-    val product =
-        when (action.kind) {
-            RemoteAuthorizationKind.ComputerUse -> "Computer Use"
-            RemoteAuthorizationKind.DesktopShell -> "Desktop Shell"
-            RemoteAuthorizationKind.Ssh -> "SSH"
-            RemoteAuthorizationKind.Vnc -> "VNC"
-        }
-    val link = conversationLink(action.originalUrl) as? ConversationLink.Web
-    FailureFeedbackCard(
-        R.string.chat_remote_access,
-        modifier,
-        testTag = "remote_authorization_card",
-    ) {
-        ConversationActionText(stringResource(R.string.chat_remote_browser_handoff, product))
-        if (link != null && links?.canOpen(link) == true) {
-            ConversationActionButtons {
-                Button(onClick = { links.open(link, focusKey) }) {
-                    Text(stringResource(R.string.chat_continue_authorization))
-                }
-            }
-        }
+@StringRes
+private fun RemoteDeviceService.labelRes(): Int =
+    when (this) {
+        RemoteDeviceService.EXEC -> R.string.chat_remote_service_exec
+        RemoteDeviceService.FS -> R.string.chat_remote_service_fs
+        RemoteDeviceService.FORWARD -> R.string.chat_remote_service_forward
+        RemoteDeviceService.DESKTOP -> R.string.chat_remote_service_desktop
+        RemoteDeviceService.RESOURCES -> R.string.chat_remote_service_resources
     }
-}

@@ -1,11 +1,15 @@
 import type { webhookUsageEventContract } from "@okouai/api-contracts/contracts/webhooks";
-import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
+import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import {
+  chatEvents,
+  chatEventTerminalPredicate,
+} from "@okouai/db/schema/chat-event";
 import { xResourceReads } from "@okouai/db/schema/x-resource-usage";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { QueryBuilder } from "drizzle-orm/pg-core";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
+import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import type { output } from "zod";
+import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 
 export type UsageBody = output<typeof webhookUsageEventContract.send.body>;
 type UsageObservation = UsageBody["events"][number];
@@ -82,51 +86,88 @@ export function checkObservationTimes(
   }
 }
 
-/**
- * Plain read, no explicit row lock. Admission re-reads the Run with the
- * database clock before its final check, so a completion committed during the
- * transaction narrows the admitted window; one that commits later is serially
- * after this admission (every observation is at or before that clock sample).
- * A Run deleted meanwhile fails the usage FK insert, reported as 404.
- */
-export function xUsageRunQuery(owner: Owner) {
-  return new QueryBuilder()
-    .select({
-      id: agentRuns.id,
-      orgId: agentRuns.orgId,
-      userId: agentRuns.userId,
-      createdAt: agentRuns.createdAt,
-      completedAt: agentRuns.completedAt,
-      triggerSource: agentRuns.triggerSource,
-      threadId: agentRuns.chatThreadId,
-      modelProvider: agentRuns.modelProvider,
-    })
-    .from(agentRuns)
-    .where(
-      and(
-        eq(agentRuns.id, owner.runId),
-        eq(agentRuns.orgId, owner.orgId),
-        eq(agentRuns.userId, owner.userId),
-      ),
-    )
-    .as("x_usage_run");
+const terminalEvent = alias(chatEvents, "x_usage_run_terminal");
+
+function terminalEventJoin(runId: string) {
+  return and(
+    eq(terminalEvent.runId, runId),
+    chatEventTerminalPredicate(terminalEvent.eventType),
+  );
 }
 
+function activeRunOwner(owner: Owner) {
+  return and(
+    eq(activeAgentRuns.runId, owner.runId),
+    eq(activeAgentRuns.orgId, owner.orgId),
+    eq(activeAgentRuns.userId, owner.userId),
+  );
+}
+
+/**
+ * The admitted window of a Run, as at most one row. While the Run holds its
+ * active row, that row starts the window; its terminal chat event bounds it
+ * even while a cancelled or timed-out Run keeps the row until its Runner
+ * reports completion. Once the row is gone, the claimed turn input (written
+ * with `chat_events.id === runId` in the Run's launch statement) starts it.
+ * Completion publishes the terminal event no earlier than the Run's terminal
+ * transition, so usage reported shortly after completion is still admitted.
+ * No terminal event yet leaves the window open.
+ */
+export function xUsageRunQuery(owner: Owner) {
+  const qb = new QueryBuilder();
+  const active = qb
+    .select({
+      createdAt: sql`${activeAgentRuns.createdAt}`
+        .mapWith(activeAgentRuns.createdAt)
+        .as("run_created_at"),
+      completedAt: sql`${terminalEvent.createdAt}`
+        .mapWith(nullableDriverValueDecoder(terminalEvent.createdAt))
+        .as("run_completed_at"),
+      threadId: sql`${activeAgentRuns.chatThreadId}`
+        .mapWith(nullableDriverValueDecoder(activeAgentRuns.chatThreadId))
+        .as("run_thread_id"),
+    })
+    .from(activeAgentRuns)
+    .leftJoin(terminalEvent, terminalEventJoin(owner.runId))
+    .where(activeRunOwner(owner));
+  const claimed = qb
+    .select({
+      createdAt: sql`${chatEvents.createdAt}`
+        .mapWith(chatEvents.createdAt)
+        .as("run_created_at"),
+      completedAt: sql`${terminalEvent.createdAt}`
+        .mapWith(nullableDriverValueDecoder(terminalEvent.createdAt))
+        .as("run_completed_at"),
+      threadId: sql`${chatEvents.chatThreadId}`
+        .mapWith(nullableDriverValueDecoder(chatEvents.chatThreadId))
+        .as("run_thread_id"),
+    })
+    .from(chatEvents)
+    .leftJoin(terminalEvent, terminalEventJoin(owner.runId))
+    .where(
+      and(
+        eq(chatEvents.id, owner.runId),
+        eq(chatEvents.runId, owner.runId),
+        eq(chatEvents.orgId, owner.orgId),
+        eq(chatEvents.userId, owner.userId),
+        notExists(
+          qb
+            .select({ runId: activeAgentRuns.runId })
+            .from(activeAgentRuns)
+            .where(activeRunOwner(owner)),
+        ),
+      ),
+    );
+  return active.unionAll(claimed).as("x_usage_run");
+}
+
+/** Model usage follows the Run's signed launch-time BYOK decision. */
 export function billableXUsage(
   events: readonly UsageObservation[],
-  run: {
-    readonly triggerSource: string | null;
-    readonly modelProvider: string | null;
-  },
+  modelBillable: boolean,
 ) {
   return events.filter((event) => {
-    return (
-      event.quantity > 0 &&
-      (event.kind !== "model" ||
-        run.triggerSource === null ||
-        run.modelProvider === null ||
-        isBuiltInModelProviderType(run.modelProvider))
-    );
+    return event.quantity > 0 && (event.kind !== "model" || modelBillable);
   });
 }
 

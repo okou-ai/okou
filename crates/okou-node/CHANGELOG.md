@@ -1,0 +1,176 @@
+# Changelog
+
+## [1.16.0](https://github.com/okou-ai/okou/compare/okou-node-v1.15.1...okou-node-v1.16.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
+
+### Refactoring
+
+* **okou-node:** centralize yamux client driver and pipe wake dispatch ([#56140](https://github.com/okou-ai/okou/issues/56140)) ([607dfd8](https://github.com/okou-ai/okou/commit/607dfd817557349d298713596267e233dd3e4f57))
+* **okou-node:** replace hand-written http/1.1 parser with hyper ([#56145](https://github.com/okou-ai/okou/issues/56145)) ([bb9dcb6](https://github.com/okou-ai/okou/commit/bb9dcb6f7653be935aeffca73f0ea14c9d43d087))
+
+## [1.15.1](https://github.com/okou-ai/okou/compare/okou-node-v1.15.0...okou-node-v1.15.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **okou-node:** bound ws drain, outbound open timeout, and pipe wake dedup ring ([#56132](https://github.com/okou-ai/okou/issues/56132)) ([dd7304b](https://github.com/okou-ai/okou/commit/dd7304bfe349ac8047be31b12ba1dd24bec74725))
+* **okou-node:** fix ticket refresh, concurrency, lifecycle, and protocol edge cases ([#56115](https://github.com/okou-ai/okou/issues/56115)) ([a8bb82d](https://github.com/okou-ai/okou/commit/a8bb82d9ee5e2804dadf0e87c87a975a616c00be))
+
+## [1.15.0](https://github.com/okou-ai/okou/compare/okou-node-v1.14.0...okou-node-v1.15.0) (2026-12-13)
+
+
+### Features
+
+* add shared web terminals and direct node tunnels ([#56095](https://github.com/okou-ai/okou/issues/56095)) ([db12e6e](https://github.com/okou-ai/okou/commit/db12e6e25526725623acc09a1d9fed33a8e7960d))
+* delegate revocable service-scoped node pipes and enable webrtc in beta ([#56085](https://github.com/okou-ai/okou/issues/56085)) ([26cf15b](https://github.com/okou-ai/okou/commit/26cf15bf054c2ea904d8734c84633cf69b219382))
+
+## [1.14.0](https://github.com/okou-ai/okou/compare/okou-node-v1.13.0...okou-node-v1.14.0) (2026-12-13)
+
+
+### Features
+
+* **remote:** forward tcp ports to hosts reachable from the device ([#56070](https://github.com/okou-ai/okou/issues/56070)) ([12ca6e1](https://github.com/okou-ai/okou/commit/12ca6e1862e76e67e1f77f9451fac0b1bcad2922))
+* separate owner tunnels from agent grants and stream node resources ([#56069](https://github.com/okou-ai/okou/issues/56069)) ([e6f5e05](https://github.com/okou-ai/okou/commit/e6f5e05318c30c060e8d73069726f1e6b0fd10b0))
+
+## [1.13.0](https://github.com/okou-ai/okou/compare/okou-node-v1.12.0...okou-node-v1.13.0) (2026-12-13)
+
+
+### Features
+
+* race direct webrtc node tunnels with pipe fallback ([#56059](https://github.com/okou-ai/okou/issues/56059)) ([fc92397](https://github.com/okou-ai/okou/commit/fc92397e6083c8d6df2def2ad299cdeb46b6d9e6))
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+## [1.12.0](https://github.com/okou-ai/okou/compare/okou-node-v1.11.0...okou-node-v1.12.0) (2026-12-13)
+
+
+### Features
+
+* report and display ably latency for remote computers ([#56009](https://github.com/okou-ai/okou/issues/56009)) ([fa90631](https://github.com/okou-ai/okou/commit/fa906317da0b2c1695bbc3355e44946b5fbc917b))
+
+## [1.11.0](https://github.com/okou-ai/okou/compare/okou-node-v1.10.0...okou-node-v1.11.0) (2026-12-13)
+
+
+### Features
+
+* unify desktop and standalone device hosts under okou-node ([#56002](https://github.com/okou-ai/okou/issues/56002)) ([4573129](https://github.com/okou-ai/okou/commit/457312952c85becc4e02f0fba18c29a4ca71ce48))
+
+## [1.10.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.9.0...okou-gateway-v1.10.0) (2026-12-13)
+
+
+### Features
+
+* scope gateway access to registered connections and retire standalone remote hosts ([#55955](https://github.com/okou-ai/okou/issues/55955)) ([2066090](https://github.com/okou-ai/okou/commit/20660909a345b88f641fc6f0b76910e3fa99da3b))
+
+## [1.9.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.8.0...okou-gateway-v1.9.0) (2026-12-12)
+
+
+### Features
+
+* open approved remote desktops in the chat sidebar ([#55881](https://github.com/okou-ai/okou/issues/55881)) ([c1660b9](https://github.com/okou-ai/okou/commit/c1660b91e70afb02bcc3618c3cc0a81cf0de43e6))
+
+## [1.8.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.7.1...okou-gateway-v1.8.0) (2026-12-12)
+
+
+### Features
+
+* unify node tunnels and publish sandbox services ([#55809](https://github.com/okou-ai/okou/issues/55809)) ([816fe57](https://github.com/okou-ai/okou/commit/816fe57a55e84dbe1c191de8484815197c4270d9))
+
+## [1.7.1](https://github.com/okou-ai/okou/compare/okou-gateway-v1.7.0...okou-gateway-v1.7.1) (2026-12-12)
+
+
+### Refactoring
+
+* replace custom node tunnel multiplexing with yamux ([#55770](https://github.com/okou-ai/okou/issues/55770)) ([78c028b](https://github.com/okou-ai/okou/commit/78c028b6c9bc53244f9900f352a2b8b4d511d2e4))
+
+## [1.7.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.6.1...okou-gateway-v1.7.0) (2026-12-12)
+
+
+### Features
+
+* add node tunnel for desktop and gateway access (node tunnel release 1) ([#55727](https://github.com/okou-ai/okou/issues/55727)) ([176b760](https://github.com/okou-ai/okou/commit/176b760605f1e22f5032b51202e9f06937d89716))
+
+## [1.6.1](https://github.com/okou-ai/okou/compare/okou-gateway-v1.6.0...okou-gateway-v1.6.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **gateway:** reset inherited mach exception ports in pipe-host ([#55728](https://github.com/okou-ai/okou/issues/55728)) ([f0e7516](https://github.com/okou-ai/okou/commit/f0e751644f92bcf8e667e25f835a7468f91c2308))
+
+## [1.6.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.5.0...okou-gateway-v1.6.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
+## [1.5.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.4.0...okou-gateway-v1.5.0) (2026-12-11)
+
+
+### Features
+
+* add remote direct pipe wake and directories over pipe (release 1) ([#55631](https://github.com/okou-ai/okou/issues/55631)) ([c15804d](https://github.com/okou-ai/okou/commit/c15804d4daf619da7422f163c9642ee9a22844ef))
+
+## [1.4.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.3.0...okou-gateway-v1.4.0) (2026-12-10)
+
+
+### Features
+
+* **runner:** add ephemeral sandbox execution primitives ([#55544](https://github.com/okou-ai/okou/issues/55544)) ([6250b92](https://github.com/okou-ai/okou/commit/6250b92b6edb9de5eabd3e68e62210c9ba2352fe))
+
+## [1.3.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.2.0...okou-gateway-v1.3.0) (2026-12-10)
+
+
+### Features
+
+* **desktop:** redesign logs with thread sidebar, table, and bottom detail panel ([#55516](https://github.com/okou-ai/okou/issues/55516)) ([3c56d6f](https://github.com/okou-ai/okou/commit/3c56d6f1c90b2a4a338fb93700a2f1a779fb3df6))
+
+## [1.2.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.1.0...okou-gateway-v1.2.0) (2026-12-10)
+
+
+### Features
+
+* **remote:** unify exec, upload, download, and pipe over okou pipe ([#55431](https://github.com/okou-ai/okou/issues/55431)) ([8fc8676](https://github.com/okou-ai/okou/commit/8fc8676bf5072796e72b8b496a3aa2cbe13c4d91))
+
+## [1.1.0](https://github.com/okou-ai/okou/compare/okou-gateway-v1.0.0...okou-gateway-v1.1.0) (2026-12-09)
+
+
+### Features
+
+* **desktop:** raise shell session limit with idle lru eviction ([#55309](https://github.com/okou-ai/okou/issues/55309)) ([2cca4e9](https://github.com/okou-ai/okou/commit/2cca4e99dff19ef0dc283a383cc9874515f5aaef))
+
+## [1.0.0](https://github.com/okou-ai/okou/compare/okou-gateway-v0.63.2...okou-gateway-v1.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **gateway:** Existing `okou-gateway` logins must upgrade and re-run `okou-gateway login` to enroll a per-host credential. `POST /api/computer-use/shell/pipes` and `pipe-worker` require v3 role- and port-bound grants (`port`, `clientSig`, `hostSig`) with a 1-hour maximum lifetime, and `pipe-host` reads the signed URL from stdin instead of argv.
+
+### Features
+
+* **gateway:** enforce per-host credentials, active revocation, and hardened pipe grants ([#55135](https://github.com/okou-ai/okou/issues/55135)) ([4cbd34e](https://github.com/okou-ai/okou/commit/4cbd34edb99ea62e0badc0d681244dc0a52c4c6e))
+
+## [0.63.2](https://github.com/okou-ai/okou/compare/okou-gateway-v0.63.1...okou-gateway-v0.63.2) (2026-12-08)
+
+
+### Refactoring
+
+* **okou-gateway:** own shell session descriptors ([#55116](https://github.com/okou-ai/okou/issues/55116)) ([077f28a](https://github.com/okou-ai/okou/commit/077f28afec3f9f576b50ef572a2426d96da06160))
+
+## [0.63.1](https://github.com/okou-ai/okou/compare/okou-gateway-v0.63.0...okou-gateway-v0.63.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **okou-gateway:** pass raw pointer to libc::openpty for macos builds ([#55105](https://github.com/okou-ai/okou/issues/55105)) ([c4bea5e](https://github.com/okou-ai/okou/commit/c4bea5e9d3881b4220825af0b6c010e190f588cb))
+
+## [0.63.0](https://github.com/okou-ai/okou/compare/okou-gateway-v0.62.0...okou-gateway-v0.63.0) (2026-12-08)
+
+
+### Features
+
+* add okou-gateway device host for linux and macos ([#55073](https://github.com/okou-ai/okou/issues/55073)) ([d0aa00b](https://github.com/okou-ai/okou/commit/d0aa00b012b53e26f9f98652c16e271785f6f38f))

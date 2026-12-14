@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
 import androidx.activity.compose.LocalActivity
@@ -8,7 +9,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,13 +49,13 @@ internal fun BrowserUserActionCard(
     }
     val entry by
         remember(model, request) { model.observe(request) }.collectAsStateWithLifecycle(null)
-    val current = entry
+    val current = entry?.withRecordedFollowup()
     val editor = current?.editor?.takeIf { it.source == source }
     val focus = remember(model, request) { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     var returnFocus by
         remember(model, request, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
-    LaunchedEffect(editor != null, current?.operation) {
+    LaunchedWhenInteractive(editor != null, current?.operation, returnFocus) {
         if (editor == null && current?.operation == null && returnFocus) {
             if (
                 inputMode.inputMode == InputMode.Keyboard &&
@@ -101,6 +101,23 @@ internal fun BrowserUserActionCard(
 }
 
 @Composable
+private fun BrowserActionEntry.withRecordedFollowup(): BrowserActionEntry {
+    if (terminalProblem || followupEventId == null) return this
+    val recorded =
+        followup.withRecordedFollowup(
+            followupEventId,
+            BrowserFollowup.Sent,
+            BrowserFollowup.Rejected,
+            BrowserFollowup.Revoked,
+        )
+    if (recorded == followup) return this
+    return copy(
+        followup = recorded,
+        problem = problem?.takeUnless { it == BrowserActionProblem.ReadFailed },
+    )
+}
+
+@Composable
 private fun BrowserActionStatus(entry: BrowserActionEntry) {
     val status =
         when {
@@ -108,13 +125,18 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
             entry.operation == BrowserActionOperation.Applying -> R.string.browser_input_applying
             entry.operation == BrowserActionOperation.Cancelling ->
                 R.string.browser_input_cancelling
-            entry.operation == BrowserActionOperation.FollowingUp -> R.string.composer_sending
+            entry.operation == BrowserActionOperation.FollowingUp &&
+                (entry.followup == BrowserFollowup.Ready ||
+                    entry.followup == BrowserFollowup.NeedsProof) -> R.string.composer_sending
             entry.problem == BrowserActionProblem.ReadFailed -> R.string.chat_remote_check_failed
             entry.problem == BrowserActionProblem.WriteFailed -> R.string.browser_input_write_failed
             entry.action?.state == ActionState.APPLYING -> R.string.browser_input_applying
             entry.pendingWrite != null -> R.string.browser_input_write_unconfirmed
             entry.followup == BrowserFollowup.NeedsProof ->
                 R.string.browser_input_followup_unconfirmed
+            entry.followup == BrowserFollowup.Refused ||
+                entry.followup == BrowserFollowup.Rejected -> R.string.chat_followup_rejected
+            entry.followup == BrowserFollowup.Revoked -> R.string.chat_followup_revoked
             entry.followup == BrowserFollowup.Sent -> R.string.chat_remote_followup_sent
             else ->
                 when (entry.action?.state) {
@@ -128,7 +150,10 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
     if (status != null) {
         RecoveryNote(
             stringResource(status),
-            error = status == R.string.browser_input_write_failed,
+            error =
+                status == R.string.browser_input_write_failed ||
+                    status == R.string.chat_followup_rejected ||
+                    status == R.string.chat_followup_revoked,
             announced = true,
         )
     }

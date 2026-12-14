@@ -21,7 +21,6 @@ import {
 } from "../../signals/okou-page/agentphone.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { Dialog } from "@okouai/ui/components/ui/dialog";
 import { WhatsappMark } from "./components/whatsapp-mark.tsx";
@@ -363,12 +362,7 @@ function PageContent() {
     useLastResolved(featureSwitches$)?.[
       FeatureSwitchKey.WhatsappIntegration
     ] === true;
-  const parsed = parseAgentPhoneConnectParams(
-    params,
-    whatsapp
-      ? INTEGRATION_SETTINGS_PATHS.whatsapp
-      : INTEGRATION_SETTINGS_PATHS.agentphone,
-  );
+  const parsed = parseAgentPhoneConnectParams(params);
   const statusLoadable = useLoadable(agentPhoneConnectStatus$);
   const [connectLoadable, connectAgentPhone] = useLoadableSet(
     connectAgentPhoneAccount$,

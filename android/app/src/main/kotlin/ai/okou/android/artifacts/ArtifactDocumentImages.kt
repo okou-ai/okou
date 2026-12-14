@@ -1,9 +1,11 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InteractiveLifecycleStartEffect
+import ai.okou.android.LivePageHost
+import ai.okou.android.LivePredictiveBackSpec
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageHost
-import ai.okou.android.WorkspacePredictiveBackSpec
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.state.rememberArtifactPageHolder
@@ -14,7 +16,6 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -36,12 +37,12 @@ internal fun ArtifactDocumentLayers(
     wide: Boolean,
     expanded: Boolean,
     onOpenImage: () -> Unit,
-    captureDocumentPreview: Boolean = true,
     content: @Composable (ChatArtifactActions?) -> Unit,
 ) {
     val document = (preview?.content as? ArtifactContent.Text)?.markdown
     val documentId = preview?.id?.takeIf { document?.images?.isNotEmpty() == true }
-    if (documentId != null) {
+    val interactive = LocalDestinationInteractive.current
+    if (interactive && documentId != null) {
         key(model, documentId) {
             LifecycleEventEffect(Lifecycle.Event.ON_START) {
                 model.inlineImages.revisit(artifactDocumentImageScope(documentId))
@@ -52,15 +53,13 @@ internal fun ArtifactDocumentLayers(
     val visit = open?.visit?.takeIf { document != null }
     val back = { if (open != null) model.closeDocumentImages(open) }
     val reading = rememberArtifactPageHolder()
-    WorkspacePageHost(
+    LivePageHost(
         visit ?: DocumentPage,
         currentWindowSizeDp(),
         Modifier.fillMaxSize(),
-        retainBackPreviews = true,
-        captureBackPreview =
-            captureDocumentPreview && documentId != null && !expanded && visit == null,
+        pauseOnDrag = true,
         predictiveBack =
-            if (visit != null) WorkspacePredictiveBackSpec(DocumentPage, back) else null,
+            if (visit != null) LivePredictiveBackSpec<Any>(DocumentPage, back) else null,
         transition = { from, to ->
             when {
                 from == DocumentPage && to is ArtifactPreviewVisit ->
@@ -76,21 +75,21 @@ internal fun ArtifactDocumentLayers(
                 else -> null
             }
         },
-    ) {
-        if (visit != null) {
+    ) { entry ->
+        if (entry is ArtifactPreviewVisit) {
             val owner = rememberViewModelStoreOwner()
             val viewer =
                 viewModel<ArtifactCatalogModel>(viewModelStoreOwner = owner) {
-                    model.documentImageModel(visit)
+                    model.documentImageModel(entry)
                 }
-            LifecycleStartEffect(viewer) {
+            InteractiveLifecycleStartEffect(viewer) {
                 viewer.setActive(true, showCatalog = false)
                 onStopOrDispose { viewer.setActive(false) }
             }
             val page = rememberArtifactPageState()
             ArtifactPreviewSequence(
                 viewer,
-                visit,
+                entry,
                 wide,
                 back,
                 R.string.artifact_return_preview,
@@ -107,7 +106,7 @@ internal fun ArtifactDocumentLayers(
                     openInlineVideo = { _, focus ->
                         if (model.openDocumentImages(id, focus, autoPlay = true)) onOpenImage()
                     },
-                    restoreKey = open?.openingFocus,
+                    restoreKey = open?.openingFocus.takeIf { LocalDestinationInteractive.current },
                     restored = { model.restoreDocumentImageFocus(open) },
                     images = model.inlineImages,
                     threadId = artifactDocumentImageScope(id),

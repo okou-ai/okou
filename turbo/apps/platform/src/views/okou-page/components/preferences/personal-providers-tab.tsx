@@ -27,6 +27,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { EllipsisVertical, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
+  fallbackSubscriptionUsage,
   formatSubscriptionPlan,
   subscriptionUsageWindows,
 } from "../../../../lib/subscription-usage-windows.ts";
@@ -56,10 +57,7 @@ import { detach, Reason } from "../../../../signals/utils.ts";
 import { ConnectorEntryStatus } from "../settings/connector-entry-card.tsx";
 import { ProviderIcon } from "../settings/provider-icons.tsx";
 import { formatSubscriptionCredits } from "../../subscription-credits-format.ts";
-import {
-  fallbackSubscriptionUsage,
-  SubscriptionUsageRings,
-} from "./subscription-usage-rings.tsx";
+import { SubscriptionUsageRings } from "./subscription-usage-rings.tsx";
 import {
   CodexResetCreditsButton,
   CodexResetUsageDialog,

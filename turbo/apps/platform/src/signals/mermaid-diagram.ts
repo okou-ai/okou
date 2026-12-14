@@ -19,6 +19,7 @@ export interface MermaidDiagramImage {
 
 export interface MermaidDiagramSignals {
   readonly code: string;
+  readonly showSource: boolean;
   /** Resolves `null` when the source is not a supported Mermaid diagram. */
   readonly diagram$: Computed<Promise<MermaidDiagramImage | null>>;
   /**
@@ -94,6 +95,7 @@ export interface MermaidDiagramRegistry {
  */
 export function createMermaidDiagramRegistry(
   openPreview$: MermaidDiagramPreviewCommand,
+  { showSource = false } = {},
 ): MermaidDiagramRegistry {
   const signalsByCode = new Map<string, MermaidDiagramSignals>();
 
@@ -106,7 +108,12 @@ export function createMermaidDiagramRegistry(
       const file = await renderMermaidDiagramFile(code);
       return file === null ? null : createDiagramImage(file);
     });
-    const signals: MermaidDiagramSignals = { code, diagram$, openPreview$ };
+    const signals: MermaidDiagramSignals = {
+      code,
+      diagram$,
+      openPreview$,
+      showSource,
+    };
     signalsByCode.set(code, signals);
     return signals;
   };

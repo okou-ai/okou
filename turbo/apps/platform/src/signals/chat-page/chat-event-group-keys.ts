@@ -1,8 +1,5 @@
 import type { ChatEventGroup, EnrichedChatEvent } from "./chat-event.ts";
-import {
-  type RunWorkFolding,
-  runWorkSectionForGroup,
-} from "./run-work-folding.ts";
+import type { RunWorkFolding } from "./run-work-folding.ts";
 
 // The server replaces an input when a run claims it or steer delivers it, so
 // event ids are not stable enough to identify a rendered turn. A user turn
@@ -31,7 +28,7 @@ export function replyTurnKey(userTurn: ChatEventGroup | undefined): string {
 /** Render identities for groups, in order. */
 export function chatEventGroupKeys(
   groups: readonly ChatEventGroup[],
-  runWorkFolding: RunWorkFolding | null,
+  runWorkFolding: RunWorkFolding,
 ): string[] {
   let previous: ChatEventGroup | undefined;
   return groups.map((group) => {
@@ -40,8 +37,8 @@ export function chatEventGroupKeys(
         ? userTurnKey(group)
         : previous?.role === "user"
           ? replyTurnKey(previous)
-          : (runWorkSectionForGroup(runWorkFolding, group)?.key ??
-            group.beginEventId);
+          : (runWorkFolding.sectionsByAnchorEventId.get(group.beginEventId)
+              ?.key ?? group.beginEventId);
     previous = group;
     return key;
   });

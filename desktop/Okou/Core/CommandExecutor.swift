@@ -3,23 +3,23 @@ import Foundation
 
 public actor CommandExecutor {
   public static let capabilities = [
-    PipeHostManager.directoriesPipeCapability,
-    PipeHostManager.pipeDirectCapability,
+    NodeProcessManager.nodeTunnelCapability,
+    "node.webrtc.v1",
+    "node.resources.v1",
+    "node.terminal.v1",
   ]
   public let directories: DirectoryBrowser
-  public let pipeHosts: PipeHostManager
+  public let node: NodeProcessManager
   private let permissionsProvider: DesktopPermissions
-  private var shellEnabled = false
-  private var shellPolicyRevision = -1
 
   public init(
     directories: DirectoryBrowser = DirectoryBrowser(),
     permissions: DesktopPermissions = DesktopPermissions(),
-    pipeHosts: PipeHostManager = PipeHostManager()
+    node: NodeProcessManager = NodeProcessManager()
   ) {
     self.directories = directories
     self.permissionsProvider = permissions
-    self.pipeHosts = pipeHosts
+    self.node = node
   }
 
   /// Raises the process soft `RLIMIT_NOFILE` up to `min(rlim_max, OPEN_MAX)` so
@@ -36,41 +36,21 @@ public actor CommandExecutor {
     return Int(rl.rlim_cur)
   }
 
-  public func configureShell(enabled: Bool, policyRevision: Int) async {
-    guard policyRevision >= shellPolicyRevision else { return }
-    shellPolicyRevision = policyRevision
-    guard enabled != shellEnabled else { return }
-    shellEnabled = enabled
-    if !enabled {
-      await pipeHosts.terminateAll(modes: [.remote, .forward])
-    }
+  /// Device authorization grants every capability; there is no separate shell switch.
+  public func supportedCapabilities() async -> [String] {
+    guard node.isAvailable, await node.currentEndpoint() != nil else { return [] }
+    return Self.capabilities
   }
 
-  public func supportedCapabilities() -> [String] {
-    guard pipeHosts.isAvailable else { return [] }
-    var supported = [PipeHostManager.directoriesPipeCapability]
-    if shellEnabled {
-      supported.append(PipeHostManager.pipeDirectCapability)
-    }
-    return supported
-  }
-
+  /// Forwards an Ably `pipeWake` to the node, which validates the payload and grant.
   @discardableResult
   public func handlePipeWake(_ payload: JSONValue) async -> Bool {
-    guard pipeHosts.isAvailable, let request = PipeWakeRequest.parse(payload) else {
-      return false
-    }
-    switch request.mode {
-    case .directories:
-      break
-    case .remote, .forward:
-      guard shellEnabled else { return false }
-    }
-    return await pipeHosts.start(request)
+    guard node.isAvailable, payload["mode"].string == "tunnel" else { return false }
+    return await node.forwardPipeWake(payload)
   }
 
   public func terminateActivePipes() async {
-    await pipeHosts.terminateAll()
+    await node.revokeAccess()
   }
 
   public func permissions() async -> JSONValue {

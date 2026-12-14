@@ -398,7 +398,7 @@ describe("chat-events-pi-activity", () => {
   );
 
   it(
-    "chat-events-pi-activity-001 (2/5) replays Pi completion and outputs idempotently while rejecting conflicting session or framework writes",
+    "chat-events-pi-activity-001 (2/5) replays Pi completion and outputs idempotently and settles conflicting late writes",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const chatActor = await createAutoPiChatActor(context);
@@ -480,7 +480,8 @@ describe("chat-events-pi-activity", () => {
         status: "completed",
       });
 
-      await chatActor.run(() => {
+      // The released Run is settled; late conflicting writes change nothing.
+      const conflictingSession = await chatActor.run(() => {
         return fixture.webhooks.requestAgentRunOutputs(
           {
             runId: run.runId,
@@ -489,10 +490,10 @@ describe("chat-events-pi-activity", () => {
             cliAgentSessionHistoryDisposition: "native_only",
           },
           sandboxHeaders,
-          [400],
+          [200],
         );
       });
-      await chatActor.run(() => {
+      const conflictingFramework = await chatActor.run(() => {
         return fixture.webhooks.requestAgentRunOutputs(
           {
             runId: run.runId,
@@ -501,9 +502,15 @@ describe("chat-events-pi-activity", () => {
             cliAgentSessionHistoryDisposition: "native_only",
           },
           sandboxHeaders,
-          [400],
+          [200],
         );
       });
+      for (const settled of [conflictingSession, conflictingFramework]) {
+        expect(settled.body).toStrictEqual({
+          success: true,
+          status: "completed",
+        });
+      }
 
       const stillAccepted = await chatActor.run(() => {
         return fixture.webhooks.requestAgentRunOutputs(

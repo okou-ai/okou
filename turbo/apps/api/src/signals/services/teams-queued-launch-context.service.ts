@@ -8,24 +8,11 @@ import { and, eq } from "drizzle-orm";
 
 import { command, computed } from "ccstate";
 import { db$ } from "../external/db";
-import {
-  teamsDeliveryTargetSchema,
-  type TeamsDeliveryTarget,
-} from "./teams-chat-callback-payload";
+import { teamsDeliveryTargetSchema } from "./teams-chat-callback-payload";
+import type { ActivePromptSource } from "./active-input-prompt.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
 import { appendTeamsFilesToPrompt, buildTeamsPrompt } from "./teams-prompt";
-
-export interface TeamsQueuedLaunchMaterial {
-  readonly prompt: string;
-  readonly appendSystemPrompt: string;
-  readonly teamsDelivery: TeamsDeliveryTarget;
-  readonly userInfoExtras: {
-    readonly teamsUserDisplayName?: string;
-    readonly teamsUserPrincipalName?: string;
-    readonly teamsUserId: string;
-  };
-}
 
 type TeamsLaunchContextRow = Pick<
   typeof chatTeamsContext.$inferSelect,
@@ -256,32 +243,17 @@ export function createTeamsQueuedDelivery(args: TeamsLaunchSource) {
   });
 }
 
-export const loadTeamsQueuedLaunchMaterial$ = command(
-  async (
-    { get },
-    args: TeamsLaunchSource & {
-      readonly featureSwitchContext: FeatureSwitchContext;
-    },
-    signal: AbortSignal,
-  ): Promise<TeamsQueuedLaunchMaterial | null> => {
+export const loadTeamsActivePrompt$ = command(
+  async ({ get }, args: ActivePromptSource, signal: AbortSignal) => {
     signal.throwIfAborted();
     const context = await get(createTeamsLaunchContext(args));
     signal.throwIfAborted();
     if (!context) {
       return null;
     }
-    return {
-      ...teamsPromptFromContext(context, args.featureSwitchContext),
-      teamsDelivery: teamsDeliveryFromContext(context),
-      userInfoExtras: {
-        ...(context.senderDisplayName
-          ? { teamsUserDisplayName: context.senderDisplayName }
-          : {}),
-        ...(context.senderPrincipalName
-          ? { teamsUserPrincipalName: context.senderPrincipalName }
-          : {}),
-        teamsUserId: context.senderUserId,
-      },
-    };
+    const prompt = teamsPromptFromContext(context, args.featureSwitchContext);
+    // An invalid reply target still disqualifies a follow-up.
+    teamsDeliveryFromContext(context);
+    return prompt;
   },
 );

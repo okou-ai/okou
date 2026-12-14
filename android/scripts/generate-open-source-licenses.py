@@ -363,6 +363,13 @@ class LicenseCatalog:
             ):
                 licensed.append(self.license_text(license_id, read_text(file)))
             notices.append(read_text(self.bundled / "Mermaid-Native-NOTICE.txt"))
+        if module.coordinate.startswith("io.github.erweixin:ratex-android:"):
+            licensed.append(
+                self.license_text(
+                    "OFL-1.1", read_text(self.bundled / "KaTeX-fonts-OFL-1.1.txt")
+                )
+            )
+            notices.append(read_text(self.bundled / "KaTeX-fonts-NOTICE.txt"))
         return Attribution(
             tuple(sorted(set(licensed))),
             tuple(sorted({self.store_text(text) for text in notices})),

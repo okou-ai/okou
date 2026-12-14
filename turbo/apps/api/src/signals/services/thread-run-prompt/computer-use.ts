@@ -1,31 +1,19 @@
-import {
-  isFeatureEnabled,
-  type FeatureSwitchContext,
-} from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { computed, type Computed } from "ccstate";
 import type { RunPrompt } from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 
 export function createComputerUsePrompt(
   event$: Computed<Promise<PickedThreadInputEvent | null>>,
-  features$: Computed<Promise<FeatureSwitchContext>>,
 ): Computed<Promise<RunPrompt>> {
   return computed(async (get): Promise<RunPrompt> => {
-    const [event, features] = await Promise.all([get(event$), get(features$)]);
+    const event = await get(event$);
     const automation =
       event?.contextType === "automation" || event?.contextType === "proactive";
-    if (!isFeatureEnabled(FeatureSwitchKey.RemoteDevices, features)) {
-      return {
-        systemPromptVariables: { computerUseContext: "" },
-        userPromptVariables: {},
-      };
-    }
     const computerUseContext =
       event && !automation
         ? [
             "# Computer Use",
-            "Find the Desktop connection with `okou remote list --json`. After confirming `accessAllowed` is `true`, use `okou remote exec --connection-id <id> --reason \"<purpose>\" '<command>'` for non-interactive commands (supports `--stdin`, `--cwd`, `--wait`, `--out`), `okou remote upload` / `okou remote download` for file transfers, and `okou remote pipe` for localhost port forwarding.",
+            "Find the Desktop connection with `okou remote list --json` and check its services when present (otherwise confirm `accessAllowed` is `true`). Use exec for commands and rsync transfers, forward for pipe. Respect deny. For ask, run `okou remote request-access` once without --service on unifiedAccess Macs. Add `--service <service>` for per-service devices. `okou remote exec` also accepts `--cwd`, `--wait` and `--out`.",
             "For macOS desktop GUI automation, run `agent-desktop` (bundled in Okou Desktop and on PATH) via `okou remote exec` and follow the `computer-use` skill. When a screenshot is needed in the sandbox, capture it to `/tmp` on the Mac and pull it with `okou remote download`.",
           ].join("\n")
         : "";

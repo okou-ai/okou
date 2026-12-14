@@ -6,7 +6,6 @@ import { and, eq } from "drizzle-orm";
 import { feishuBrowserConnectContract } from "@okouai/api-contracts/contracts/feishu-browser-connect";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
-import { userFeatureSwitches } from "@okouai/db/schema/user-feature-switches";
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
@@ -32,8 +31,7 @@ import {
   feishuConnectorAccountMutationFromRows,
 } from "../services/feishu-custom-connector.service";
 import {
-  feishuInstallationAvailabilityReadPlan,
-  feishuInstallationEnabledFromRows,
+  isFeishuInstallationEnabled$,
   feishuBotOpenUrl,
   feishuOAuthAppCallbackUrl,
 } from "../services/feishu-config";
@@ -109,17 +107,9 @@ const startFeishuAccountOAuth$ = command(
       return { kind: "installation_not_found" };
     }
     if (
-      !(await (async () => {
-        const plan = feishuInstallationAvailabilityReadPlan(installation);
-        if (plan.kind === "resolved") {
-          return plan.enabled;
-        }
-        const rows = await db
-          .select(plan.columns)
-          .from(userFeatureSwitches)
-          .where(plan.condition);
-        return feishuInstallationEnabledFromRows(plan.scope, rows);
-      })())
+      !(await set(isFeishuInstallationEnabled$, installation, signal, {
+        useWriteDb: true,
+      }))
     ) {
       return { kind: "installation_not_found" };
     }
@@ -377,17 +367,9 @@ const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
     return notFound("Bot installation not found");
   }
   if (
-    !(await (async () => {
-      const plan = feishuInstallationAvailabilityReadPlan(installation);
-      if (plan.kind === "resolved") {
-        return plan.enabled;
-      }
-      const rows = await db
-        .select(plan.columns)
-        .from(userFeatureSwitches)
-        .where(plan.condition);
-      return feishuInstallationEnabledFromRows(plan.scope, rows);
-    })())
+    !(await set(isFeishuInstallationEnabled$, installation, signal, {
+      useWriteDb: true,
+    }))
   ) {
     return notFound("Bot integration is unavailable");
   }

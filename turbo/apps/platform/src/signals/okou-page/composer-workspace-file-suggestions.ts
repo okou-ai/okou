@@ -1,6 +1,6 @@
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { command, computed, state, type Computed } from "ccstate";
-import { searchLocalWorkspaceFiles$ } from "../desktop-local-transport.ts";
+import { searchNodeWorkspaceFiles$ } from "../node-tunnel-transport.ts";
 import { debounceCommand, resetSignal } from "../utils.ts";
 import type {
   ChatThreadSuggestionRange,
@@ -29,21 +29,23 @@ export function createComposerWorkspaceFileSuggestions(
       params: {
         readonly connectionId: string;
         readonly projectId: string;
+        readonly projectPath: string;
         readonly query: string;
       },
       signal: AbortSignal,
     ): Promise<void> => {
-      const response = await set(
-        searchLocalWorkspaceFiles$,
+      const tunneled = await set(
+        searchNodeWorkspaceFiles$,
         {
           connectionId: params.connectionId,
-          workspaceId: params.projectId,
+          workspacePath: params.projectPath,
           query: params.query,
           limit: WORKSPACE_FILE_SEARCH_LIMIT,
         },
         signal,
       );
       signal.throwIfAborted();
+      const response = tunneled.kind === "ok" ? tunneled.value : null;
       if (!response) {
         set(result$, { query: params.query, rows: [] });
         return;
@@ -87,6 +89,7 @@ export function createComposerWorkspaceFileSuggestions(
         {
           connectionId: project.connectionId,
           projectId: project.id,
+          projectPath: project.path,
           query: range.query,
         },
         querySignal,

@@ -9,12 +9,14 @@ import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import type { CardReceipt } from "../../signals/chat-page/action-callback.ts";
 import type {
   ConnectorAccountActionSignals,
   ConnectorAccountActionStatus,
 } from "../../signals/chat-page/connector-account-action-block.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { useCardReceiptLabel } from "./use-card-receipt.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
@@ -168,6 +170,40 @@ function ConnectorAccountActionNotice({
   ) : null;
 }
 
+function MemberApprovalTitle({
+  followup,
+  account,
+  allowed,
+}: {
+  readonly followup: CardReceipt | null;
+  readonly account: string;
+  readonly allowed: boolean;
+}) {
+  const { t } = useTranslation();
+  const receipt = useCardReceiptLabel(followup);
+  if (followup === "sent") {
+    return t(($) => {
+      return $.chat.connectorAccountApproval.continuationSent;
+    });
+  }
+  return (
+    receipt ??
+    (allowed
+      ? t(
+          ($) => {
+            return $.chat.connectorAccountApproval.allowed;
+          },
+          { account },
+        )
+      : t(
+          ($) => {
+            return $.chat.connectorAccountApproval.title;
+          },
+          { account },
+        ))
+  );
+}
+
 function ReadyConnectorAccountActionCard({
   signals,
   status,
@@ -180,9 +216,9 @@ function ReadyConnectorAccountActionCard({
   const [operation, confirm] = useLoadableSet(signals.confirm$);
   const connectorLoadable = useLastLoadable(signals.connector$);
   const allowed = status.allowed;
-  const continued = useGet(signals.continued$);
+  const followup = useGet(signals.followup$);
   const submitting = operation.state === "loading";
-  const failed = operation.state === "hasError";
+  const failed = !followup && operation.state === "hasError";
   const accountLabel = connectorAccountEffectiveLabel(
     status.account,
     t(($) => {
@@ -222,30 +258,18 @@ function ReadyConnectorAccountActionCard({
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5 text-[0.9375rem] font-medium leading-5 text-foreground">
-            {allowed || continued ? (
+            {followup === "sent" || (allowed && !followup) ? (
               <Check
                 size={15}
                 className="shrink-0 text-emerald-600 dark:text-emerald-400"
               />
             ) : null}
             <span className="truncate">
-              {continued
-                ? t(($) => {
-                    return $.chat.connectorAccountApproval.continuationSent;
-                  })
-                : allowed
-                  ? t(
-                      ($) => {
-                        return $.chat.connectorAccountApproval.allowed;
-                      },
-                      { account: accountLabel },
-                    )
-                  : t(
-                      ($) => {
-                        return $.chat.connectorAccountApproval.title;
-                      },
-                      { account: accountLabel },
-                    )}
+              <MemberApprovalTitle
+                followup={followup}
+                account={accountLabel}
+                allowed={allowed}
+              />
             </span>
           </div>
           <div className="mt-0.5 truncate text-sm leading-5 text-muted-foreground">
@@ -253,7 +277,7 @@ function ReadyConnectorAccountActionCard({
               .filter(Boolean)
               .join(" · ")}
           </div>
-          {!allowed && !continued && (
+          {!allowed && !followup && (
             <p className="mt-1 text-xs leading-4 text-muted-foreground">
               {t(($) => {
                 return $.chat.connectorAccountApproval.memberScope;
@@ -268,7 +292,7 @@ function ReadyConnectorAccountActionCard({
           />
         </div>
       </div>
-      {continued ? null : (
+      {followup ? null : (
         <Button
           size="sm"
           className="w-full shrink-0 @[640px]:w-auto"

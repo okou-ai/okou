@@ -1,7 +1,6 @@
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -18,10 +17,7 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { findEnabledButton } from "./chat-run-test-fixtures.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project } from "./project-editor-fixtures.ts";
-import {
-  queryMenuItemByText,
-  openThreadMenu,
-} from "./sidebar-test-helpers.tsx";
+import { openThreadMenu } from "./sidebar-test-helpers.tsx";
 
 const context = testContext();
 const staffOrgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
@@ -160,23 +156,6 @@ test("Fork places its reference above an existing draft once and marks it landed
       expect(references[0]).toHaveAttribute("data-landed");
     });
   }
-});
-
-test("Fork is hidden for staff with the switch disabled", async () => {
-  installChatListStream(context, {
-    caseId: 14,
-    snapshot: [chatListThread(14, title)],
-  });
-  await setupPage({
-    context,
-    path: "/",
-    auth: auth(staffOrgId),
-    featureSwitches: { [FeatureSwitchKey.ChatThreadFork]: false },
-  });
-  await findFastControl("link", title);
-  openThreadMenu(title);
-  await screen.findByText("Rename", { exact: true });
-  expect(queryMenuItemByText("Fork")).toBeNull();
 });
 
 test("Fork opens the composer from the mobile chat list for an untitled chat", async () => {

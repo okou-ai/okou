@@ -2,8 +2,10 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -12,15 +14,16 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
+import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.workspaceHubListBottomPadding
+import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSegmentedListItemColors
-import ai.okou.android.workspaceSegmentedRowPadding
+import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -29,13 +32,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -45,14 +46,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,9 +66,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -190,7 +187,7 @@ internal fun ArtifactCatalogBody(
             return@Column
         }
         if (page == null && startupRecovery != null) {
-            Box(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 startupRecovery()
             }
             return@Column
@@ -200,13 +197,16 @@ internal fun ArtifactCatalogBody(
                 key(query) {
                     rememberArtifactCatalogSkeleton(current, preparing = model == null)
                 }
-        BoxWithConstraints(Modifier.widthIn(max = 720.dp).fillMaxWidth().weight(1f)) {
-            val viewport = (maxHeight - 20.dp).coerceAtLeast(0.dp)
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val empty = page?.items?.isEmpty() == true && page.nextCursor == null
+            val bottomPadding =
+                if (empty) workspaceSearchEmptyBottomPadding else workspaceHubListBottomPadding
+            val viewport = (maxHeight - bottomPadding).coerceAtLeast(0.dp)
             LazyColumn(
                 modifier =
                     Modifier.fillMaxSize().align(Alignment.TopCenter).testTag("artifact_list"),
                 state = position,
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = bottomPadding),
             ) {
                 if (showSkeleton) {
                     val count = 4
@@ -217,7 +217,7 @@ internal fun ArtifactCatalogBody(
                         )
                     }
                 }
-                if (page?.items?.isEmpty() == true && page.nextCursor == null) {
+                if (empty) {
                     item {
                         ArtifactEmpty(
                             viewport,
@@ -383,20 +383,25 @@ private fun ArtifactRow(
 }
 
 @Composable
+internal fun ArtifactCatalogModel.rememberThumbnail(
+    url: String,
+    item: ArtifactItem?,
+    accessVersion: String? = null,
+    cacheOnly: Boolean = false,
+): Bitmap? =
+    key(this, url, item?.id, item?.catalogImageIdentity, thumbnailRevision, accessVersion) {
+        // A live Back preview can become interactive without leaving composition.
+        var image by remember { mutableStateOf(cachedThumbnail(url, item)) }
+        if (!cacheOnly) LaunchedWhileInteractive(Unit) { image = thumbnail(url, item) }
+        image
+    }
+
+@Composable
 private fun ArtifactThumbnail(
     item: ArtifactItem,
     model: ArtifactCatalogModel?,
 ) {
-    val image =
-        item.thumbnail?.let { url ->
-            key(model, url, item.catalogImageIdentity, model?.thumbnailRevision) {
-                val bitmap by
-                    produceState(model?.cachedThumbnail(url, item)) {
-                        value = model?.thumbnail(url, item = item)
-                    }
-                bitmap
-            }
-        }
+    val image = item.thumbnail?.let { model?.rememberThumbnail(it, item) }
     if (image != null) {
         Image(image.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
     } else {
@@ -442,38 +447,18 @@ internal fun ArtifactRowPlaceholder(
         return
     }
     val title: @Composable () -> Unit = {
-        Box(Modifier.height(titleSlot), contentAlignment = Alignment.CenterStart) {
-            ChatSkeletonBlock(Modifier.width(144.dp).height(14.dp))
-        }
+        WorkspaceToolDirectorySkeletonLine(titleLineHeight, Modifier.width(144.dp))
     }
     val subtitle: @Composable () -> Unit = {
-        Box(Modifier.height(subtitleSlot), contentAlignment = Alignment.CenterStart) {
-            ChatSkeletonBlock(Modifier.width(80.dp).height(14.dp))
-        }
+        WorkspaceToolDirectorySkeletonLine(subtitleLineHeight, Modifier.width(80.dp))
     }
-    val skeleton = Modifier.testTag("artifact_row_skeleton")
-    if (chatResources) {
-        SegmentedListItem(
-            shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count),
-            colors = workspaceSegmentedListItemColors(),
-            modifier =
-                Modifier.fillMaxWidth()
-                    .workspaceSegmentedRowPadding(segmented, topOffset)
-                    .then(skeleton),
-            leadingContent = { ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp) },
-            trailingContent = { Box(Modifier.size(24.dp)) },
-            supportingContent = subtitle.takeIf { hasSubtitle },
-            content = title,
-        )
-    } else {
-        WorkspaceToolDirectoryRowSkeleton(
-            skeleton,
-            segmented = segmented,
-            topOffset = topOffset,
-            supportingContent = subtitle,
-            content = title,
-        )
-    }
+    WorkspaceToolDirectoryRowSkeleton(
+        Modifier.testTag("artifact_row_skeleton"),
+        segmented = segmented,
+        topOffset = topOffset,
+        supportingContent = subtitle.takeIf { !chatResources || hasSubtitle },
+        content = title,
+    )
 }
 
 @Composable
@@ -538,7 +523,7 @@ internal fun ArtifactInitialReadFailure(
         Box(area) {
             ArtifactReadNotice(
                 failure.label(),
-                Modifier.padding(start = 12.dp, end = 12.dp, top = 24.dp),
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp),
             )
         }
     }
@@ -559,12 +544,7 @@ internal fun ArtifactCatalogFailure.label(chatResources: Boolean = false): Int =
 
 @Composable
 internal fun ArtifactReadNotice(@StringRes label: Int, modifier: Modifier = Modifier) {
-    Text(
-        stringResource(label),
-        modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    ContentReadFeedback(label, modifier.fillMaxWidth())
 }
 
 internal fun ArtifactFilter.label(): Int =

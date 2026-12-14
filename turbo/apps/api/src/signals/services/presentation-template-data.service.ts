@@ -1,7 +1,7 @@
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import type { PresentationTemplateSummary } from "@okouai/api-contracts/contracts/presentation-templates";
 import { parseUserPresentationTemplateId } from "@okouai/core/presentation-template-selection";
-import type { presentationTemplates } from "@okouai/db/schema/presentation-template";
+import type { presentationTemplates } from "@okouai/db/runtime/presentation-template";
 import { createHash } from "node:crypto";
 import { uuid } from "zod";
 

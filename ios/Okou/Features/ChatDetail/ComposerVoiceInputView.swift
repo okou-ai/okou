@@ -15,7 +15,7 @@ struct ComposerVoiceInputButton: View {
 
   var body: some View {
     Button {
-      Task { await voice.start(choosesOutput: true) }
+      Task { await voice.start() }
     } label: {
       Group {
         if phase == .starting {

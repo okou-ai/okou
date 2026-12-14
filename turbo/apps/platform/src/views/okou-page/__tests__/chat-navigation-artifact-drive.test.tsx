@@ -209,7 +209,7 @@ function googleNoteUpload() {
 }
 
 test("chat-navigation-artifact-drive-003 syncing without an editor URL yields a plain confirmation", async () => {
-  const file = installArtifactConversation("receipt.bin", {
+  const file = installArtifactConversation("receipt.pdf", {
     status: "not_synced",
   });
   context.mocks.api(
@@ -241,18 +241,18 @@ test("chat-navigation-artifact-drive-003 syncing without an editor URL yields a 
 });
 
 test("chat-navigation-artifact-drive-005 a file without Drive metadata still downloads", async () => {
-  const file = installArtifactConversation("receipt.bin", undefined);
+  const file = installArtifactConversation("receipt.pdf", undefined);
   const browser = context.mocks.browser.blobDownload();
   const menu = await options(await preview());
   const disabled = await findNamedMenuItem("Connect Google Drive", menu);
   expect(disabled).toHaveAttribute("aria-disabled", "true");
   click(await findNamedMenuItem("Download", menu));
   await waitFor(() => {
-    expect(browser.downloads.at(-1)).toMatchObject({
-      filename: file.filename,
-      url: file.url,
-    });
+    expect(browser.downloads.at(-1)?.filename).toBe(file.filename);
   });
+  await expect(browser.downloads.at(-1)!.blob!.text()).resolves.toBe(
+    "Freight manifest",
+  );
 });
 
 test("chat-navigation-artifact-drive-008 scope recovery restores the explicit Docs action before conversion", async () => {
@@ -393,7 +393,7 @@ test("chat-navigation-artifact-drive-010 a dismissed recovery cannot finish the 
 });
 
 test("chat-navigation-artifact-drive-014 the authorized preview supports saving and downloading its original", async () => {
-  const file = installArtifactConversation("package.bin", addAccount);
+  const file = installArtifactConversation("package.pdf", addAccount);
   const auth = authorization("add");
   const browser = context.mocks.browser.blobDownload();
   context.mocks.api(
@@ -428,7 +428,9 @@ test("chat-navigation-artifact-drive-014 the authorized preview supports saving 
   await waitFor(() => {
     expect(browser.downloads.at(-1)?.filename).toBe(file.filename);
   });
-  expect(browser.downloads.at(-1)?.url).toBe(file.url);
+  await expect(browser.downloads.at(-1)!.blob!.text()).resolves.toBe(
+    "Freight manifest",
+  );
 });
 
 test("chat-navigation-artifact-drive-016 an existing Slides editor remains readable while saving the original", async () => {
@@ -484,7 +486,7 @@ test("chat-navigation-artifact-drive-021 authorizing conversion replaces the Doc
 });
 
 test("Closing a pending Drive upload leaves the reopened artifact ready for download", async () => {
-  const file = installArtifactConversation("delivery.bin", addAccount);
+  const file = installArtifactConversation("delivery.pdf", addAccount);
   const auth = authorization("add");
   const download = context.mocks.browser.blobDownload();
   const began = context.mocks.deferred<void>(),

@@ -344,7 +344,7 @@ class ChatReplayTest {
     }
 
     @Test
-    fun waveCountsIdleRowsAndProjectHeadersButSkipsFoldedChildren() {
+    fun waveCountsIdleRowsAndProjectHeadersButSkipsDividersAndFoldedChildren() {
         val member = ",\"projectId\":\"$CHAT_PROJECT\""
         val threads =
             replay(
@@ -356,6 +356,7 @@ class ChatReplayTest {
                     extra = member,
                     thread = "99999999-9999-4999-8999-999999999999",
                 ),
+                event(4, "pinned", thread = CHAT_IN_PROJECT, extra = ",\"pinOrder\":\"a1\""),
             )
         val project =
             ConfirmedProject(
@@ -383,6 +384,15 @@ class ChatReplayTest {
         assertEquals(1, open.firstChatRow)
         assertEquals(4, afterOpen.firstChatRow)
 
+        val emptyProject = groups.first().copy(threads = emptyList())
+        val (_, afterEmpty) =
+            chatListSections(
+                listOf(emptyProject, groups.last()),
+                setOf(project.id),
+                hasConfirmedChatList = true,
+            )
+        assertEquals(2, afterEmpty.firstChatRow)
+
         val (folded, afterFolded) =
             chatListSections(groups, emptySet(), provisional, hasConfirmedChatList = true)
         assertTrue(folded.collapsed)
@@ -391,7 +401,7 @@ class ChatReplayTest {
 
     @Test
     fun waveRowsTrailByTwoHundredMillisecondsAndWrapEveryTwelveRows() {
-        val time = 1_100_000_000L
+        val time = 1_200_000_000L
         assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 200_000_000L, 1), 0f)
         assertEquals(runningWavePhase(time, 0), runningWavePhase(time, 12), 0f)
         assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 2_400_000_000L, 0), 0f)

@@ -15,11 +15,7 @@
  */
 
 import { FeatureSwitchKey } from "./feature-switch-key";
-import {
-  STAFF_ORG_ID_FINGERPRINTS,
-  STAFF_ORG_ID_HASHES,
-  fnv1a,
-} from "./identity-hash";
+import { STAFF_ORG_ID_HASHES, fnv1a } from "./identity-hash";
 
 export interface FeatureSwitch {
   readonly maintainer: string;
@@ -66,13 +62,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Show a default prompt in the empty web chat composer.",
     enabled: true,
   },
-  [FeatureSwitchKey.ComposerImageModelPicker]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Choose the default image generation model from the chat composer.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -80,10 +69,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerVoiceMessages]: {
+  [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Use recordings as chat attachments instead of dictation for everyone in this workspace.",
+      "Open persistent local shells on computers you own or that are shared with you.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -98,23 +87,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Internal cloud-controlled iOS device automation.",
     enabled: false,
   },
-  [FeatureSwitchKey.PrivateNetworkSettings]: {
-    maintainer: "ming@okou.ai",
-    description: "Open private network settings as a single editable form.",
+  [FeatureSwitchKey.ChatConnectionsSidebar]: {
+    maintainer: "ethan@okou.ai",
+    description: "Manage connectors and remote devices in the chat sidebar.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PrivateNetworkDialog]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Configure a private network in one dialog with optional setup help.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RemoteDevices]: {
-    maintainer: "liangyou@okou.ai",
-    description: "Manage remote connections and access at the device level.",
-    enabled: true,
   },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",
@@ -149,35 +126,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ChatFollowupV2]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Use tail-preserving context extraction, structured turn signals, explicit none suppression, and JSON-schema output for chat follow-up suggestions.",
-    enabled: true,
-  },
-  [FeatureSwitchKey.ChatThreadFork]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Start a new chat with a reference to a conversation from its menu.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.HideEmptyForYou]: {
     maintainer: "ethan@okou.ai",
     description: "Show For you in the chat list only when the feed has cards.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatListAllFilter]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Show unarchived chats by default and include archived Projects and chats in All.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ProjectArchive]: {
-    maintainer: "ethan@okou.ai",
-    description: "Archive and restore Projects from their row menu.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -195,17 +146,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ArtifactLinkHoverCard]: {
-    maintainer: "ethan@okou.ai",
+  [FeatureSwitchKey.MarkdownFootnotes]: {
+    maintainer: "bingjie@okou.ai",
     description:
-      "Show an upward hover card with quick preview, copy, share, and download actions on chat artifact links.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Download unsupported chat files and ZIP archives directly on click instead of opening the sidebar.",
+      "Render Markdown footnote references and definitions in chats, document previews, and PDF exports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -316,11 +260,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.CodexSubscriptionUltrafast]: {
-    maintainer: "ethan@okou.ai",
-    description: "Offer Ultrafast on supported personal Codex routes.",
-    enabled: false,
-  },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
     description: "Enable Lark bot setup, account connections, and messaging.",
@@ -360,13 +299,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.StrictModelProviderFirewall]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Restrict Codex and Antigravity sandbox proxy rules to minimal runtime endpoint allowlists.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
 };
 
 interface ResolvedHashes {
@@ -381,16 +313,6 @@ function evaluateSwitch(fs: FeatureSwitch, hashes: ResolvedHashes): boolean {
   if (hashes.orgIdHash && fs.enabledOrgIdHashes?.includes(hashes.orgIdHash))
     return true;
   return false;
-}
-
-/** Digests for evaluating a switch's staff organization audience in PostgreSQL. */
-export function getStaffOrgRolloutDigests(key: FeatureSwitchKey): string[] {
-  const orgHashes = FEATURE_SWITCHES[key].enabledOrgIdHashes;
-  return STAFF_ORG_ID_FINGERPRINTS.filter(({ hash }) => {
-    return orgHashes?.includes(hash);
-  }).map(({ sha256 }) => {
-    return sha256;
-  });
 }
 
 /**

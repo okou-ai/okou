@@ -65,12 +65,17 @@ internal fun historyTrigger(
     if (source == null && !workflowTrigger) return null
 
     val automatic = workflowTrigger || automation && source is HistoryTriggerOrigin.Chat
-    // Retain compatibility placeholders for actual forwarded content. An unknown automation
-    // document by itself supplies source metadata only.
-    if (automatic) blocks.removeAll { it.kind == HistoryBlockKind.Unsupported }
-    val hasText = blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
-    if (!hasText) blocks.removeAll { it.kind == HistoryBlockKind.Text }
-    val brief = workflow?.text("automationBrief")?.trim()?.takeIf { it.isNotEmpty() }
+    // Only an unknown automation document by itself supplies source metadata alone.
+    // Keep unsupported parts of known documents visible for share review.
+    if (automatic && parts.isNullOrEmpty())
+        blocks.removeAll { it.kind == HistoryBlockKind.Unsupported }
+    val hasText = blocks.any { it.kind == HistoryBlockKind.Text && !it.text.isBlankWebDraft() }
+    if (!hasText && blocks.none { it.kind == HistoryBlockKind.Reference })
+        blocks.removeAll { it.kind == HistoryBlockKind.Text }
+    val brief =
+        workflow?.stringField("automationBrief")?.trim(Char::isWebWhitespace)?.takeIf {
+            it.isNotEmpty()
+        }
     if (
         brief != null &&
             !hasText &&
@@ -81,7 +86,8 @@ internal fun historyTrigger(
         blocks.add(0, HistoryBlock(HistoryBlockKind.Text, brief))
 
     val singleLine = automatic && blocks.all { it.kind == HistoryBlockKind.Text }
-    val body = if (singleLine) blocks.joinToString("") { it.text }.trim() else ""
+    val body =
+        if (singleLine) blocks.joinToString("") { it.text }.trim(Char::isWebWhitespace) else ""
     if (singleLine && body.isNotEmpty()) {
         blocks.clear()
         blocks.add(HistoryBlock(HistoryBlockKind.Text, body))
@@ -93,7 +99,7 @@ internal fun historyTrigger(
     val origin =
         source
             ?: HistoryTriggerOrigin.Workflow(
-                workflow?.text("workflowName"),
+                workflow?.stringField("workflowName"),
                 workflow?.resourceId("workflowId"),
                 template?.workflowKind ?: workflowTriggerKind(body),
             )

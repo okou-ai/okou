@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Seuls les messages sélectionnés sont partagés. Les nouveaux messages ne seront pas ajoutés.</string>
+    <string name="conversation_share_snapshot_hint">Partage un instantané des messages sélectionnés, des pièces jointes et des artefacts liés. Les nouveaux messages ne sont pas inclus.</string>
+    <string name="conversation_share_incomplete">Le lien peut inclure du contenu absent de cet aperçu.</string>
     <string name="conversation_share_title">Partager la conversation</string>
     <string name="conversation_share_all">Tout sélectionner</string>
     <string name="conversation_share_clear">Tout désélectionner</string>
@@ -10,6 +11,10 @@
     <string name="conversation_share_create">Créer le lien</string>
     <string name="conversation_share_creating">Création du lien…</string>
     <string name="conversation_share_link_ready">Lien créé</string>
+    <string name="conversation_share_private">Moi uniquement</string>
+    <string name="conversation_share_workspace">Membres de l’espace de travail</string>
+    <string name="conversation_share_who_can_view">Qui peut consulter le lien</string>
+    <string name="conversation_share_named_workspace_hint">Les membres de %1$s peuvent ouvrir ce lien.</string>
     <string name="conversation_share_private_hint">Vous seul pouvez ouvrir ce lien.</string>
     <string name="conversation_share_workspace_hint">Les membres de l’espace de travail d’origine peuvent ouvrir ce lien.</string>
     <string name="conversation_share_selection_changed">Certains messages sont indisponibles. Vérifiez votre sélection.</string>

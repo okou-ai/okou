@@ -1,6 +1,7 @@
 import { fireEvent, waitFor } from "@testing-library/react";
 import { expect, vi } from "vitest";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
+import { installGoogleSdkBootstrap } from "../../../test/google-sdk-bootstrap.ts";
 
 const GOOGLE_API_SCRIPT = "https://apis.google.com/js/api.js";
 const GOOGLE_IDENTITY_SCRIPT = "https://accounts.google.com/gsi/client";
@@ -170,6 +171,7 @@ export function installGoogleSdk(
     }
     append(...nodes);
   });
+  installGoogleSdkBootstrap(context.signal);
 
   return {
     accessTokens,

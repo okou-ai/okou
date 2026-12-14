@@ -1,16 +1,16 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadNotice
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.paneReadError
+import ai.okou.android.rememberPaneReadFeedback
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -40,10 +40,13 @@ internal fun WorkflowReadFeedbackHost(
     notices: List<WorkflowReadNotice>,
     announced: PaneReadAnnouncements,
 ) {
-    val snackbar = remember { SnackbarHostState() }
-    announced.RetireOnExit(notices.map { it.failure.feedbackOrder })
-    PaneFeedback(workflowReadErrors(notices, announced, snackbar))
-    WorkflowSnackbarHost(snackbar)
+    val snackbar =
+        rememberPaneReadFeedback(
+            announcements = announced,
+            notices = notices.map { PaneReadNotice(it.failure.feedbackOrder, it.message) },
+            retainOrders = null,
+        )
+    WorkflowSnackbarHost(snackbar, manageTimeout = false)
 }
 
 @Composable

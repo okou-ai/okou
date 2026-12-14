@@ -28,16 +28,6 @@ WHERE input.run_id IS NULL
   AND input.event_type IN ('input.prompt', 'input.automation', 'input.budget')
   AND input.model_selection ->> 'selectedModel' = 'okou-1.0'
   AND NOT EXISTS (SELECT 1 FROM chat_events AS revoke WHERE revoke.revokes_event_id = input.id);
-SELECT selected_model, status, count(*) AS runs,
-  count(*) FILTER (WHERE NULLIF(model_runtime_provider, '') IS NOT NULL AND NULLIF(model_runtime_model, '') IS NOT NULL AND built_in_model_key_id IS NOT NULL) AS captured_builtin_bindings
-FROM agent_runs WHERE selected_model IN ('auto', 'okou-1.0')
-GROUP BY selected_model, status ORDER BY selected_model, status;
-SELECT run.selected_model, run.framework, count(*) AS retained_native_runs,
-  count(*) FILTER (WHERE run.legacy_conversation_history_hash IS NOT NULL) AS blob_references
-FROM agent_runs AS run
-WHERE run.selected_model IN ('auto', 'okou-1.0')
-  AND run.framework IS NOT NULL
-GROUP BY run.selected_model, run.framework;
 SELECT count(*) AS thread_snapshot_heads,
   count(*) FILTER (WHERE object_key IS NULL) AS absent_objects
 FROM chat_thread_snapshots;

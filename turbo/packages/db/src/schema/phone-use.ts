@@ -1,7 +1,6 @@
+import { phoneUseColumns } from "../columns/phone-use";
 import { sql } from "drizzle-orm";
 import {
-  boolean,
-  foreignKey,
   index,
   integer,
   jsonb,
@@ -12,77 +11,16 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { PhoneUseObject } from "../jsonb-contracts/phone-use";
-import { chatThreads } from "./chat-thread";
-import { remoteDevices } from "./remote-device";
 
 export const phoneUseDevices = pgTable(
   "phone_use_devices",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    installationId: uuid("installation_id").notNull(),
-    sessionId: text("session_id").notNull(),
-    generation: integer("generation").notNull().default(1),
-    displayName: text("display_name").notNull(),
-    remoteDeviceId: uuid("remote_device_id").notNull(),
-    osVersion: text("os_version").notNull(),
-    appVersion: text("app_version").notNull(),
-    ready: boolean("ready").notNull().default(false),
-    lastSeenAt: timestamp("last_seen_at").notNull().defaultNow(),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-  },
+  phoneUseColumns(),
   (table) => {
     return [
-      foreignKey({
-        name: "phone_use_devices_remote_device_owner_fk",
-        columns: [table.remoteDeviceId, table.orgId, table.userId],
-        foreignColumns: [
-          remoteDevices.id,
-          remoteDevices.orgId,
-          remoteDevices.userId,
-        ],
-      }).onDelete("restrict"),
-      index("idx_phone_use_devices_remote_device").on(table.remoteDeviceId),
       uniqueIndex("phone_use_device_installation").on(
         table.orgId,
         table.userId,
         table.installationId,
-      ),
-    ];
-  },
-);
-export const phoneUseGrants = pgTable(
-  "phone_use_grants",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    threadId: uuid("thread_id")
-      .notNull()
-      .references(
-        () => {
-          return chatThreads.id;
-        },
-        { onDelete: "cascade" },
-      ),
-    deviceId: uuid("device_id")
-      .notNull()
-      .references(
-        () => {
-          return phoneUseDevices.id;
-        },
-        { onDelete: "cascade" },
-      ),
-    deviceGeneration: integer("device_generation").notNull(),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
-  },
-  (table) => {
-    return [
-      uniqueIndex("phone_use_grant_chat_owner").on(
-        table.orgId,
-        table.userId,
-        table.threadId,
       ),
     ];
   },

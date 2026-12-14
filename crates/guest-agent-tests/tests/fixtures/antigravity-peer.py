@@ -204,6 +204,10 @@ settings = json.loads(settings_path.read_text())
 assert settings["modelProvider"] == "" and settings["useG1Credits"] is False
 assert settings["enableTerminalSandbox"] is False
 assert settings["toolPermission"] == "always-proceed"
+credential_path = settings_path.with_name("antigravity-oauth-token")
+assert credential_path.stat().st_mode & 0o777 == 0o600
+credential = json.loads(credential_path.read_text())
+assert credential["access_token"] == "okou-antigravity-local-access-placeholder"
 assert "GEMINI_API_KEY" not in os.environ
 assert "AGY_ADC_AUTH" not in os.environ
 assert "AGY_LLM_GATEWAY_URL" not in os.environ
@@ -544,6 +548,23 @@ if mode == "executor-overloaded":
         "⚠ agent executor error: generating and executing: Error 503, "
         "Message: No capacity available (provider-private-marker), "
         "Status: UNAVAILABLE, Details: [MODEL_CAPACITY_EXHAUSTED]\n",
+    ):
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": chunk},
+            },
+        )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode == "executor-stream-error":
+    for chunk in (
+        "\n⚠ agent executor error: generating and executing: "
+        "A response attempt was discarded due to a generation error: provider-private-marker\n",
+        "Output retries exhausted after 4 attempts\n",
     ):
         send_update(
             session,

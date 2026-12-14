@@ -32,8 +32,15 @@ directory results respectively. `FILE`-kind photos and videos returned by `All`
 or `Files` keep the file row type and icon, and open based on detail MIME type
 using the image viewer or video preview. Continue the same directory query with
 server order. Audio stays reachable in `All`, search, and mixed message
-sequences when it has a preview. Reuse available same-query rows and use shared
-feedback for new reads and paging.
+sequences when it has a preview. Workspace artifact catalog queries use the
+shared ten-minute
+[catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache):
+reuse a fresh same-query entry on hub, tab, or filter entry while refreshing,
+preserve the active preview sequence's query while open and visible content
+across foreground return, expire stale memory-only entries on reentry so
+expired reads use shared first-read feedback, and keep disk-backed conversation
+resource snapshots outside memory expiry. Use shared feedback for new reads and
+paging.
 
 ## Artifact previews
 
@@ -227,7 +234,7 @@ radius and elevation, and clip zoomed media at viewport edges.
 
 | State                         | With accessible thumbnail                                                                                                                                               | Without thumbnail                                                                                                                                                                      |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                       | Show it immediately, keeping actions permitted by current access.                                                                                                       | Start blank. At 250ms show a centered skeleton without visible text. Announce `Loading image…` once.                                                                                   |
+| Waiting                       | Show it immediately, keeping actions permitted by current access.                                                                                                       | Start blank. At 250ms show a centered skeleton. Announce `Loading image…` once and display it with animations off.                                                                     |
 | Original ready                | Upgrade in the same viewport, preserving zoom and the same image detail at the same screen position where possible. Respect orientation and clamp to actual boundaries. | Replace the skeleton with the fitted original.                                                                                                                                         |
 | Temporary error               | Use bounded safe retry while retaining the thumbnail.                                                                                                                   | Keep the same skeleton during retry.                                                                                                                                                   |
 | Terminal failure              | Retain thumbnail and overlay `Couldn’t load image` at the viewport bottom.                                                                                              | Use the shared failure illustration with `Couldn’t load image` in the same viewport.                                                                                                   |
@@ -235,12 +242,10 @@ radius and elevation, and clip zoomed media at viewport edges.
 
 The skeleton uses `SurfaceContainerHigh`, 8dp corners, max width 260dp,
 and known aspect ratio or 4:3. Reduce proportionally for a smaller
-viewport. Use **the same size in light, dark and reduced motion**.
-Image and video viewers share the
+viewport. Keep the same size in light and dark themes. For motion,
+label sizing and paging, follow the
 [full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons).
-The active page pulses while it waits. Adjacent pages and reduced motion use a
-static placeholder. Remove the skeleton as soon as the image arrives or
-loading terminates.
+Remove the skeleton as soon as the image arrives or loading terminates.
 
 The thumbnail status is horizontally centered, 16dp from the bottom and
 at least 16dp from sides, with `SurfaceContainerHigh`, 4dp corners, 8dp
@@ -316,8 +321,8 @@ the poster or placeholder shutter visible until the first video frame renders.
 On a cold read without a playable source, show the 16:9 metadata skeleton at
 250ms, with space reserved for the playback control bar. It shares the
 [full-screen media skeleton exception](../shared/state-and-feedback.md#full-screen-media-skeletons)
-with the image viewer. The active page pulses while it waits. Adjacent pages
-and reduced motion keep the placeholder static.
+with the image viewer. With animations off, show `Loading video…` inside
+the active skeleton. Remove it when a source becomes playable or loading fails.
 
 The play badge over a video poster or its placeholder uses the
 [video badge color exception](../shared/components.md#color-exceptions) in
@@ -359,10 +364,51 @@ Use standard `IconButton` and `DropdownMenu` entries. Share link and Manage
 access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [conversation sharing](conversation.md#share-conversation).
-Read visibility when opening the link controls and resume a failed access read
-when the panel returns to the foreground. Keep the previous scope during submit.
-A failed or unknown save retains the draft and restores Save under the shared
-write rules.
+Prefetch link visibility when an interactive artifact preview becomes active
+(excluding adjacent pager pages and non-interactive underlays), and retain
+confirmed link access in memory for the current workspace session (cleared on
+workspace exit, access revocation, or resource replacement). Reopening link
+controls while confirmed access is available shows the confirmed actions
+immediately without replacing them with `Checking access…` while revalidating
+in the background; transient background failures keep confirmed actions usable,
+revocation or a reassigned site identity clears stale access immediately, and
+an active draft edit is preserved across background revalidation. Show
+`Checking access…` while waiting only when access has not yet been confirmed or
+after an unconfirmed save, and resume a failed access read when the panel
+returns to the foreground. Current access and the Android
+share title describe the confirmed audience. For workspace and public links,
+include the confirmed member or link role when available. Invited people
+includes the owner and individual invitees. Workspace access includes both
+members and invitees. Individual grants can allow editing independently of
+the member role. Keep invitations intact.
+
+For files and managed sites that report roles, use a second selectable group
+of wrapping `SettingsRadioRow` controls under a `titleSmall` heading naming
+the audience. Viewer allows viewing and Editor allows changes to the original.
+
+- On entry to workspace access, require a Viewer or Editor selection before
+  enabling Save. Explain that it replaces any previous workspace role, which
+  can survive a switch to restricted access.
+- When switching to Anyone with the link, explain that the link starts with
+  Viewer, even for invited editors. Offer role selection only after public
+  access is confirmed. While public, the link role applies to invitees too.
+  Before leaving public Viewer access, explain that invited editors regain
+  editing under Invited people and can edit even with a Viewer workspace
+  role. Describe the rule without assuming anyone has been invited.
+- Never carry a draft role across audiences. Returning to the current scope
+  restores its confirmed role. Private access has no audience role.
+- A role change alone enables Save. Recheck the scope and role before each
+  role-only write, including automatic retries. If either changed, show the
+  refreshed access without writing.
+  While saving, disable both groups and keep Current access unchanged.
+  A failed or unknown save retains the draft and restores Save under the
+  shared write rules. If the result is unknown, show `Couldn’t confirm access.`
+  in the supporting color. Label the scope and role `Last confirmed access`
+  until a successful save or a fresh read. Selecting the former scope or role
+  keeps Save available to recheck access.
+- For older responses without roles, keep scope-only editing where authorized.
+  Warn that returning to the workspace may restore editing. Omit role claims
+  and controls. Read-only links never offer Manage access.
 
 On preparation keep one source-bound request and retry safe retrieval
 boundedly. Before Android handoff, leaving or switching item cancels
@@ -414,8 +460,11 @@ cancelling system UI restores item, zoom, scroll and focus.
   light and dark. Exercise partial reveal, reverse, cancel, zoom,
   original upgrade, pane expand, and TalkBack at limits.
 - Hold an image read without a thumbnail and a video metadata read without
-  a playable source. Verify the same 1.6s opacity pulse on the active page
-  and static placeholders on adjacent pages and with reduced motion.
+  a playable source. At startup and after a swipe settles, verify the active
+  page pulses over 1.6s without visible text or, with animations off, shows
+  the correct static loading label. Check for one polite announcement in
+  either mode. Adjacent placeholders stay static, blank and silent. Check
+  wrapping at 320dp and 200% font scale in light and dark themes.
   Compare the play badge on a paused video, an inline video tile, and a sent
   video attachment tile against the shared color exception.
 - Compare no thumbnail, thumbnail-only, successful original,
@@ -431,6 +480,36 @@ cancelling system UI restores item, zoom, scroll and focus.
   and 200% font scale. Check all three descriptions and the source workspace
   name, initial selected-row focus, URL wrapping, and stable action and
   status placement during a permission change.
+- Open a workspace file at 320dp width and 200% font scale with the Viewer
+  role. Before any gesture, check that the sheet has expanded, the selected
+  workspace row is in view and Save is visible. Scroll to Editor and check
+  that Save remains visible and becomes enabled when the role changes.
+- With an invited editor, restrict a workspace-editable file. Verify Invited
+  people and the owner and invitee copy explanation. Return to workspace and
+  choose Viewer explicitly. Check the member role and the distinct invitation.
+  Repeat for a hosted site, retaining the selected version and address.
+- Enter public access from an editable workspace with an invited editor.
+  Check that Viewer applies to the invitee. Check the explanation before
+  switching to Invited people or workspace Viewer, then verify that each
+  restores editing for the invitee without changing the invitation.
+  Return to public Viewer and change only the role to Editor.
+  Verify selected and disabled radio semantics,
+  wrapping, keyboard reachability, and the confirmed summary before and after
+  Save. Reject a save and retry. Change scope elsewhere before a role save and
+  verify it cannot reopen the old scope on detecting the change. Repeat
+  with access restricted while a rate-limited role change waits to retry.
+- Compare a role-less owner response, a legacy read-only deployment, and a
+  private conversation. Check available actions, absence of guessed roles,
+  and the owner-only conversation default.
+- Open an artifact preview, wait for link prefetch to complete, open the
+  overflow menu, dismiss it, reopen it, and leave and return to the same
+  preview. Verify `Copy link` / `Share link` / `Manage access` appear
+  immediately without `Checking access…` while subsequent opens revalidate in
+  the background, that revocation or a reassigned site identity clears stale
+  access immediately, and that non-interactive underlays do not prefetch.
+- Lose a visibility response. Verify the selected draft remains editable,
+  the old scope is no longer labeled current, and reopening reads visibility
+  before offering link actions.
 - Reject Copy link in a private Share link panel, then retry. Verify the
   address stays visible, the inline error reserves the same action position,
   and the panel closes after a successful copy. Reject Copy link in the

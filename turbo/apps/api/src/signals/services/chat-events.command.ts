@@ -1,5 +1,4 @@
 import {
-  copyWorkflowTaskFact,
   workflowRewardQueuedEventInsert,
   workflowRewardSourceEventId,
 } from "./workflow-reward-source-publication";
@@ -229,6 +228,7 @@ interface NormalSendBody {
   readonly chatThreadEventId?: string;
   readonly chatThreadSortEventId?: string;
   readonly sourceRunId?: string;
+  readonly sourceEventId?: string;
   /** Null selects Auto; omission keeps the thread selection. */
   readonly model?: string | null;
   readonly runOptions?: {
@@ -374,6 +374,67 @@ function normalSendTriggerSource(
 ): "web" | "agent" {
   return auth.tokenType === "agent" ? "agent" : "web";
 }
+/**
+ * Resolves a run a person forwarded from another Chat. The forwarded reply is
+ * usually finished, and a finished run no longer has an `active_agent_runs`
+ * row, so ownership comes from the run's chat events, which outlive the run.
+ */
+const resolveForwardedChatRunSource$ = command(
+  async (
+    { get },
+    auth: OrganizationAuthContext,
+    {
+      sourceRunId,
+      sourceEventId,
+    }: {
+      readonly sourceRunId: string;
+      readonly sourceEventId: string | undefined;
+    },
+    timing: ChatEnqueueTimingCollector | undefined,
+    signal: AbortSignal,
+  ): Promise<ChatRunSourceAnnotation | null> => {
+    const db = get(db$);
+    const statement = db
+      .select({ threadId: chatThreads.id, title: chatThreads.title })
+      .from(chatEvents)
+      .innerJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, chatEvents.chatThreadId),
+          eq(chatThreads.orgId, auth.orgId),
+          eq(chatThreads.userId, auth.userId),
+        ),
+      )
+      .where(
+        and(
+          eq(chatEvents.runId, sourceRunId),
+          sourceEventId
+            ? and(
+                eq(chatEvents.id, sourceEventId),
+                eq(chatEvents.eventType, "output.message"),
+              )
+            : undefined,
+          eq(chatEvents.userId, auth.userId),
+          eq(chatEvents.orgId, auth.orgId),
+        ),
+      )
+      .limit(1);
+    const [source] = await (timing
+      ? timing.observeSourceRunQuery(statement)
+      : statement);
+    signal.throwIfAborted();
+    if (!source) {
+      return null;
+    }
+    return {
+      runId: sourceRunId,
+      ...(sourceEventId ? { eventId: sourceEventId.toLowerCase() } : {}),
+      threadId: source.threadId,
+      titleSnapshot: chatRunSourceTitleSnapshot(source.title),
+    };
+  },
+);
+/** Resolves the calling agent's own run, which is active while it sends. */
 const resolveChatRunSourceById$ = command(
   async (
     { get },
@@ -436,6 +497,7 @@ const resolveNormalSendChatRunSource$ = command(
       readonly auth: OrganizationAuthContext;
       readonly userMessage: UserMessageDocument;
       readonly sourceRunId: string | undefined;
+      readonly sourceEventId: string | undefined;
       readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
     signal: AbortSignal,
@@ -455,6 +517,9 @@ const resolveNormalSendChatRunSource$ = command(
         ),
       };
     }
+    if (params.sourceEventId && !params.sourceRunId) {
+      return { response: badRequestMessage("Fork requires a source run") };
+    }
     if (params.sourceRunId !== undefined) {
       if (
         params.auth.tokenType === "agent" ||
@@ -466,24 +531,20 @@ const resolveNormalSendChatRunSource$ = command(
           ),
         };
       }
-      const resolved = await set(
-        resolveChatRunSourceById$,
+      const source = await set(
+        resolveForwardedChatRunSource$,
         params.auth,
-        params.sourceRunId,
+        {
+          sourceRunId: params.sourceRunId,
+          sourceEventId: params.sourceEventId,
+        },
         params.enqueueTiming,
         signal,
       );
-      if (resolved === null) {
+      if (source === null) {
         return { response: badRequestMessage("Forward source run not found") };
       }
-      if (resolved.annotation === null) {
-        return {
-          response: badRequestMessage(
-            "Forward source run is not linked to a chat thread",
-          ),
-        };
-      }
-      return { source: resolved.annotation, sourceAutonomyBudget: null };
+      return { source, sourceAutonomyBudget: null };
     }
     if (params.auth.tokenType !== "agent") {
       return { source: null, sourceAutonomyBudget: null };
@@ -694,6 +755,7 @@ interface IncomingAttachmentRecords {
     typeof settleIncludingAbort<Map<string, AttachmentRecord>>
   >;
   readonly counts: ReturnType<typeof attachmentResolutionCounts>;
+  environmentCaptured: boolean;
 }
 const startIncomingAttachmentRecords$ = command(
   (
@@ -761,7 +823,7 @@ const startIncomingAttachmentRecords$ = command(
         }),
       );
     });
-    return { files, voiceIds, rows, counts };
+    return { files, voiceIds, rows, counts, environmentCaptured: false };
   },
 );
 
@@ -791,28 +853,37 @@ const resolveIncomingAttachmentObject$ = command(
   async (
     { get, set },
     args: {
-      readonly userId: string;
-      readonly orgId: string;
+      readonly context: AgentRunContextSignals;
       readonly file: AttachmentLookup["file"];
       readonly row: AttachmentRecord | undefined;
-      readonly counts: ReturnType<typeof attachmentResolutionCounts>;
+      readonly records: IncomingAttachmentRecords;
       readonly publicReads: ReturnType<typeof createPublicArtifactObjectReads>;
     },
     signal: AbortSignal,
   ): Promise<AttachmentObject> => {
     signal.throwIfAborted();
-    const { row, file, counts } = args;
-    if (row?.storageKey?.startsWith("private-artifacts/")) {
-      const owned = privateArtifactFromRow(row);
-      if (
-        !owned ||
-        owned.userId !== args.userId ||
-        owned.orgId !== args.orgId
-      ) {
-        throw new Error(`User-message attachment not found: ${file.fileId}`);
-      }
-      const record = { id: row.id, storageKey: row.storageKey };
-      const completedSize = completedPrivateAttachmentSize(row);
+    const { context, row, file, records } = args;
+    const { counts } = records;
+    const owned = privateArtifactFromRow(row);
+    if (
+      row?.storageKey?.startsWith("private-artifacts/") &&
+      (!owned ||
+        owned.userId !== context.userId ||
+        owned.orgId !== context.orgId)
+    ) {
+      throw new Error(`User-message attachment not found: ${file.fileId}`);
+    }
+
+    const completedSize = owned ? completedPrivateAttachmentSize(owned) : null;
+    if (completedSize === null) {
+      // Without a spare client, prefetch can wait until publication. Capture
+      // packages before object I/O and leave cached failures to the Run consumer.
+      await settle(get(context.executionPackageSources$));
+      signal.throwIfAborted();
+      records.environmentCaptured = true;
+    }
+    if (owned) {
+      const record = { id: owned.id, storageKey: owned.storageKey };
       if (completedSize !== null) {
         counts.completedPrivate += 1;
         return {
@@ -846,7 +917,7 @@ const resolveIncomingAttachmentObject$ = command(
     const object = await set(
       resolvedArtifactObject$,
       {
-        userId: args.userId,
+        userId: context.userId,
         id: file.fileId,
         filenameHint: file.filenameSnapshot,
         reads: args.publicReads,
@@ -869,8 +940,7 @@ const resolveIncomingAttachFileMetadata$ = command(
   async (
     { set },
     args: {
-      readonly userId: string;
-      readonly orgId: string;
+      readonly context: AgentRunContextSignals;
       readonly attachmentRecords: IncomingAttachmentRecords | undefined;
       readonly enqueueTiming?: ChatEnqueueTimingCollector;
     },
@@ -899,8 +969,8 @@ const resolveIncomingAttachFileMetadata$ = command(
         const key = owned?.storageKey?.startsWith("private-artifacts/")
           ? `private:${owned.id}`
           : JSON.stringify([
-              args.userId,
-              args.orgId,
+              args.context.userId,
+              args.context.orgId,
               file.fileId,
               file.filenameSnapshot,
             ]);
@@ -923,11 +993,10 @@ const resolveIncomingAttachFileMetadata$ = command(
             return await set(
               resolveIncomingAttachmentObject$,
               {
-                userId: args.userId,
-                orgId: args.orgId,
+                context: args.context,
                 file: lookup.file,
                 row: rows.get(lookup.file.fileId.toLowerCase()),
-                counts,
+                records,
                 publicReads,
               },
               signal,
@@ -1896,10 +1965,6 @@ function normalSendFinalWrites(
         normalChatInputWriteGate(after),
       ),
     });
-    writes.push({
-      name: "normal_send_task_fact",
-      statement: copyWorkflowTaskFact("normal_send_workflow_source"),
-    });
     after = "normal_send_workflow_source";
   }
   const queue = queuedChatThreadPublicationPlan({
@@ -2019,6 +2084,15 @@ function normalSendPublicationQuery(
   };
 }
 
+// Only a send can speculate on its own template. A pick already knows the
+// FIFO head and loads that input's template through its input resources.
+const preloadNormalSendContext$ = command(
+  ({ get, set }, context: AgentRunContextSignals, signal: AbortSignal) => {
+    set(preloadAgentRunContext$, context, signal);
+    waitUntil(settle(get(context.requestTemplateSources$)));
+  },
+);
+
 const executeNormalSendPublication$ = command(
   async (
     { set },
@@ -2032,20 +2106,26 @@ const executeNormalSendPublication$ = command(
     signal: AbortSignal,
   ) => {
     const db = set(writeDb$);
-    const preloaded = args.admitPrefetch.claimForPublication();
-    let admitPrefetchStartedOnAcquire = false;
-    const onAcquire = preloaded
-      ? undefined
-      : () => {
-          if (admitPrefetchStartedOnAcquire || signal.aborted) {
-            return;
-          }
-          admitPrefetchStartedOnAcquire = true;
-          args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
-          set(preloadAgentRunContext$, args.context, signal);
-        };
-    if (preloaded) {
+    const remainingReads = args.admitPrefetch.claimForPublication();
+    let onAcquire: (() => void) | undefined;
+    if (remainingReads === "preloaded") {
       args.enqueueTiming?.setPublicationAdmitPrefetchStart("spare_idle");
+    } else {
+      let checked = false;
+      onAcquire = () => {
+        if (checked || signal.aborted) {
+          return;
+        }
+        checked = true;
+        // Publication owns its client now. Without enough spares, let the
+        // pick preload after it has checked the queue and capacity.
+        if (availableIdleDbConnections() < remainingReads) {
+          args.enqueueTiming?.setPublicationAdmitPrefetchStart("deferred");
+          return;
+        }
+        args.enqueueTiming?.setPublicationAdmitPrefetchStart("on_acquire");
+        set(preloadNormalSendContext$, args.context, signal);
+      };
     }
     const executePublication = async () => {
       return parseRawRows(
@@ -2306,7 +2386,7 @@ const publishEnqueuedNormalSend$ = command(
 const readNormalSendAttachments$ = command(
   (
     { get, set },
-    args: Pick<NormalSendArgs, "userId" | "orgId" | "enqueueTiming"> & {
+    args: Pick<NormalSendArgs, "enqueueTiming"> & {
       readonly context: AgentRunContextSignals;
     },
     prefetch:
@@ -2332,8 +2412,7 @@ const readNormalSendAttachments$ = command(
         return set(
           resolveIncomingAttachFileMetadata$,
           {
-            userId: args.userId,
-            orgId: args.orgId,
+            context: args.context,
             enqueueTiming: args.enqueueTiming,
             attachmentRecords: prefetch?.records,
           },
@@ -2563,7 +2642,8 @@ const startNormalSendRevocation$ = command(
 );
 
 interface NormalSendAdmitPrefetch {
-  readonly claimForPublication: () => boolean;
+  /** Zero means preload can still start using only cached reads. */
+  readonly claimForPublication: () => number | "preloaded";
 }
 
 interface NormalSendBootstrap {
@@ -2676,8 +2756,6 @@ const startNormalSendAttachmentPreparation$ = command(
     const result = set(
       readNormalSendAttachments$,
       {
-        orgId: args.auth.orgId,
-        userId: args.auth.userId,
         context: args.context,
         enqueueTiming: args.enqueueTiming,
       },
@@ -2688,6 +2766,7 @@ const startNormalSendAttachmentPreparation$ = command(
     });
     return {
       authorize,
+      attachmentRecords,
       attachments: {
         result,
         finish() {
@@ -2725,6 +2804,7 @@ const startSpareIdleAdmitPrefetches$ = command(
         Promise<ExistingSendThreadRow | null> | undefined;
       readonly hasRequestTemplates: boolean;
       readonly mandatoryEnqueueReads: number;
+      readonly attachmentRecords: IncomingAttachmentRecords | undefined;
     },
     signal: AbortSignal,
   ): NormalSendAdmitPrefetch => {
@@ -2734,26 +2814,29 @@ const startSpareIdleAdmitPrefetches$ = command(
       hasRequestTemplates,
       mandatoryEnqueueReads,
     } = args;
-    let templateStarted = !hasRequestTemplates;
-    let catalogStarted = false;
-    let allPreloaded = false;
-    let publicationStarted = false;
-
     // Drizzle queries invoke pool.connect() inside a thenable microtask, so
     // subtract mandatory enqueue reads started in this turn explicitly.
     let initialSpare = availableIdleDbConnections() - mandatoryEnqueueReads;
-    if (!templateStarted && initialSpare >= 1) {
+    let templatePending = hasRequestTemplates;
+    if (templatePending && initialSpare >= 1) {
       waitUntil(settle(get(context.requestTemplateSources$)));
-      templateStarted = true;
+      templatePending = false;
       initialSpare -= 1;
     }
-    if (existingThread === undefined && initialSpare >= 1) {
-      set(preloadAgentRunContext$, context, signal);
-      catalogStarted = true;
-      templateStarted = true;
-      allPreloaded = true;
-    }
-    if (!allPreloaded) {
+    // Attachment verification and the catalog share the same environment.
+    // Either can have captured it by the time publication takes its client.
+    let catalogStarted = false;
+    const remainingReads = () => {
+      const environmentPending =
+        !catalogStarted && !args.attachmentRecords?.environmentCaptured;
+      return Number(environmentPending) + Number(templatePending);
+    };
+    let publicationStarted = false;
+    let preloaded =
+      existingThread === undefined && initialSpare >= remainingReads();
+    if (preloaded) {
+      set(preloadNormalSendContext$, context, signal);
+    } else {
       waitUntil(
         settle(
           (async () => {
@@ -2761,22 +2844,19 @@ const startSpareIdleAdmitPrefetches$ = command(
               ? Boolean(await existingThread)
               : Boolean(await get(context.modelFacts$));
             signal.throwIfAborted();
-            if (!snapshotReady || allPreloaded || publicationStarted) {
+            if (!snapshotReady || publicationStarted) {
               return;
             }
             // Reserve one idle client for sequential pre-publication reads and
             // appendNormalSendInput$.
             const spare = availableIdleDbConnections() - 1;
-            const neededForPreload =
-              (catalogStarted ? 0 : 1) + (templateStarted ? 0 : 1);
-            if (spare >= neededForPreload) {
-              set(preloadAgentRunContext$, context, signal);
-              catalogStarted = true;
-              templateStarted = true;
-              allPreloaded = true;
-            } else if (!catalogStarted && spare >= 1) {
-              catalogStarted = true;
+            if (spare >= remainingReads()) {
+              set(preloadNormalSendContext$, context, signal);
+              preloaded = true;
+            } else if (spare >= 1) {
+              // Both reads remain. Start only the shared environment.
               waitUntil(settle(get(context.catalog$)));
+              catalogStarted = true;
             }
           })(),
         ),
@@ -2785,7 +2865,7 @@ const startSpareIdleAdmitPrefetches$ = command(
     return {
       claimForPublication() {
         publicationStarted = true;
-        return allPreloaded;
+        return preloaded ? "preloaded" : remainingReads();
       },
     };
   },
@@ -2858,6 +2938,7 @@ const startNormalSendReads$ = command(
           auth,
           userMessage: body.userMessage,
           sourceRunId: body.sourceRunId,
+          sourceEventId: body.sourceEventId,
           enqueueTiming: args.enqueueTiming,
         },
         signal,
@@ -2891,6 +2972,7 @@ const startNormalSendReads$ = command(
         existingThread,
         hasRequestTemplates:
           presentationIds.length > 0 || userTemplateIds.length > 0,
+        attachmentRecords: attachmentPreparation.attachmentRecords,
         mandatoryEnqueueReads: mandatoryNormalSendEnqueueReads({
           concurrentEnqueueReads: args.concurrentEnqueueReads,
           hasAttachments: Boolean(attachmentPreparation.attachments),
@@ -3174,8 +3256,6 @@ const prepareNormalSendPublicationInput$ = command(
             set(
               readNormalSendAttachments$,
               {
-                orgId: request.orgId,
-                userId: request.userId,
                 enqueueTiming: request.enqueueTiming,
                 context: authorized.context,
               },

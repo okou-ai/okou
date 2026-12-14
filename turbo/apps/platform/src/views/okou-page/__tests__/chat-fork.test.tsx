@@ -43,6 +43,50 @@ async function startFork() {
   return { sent, original };
 }
 
+test("Fork from here sends the chosen reply and preserves the source draft", async () => {
+  const sent = context.mocks.deferred<CapturedChatSend>();
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    threadTitle: "Launch planning",
+    events: completedConversation(
+      "**Launch risks**\n\n[Review deck](https://app.okou.ai/artifacts/cafe002611.pdf)",
+      "Later response",
+    ),
+    onSend: sent.resolve,
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+  });
+  const original = await findComposerEditor();
+  await fill(original, "Keep this draft");
+  click(await findFastControl("button", "Fork from here"));
+  const dialog = await screen.findByRole("dialog");
+  const source = await findFastControl(
+    "link",
+    "Forked from Launch planning",
+    dialog,
+  );
+  expect(source).toHaveAttribute(
+    "href",
+    `${RUN_PATH}#event-capability-first-assistant`,
+  );
+  expect(source).toHaveAttribute("target", "_blank");
+  expect(dialog).not.toHaveTextContent(/Launch risks|Review deck|cafe002611/);
+  await fill(
+    await within(dialog).findByRole("textbox", { name: "Message" }),
+    "Explore alternatives",
+  );
+  click(await findFastControl("button", "Send", dialog));
+  const body = await sent.promise;
+  expect(body).toMatchObject({
+    sourceRunId: FIRST_CAPABILITY_RUN_ID,
+    sourceEventId: "capability-first-assistant",
+    prompt: "Explore alternatives",
+  });
+  expect(body.threadId ?? body.clientThreadId).not.toBe(RUN_THREAD_ID);
+  expect(original).toHaveTextContent("Keep this draft");
+});
+
 test("chat-fork-004 F opens a new draft with the highlighted source passage", async () => {
   await startFork();
   await userEvent.keyboard("f");
@@ -56,7 +100,7 @@ test("chat-fork-004 F opens a new draft with the highlighted source passage", as
 });
 test("chat-fork-006 a fork sends only the selected feedback and its source run to the new conversation", async () => {
   const { sent, original } = await startFork();
-  click(await findFastControl("button", /^Fork/i));
+  click(await findFastControl("button", /^Fork(?! from here)/i));
   const dialog = await screen.findByRole("dialog");
   const editor = await within(dialog).findByRole("textbox", {
     name: "Message",
@@ -224,7 +268,7 @@ test.each(["post first", "read first"] as const)(
       changeChatIndicators();
       await begun.promise;
       await selectPassage(quote);
-      click(await findFastControl("button", /^Fork/i));
+      click(await findFastControl("button", /^Fork(?! from here)/i));
       const dialog = await screen.findByRole("dialog");
       const textbox = await within(dialog).findByRole("textbox", {
         name: "Message",

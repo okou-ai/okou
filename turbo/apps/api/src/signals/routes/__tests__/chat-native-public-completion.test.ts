@@ -51,7 +51,6 @@ function complete(
   options: {
     readonly exitCode?: 0 | 1;
     readonly reportProviderFailure?: boolean;
-    readonly status?: 200 | 400;
   } = {},
 ) {
   return callbacks.requestAgentComplete(
@@ -68,7 +67,7 @@ function complete(
       },
     },
     { authorization: `Bearer ${execution.sandboxToken}` },
-    [options.status ?? 200],
+    [200],
   );
 }
 
@@ -102,13 +101,8 @@ async function verifyAcceptedCompletion(framework: "claude-code" | "codex") {
     (await complete(first.execution, sessionId, { exitCode: 1 })).body,
   ).toStrictEqual(completed);
   expect(
-    (await complete(first.execution, "different-session", { status: 400 }))
-      .body,
-  ).toMatchObject({
-    error: {
-      message: expect.stringContaining("Final output does not exactly match"),
-    },
-  });
+    (await complete(first.execution, "different-session")).body,
+  ).toStrictEqual(completed);
   const late = await callbacks.requestAgentComplete(
     {
       runId: first.runId,
@@ -168,7 +162,7 @@ async function verifySuccessor(framework: "claude-code" | "codex") {
 }
 
 test(
-  "run-lifecycle-completion.bdd-034 (1/2) preserves accepted Claude completion and rejects conflicting output",
+  "run-lifecycle-completion.bdd-034 (1/2) preserves accepted Claude completion across later outputs",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(
@@ -192,7 +186,7 @@ test(
 );
 
 test(
-  "run-lifecycle-completion.bdd-035 (1/2) preserves accepted Codex completion and rejects conflicting output",
+  "run-lifecycle-completion.bdd-035 (1/2) preserves accepted Codex completion across later outputs",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     await expect(verifyAcceptedCompletion("codex")).resolves.toMatchObject({

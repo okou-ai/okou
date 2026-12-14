@@ -14,8 +14,6 @@ import {
   Popover,
   PopoverContent,
   Skeleton,
-  Toggle,
-  ToggleGroup,
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -24,10 +22,6 @@ import { ChevronRight, Loader2, Mail, Search, Send, Trash } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
-import type {
-  MailResult,
-  ThreadMailFilter,
-} from "../../signals/chat-page/thread-mail.ts";
 import {
   navigateThreadMail$,
   openThreadMailList$,
@@ -40,6 +34,7 @@ import { hash$, pathname$, searchParams$ } from "../../signals/route.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
+import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
 import {
   CHAT_HEADER_PANEL_CLASS,
@@ -258,66 +253,12 @@ function ThreadMailHeaderSkeleton() {
 }
 
 function ThreadMailFilters({ thread }: { readonly thread: ChatPanelSignals }) {
-  const { t } = useTranslation();
   const mails = useLastLoadable(thread.mail.mails$);
-  const filter = useGet(thread.mail.filter$);
-  const setFilter = useSet(thread.mail.setFilter$);
-  const allMails = mails.state === "hasData" ? mails.data : [];
-  const filters: readonly {
-    readonly value: ThreadMailFilter;
-    readonly label: string;
-  }[] = [
-    {
-      value: "all",
-      label: t(($) => {
-        return $.chat.mail.manager.all;
-      }),
-    },
-    {
-      value: "draft",
-      label: t(($) => {
-        return $.chat.mail.manager.drafts;
-      }),
-    },
-    {
-      value: "sent",
-      label: t(($) => {
-        return $.chat.mail.manager.sent;
-      }),
-    },
-  ];
   return (
-    <ToggleGroup<ThreadMailFilter>
-      aria-label={t(($) => {
-        return $.chat.mail.manager.title;
-      })}
-      value={[filter]}
-      onValueChange={(value) => {
-        const next = value[0];
-        if (next !== undefined) {
-          setFilter(next);
-        }
-      }}
-      className="gap-1"
-    >
-      {filters.map((item) => {
-        const count = allMails.filter((mail) => {
-          return item.value === "all" || mail.status === item.value;
-        }).length;
-        return (
-          <Toggle
-            key={item.value}
-            value={item.value}
-            variant="quiet"
-            size="sm"
-            aria-label={item.label}
-          >
-            {item.label}
-            <span className="text-xs text-muted-foreground">{count}</span>
-          </Toggle>
-        );
-      })}
-    </ToggleGroup>
+    <MailFilters
+      signals={thread.mail}
+      rows={mails.state === "hasData" ? mails.data : []}
+    />
   );
 }
 
@@ -465,95 +406,6 @@ function ThreadMailRowsSkeleton() {
   );
 }
 
-function formatThreadMailResult(
-  result: MailResult,
-  t: ReturnType<typeof useTranslation>["t"],
-): string {
-  if (
-    result.queued > 0 &&
-    result.notStarted === 0 &&
-    result.awaitingConfirmation === 0
-  ) {
-    if (result.failed > 0) {
-      return t(
-        ($) => {
-          return $.chat.mail.manager.resultQueuedFailed;
-        },
-        {
-          succeeded: result.succeeded,
-          queued: result.queued,
-          failed: result.failed,
-        },
-      );
-    }
-    if (result.succeeded > 0) {
-      return t(
-        ($) => {
-          return $.chat.mail.manager.resultQueued;
-        },
-        { succeeded: result.succeeded, queued: result.queued },
-      );
-    }
-    return t(
-      ($) => {
-        return $.chat.mail.manager.resultQueuedOnly;
-      },
-      { queued: result.queued },
-    );
-  }
-  if (result.notStarted > 0) {
-    if (result.awaitingConfirmation > 0) {
-      return t(
-        ($) => {
-          return $.chat.mail.manager.resultStoppedAwaiting;
-        },
-        {
-          succeeded: result.succeeded,
-          failed: result.failed,
-          awaitingConfirmation: result.awaitingConfirmation,
-          remaining: result.notStarted,
-        },
-      );
-    }
-    if (result.failed > 0) {
-      return t(
-        ($) => {
-          return $.chat.mail.manager.resultStoppedFailed;
-        },
-        {
-          succeeded: result.succeeded,
-          failed: result.failed,
-          remaining: result.notStarted,
-        },
-      );
-    }
-    return t(
-      ($) => {
-        return $.chat.mail.manager.resultStopped;
-      },
-      { succeeded: result.succeeded, remaining: result.notStarted },
-    );
-  }
-  if (result.awaitingConfirmation > 0) {
-    return t(
-      ($) => {
-        return $.chat.mail.manager.resultAwaiting;
-      },
-      {
-        succeeded: result.succeeded,
-        failed: result.failed,
-        awaitingConfirmation: result.awaitingConfirmation,
-      },
-    );
-  }
-  return t(
-    ($) => {
-      return $.chat.mail.manager.result;
-    },
-    { succeeded: result.succeeded, failed: result.failed },
-  );
-}
-
 function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const drafts = useLastLoadable(thread.mail.selectedMails$);
@@ -564,11 +416,13 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const prepare = useSet(thread.mail.prepare$);
   const signal = useGet(pageSignal$);
   const draftCount = drafts.state === "hasData" ? drafts.data.length : 0;
-  const resultText = result
-    ? formatThreadMailResult(result, t)
-    : t(($) => {
-        return $.chat.mail.manager.draftOnly;
-      });
+  const resultText = result ? (
+    <MailResultText result={result} />
+  ) : (
+    t(($) => {
+      return $.chat.mail.manager.draftOnly;
+    })
+  );
 
   if (
     draftCount === 0 ||

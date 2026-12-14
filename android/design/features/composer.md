@@ -11,8 +11,8 @@ frame and Send follows draft and attachment eligibility.
 Center the shared `ChatComposerField` in its available pane. Cap the
 composer layout at 768dp before applying its side insets. Use the same
 horizontal frame bounds and base appearance in new chats, existing chats,
-and [For You](for-you.md#directions-and-send-outcomes) at the same pre-IME
-window size and available pane width. Use `SurfaceContainerLow`, 20dp corners
+[reply forks](#reply-forks), and [For You](for-you.md#directions-and-send-outcomes)
+at the same pre-IME window size and available width. Use `SurfaceContainerLow`, 20dp corners
 and 1dp `Outline` for the input frame. On input focus
 draw a 2dp `Primary` outline inside the same bounds. Use Material 3 default
 `bodyLarge` (16/24sp) `OnSurface` text. For empty chat text show `What can I help with?` as a single line in supporting
@@ -131,6 +131,41 @@ or tap Send directly.
 - Dismiss open routes, sheets, or composer overlays when a warm share arrives
   so the updated New Chat composer is immediately visible.
 
+## Reply forks
+
+Open the shared sheet titled `Fork chat` over the source conversation.
+Label the source `Forked from <chat title>` beside the `fork_right` icon.
+Show the original Project if present and the standard composer with model
+and attachment controls. Focus the editor and keep Send reachable with
+the keyboard and at large text sizes.
+Keep this visit's editor and model separate from both saved drafts.
+
+Apply the [input layout](#input-layout) to the full safe width of the
+[adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+Keep the panel's text insets on the title, source and status only. Verify
+that both input edges match the source chat on a full-width phone sheet
+and that the Project chip starts at the input edge with the keyboard open.
+
+Send starts a new chat in the original destination with context through
+the chosen answer. Show sending progress and prevent repeat submission.
+Dismissing after Send leaves delivery running. Reopening the same reply
+shows the pending send until it resolves. Keep ordinary New Chat available.
+If the new chat appears in the list before its first message is confirmed,
+allow drafting a follow-up there and keep Send disabled until confirmation.
+Recover an uncertain result with the same submission. On a confirmed
+failure in the open sheet, show an inline error and retain the draft
+and its model choice. Never silently move the fork out of its Project.
+On acceptance return to the original reading position and show
+`New chat created` with an optional `Open` action. The new chat's
+history includes a [source link](conversation.md#fork-from-here).
+
+Verify closing before Send creates nothing, restores keyboard focus to
+the invoking action and leaves both saved drafts intact. Check Project
+and non-Project sends, delayed attachments, rotation, retry after rejection,
+opening a listed fork before its first receipt, and lost-response recovery.
+While a send is pending, switch workspaces and return to the same reply.
+If the reopened fork is rejected, verify that retry keeps the chosen model.
+
 ## Project target
 
 Show the floating `Send to` destination in a selected Material 3
@@ -225,7 +260,7 @@ use the lock described in its [send outcomes](for-you.md#directions-and-send-out
 
 | Entry                    | Action                                                                                                                                                                                                                                                       |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Photos and videos, Files | Android system selection with multi-select. See [attachments](#attachments).                                                                                                                                                                                 |
+| Photos and videos, Take photo, Files | Android system Photo Picker (`Photos and videos`), system camera (`Take photo`, shown when the device has a camera), and system document picker (`Files`). See [attachments](#attachments).                                                                   |
 | Workflow                 | Use the same directory as slash suggestions. Insert editable command at the captured cursor. “Use in chat” from the workflow detail can insert into a new chat. Confirm and run on explicit send.                                                            |
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry when `Okou` is the only selectable model and is selected. Keep the entry for a saved specific model so the user can return to `Okou`.   |
 | Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) to manage workspace member access policies.                                                                                                                                                |
@@ -255,6 +290,35 @@ across filter and readback.
 For new chats use the member's model and advanced defaults. Carry explicit
 draft model overrides at creation.
 
+While the draft is restoring or its inherited model is unknown, hide the
+app bar selection and reserve the supporting line in Chat Options without
+showing a guessed name. If choices arrive first, allow selection with no
+radio button checked, even when only `Okou` is available. Hide that entry
+only after `Okou` is confirmed or explicitly selected. A draft choice
+takes precedence when the member default arrives.
+
+Keep the draft selection visible but disabled while the first send is
+pending. Once the server accepts it, the editor belongs to the new chat.
+If the chat list has not caught up, omit the model from the app bar and
+reserve the disabled Model row without showing the member default. Keep
+the next message editable. Show the chat's own selection when its list
+entry arrives.
+
+If the model list fails to load and no list is available, keep the Model
+row disabled and politely announce `Couldn’t load` in its supporting line.
+Keep any known name before the status, separated by a middle dot. The app
+bar keeps only the name. Clear the status when the list loads again.
+
+The [app bar](conversation.md#transcript-and-app-bar) and Chat Options share
+the same selection. It describes the current chat setting, including pending
+edits. Keep the running task's own model notices separate. Tapping the app
+bar selection opens Model directly. Back or dismissal returns to the chat
+with the draft, selection and prior keyboard state intact. If the editor
+had focus, restore it. For keyboard activation from the app bar, keep focus
+on the model button or return it to `+` if that button disappears. Verify
+that the nested Chat Options path still returns to its Model row and that
+the app bar reflects draft overrides, switches and save rollback.
+
 In an existing chat, display changes to model, reasoning effort and fast
 mode immediately and save them silently in order in the background. Keep Send
 available during these saves when the message is otherwise ready. The
@@ -276,7 +340,9 @@ does not add a transcript notice.
 Send stays available while a workspace member connector policy is saving.
 Execution uses confirmed access and current authorization. If a model
 write is refused, exhausts its retries, or has an unknown result, roll
-back only that unconfirmed change. Keep newer valid settings, draft,
+back only that local change. Follow the
+[shared feedback pattern](../shared/state-and-feedback.md#error-copy-and-formatting).
+Keep newer valid settings, draft,
 attachments, panel and focus. Show one [model panel Snackbar](settings.md#model-panel),
 or a conversation Snackbar if the panel has closed.
 
@@ -293,10 +359,27 @@ Use the authorized chat directory shared with the Workflow reference
 picker. Private same-name items supersede shared ones. Official and
 shadowed items are excluded. Persist this directory and confirmed recent
 use by account and workspace, including empty. Refresh on opening and
-coalesce reads. Use local matching per keystroke. Apply revocation,
-deletion or scope change immediately. Keep the selected valid candidate
-and visible offset during background updates. A new user query starts
-at top.
+coalesce reads. Use local matching per keystroke. Once a query presents usable
+data, retain its complete directory and recent-use snapshot while that query
+remains unchanged. Background responses update the cache without changing
+visible candidate content, groups, order, highlight or scroll position.
+Typing or deleting changes the query and filters the latest available data,
+including when returning to an earlier query. A new query starts at top;
+closing and reopening the suggestions also uses the latest data. Scrolling,
+keyboard highlight and IME composition-range changes alone do not adopt a
+background response. A popup suppressed by a Snackbar or without enough
+space has no retained presentation. Its first visible frame uses the latest
+available cache. Start each popup visit at the top without a keyboard
+highlight. Clear the highlight when the popup closes, the query changes
+or access is invalidated. Enter must never select a previous visit's row.
+With no snapshot, allow the first usable response to
+replace loading; a confirmed-empty snapshot is usable data. Apply the same
+rule to the shared Workflow reference picker and compact full-screen fallback,
+preserving committed-query behavior during uncommitted search composition.
+Retire retained presentation immediately on access denial or account,
+workspace or access-scope replacement. Ordinary catalog edits, deletions and
+recent-use changes wait for new input or a new visit; sending still confirms
+actual workflow availability.
 
 Match case-insensitively and rank exact command, prefix, contiguous
 command match, then in-order fuzzy command match or contiguous name or
@@ -391,10 +474,7 @@ as structured message parts, including when they are the only content.
 
 ## Attachments
 
-Open the system Photo Picker for photo and video and the system document
-picker for files. Allow multiple selections. Keep selection scoped to
-the origin draft and retain the original draft on cancel. Above text,
-show attachments in add order in a horizontally scrolling strip.
+Open the system Photo Picker for photo and video, the system camera (`Take photo`, shown when the device has a camera) for capturing a new photo, and the system document picker for files. Allow multiple selections for photo/video and file pickers, and delegate camera capture without requesting the `CAMERA` permission. Keep selection and capture scoped to the originating workspace and draft, stage valid captured photos locally even across Activity recreation or process death before remote workspace verification completes, and upload automatically once authorized. Retain the original draft, cursor/selection, and focus restoration rules on cancel, 0-byte capture, or unavailable camera app; when no camera app can handle capture, show `Couldn’t open a camera app.` in the originating pane or panel Snackbar. Keep failed/unreadable attachment reselection routed to the photo and file pickers. Above text, show attachments in add order in a horizontally scrolling strip.
 Images show their full thumbnail and open the [image viewer](artifacts-and-sharing.md#image-viewer).
 Locally selected videos show an extracted frame in a 40dp leading thumbnail
 with 8dp corners in the existing file card. Use a video type icon if decoding
@@ -402,6 +482,42 @@ fails or the local file is unavailable. Keep status, remove, upload progress
 and the existing explicit system playback action unchanged.
 Other cards show file type, name and size and open appropriate preview or
 system video playback.
+
+### Pasting, IME media, and dropping attachments
+
+The shared chat composer accepts rich content across New Chat, existing chats,
+reply forks, and For You via Android `ReceiveContent`: long-press Paste
+(including media-only clips), hardware `Ctrl+V`, IME `commitContent` (such as
+stickers and GIFs), and Drag & Drop.
+
+- Accept external `content://` payloads (images, videos, audio, PDFs, and
+  documents) using the same external-URI boundary as system share. Reject
+  `file://` URIs, own-app providers, intents, unreadable providers, and
+  non-streamable cursor URIs that expose no concrete stream type.
+- Leave incoming content untouched whenever editing is locked or attachments
+  are unavailable for the current composer surface.
+- Leave plain text and `http(s)` links to normal text editing. For mixed clips
+  combining text with accepted files (multi-item clips or single items carrying
+  distinct text alongside a URI), attach the files and pass the remaining text
+  through to normal insertion. When all clip items are consumed as attachments,
+  preserve the existing draft text and selection.
+- Copy incoming attachment bytes into local staging immediately on IO,
+  independent of network upload concurrency, while holding the platform
+  transferable content until copying finishes so short-lived clipboard, IME,
+  and drag grants survive slow uploads or workspace preparation. Attachments
+  staged while the workspace is preparing automatically upload once workspace
+  readiness completes.
+- Resolve concrete MIME types from the provider (`getType`, `getStreamTypes`),
+  unambiguous clip metadata, zero-allocation image header inspection on staged
+  bytes when needed, or filename extension (falling back to
+  `application/octet-stream`), and safely normalize missing or mismatched
+  attachment filenames and extensions.
+
+A tap can open a preview only while the same draft remains interactive.
+If another page or Share selection takes over before the preview opens,
+discard the tap. Returning to the draft can restore an already open file
+preview. It must never replay a pending tap or navigate to an uploaded
+file without a new tap.
 
 | Element                 | Specification                                                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -649,6 +765,22 @@ position throughout.
 - Test slash composition, commit and keyboard letter/symbol changes while
   the popup stays stable. Test partial replacement with a suffix,
   grouped matching, key selection, short-window fallback, and dismissal.
+  Hold background catalog and recent-use responses after cached candidates
+  appear, then release them without editing. Verify unchanged row text,
+  groups, order, positions and selection targets. Type and delete back to
+  the previous query, then close and reopen; each uses the latest cache.
+  Repeat in the full-screen picker, including composition-range changes,
+  unknown initial data, confirmed-empty data and access denial. While the
+  Activity is stopped, deny a catalog read and then return a different
+  authorized directory. On resume, verify that only the new rows can be
+  selected, even if the query did not change.
+  Type a slash while a Snackbar suppresses candidates, update the cache,
+  then dismiss the Snackbar without editing. Verify that the first visible
+  candidates use the latest directory and recent-use data.
+  Highlight a row, update recent use while the popup stays open and verify
+  that Enter inserts the highlighted command. Then highlight the last row,
+  show a Snackbar and change recent use while the popup is hidden. When it
+  reopens at the top, Enter must follow normal editor behavior.
   Repeat selection and inside/outside-touch dismissal in For You, including
   a large-text app bar and the hidden-bar low-space layout. Lock a direction
   during submission/confirmation: retain the leading target and text start,
@@ -660,7 +792,8 @@ position throughout.
 - Hold a save for an existing chat's model, reasoning effort, or fast
   mode. Verify the new selection appears immediately and Send remains
   available. Verify the panel stays silent while saving and a failed
-  save restores the confirmed value with one Snackbar. Compare submissions
+  save returns the control to its last confirmation. Lose a response and
+  check that one Snackbar reports uncertainty. Compare submissions
   that start new runs before and after the save reaches the server.
   Verify each uses the setting saved when the server processes the
   submission. Check that an active task keeps its launch settings.
@@ -668,6 +801,15 @@ position throughout.
   receipt and history. Verify one transcript bubble and a Queue count
   scoped to automation. Skip a trigger successfully and exercise failure
   with the panel open and closed. Confirm stable focus and reading anchors.
+- From New Chat, an existing chat, Reply Fork, and For You on a device with a
+  camera, open Chat Options and verify `Take photo` appears between `Photos and
+  videos` and `Files` (and is omitted on devices without a camera). Capture a
+  photo, confirm thumbnail rendering, EXIF orientation, 512 MiB enforcement, and
+  upload; verify cancel and 0-byte results clean up scratch files and restore
+  draft, selection, and focus; verify unavailable camera apps show `Couldn’t
+  open a camera app.` without mutating the draft; and verify process-death
+  recovery stages the captured photo locally and uploads once workspace
+  verification settles.
 - Share plain text, a link with a subject, a single photo/file, combined text
   and media, and multiple files from Android's share flow into both an empty
   and a non-empty workspace new-chat draft, on cold start and warm start.
@@ -675,3 +817,14 @@ position throughout.
   that upload once workspace verification completes, deferred application when
   a first send inside or outside a Project is in flight, inline failure for
   oversized or unreadable external files, and safe no-op for empty or rejected shares.
+- In New Chat, an existing chat, a reply fork, and For You, paste a media-only
+  clipboard item, paste mixed text plus a file, insert media through an IME,
+  and drop external files onto the composer. Verify attached cards appear in
+  order, mixed text still inserts without leaking raw `content://` URIs,
+  media-only clips preserve existing text and selection, locked composers and
+  rejected URIs (`file://`, own-app providers, intents, non-streamable cursor
+  URIs) leave the draft unchanged, and items pasted during workspace
+  preparation stage locally and auto-upload once workspace readiness completes.
+  Verify inline `@mention` highlighting, boundary snapping, single-Backspace
+  deletion, `/` workflow suggestions, IME composition, and draft/selection
+  restoration retain parity under `TextFieldState`.

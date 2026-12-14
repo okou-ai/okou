@@ -432,7 +432,6 @@ function buildUserPresentationTemplatePrompt(
         ...presentationImageInstructions(imageGenerationEnabled),
         PRESENTATION_STATIC_HTML_INSTRUCTION,
         ...presentationDeliveryInstructions(),
-        "- Check `okou host --help` and, when supported, add `--title` with a concise human-readable presentation name, independently of the URL slug.",
       ].join("\n");
     },
   };
@@ -464,11 +463,6 @@ function buildPresentationRunbookPrompt(
           colorSystemToken: color.token,
           imageGenerationEnabled,
         }),
-        ...(runbookPackage.outputFormat === "html"
-          ? [
-              "- Check `okou host --help` and, when supported, add `--title` with a concise human-readable presentation name, independently of the URL slug.",
-            ]
-          : []),
       ].join("\n");
     },
   };
@@ -515,8 +509,7 @@ function buildWebsiteTemplatePackagePrompt(
         "",
         "When you produce a website from the user's request:",
         `- Pull the package: okou resource pull ${pkg.resourceId} --dir ./generated/resources`,
-        `- Work from ${packageDir}. Inspect the bundled package metadata and instructions before editing.`,
-        `- Read ${packageDir}/SKILL.md before authoring; it owns this package's contract.`,
+        `- Work from ${packageDir}. Read ${packageDir}/SKILL.md before authoring; it owns this package's contract.`,
         "- Assemble the page once with `node tools/compose.mjs <section-ids...>`, then author the composed index.html directly. The command refuses a second compose pass; bypassing that guard would discard authored work.",
         ...websiteImageInstructions(imageGenerationEnabled).map((line) => {
           return `- ${line}`;
@@ -524,8 +517,7 @@ function buildWebsiteTemplatePackagePrompt(
         "- Repair every blocking failure from `bash checks/verify.sh index.html qa` until it prints QA_READY.",
         "- Stage once: `node tools/stage.mjs publish` writes the final clean ./publish directory before cover capture.",
         ...artifactPreviewInstructions({ outputDir: "./publish" }),
-        "- Publish once: `okou host ./publish --site <slug> --preview ./generated/previews/cover.png --json`.",
-        "- Check `okou host --help` and, when supported, add `--title` with a concise human-readable site name, independently of the URL slug.",
+        '- Publish once: `okou host ./publish --site <slug> --title "<site title>" --preview ./generated/previews/cover.png --json`.',
         "- Check the deployed page with `bash checks/verify-published.sh <url>`; a local pass is not evidence about the deployment.",
         "- Use this built-in R2-backed package; do not substitute generic Open Design website templates for the selected template.",
         "- Return the hosted website URL and keep the generated static site as the final deliverable.",

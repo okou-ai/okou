@@ -626,7 +626,7 @@ describe("CHAT-02: steering input prompts into a running run", () => {
         "okou host screenshot ./publish --out ./generated/previews/cover.png",
       );
       expect(disabledPrompt).toContain(
-        "okou host ./publish --site <slug> --preview ./generated/previews/cover.png --json",
+        'okou host ./publish --site <slug> --title "<site title>" --preview ./generated/previews/cover.png --json',
       );
       expect(disabledPrompt).toContain(userText);
       expect(disabledPrompt).toContain(literalCommand);
@@ -674,7 +674,7 @@ describe("CHAT-02: steering input prompts into a running run", () => {
       );
       expect(enabledPrompt).toContain(imageWorkflowInstruction);
       expect(enabledPrompt).toContain(
-        "okou host ./publish --site <slug> --preview ./generated/previews/cover.png --json",
+        'okou host ./publish --site <slug> --title "<site title>" --preview ./generated/previews/cover.png --json',
       );
       expect(enabledPrompt).toContain(userText);
       expect(enabledPrompt).toContain(literalCommand);

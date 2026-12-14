@@ -1,5 +1,159 @@
 # Changelog
 
+## [1.16.2](https://github.com/okou-ai/okou/compare/desktop-v1.16.1...desktop-v1.16.2) (2026-12-14)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.16.1](https://github.com/okou-ai/okou/compare/desktop-v1.16.0...desktop-v1.16.1) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.16.0](https://github.com/okou-ai/okou/compare/desktop-v1.15.0...desktop-v1.16.0) (2026-12-13)
+
+
+### Features
+
+* add shared web terminals and direct node tunnels ([#56095](https://github.com/okou-ai/okou/issues/56095)) ([db12e6e](https://github.com/okou-ai/okou/commit/db12e6e25526725623acc09a1d9fed33a8e7960d))
+* unify agent access on mac desktop across chats and device settings ([#56098](https://github.com/okou-ai/okou/issues/56098)) ([228e2fa](https://github.com/okou-ai/okou/commit/228e2fa8e485ec794a726713b30bea7d373abb33))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.15.0](https://github.com/okou-ai/okou/compare/desktop-v1.14.0...desktop-v1.15.0) (2026-12-13)
+
+
+### Features
+
+* **remote:** forward tcp ports to hosts reachable from the device ([#56070](https://github.com/okou-ai/okou/issues/56070)) ([12ca6e1](https://github.com/okou-ai/okou/commit/12ca6e1862e76e67e1f77f9451fac0b1bcad2922))
+* separate owner tunnels from agent grants and stream node resources ([#56069](https://github.com/okou-ai/okou/issues/56069)) ([e6f5e05](https://github.com/okou-ai/okou/commit/e6f5e05318c30c060e8d73069726f1e6b0fd10b0))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.14.0](https://github.com/okou-ai/okou/compare/desktop-v1.13.0...desktop-v1.14.0) (2026-12-13)
+
+
+### Features
+
+* race direct webrtc node tunnels with pipe fallback ([#56059](https://github.com/okou-ai/okou/issues/56059)) ([fc92397](https://github.com/okou-ai/okou/commit/fc92397e6083c8d6df2def2ad299cdeb46b6d9e6))
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+
+### Bug Fixes
+
+* **desktop:** manage remote access by service ([#56061](https://github.com/okou-ai/okou/issues/56061)) ([1e514a1](https://github.com/okou-ai/okou/commit/1e514a10e89c0b04d17252407ce808596b818660))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.13.0](https://github.com/okou-ai/okou/compare/desktop-v1.12.0...desktop-v1.13.0) (2026-12-13)
+
+
+### Features
+
+* manage remote computer permissions by service ([#56022](https://github.com/okou-ai/okou/issues/56022)) ([1b07bbd](https://github.com/okou-ai/okou/commit/1b07bbd92f4b16eb43c36ce31899e169fedcab6e))
+
+## [1.12.0](https://github.com/okou-ai/okou/compare/desktop-v1.11.0...desktop-v1.12.0) (2026-12-13)
+
+
+### Features
+
+* report and display ably latency for remote computers ([#56009](https://github.com/okou-ai/okou/issues/56009)) ([fa90631](https://github.com/okou-ai/okou/commit/fa906317da0b2c1695bbc3355e44946b5fbc917b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.11.0](https://github.com/okou-ai/okou/compare/desktop-v1.10.3...desktop-v1.11.0) (2026-12-13)
+
+
+### Features
+
+* unify desktop and standalone device hosts under okou-node ([#56002](https://github.com/okou-ai/okou/issues/56002)) ([4573129](https://github.com/okou-ai/okou/commit/457312952c85becc4e02f0fba18c29a4ca71ce48))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.10.3](https://github.com/okou-ai/okou/compare/desktop-v1.10.2...desktop-v1.10.3) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+## [1.10.2](https://github.com/okou-ai/okou/compare/desktop-v1.10.1...desktop-v1.10.2) (2026-12-13)
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
+## [1.10.1](https://github.com/okou-ai/okou/compare/desktop-v1.10.0...desktop-v1.10.1) (2026-12-12)
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
+## [1.10.0](https://github.com/okou-ai/okou/compare/desktop-v1.9.1...desktop-v1.10.0) (2026-12-12)
+
+
+### Features
+
+* unify node tunnels and publish sandbox services ([#55809](https://github.com/okou-ai/okou/issues/55809)) ([816fe57](https://github.com/okou-ai/okou/commit/816fe57a55e84dbe1c191de8484815197c4270d9))
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
+## [1.9.1](https://github.com/okou-ai/okou/compare/desktop-v1.9.0...desktop-v1.9.1) (2026-12-12)
+
+
+### Refactoring
+
+* replace custom node tunnel multiplexing with yamux ([#55770](https://github.com/okou-ai/okou/issues/55770)) ([78c028b](https://github.com/okou-ai/okou/commit/78c028b6c9bc53244f9900f352a2b8b4d511d2e4))
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
+## [1.9.0](https://github.com/okou-ai/okou/compare/desktop-v1.8.1...desktop-v1.9.0) (2026-12-12)
+
+
+### Features
+
+* add node tunnel for desktop and gateway access (node tunnel release 1) ([#55727](https://github.com/okou-ai/okou/issues/55727)) ([176b760](https://github.com/okou-ai/okou/commit/176b760605f1e22f5032b51202e9f06937d89716))
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
+## [1.8.1](https://github.com/okou-ai/okou/compare/desktop-v1.8.0...desktop-v1.8.1) (2026-12-11)
+
+### Release Dependencies
+
+* Release of `crates/okou-gateway`
+
+## [1.8.0](https://github.com/okou-ai/okou/compare/desktop-v1.7.0...desktop-v1.8.0) (2026-12-11)
+
+
+### Features
+
+* **desktop:** reorganize menu bar and move preferences into a settings tab ([#55692](https://github.com/okou-ai/okou/issues/55692)) ([b9da095](https://github.com/okou-ai/okou/commit/b9da095adf1b177e6a65326a6cb7a8b86b4c3261))
+
+## [1.7.0](https://github.com/okou-ai/okou/compare/desktop-v1.6.0...desktop-v1.7.0) (2026-12-11)
+
+
+### Features
+
+* **computer-use:** retire legacy desktop shell and command queue (release 2) ([#55677](https://github.com/okou-ai/okou/issues/55677)) ([129060d](https://github.com/okou-ai/okou/commit/129060d1162910a8ad4bf5052f316de6637dcd2f))
+
 ## [1.6.0](https://github.com/okou-ai/okou/compare/desktop-v1.5.0...desktop-v1.6.0) (2026-12-11)
 
 

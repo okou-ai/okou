@@ -50,6 +50,7 @@ fn guest_config_for_cli_test(user_env: HashMap<String, String>) -> env::GuestCon
         codex_runtime_config: String::new(),
         pi_launch_config: String::new(),
         pi_model_config: String::new(),
+        voice: None,
         pi_session_id: String::new(),
         #[cfg(debug_assertions)]
         test_pi_cli_path: None,
@@ -81,7 +82,7 @@ fn assert_codex_service_tier_fast_mode(
     }
 }
 
-fn runtime_for_command_test<'a>(
+pub(super) fn runtime_for_command_test<'a>(
     framework: env::Framework,
     prompt: &'a str,
     append_system_prompt: &'a str,
@@ -138,6 +139,7 @@ fn runtime_for_command_test<'a>(
             },
         },
         claude_append_system_prompt_file: Cow::Borrowed("/tmp/claude-append-system-prompt"),
+        voice: None,
         pi_session_id: Cow::Borrowed(""),
         pi_launch_config: Cow::Borrowed(""),
         pi_launch_payload_file: Cow::Borrowed("/tmp/pi-launch-payload/payload.json"),

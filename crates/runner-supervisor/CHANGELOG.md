@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.33.16](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.15...runner-supervisor-v0.33.16) (2026-12-13)
+
+## [0.33.15](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.14...runner-supervisor-v0.33.15) (2026-12-13)
+
+## [0.33.14](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.13...runner-supervisor-v0.33.14) (2026-12-13)
+
+## [0.33.13](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.12...runner-supervisor-v0.33.13) (2026-12-13)
+
+## [0.33.12](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.11...runner-supervisor-v0.33.12) (2026-12-13)
+
+## [0.33.11](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.10...runner-supervisor-v0.33.11) (2026-12-13)
+
+## [0.33.10](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.9...runner-supervisor-v0.33.10) (2026-12-13)
+
+## [0.33.9](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.8...runner-supervisor-v0.33.9) (2026-12-13)
+
+## [0.33.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.7...runner-supervisor-v0.33.8) (2026-12-12)
+
+## [0.33.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.6...runner-supervisor-v0.33.7) (2026-12-12)
+
+## [0.33.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.5...runner-supervisor-v0.33.6) (2026-12-11)
+
+## [0.33.5](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.4...runner-supervisor-v0.33.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **runner:** wait for local home image reclamation ([#55719](https://github.com/okou-ai/okou/issues/55719)) ([4290e18](https://github.com/okou-ai/okou/commit/4290e18cab467c5ac18962a31e436ecde67260da))
+
+## [0.33.4](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.3...runner-supervisor-v0.33.4) (2026-12-11)
+
+## [0.33.3](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.2...runner-supervisor-v0.33.3) (2026-12-11)
+
+## [0.33.2](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.1...runner-supervisor-v0.33.2) (2026-12-11)
+
 ## [0.33.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.0...runner-supervisor-v0.33.1) (2026-12-11)
 
 

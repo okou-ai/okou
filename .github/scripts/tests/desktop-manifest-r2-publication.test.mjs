@@ -13,6 +13,9 @@ const execFileAsync = promisify(execFile);
 const publisher = fileURLToPath(
   new URL("../release/publish-desktop-manifest-r2.sh", import.meta.url),
 );
+const cancellationBin = fileURLToPath(
+  new URL("./fixtures/desktop-manifest-cancel", import.meta.url),
+);
 const publicationSha = "a".repeat(40);
 const version = "0.54.3";
 const zipUrl = `https://github.com/okou-ai/okou/releases/download/okou-desktop-v${version}/Okou-darwin-arm64-${version}.zip`;
@@ -73,7 +76,10 @@ async function fixture(t, options) {
         {
           signal: t.signal,
           env: {
-            PATH: process.env.PATH,
+            PATH:
+              options.mode === "cancel"
+                ? `${cancellationBin}:${process.env.PATH}`
+                : process.env.PATH,
             TMPDIR: directory,
             AWS_ACCESS_KEY_ID: "test-access-key",
             AWS_SECRET_ACCESS_KEY: "test-secret-key",
@@ -96,10 +102,12 @@ test(
   async (t) => {
     const s3 = await fixture(t, { mode: "cancel" });
     const publication = s3.publish();
-    const rejected = assert.rejects(publication, { code: 143 });
-    await s3.currentPut;
+    await Promise.race([
+      s3.currentPut,
+      publication.then(() => assert.fail("Publisher exited before the upload")),
+    ]);
     publication.child.kill("SIGTERM");
-    await rejected;
+    await assert.rejects(publication, { code: 143 });
     await s3.uploadClosed;
     assert.deepEqual(s3.objects.get(currentKey), previous);
     assert.equal(

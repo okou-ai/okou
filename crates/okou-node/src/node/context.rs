@@ -1,0 +1,209 @@
+//! Shared node state used by the HTTP services, tunnel sessions, and control.
+
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+
+use crate::directories::DirectoryBrowser;
+use crate::node::fs_search::WorkspaceFileIndex;
+use crate::node::shell::ShellEnv;
+use crate::node::ticket::{TicketClaims, TicketError, TicketKeys};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeKind {
+    Desktop,
+    Standalone,
+    Sandbox,
+}
+
+impl NodeKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sandbox => "sandbox",
+            Self::Desktop => "desktop",
+            // Tunnel v2 clients validate this wire value before opening streams.
+            Self::Standalone => "gateway",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    pub id: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Permissions {
+    pub accessibility: bool,
+    pub screen_recording: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct NodeState {
+    pub node_id: Option<String>,
+    pub workspaces: Vec<Workspace>,
+    pub permissions: Option<Permissions>,
+}
+
+pub struct NodeContext {
+    pub kind: NodeKind,
+    pub node_version: String,
+    pub desktop_version: Option<String>,
+    pub keys: Arc<TicketKeys>,
+    pub directories: Arc<DirectoryBrowser>,
+    pub fs_index: Arc<WorkspaceFileIndex>,
+    pub(super) terminals: super::terminal::Hub,
+    pub(crate) desktops: super::desktop::Pairings,
+    shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
+    state: RwLock<NodeState>,
+    port: AtomicU16,
+    revoke: Mutex<CancellationToken>,
+    pub(super) agent_revocations: watch::Sender<()>,
+    pub(super) resources: super::resources::Resources,
+    goaway: watch::Sender<Option<String>>,
+    shutdown: CancellationToken,
+}
+
+pub struct NodeContextOptions {
+    pub kind: NodeKind,
+    pub desktop_version: Option<String>,
+    pub keys: Arc<TicketKeys>,
+    pub directories: Arc<DirectoryBrowser>,
+    pub node_id: Option<String>,
+}
+
+impl NodeContext {
+    pub fn new(options: NodeContextOptions) -> Arc<Self> {
+        let (goaway, _) = watch::channel(None);
+        let shutdown = CancellationToken::new();
+        Arc::new(Self {
+            kind: options.kind,
+            node_version: crate::config::NODE_VERSION.to_string(),
+            desktop_version: options.desktop_version,
+            keys: options.keys,
+            directories: options.directories,
+            fs_index: Arc::new(WorkspaceFileIndex::default()),
+            terminals: Default::default(),
+            desktops: Default::default(),
+            shell_env: tokio::sync::OnceCell::new(),
+            state: RwLock::new(NodeState {
+                node_id: options.node_id,
+                ..NodeState::default()
+            }),
+            port: AtomicU16::new(0),
+            agent_revocations: watch::channel(()).0,
+            resources: Default::default(),
+            revoke: Mutex::new(shutdown.child_token()),
+            goaway,
+            shutdown,
+        })
+    }
+
+    /// The shell and environment `svc:exec` scripts run with, read from the
+    /// login shell once per node process.
+    pub async fn shell_env(&self) -> Arc<ShellEnv> {
+        self.shell_env
+            .get_or_init(|| async { Arc::new(ShellEnv::resolve().await) })
+            .await
+            .clone()
+    }
+
+    pub fn state(&self) -> NodeState {
+        self.state
+            .read()
+            .map(|state| state.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn update_state(&self, update: impl FnOnce(&mut NodeState)) {
+        if let Ok(mut state) = self.state.write() {
+            let before = state.node_id.clone();
+            update(&mut state);
+            if before.is_some() && before != state.node_id {
+                self.revoke_all();
+            }
+        }
+    }
+
+    pub fn node_id(&self) -> Option<String> {
+        self.state().node_id
+    }
+
+    pub fn set_port(&self, port: u16) {
+        self.port.store(port, Ordering::Release);
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port.load(Ordering::Acquire)
+    }
+
+    pub async fn verify_ticket(&self, ticket: &str) -> Result<TicketClaims, TicketError> {
+        let Some(node_id) = self.node_id() else {
+            return Err(TicketError::Invalid);
+        };
+        self.keys.verify(ticket, &node_id).await
+    }
+
+    /// Token that is cancelled when access is revoked or the node shuts down.
+    pub fn session_token(&self) -> CancellationToken {
+        match self.revoke.lock() {
+            Ok(token) => token.child_token(),
+            Err(_) => self.shutdown.child_token(),
+        }
+    }
+
+    /// Why a cancelled session token ended: node shutdown or Ably `accessRevoked`.
+    pub fn cancel_reason(&self) -> &'static str {
+        if self.shutdown.is_cancelled() {
+            "shutdown"
+        } else {
+            "access_revoked"
+        }
+    }
+
+    /// Cancel sessions without a signed owner claim, on either transport.
+    pub fn revoke_agents(&self) {
+        self.agent_revocations.send_replace(());
+    }
+
+    pub fn revoke_all(&self) {
+        self.desktops.clear();
+        self.terminals.clear();
+        if let Ok(mut token) = self.revoke.lock() {
+            token.cancel();
+            *token = self.shutdown.child_token();
+        }
+    }
+
+    pub fn goaway_receiver(&self) -> watch::Receiver<Option<String>> {
+        self.goaway.subscribe()
+    }
+
+    /// Asks every session to drain (GOAWAY) before an upgrade or restart.
+    pub fn send_goaway(&self, reason: &str) {
+        self.goaway.send_replace(Some(reason.to_string()));
+    }
+
+    pub fn has_active_sessions(&self) -> bool {
+        self.goaway.receiver_count() > 0
+    }
+
+    pub fn shutdown(&self) {
+        self.desktops.clear();
+        self.terminals.clear();
+        self.shutdown.cancel();
+    }
+
+    pub fn shutdown_token(&self) -> CancellationToken {
+        self.shutdown.clone()
+    }
+
+    pub fn services(&self) -> Vec<&'static str> {
+        crate::node::registry::services()
+    }
+}

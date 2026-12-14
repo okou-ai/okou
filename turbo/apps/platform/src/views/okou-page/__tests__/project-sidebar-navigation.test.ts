@@ -386,8 +386,11 @@ test("projects-028 Creating Campaign on a conversation keeps exactly one members
   click(await findFastControl("button", "Create a Project from this chat"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
   await fill(within(dialog).getByRole("textbox"), "Campaign");
-  click(await findFastControl("button", "Save", dialog));
+  click(await findFastControl("button", "Create project", dialog));
   const id = await w.created;
+  await waitFor(() => {
+    expect(location.pathname).toBe("/projects/" + id);
+  });
   await findFastControl("button", "Show or hide chats in Campaign");
   checkLocation(w.member.title!, id);
   click(await conversation(w.current.id));

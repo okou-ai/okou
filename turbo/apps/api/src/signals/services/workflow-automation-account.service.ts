@@ -44,18 +44,7 @@ export const readWorkflowAutomationConnectorAccount$ = command(
   },
 );
 
-export function workflowAutomationConnectorAfterDefaultChangeSql(
-  args: WorkflowAutomationAccountScope,
-  connectionId: string,
-) {
-  return workflowAutomationConnectorSelectionSql({
-    ...args,
-    workflowId: sql`${args.workflowId}`,
-    nextDefault: sql`${connectionId}::uuid`,
-  });
-}
-
-interface WorkflowAutomationConnectorQueryScope {
+export interface WorkflowAutomationConnectorQueryScope {
   readonly orgId: string | SQL;
   readonly userId: string | SQL;
   readonly workflowId: SQL;

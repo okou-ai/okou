@@ -1,16 +1,22 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.InteractiveLifecycleStartEffect
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.MermaidDiagramVisit
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -24,13 +30,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -45,7 +50,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 
@@ -54,7 +58,7 @@ internal data class ArtifactPreviewEntry(
     val description: String,
     val localFile: File? = null,
     val item: ArtifactItem? = null,
-    val localBitmap: Bitmap? = null,
+    val diagram: MermaidDiagramVisit? = null,
 ) {
     val isVideo: Boolean
         get() = item?.kind == ArtifactKind.Video || isExternalVideoSource(source)
@@ -182,16 +186,19 @@ internal fun ChatArtifactSequence(
     onSource: ((ConfirmedChat) -> Unit)? = null,
     handleSystemBack: Boolean = true,
 ) {
-    BackHandler(enabled = handleSystemBack, onBack = onBack)
-    val diagram = visit.entries.singleOrNull()
-    val bitmap = diagram?.localBitmap
-    if (bitmap != null) {
-        ChatDiagramViewer(bitmap, diagram.description, wide, onBack)
+    LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
+    val entry = visit.entries.singleOrNull()
+    if (entry?.diagram != null) {
+        key(entry.diagram) {
+            ChatDiagramViewer(entry.diagram, entry.description, wide, onBack) {
+                model.previewVisit === visit && visit.edge != ArtifactPreviewEdge.Denied
+            }
+        }
         return
     }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    LifecycleStartEffect(model, visit) {
+    InteractiveLifecycleStartEffect(model, visit) {
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
@@ -229,7 +236,12 @@ internal fun ArtifactPreviewSequence(
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
-    val state by model.state.collectAsStateWithLifecycle()
+    val catalog by model.state.collectAsStateWithLifecycle()
+    val state =
+        retainLivePageContent(
+            LocalDestinationInteractive.current || model.previewVisit === visit,
+            catalog,
+        )
     val current = state.preview?.takeIf { it.id == selected }
     val revoked = model.previewVisitProblem(selected)
     val image = current?.item?.kind?.let { it == ArtifactKind.Image } ?: selectedEntry.isImage
@@ -239,15 +251,15 @@ internal fun ArtifactPreviewSequence(
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val currentStarted = current?.hasReadResult == true || revoked != null
-    LaunchedEffect(model, visit, selectedEntry, settledPage) {
+    LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = settledPage
         model.select(selected, selectedEntry.item)
     }
-    LaunchedEffect(model, visit, settledPage, visit.entries.size, currentStarted) {
+    LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {
         model.prepareNeighbors(visit, settledPage, currentStarted)
     }
-    LaunchedEffect(model, visit, pager) {
+    LaunchedWhileInteractive(model, visit, pager) {
         snapshotFlow {
             EdgePosition(
                 model.active,
@@ -423,16 +435,17 @@ internal fun ArtifactPreviewSequence(
                                     val focusOnEntry = remember { !restoreSourceFocus }
                                     val focusForMissingSource =
                                         source == null &&
-                                            (preview?.problem.isImageUnavailable ||
+                                            (((!focusOnEntry || restoreSourceFocus) &&
+                                                preview?.problem.isImageUnavailable) ||
                                                 (restoreSourceFocus && preview?.info != null))
-                                    if (focusOnEntry || focusForMissingSource) {
-                                        LaunchedEffect(viewportFocus) {
-                                            if (
-                                                viewportFocus.requestFocus() &&
-                                                    focusForMissingSource
-                                            ) {
-                                                finishSourceReturn()
-                                            }
+                                    if (focusOnEntry) {
+                                        LaunchedWhenInteractive(viewportFocus) {
+                                            viewportFocus.requestFocus()
+                                        }
+                                    }
+                                    if (focusForMissingSource) {
+                                        LaunchedWhenInteractive(viewportFocus) {
+                                            if (viewportFocus.requestFocus()) finishSourceReturn()
                                         }
                                     }
                                     Modifier.focusRequester(viewportFocus).focusable().semantics {
@@ -483,8 +496,6 @@ internal fun ArtifactPreviewSequence(
             wide,
             expanded.value,
             export.leavePreview,
-            // Mixed galleries can keep a neighbor's WebView or video surface composed.
-            captureDocumentPreview = visit.entries.size == 1,
             content = reading,
         )
 }
@@ -507,17 +518,7 @@ private fun rememberEntryOpeningThumbnail(
             .collectAsStateWithLifecycle(model.inlineImages.thumbnail(threadId, thumbnailSource))
             .value
     } else {
-        val url = entry.item?.thumbnail
-        produceState<Bitmap?>(
-                null,
-                model,
-                url,
-                entry.item?.catalogImageIdentity,
-                model.thumbnailRevision,
-            ) {
-                value = url?.let { model.thumbnail(it, cacheOnly = true, item = entry.item) }
-            }
-            .value
+        entry.item?.thumbnail?.let { model.rememberThumbnail(it, entry.item, cacheOnly = true) }
     }
 }
 

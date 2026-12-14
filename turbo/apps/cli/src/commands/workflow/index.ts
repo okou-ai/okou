@@ -1,3 +1,4 @@
+import { WORKFLOW_GUIDE } from "./guide";
 import { publishCommand, unpublishCommand } from "./visibility";
 import { Command } from "commander";
 import { createCommand } from "./create";
@@ -11,6 +12,13 @@ import { accessCommand } from "./access";
 
 export const workflowCommand = new Command("workflow")
   .description("Manage workspace workflows")
+  .addCommand(
+    new Command("guide")
+      .description("Read workflow setup and automation guidance")
+      .action(() => {
+        console.log(WORKFLOW_GUIDE);
+      }),
+  )
   .addCommand(createCommand)
   .addCommand(editCommand)
   .addCommand(viewCommand)
@@ -40,8 +48,7 @@ Persistence:
   body with --instruction or --instruction-file; SKILL.md is synthesized from
   the name, description, and instruction. --dir uploads supplementary files only
   and rejects a SKILL.md. Editing or creating folders under
-  /home/user/.codex/skills, /home/user/.claude/skills, or
-  /home/user/.gemini/skills changes only this runtime and will not persist or
+  /home/user/.agents/skills changes only this runtime and will not persist or
   sync back.
 
 Automations:

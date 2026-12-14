@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatSkeletonBlock
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -72,18 +73,19 @@ internal fun workspaceToolListItemShapes(): androidx.compose.material3.ListItemS
 internal fun WorkspaceToolDirectoryRow(
     title: String,
     selected: Boolean,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     containerColor: Color = Color.Unspecified,
     segmented: SegmentedRowPosition? = null,
     topOffset: Dp = 0.dp,
+    @DrawableRes trailingIcon: Int = R.drawable.ic_chevron_right,
     leading: @Composable () -> Unit,
     supportingContent: @Composable (() -> Unit)? = null,
 ) {
     val trailing: @Composable () -> Unit = {
         Icon(
-            painterResource(R.drawable.ic_chevron_right),
+            painterResource(trailingIcon),
             contentDescription = null,
             modifier = Modifier.size(trailingSize),
         )
@@ -91,6 +93,21 @@ internal fun WorkspaceToolDirectoryRow(
     if (segmented != null) {
         val shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count)
         val colors = workspaceSegmentedListItemColors()
+        if (onClick == null) {
+            SegmentedListItem(
+                shapes = shapes,
+                colors = colors,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .workspaceSegmentedRowPadding(segmented, topOffset)
+                        .then(modifier),
+                leadingContent = { WorkspaceToolDirectoryMedia(leading) },
+                supportingContent = supportingContent,
+            ) {
+                Text(title)
+            }
+            return
+        }
         val foreground = if (selected) colors.selectedContentColor else colors.contentColor
         SegmentedListItem(
             selected = selected,
@@ -115,6 +132,17 @@ internal fun WorkspaceToolDirectoryRow(
     }
     val shapes = workspaceToolListItemShapes()
     val colors = ListItemDefaults.colors(containerColor = containerColor)
+    if (onClick == null) {
+        ListItem(
+            modifier = modifier.fillMaxWidth(),
+            colors = colors,
+            leadingContent = { WorkspaceToolDirectoryMedia(leading) },
+            supportingContent = supportingContent,
+        ) {
+            Text(title)
+        }
+        return
+    }
     val foreground = if (selected) colors.selectedContentColor else colors.contentColor
     ListItem(
         selected = selected,
@@ -142,9 +170,13 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
     containerColor: Color = Color.Unspecified,
     segmented: SegmentedRowPosition? = null,
     topOffset: Dp = 0.dp,
-    supportingContent: @Composable () -> Unit,
+    supportingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = { Spacer(Modifier.size(trailingSize)) },
     content: @Composable () -> Unit,
 ) {
+    val leadingPlaceholder: @Composable () -> Unit = {
+        ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
+    }
     if (segmented != null) {
         SegmentedListItem(
             shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count),
@@ -153,8 +185,8 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
                     .workspaceSegmentedRowPadding(segmented, topOffset)
                     .then(modifier),
             colors = workspaceSegmentedListItemColors(),
-            leadingContent = { WorkspaceToolDirectoryMedia {} },
-            trailingContent = { Spacer(Modifier.size(trailingSize)) },
+            leadingContent = leadingPlaceholder,
+            trailingContent = trailingContent,
             supportingContent = supportingContent,
             content = content,
         )
@@ -163,8 +195,8 @@ internal fun WorkspaceToolDirectoryRowSkeleton(
     ListItem(
         modifier = modifier.fillMaxWidth(),
         colors = ListItemDefaults.colors(containerColor = containerColor),
-        leadingContent = { WorkspaceToolDirectoryMedia {} },
-        trailingContent = { Spacer(Modifier.size(trailingSize)) },
+        leadingContent = leadingPlaceholder,
+        trailingContent = trailingContent,
         supportingContent = supportingContent,
         content = content,
     )
@@ -175,7 +207,7 @@ internal fun WorkspaceToolDirectorySkeletonLine(
     lineHeight: TextUnit,
     modifier: Modifier = Modifier,
 ) {
-    val slotHeight = with(LocalDensity.current) { lineHeight.toDp() }
+    val slotHeight = with(LocalDensity.current) { maxOf(14.dp, lineHeight.toDp()) }
     Box(
         modifier.heightIn(min = slotHeight),
         contentAlignment = Alignment.CenterStart,

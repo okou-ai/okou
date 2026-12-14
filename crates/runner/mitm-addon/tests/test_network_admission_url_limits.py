@@ -25,12 +25,7 @@ _HOST = "custom.example.test"
 _PORT = 8443
 _ORIGIN = f"https://{_HOST}:{_PORT}"
 _URL_LIMIT = 65_536
-_CONFIG_ID = "550e8400-e29b-41d4-a716-446655440002"
 _APP_HEADERS = {"Authorization": "Bearer synthetic-app"}
-_NETWORK_HEADERS = {
-    "CF-Access-Client-Id": "synthetic-client",
-    "CF-Access-Client-Secret": "synthetic-network",
-}
 
 
 def _registry(tmp_path: Path, *, application_auth: bool, network: bool = True) -> Path:
@@ -43,9 +38,7 @@ def _registry(tmp_path: Path, *, application_auth: bool, network: bool = True) -
     }
     if network:
         entry["networkIntent"] = {
-            "kind": "cloudflare_access",
-            "configId": _CONFIG_ID,
-            "generation": 1,
+            "kind": "direct",
         }
     return _write_registry(
         tmp_path,
@@ -64,10 +57,7 @@ def _queue_auth(endpoint: FakeAuthEndpoint, *, application_auth: bool) -> None:
         firewall_auth_success_response({})
         | {
             "networkAdmission": {
-                "kind": "cloudflare_access",
-                "configId": _CONFIG_ID,
-                "generation": 1,
-                "headers": _NETWORK_HEADERS,
+                "kind": "direct",
             }
         }
     )
@@ -150,10 +140,6 @@ async def test_native_network_admission_url_limit(
             )
             await mitm_addon.request(warm)
             assert warm.response is None
-            assert (
-                warm.request.headers["CF-Access-Client-Secret"]
-                == _NETWORK_HEADERS["CF-Access-Client-Secret"]
-            )
             warm.response = http.Response.make(200, b"ok")
             mitm_addon.response(warm)
         calls_before = endpoint.request_count
@@ -210,10 +196,6 @@ async def test_native_network_admission_url_limit(
             assert len(network_serializations) == serializations_before
         else:
             assert flow.response is None
-            assert (
-                flow.request.headers["CF-Access-Client-Secret"]
-                == _NETWORK_HEADERS["CF-Access-Client-Secret"]
-            )
             assert endpoint.request_count == calls_before + int(not warm_cache)
             assert len(network_serializations) == serializations_before + int(not warm_cache)
             if not warm_cache:

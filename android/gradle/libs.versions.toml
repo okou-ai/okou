@@ -31,6 +31,7 @@ sqlite = "2.7.1"
 commonmark = "0.33.0"
 jsoup = "1.24.1"
 mermaid-native = "0.1.21"
+ratex = "0.1.16"
 ably = "2.2.0"
 sentry-android = "8.67.0"
 sentry-gradle = "6.28.0"
@@ -94,6 +95,7 @@ commonmarkTaskListItems = { module = "org.commonmark:commonmark-ext-task-list-it
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 mermaid-compose = { module = "build.raft.mermaid:mermaid-compose", version.ref = "mermaid-native" }
 mermaid-layout = { module = "build.raft.mermaid:mermaid-layout-simple", version.ref = "mermaid-native" }
+ratex-android = { module = "io.github.erweixin:ratex-android", version.ref = "ratex" }
 ably-device = { module = "io.ably.pubsub:device", version.ref = "ably" }
 sentry-android-core = { module = "io.sentry:sentry-android-core", version.ref = "sentry-android" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebase-messaging" }

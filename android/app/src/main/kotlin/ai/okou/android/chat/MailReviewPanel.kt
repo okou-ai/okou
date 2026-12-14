@@ -1,5 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
@@ -15,6 +17,7 @@ import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
@@ -77,18 +80,23 @@ private val MailPanelRowShape = RoundedCornerShape(12.dp)
 private const val MailBatchPageSize = 20
 
 @Composable
-internal fun ObserveMailBatchSwitch(model: MailDraftModel) {
-    LifecycleResumeEffect(model) {
-        model.observeBatch()
-        onPauseOrDispose { model.stopObservingBatch() }
+internal fun ObserveMailSwitches(model: MailDraftModel, reviewing: Boolean = false) {
+    if (!rememberDestinationActivated(model)) return
+    DisposableEffect(model) {
+        model.mountSwitches()
+        onDispose { model.unmountSwitches() }
+    }
+    if (!LocalDestinationInteractive.current) return
+    LifecycleResumeEffect(model, reviewing) {
+        model.observeSwitches(reviewing)
+        onPauseOrDispose { model.stopObservingSwitches() }
     }
 }
 
 @Composable
 internal fun MailBatchCapabilityPanel(model: MailDraftModel, id: String, dismiss: () -> Unit) {
-    ObserveMailBatchSwitch(model)
-    val capability by model.batchSwitch.collectAsStateWithLifecycle()
-    LaunchedEffect(model, id) { model.retryBatchSwitch() }
+    ObserveMailSwitches(model, reviewing = true)
+    val capability by model.switches.collectAsStateWithLifecycle()
     SettingsSheet(
         title = stringResource(R.string.mail_review_batch),
         onDismiss = dismiss,
@@ -105,6 +113,7 @@ private fun observeMailDrafts(
     ids: List<String>,
     reviewing: Boolean = false,
 ): Map<String, Entry> {
+    val interactive = LocalDestinationInteractive.current
     val active = remember(model) { linkedSetOf<String>() }
     DisposableEffect(model) {
         onDispose {
@@ -114,16 +123,18 @@ private fun observeMailDrafts(
             }
         }
     }
-    DisposableEffect(model, ids, reviewing) {
-        val target = ids.toSet()
-        val removed = active.filter { it !in target }
-        if (removed.isNotEmpty()) {
-            active.removeAll(removed.toSet())
-            model.deactivate(removed)
-        }
-        val added = ids.filter { active.add(it) }
-        if (added.isNotEmpty()) {
-            model.activate(added, reviewing)
+    DisposableEffect(model, ids, reviewing, interactive) {
+        if (interactive) {
+            val target = ids.toSet()
+            val removed = active.filter { it !in target }
+            if (removed.isNotEmpty()) {
+                active.removeAll(removed.toSet())
+                model.deactivate(removed)
+            }
+            val added = ids.filter { active.add(it) }
+            if (added.isNotEmpty()) {
+                model.activate(added, reviewing)
+            }
         }
         onDispose {}
     }
@@ -152,9 +163,11 @@ private fun observeMailBatch(
     id: String,
     reviewing: Boolean = false,
 ): BatchEntry? {
-    DisposableEffect(model, id, reviewing) {
-        model.activateBatch(id, reviewing)
-        onDispose { model.deactivateBatch(id) }
+    if (rememberDestinationActivated(model, id, reviewing)) {
+        DisposableEffect(model, id, reviewing) {
+            model.activateBatch(id, reviewing)
+            onDispose { model.deactivateBatch(id) }
+        }
     }
     var resumed by remember(model, id, reviewing) { mutableStateOf(false) }
     LifecycleResumeEffect(model, id, reviewing) {
@@ -184,39 +197,41 @@ internal fun MailReviewCard(
         return
     }
     val batchLink = block.review as? MailReviewLink.Batch
-    val batchSwitch =
-        if (batchLink != null) model?.batchSwitch?.collectAsStateWithLifecycle()?.value else null
+    val single = block.review as? MailReviewLink.Single
+    val entry =
+        if (model != null && single != null) observeMailDrafts(model, listOf(single.id))[single.id]
+        else null
+    if (model != null && !entry?.draft?.bounces.isNullOrEmpty()) ObserveMailSwitches(model)
+    val switches = model?.switches?.collectAsStateWithLifecycle()?.value
+    val batchEnabled = switches?.batchEnabled
+    val showBounces = switches?.bounceEnabled == true
     if (
         batchLink != null &&
-            (batchSwitch?.enabled == false || model?.isBatchUnavailable(batchLink.id) == true)
+            (batchEnabled == false || model?.isBatchUnavailable(batchLink.id) == true)
     ) {
         unavailable()
         return
     }
     val batchEntry =
-        if (model != null && batchLink != null && batchSwitch?.enabled == true) {
+        if (model != null && batchLink != null && batchEnabled == true) {
             observeMailBatch(model, batchLink.id)
         } else null
     if (batchEntry?.unavailable == true) {
         unavailable()
         return
     }
-    val single = block.review as? MailReviewLink.Single
-    val entry =
-        if (model != null && single != null) observeMailDrafts(model, listOf(single.id))[single.id]
-        else null
     val batch = batchEntry?.batch
-    val switchFailed = batchSwitch?.enabled == null && batchSwitch?.failed == true
+    val switchFailed = batchLink != null && batchEnabled == null && switches?.failed == true
     val action = conversationLink(block.originalUrl)
     val enabled =
         model != null &&
             action != null &&
             links?.canOpen(action) == true &&
-            if (batchLink != null) batchSwitch?.enabled == true
+            if (batchLink != null) batchEnabled == true
             else entry?.unavailable != true && entry?.draft?.status != MailDraftStatus.DELETED
     val focus = remember { FocusRequester() }
     val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    LaunchedEffect(links?.restoreKey, enabled) {
+    LaunchedWhenInteractive(links?.restoreKey, enabled) {
         if (links?.restoreKey == focusKey) {
             if (keyboard) focus.requestFocus()
             links.restored()
@@ -233,7 +248,7 @@ internal fun MailReviewCard(
         contentModifier = Modifier.focusRequester(focus).testTag("mail-review-card"),
         onClick =
             when {
-                switchFailed && model != null -> model::retryBatchSwitch
+                switchFailed -> model::retrySwitches
                 enabled -> ({ checkNotNull(links).open(checkNotNull(action), focusKey) })
                 else -> null
             },
@@ -260,7 +275,12 @@ internal fun MailReviewCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
-                    MailBatchProgress(batch, MaterialTheme.typography.bodySmall, showBounce = true)
+                    MailBatchProgress(
+                        batch,
+                        MaterialTheme.typography.bodySmall,
+                        showBounces,
+                        onCard = true,
+                    )
                 } else if (batchLink != null) {
                     Text(
                         stringResource(R.string.chat_list_first_load_failed),
@@ -271,7 +291,7 @@ internal fun MailReviewCard(
                     entry?.draft?.let { draft ->
                         MailRecipientSummary(draft)
                     }
-                    val status = mailDraftStatusLabel(entry)
+                    val status = mailDraftStatusLabel(entry, showBounces)
                     Text(
                         stringResource(status),
                         style = MaterialTheme.typography.bodySmall,
@@ -289,21 +309,26 @@ internal fun MailReviewCard(
 private fun MailBatchProgress(
     batch: MailDraftBatch,
     style: TextStyle,
-    showBounce: Boolean = false,
+    showBounces: Boolean,
+    onCard: Boolean = false,
 ) {
     val count = batch.drafts.size
     val sent = batch.drafts.count { it.status == MailDraftBatchDraftsItemStatus.SENT }
     val queued = batch.drafts.count { it.status == MailDraftBatchDraftsItemStatus.QUEUED }
-    val bounced = showBounce && batch.drafts.any { it.bounced == true }
+    val bounced = if (showBounces) batch.drafts.count { it.bounced == true } else 0
     val colors = MaterialTheme.colorScheme
+    if (count == 1 && bounced == 1) {
+        // In the panel the sole row already carries this status.
+        if (onCard)
+            Text(stringResource(R.string.mail_review_bounced), style = style, color = colors.error)
+        return
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!bounced || count > 1) {
-            Text(
-                pluralStringResource(R.plurals.mail_review_progress, sent, sent, count),
-                style = style,
-                color = colors.onSurfaceVariant,
-            )
-        }
+        Text(
+            pluralStringResource(R.plurals.mail_review_progress, sent, sent, count),
+            style = style,
+            color = colors.onSurfaceVariant,
+        )
         if (queued > 0) {
             Text(
                 if (queued == count) stringResource(R.string.mail_review_queued)
@@ -312,8 +337,12 @@ private fun MailBatchProgress(
                 color = colors.onSurfaceVariant,
             )
         }
-        if (bounced) {
-            Text(stringResource(R.string.mail_review_bounced), style = style, color = colors.error)
+        if (bounced > 0) {
+            Text(
+                pluralStringResource(R.plurals.mail_review_bounced_count, bounced, bounced),
+                style = style,
+                color = colors.error,
+            )
         }
     }
 }
@@ -362,13 +391,15 @@ internal fun MailReviewPanel(
     dismiss: () -> Unit,
 ) {
     val batchLink = review as? MailReviewLink.Batch
-    if (batchLink != null) ObserveMailBatchSwitch(model)
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id, reviewing = true) }
     val batch = batchEntry?.batch
     var openedBatch by remember(review) { mutableStateOf(batch != null) }
-    LaunchedEffect(review, batch != null, batchEntry?.unavailable) {
+    LaunchedEffect(review, batch != null) {
         if (batch != null) openedBatch = true
-        else if (batchEntry?.unavailable == true && !openedBatch) (onUnavailable ?: dismiss)()
+    }
+    LaunchedWhenInteractive(review, batch != null, batchEntry?.unavailable) {
+        if (batch == null && batchEntry?.unavailable == true && !openedBatch)
+            (onUnavailable ?: dismiss)()
     }
     val backFocus = remember { FocusRequester() }
     var selected by remember(review) { mutableStateOf((review as? MailReviewLink.Single)?.id) }
@@ -396,6 +427,10 @@ internal fun MailReviewPanel(
     val entries = observeMailDrafts(model, ids, reviewing = true)
     val entry = id?.let { if (it in ids) entries[it] else Entry(unavailable = true) }
     val draft = entry?.draft
+    if (batchLink != null || !draft?.bounces.isNullOrEmpty()) {
+        ObserveMailSwitches(model, reviewing = true)
+    }
+    val switches by model.switches.collectAsStateWithLifecycle()
     val effectiveStatus = member.effectiveStatus(draft)
     val draftStatusAllowsWrite = effectiveStatus == MailDraftStatus.DRAFT
     var deleteConfirmation by remember(id) { mutableStateOf<MailDraft?>(null) }
@@ -492,6 +527,7 @@ internal fun MailReviewPanel(
                 id,
                 entry,
                 member,
+                showBounces = switches.bounceEnabled,
                 reconnect = { model.openReconnect(id, it) },
                 reconnectEnabled = reconnect?.let { it.draftId == id && !it.presented } != false,
                 openAttachment = { attachment = it },
@@ -507,7 +543,11 @@ internal fun MailReviewPanel(
                 }
             }
             if (batch != null) {
-                MailBatchProgress(batch, MaterialTheme.typography.bodyMedium)
+                MailBatchProgress(
+                    batch,
+                    MaterialTheme.typography.bodyMedium,
+                    switches.bounceEnabled,
+                )
                 if (pageCount > 1) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { requestedPage = page - 1 }, enabled = page > 0) {
@@ -540,7 +580,7 @@ internal fun MailReviewPanel(
                                 returnRow = null
                             }
                         }
-                        val rowStatus = mailDraftStatusLabel(item, member)
+                        val rowStatus = mailDraftStatusLabel(item, switches.bounceEnabled, member)
                         SettingsRow(
                             title =
                                 item?.draft?.subjectLabel()
@@ -643,6 +683,7 @@ private fun MailDraftDetails(
     id: String,
     entry: Entry?,
     member: MailDraftBatchDraftsItem?,
+    showBounces: Boolean,
     reconnect: (MailDraft) -> Unit,
     reconnectEnabled: Boolean,
     openAttachment: (MailDraftAttachment) -> Unit,
@@ -650,8 +691,8 @@ private fun MailDraftDetails(
 ) {
     val draft = entry?.draft
     val unavailable = entry?.unavailable == true
+    val status = mailDraftStatusLabel(entry, showBounces, member)
     if (draft != null || unavailable || member != null) {
-        val status = mailDraftStatusLabel(entry, member)
         MailReviewNotice(status, isError = mailDraftStatusIsError(status))
     }
     val problem = entry?.error
@@ -706,6 +747,7 @@ private fun MailDraftDetails(
     if (draft.cc.isNotEmpty()) MailDetailField(R.string.mail_review_cc, draft.cc.joinToString(", "))
     if (draft.bcc.isNotEmpty())
         MailDetailField(R.string.mail_review_bcc, draft.bcc.joinToString(", "))
+    if (status == R.string.mail_review_bounced) key(id) { MailBounceDetails(draft) }
     MailDetailField(R.string.mail_review_subject, draft.subjectLabel())
     val providerLink = effectiveStatus?.let { draft.providerReviewUrl(it) }
     if (providerLink != null) {
@@ -754,7 +796,11 @@ private val MailDraftBatchDraftsItem.available: Boolean
     get() = provider != null && status != null
 
 @StringRes
-private fun mailDraftStatusLabel(entry: Entry?, member: MailDraftBatchDraftsItem? = null): Int {
+private fun mailDraftStatusLabel(
+    entry: Entry?,
+    showBounces: Boolean,
+    member: MailDraftBatchDraftsItem? = null,
+): Int {
     val draft = entry?.draft
     val status = member.effectiveStatus(draft)
     return when {
@@ -763,7 +809,8 @@ private fun mailDraftStatusLabel(entry: Entry?, member: MailDraftBatchDraftsItem
         entry?.writing == MailDraftModel.Write.Delete -> R.string.mail_review_deleting
         status == null ->
             if (entry == null) R.string.mail_review_loading else R.string.mail_review_read_failed
-        status == MailDraftStatus.SENT &&
+        showBounces &&
+            status == MailDraftStatus.SENT &&
             (member?.bounced == true || !draft?.bounces.isNullOrEmpty()) ->
             R.string.mail_review_bounced
         member.needsReconnect(draft) -> R.string.mail_review_reconnect_required

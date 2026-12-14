@@ -1,3 +1,4 @@
+import { parseTrustedPlatformLink } from "../chat-page/trusted-platform-url.ts";
 import { computed } from "ccstate";
 
 import { pathParams$, searchParams$ } from "../route.ts";
@@ -9,10 +10,11 @@ import {
 export const subscriptionResetPageSignals$ = computed((get) => {
   const id = String(get(pathParams$)?.subscriptionId ?? "");
   const query = get(searchParams$).toString();
-  const result = parseSubscriptionResetUrl(
+  const link = parseTrustedPlatformLink(
     `/subscriptions/${encodeURIComponent(id)}/reset?${query}`,
   );
-  return result.status === "valid"
+  const result = link && parseSubscriptionResetUrl(link);
+  return result?.status === "valid"
     ? createSubscriptionResetSignals(result.descriptor)
     : null;
 });

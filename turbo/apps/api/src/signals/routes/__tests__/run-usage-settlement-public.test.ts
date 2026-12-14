@@ -449,10 +449,64 @@ test(
     const cancel = await runs.requestCancelRun(
       scene.actor,
       scene.run.runId,
-      [400],
+      [404],
     );
     expect(cancel.body).toMatchObject({
-      error: { code: "RUN_NOT_CANCELLABLE" },
+      error: { code: "NOT_FOUND" },
     });
   },
 );
+
+test("completion publishes run diagnostics only for the owning thread during the seven day window", async () => {
+  const owner = await publicChatActor(context, { clockTime: now });
+  const scene = await launchUsageRun(owner, "Check the release");
+  const diagnostics = {
+    usage: {
+      input: 200,
+      cacheRead: 100,
+      cacheCreation: 0,
+      output: 60,
+      requests: 2,
+      partial: false,
+      timing: {
+        generated: 60,
+        generationMs: 1500,
+        firstTokenMs: 325,
+        toolCalls: 1,
+      },
+    },
+  };
+  const client = setupApp({ context, routes: chatThreadUsageRoutes })(
+    chatThreadUsageContract,
+  );
+  const read = (id: string) => {
+    return accept(
+      client.diagnostics({
+        params: { id },
+        headers: session(scene.actor),
+        body: { runIds: [scene.run.runId] },
+      }),
+      [200],
+    );
+  };
+  await callbacks.requestAgentComplete(
+    {
+      runId: scene.run.runId,
+      exitCode: 0,
+      diagnostics,
+      completion: {
+        cliAgentType: scene.framework,
+        cliAgentSessionId: scene.nativeSessionId,
+        cliAgentSessionHistoryDisposition: "native_only",
+      },
+    },
+    scene.headers,
+    [200],
+  );
+  expect((await read(scene.run.threadId)).body.runs).toStrictEqual([
+    { runId: scene.run.runId, diagnostics },
+  ]);
+  expect((await read(randomUUID())).body.runs).toStrictEqual([]);
+  mockNow(now() + 7 * 86_400_000);
+  expect((await read(scene.run.threadId)).body.runs).toStrictEqual([]);
+});

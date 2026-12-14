@@ -1,7 +1,4 @@
-import {
-  copyWorkflowTaskFact,
-  workflowRewardRunEventInsert,
-} from "./workflow-reward-source-publication";
+import { workflowRewardRunEventInsert } from "./workflow-reward-source-publication";
 import {
   proactiveInputSql,
   PROACTIVE_SELECTED_MODEL,
@@ -49,14 +46,13 @@ import { FirewallBaseUrlResolutionError } from "@okouai/connectors/firewall-type
 import { isBuiltInModelProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 import type { PaidToolId } from "@okouai/api-contracts/contracts/paid-tools";
 import { RETIRED_WORKFLOW_RUN_MESSAGE } from "./official-workflow-constants";
-import {
-  checkRunServiceTier,
-  type ThreadModelError,
-  type ThreadModelSelection,
+import type {
+  ThreadModelError,
+  ThreadModelSelection,
 } from "./thread-model.signals";
 import { feishuDeliveryFromContext } from "./feishu-queued-launch-context.service";
 import type { SlackThreadContext } from "./slack-queued-launch-context.service";
-import type { TelegramThreadContext } from "./telegram-queued-launch-context.service";
+import { telegramDeliveryFromContext } from "./telegram-queued-launch-context.service";
 import {
   createPromptAndPackageSignals,
   type PreparedRunPrompt,
@@ -152,7 +148,6 @@ import {
   type QueuedChatPromptData,
   type QueuedLaunchMaterial,
   type QueuedPromptLaunchContext,
-  queuedPromptRejectionContext,
   deliverQueuedPromptRejection$,
   deliverUnexpectedQueuedPromptRejection$,
   recordQueuedPromptRunLaunch$,
@@ -165,7 +160,7 @@ import {
 } from "./pending-launch-claim-plan";
 import { pendingLaunchInsertSql } from "./pending-launch-sql";
 
-import { agentphoneDeliveryTargetSchema } from "./agentphone-chat-callback-payload";
+import { agentphoneDeliveryFromContext } from "./agentphone-queued-launch-context.service";
 
 import {
   ApiDispatchPhaseCollector,
@@ -179,7 +174,10 @@ import {
   prepareChatEventReplacement,
   type LoadedChatEventReplacementTarget,
 } from "./chat-event.service";
-import { withRunModelAnnotation } from "./chat-user-message.service";
+import {
+  projectLeadingVoice,
+  withRunModelAnnotation,
+} from "./chat-user-message.service";
 import type {
   ChatQueueHeadContext,
   ChatQueueHeadRejection,
@@ -190,7 +188,6 @@ import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-con
 import { WechatLaunchUnavailableError } from "./wechat-context.service";
 
 import type { CodexServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import { OFFICIAL_TELEGRAM_BOT_ID } from "@okouai/api-contracts/contracts/integrations-telegram";
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import type { ReasoningEffort } from "@okouai/api-contracts/contracts/model-reasoning-effort";
 import { isPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -204,7 +201,6 @@ import type {
   AgentRunFullLaunchSnapshot,
   AgentRunLaunchSnapshot,
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 
@@ -254,8 +250,6 @@ import { isPersonalSubscriptionProviderType } from "./model-provider-account.ser
 import type { ModelFirstPin } from "./model-selection.service";
 
 import { teamsDeliveryFromContext } from "./teams-queued-launch-context.service";
-
-import { telegramDeliveryTargetSchema } from "./telegram-chat-callback-payload";
 
 import { isWebChatContextId } from "./web-chat-queue-context.service";
 
@@ -411,29 +405,18 @@ function queuedSlackDelivery(context: NonNullable<SlackThreadContext>) {
   };
 }
 
-function queuedTelegramDelivery(context: NonNullable<TelegramThreadContext>) {
-  return telegramDeliveryTargetSchema.parse({
-    installationId: OFFICIAL_TELEGRAM_BOT_ID,
-    chatId: context.chatId,
-    messageId: context.messageId,
-    rootMessageId: context.rootMessageId,
-    userLinkId: context.userLinkId,
-    userLinkKind: context.userLinkKind,
-    isDM: context.chatType === "private",
-    ...(context.messageThreadId !== null
-      ? { messageThreadId: context.messageThreadId }
-      : {}),
-    ...(context.thinkingMessageId !== null
-      ? { thinkingMessageId: context.thinkingMessageId }
-      : {}),
-  });
-}
-
 class QueuedPromptLaunchUnavailableError extends Error {
   constructor(message = "This conversation is no longer available.") {
     super(message);
     this.name = "QueuedPromptLaunchUnavailableError";
   }
+}
+
+function requirePromptContext<T>(context: T | null): T {
+  if (!context) {
+    throw new QueuedPromptLaunchUnavailableError();
+  }
+  return context;
 }
 
 type ChatQueueRunAssembly =
@@ -1013,149 +996,111 @@ export function createThreadClaimRunObjects(
       queuedMessage,
     };
   });
-  const wechatPromptMaterial$ = computed(
+  const promptMaterial$ = computed(
     async (get): Promise<QueuedLaunchMaterial> => {
-      const context = await get(threadContext.wechatContext$);
-      if (!context) {
-        throw new WechatLaunchUnavailableError();
-      }
-      return {
-        triggerSource: "wechat",
-        delivery: { wechatDelivery: context.wechatDelivery },
-      };
-    },
-  );
-  const discordPromptMaterial$ = computed(
-    async (get): Promise<QueuedLaunchMaterial> => {
-      const context = await get(discordContext$);
-      if (!context) {
-        throw new DiscordQueuedLaunchUnavailableError();
-      }
-      return {
-        triggerSource: "discord",
-        delivery: { discordDelivery: context.target },
-      };
-    },
-  );
-  const emailPromptMaterial$ = computed(
-    async (get): Promise<QueuedLaunchMaterial> => {
-      const context = await get(threadContext.emailContext$);
-      if (!context) {
-        throw new QueuedPromptLaunchUnavailableError();
-      }
-      return {
-        triggerSource: "email",
-        delivery: { emailDelivery: emailDeliveryTargetSchema.parse(context) },
-      };
-    },
-  );
-  const promptSourceMaterial$ = computed(
-    async (get): Promise<QueuedLaunchMaterial> => {
-      const { queuedMessage } = await get(promptArgs$);
-      switch (queuedMessage.contextType) {
-        case "proactive": {
-          return { triggerSource: "proactive", delivery: {} };
-        }
+      const { threadId, userId, orgId, queuedMessage } = await get(promptArgs$);
+      const owner = { chatThreadId: threadId, userId, orgId };
+      const { contextType } = queuedMessage;
+      switch (contextType) {
+        case "proactive":
         case "web":
         case "agent_run": {
           return {
-            triggerSource:
-              queuedMessage.contextType === "agent_run" ? "agent" : "web",
-            delivery: {},
+            triggerSource: contextType === "agent_run" ? "agent" : contextType,
+            integrationHeartbeat: null,
           };
         }
         case "slack": {
-          const context = await get(slackContext$);
-          if (!context) {
-            break;
-          }
+          const context = requirePromptContext(await get(slackContext$));
+          const target = queuedSlackDelivery(context);
           return {
-            triggerSource: "slack",
-            delivery: {
-              slackDelivery: queuedSlackDelivery(context),
-            },
+            triggerSource: contextType,
+            integrationHeartbeat: null,
+            channel: { ...owner, kind: "Slack", target },
           };
         }
         case "feishu": {
-          const context = await get(feishuContext$);
-          if (!context) {
-            break;
-          }
+          const context = requirePromptContext(await get(feishuContext$));
+          const target = feishuDeliveryFromContext(context);
           return {
             triggerSource: context.platform,
-            delivery: {
-              feishuDelivery: feishuDeliveryFromContext(context),
-            },
+            integrationHeartbeat: null,
+            channel: { ...owner, kind: "Feishu", target },
           };
         }
         case "teams": {
-          const context = await get(teamsContext$);
-          if (!context) {
-            break;
-          }
+          const context = requirePromptContext(await get(teamsContext$));
+          const target = teamsDeliveryFromContext(context);
           return {
-            triggerSource: "teams",
-            delivery: {
-              teamsDelivery: teamsDeliveryFromContext(context),
-            },
+            triggerSource: contextType,
+            integrationHeartbeat: null,
+            channel: { ...owner, kind: "Teams", target },
           };
         }
         case "telegram": {
           const context = await get(telegramContext$);
           if (!context || getOfficialTelegramBotConfig().botId === null) {
-            break;
+            throw new QueuedPromptLaunchUnavailableError();
           }
+          const target = telegramDeliveryFromContext(context);
           return {
-            triggerSource: "telegram",
-            delivery: {
-              telegramDelivery: queuedTelegramDelivery(context),
-            },
+            triggerSource: contextType,
+            integrationHeartbeat: { type: contextType, intervalSeconds: 4 },
+            channel: { ...owner, kind: "Telegram", target },
           };
         }
         case "email": {
-          return await get(emailPromptMaterial$);
+          const context = requirePromptContext(
+            await get(threadContext.emailContext$),
+          );
+          const target = emailDeliveryTargetSchema.parse(context);
+          return {
+            triggerSource: contextType,
+            integrationHeartbeat: null,
+            channel: { ...owner, kind: "Email", target },
+          };
         }
         case "agentphone": {
-          const context = await get(agentPhoneContext$);
-          if (!context) {
-            break;
-          }
+          const context = requirePromptContext(await get(agentPhoneContext$));
+          const target = agentphoneDeliveryFromContext(context);
           return {
-            triggerSource: "agentphone",
-            delivery: {
-              agentphoneDelivery: agentphoneDeliveryTargetSchema.parse({
-                messageId: context.messageId,
-                conversationId: context.conversationId,
-                ...(context.isGroup ? { groupId: context.groupId } : {}),
-                channel: context.channel,
-                isGroup: context.isGroup,
-                rootMessageId: context.rootMessageId,
-                phoneHandle: context.phoneHandle,
-                fromNumber: context.fromNumber,
-                toNumber: context.toNumber,
-                userLinkId: context.userLinkId,
-                agentphoneAgentId: context.agentphoneAgentId,
-              }),
-            },
+            triggerSource: contextType,
+            integrationHeartbeat:
+              target.channel === "imessage" || target.channel === "whatsapp"
+                ? { type: contextType, intervalSeconds: 4 }
+                : null,
+            channel: { ...owner, kind: "AgentPhone", target },
           };
         }
         case "wechat": {
-          return await get(wechatPromptMaterial$);
+          const context = await get(threadContext.wechatContext$);
+          if (!context) {
+            throw new WechatLaunchUnavailableError();
+          }
+          const target = context.wechatDelivery;
+          return {
+            triggerSource: contextType,
+            integrationHeartbeat: { type: contextType, intervalSeconds: 5 },
+            channel: { ...owner, kind: "Wechat", target },
+          };
         }
         case "discord": {
-          return await get(discordPromptMaterial$);
+          const context = await get(discordContext$);
+          if (!context) {
+            throw new DiscordQueuedLaunchUnavailableError();
+          }
+          return {
+            triggerSource: contextType,
+            integrationHeartbeat: { type: contextType, intervalSeconds: 6 },
+            channel: { ...owner, kind: "Discord", target: context.target },
+          };
         }
       }
+      // Check known sources at build time. A newer writer can still queue an unknown source.
+      contextType satisfies never;
       throw new QueuedPromptLaunchUnavailableError();
     },
   );
-  const promptMaterial$ = computed(async (get) => {
-    const source = await get(promptSourceMaterial$);
-    return {
-      source,
-      launch: source,
-    };
-  });
   const runTemplates$ = threadContext.templates$;
   const assembledPrompt$ = computed(
     async (get): Promise<ChatQueueRunAssembly> => {
@@ -1177,16 +1122,14 @@ export function createThreadClaimRunObjects(
         performance.now() - startedAt,
         now(),
       );
+      const { triggerSource, channel } = material;
+      const rejection: ClaimRejectionContext = channel
+        ? { userId: args.userId, delivery: { kind: "channel", channel } }
+        : { userId: args.userId };
       const reject = (
         error: ChatQueueHeadRejection["error"],
       ): ChatQueueRunAssembly => {
-        return {
-          kind: "rejected",
-          rejection: {
-            ...queuedPromptRejectionContext(args, material.source.delivery),
-            error,
-          },
-        };
+        return { kind: "rejected", rejection: { ...rejection, error } };
       };
       const autonomy = args.queuedMessage.autonomyBudget;
       if (autonomy.kind !== "ok") {
@@ -1214,7 +1157,6 @@ export function createThreadClaimRunObjects(
       if (!session) {
         throw new Error("A valid prompt model is missing session preparation");
       }
-      const { triggerSource, delivery } = material.launch;
       const parts = (await get(queuedInput$))?.userMessage.parts.filter(
         (part) => {
           return (
@@ -1247,10 +1189,7 @@ export function createThreadClaimRunObjects(
           codexServiceTier: model.codexServiceTier,
           reasoningEffort: model.reasoningEffort,
           triggerSource,
-          integrationHeartbeat: deriveIntegrationHeartbeat(
-            triggerSource,
-            delivery,
-          ),
+          integrationHeartbeat: material.integrationHeartbeat,
           agentRunMetadata: { autonomyBudget: autonomy.autonomyBudget },
           ...(isFeatureEnabled(FeatureSwitchKey.RealAgentInPreview, features)
             ? { realAgentInPreview: true }
@@ -1259,7 +1198,7 @@ export function createThreadClaimRunObjects(
         },
         promptContinuation: session,
         runPrompt,
-        rejection: queuedPromptRejectionContext(args, delivery),
+        rejection,
         launchRecord: {
           kind: "prompt",
           templateUsageIdentities: templates.templateUsageIdentities,
@@ -1270,8 +1209,7 @@ export function createThreadClaimRunObjects(
             prompt: runPrompt.titlePrompt,
             voiceClipFileIds,
             triggerSource,
-            discordDelivery: delivery.discordDelivery,
-            wechatDelivery: delivery.wechatDelivery,
+            channel,
             titled: (await get(pickedEvent$))?.thread.titled ?? false,
           },
         },
@@ -1689,14 +1627,8 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
-    const strictModelProviderFirewall = isFeatureEnabled(
-      FeatureSwitchKey.StrictModelProviderFirewall,
-      featureSwitchContext,
-    );
     const providerPermissions = safeSync(() => {
-      return modelProviderPermissionManifest(route.modelProvider, vars, {
-        strictAllowlist: strictModelProviderFirewall,
-      });
+      return modelProviderPermissionManifest(route.modelProvider, vars);
     });
     if ("error" in providerPermissions) {
       if (providerPermissions.error instanceof FirewallBaseUrlResolutionError) {
@@ -1811,13 +1743,6 @@ export function createThreadClaimRunObjects(
         return runtime;
       }
       const { vars, featureSwitchContext, modelProvider } = runtime;
-      const tierError = checkRunServiceTier(
-        args.codexServiceTier,
-        featureSwitchContext,
-      );
-      if (tierError) {
-        return tierError;
-      }
       const content = {
         prompt: args.prompt,
         appendSystemPrompt: args.appendSystemPrompt,
@@ -2681,7 +2606,6 @@ export function createThreadClaimRunObjects(
                   triggerSource: pending.admittedLaunch.run.triggerSource,
                   orgId: terminal.orgId,
                   userId: terminal.userId,
-                  prompt: pending.admittedLaunch.run.prompt,
                   status: "failed",
                   failureReason: terminal.failureReason ?? null,
                   modelProvider: pending.admittedLaunch.run.modelProvider,
@@ -3053,26 +2977,6 @@ interface LaunchRunRowsArgs {
   readonly launchSnapshot: AgentRunLaunchSnapshot;
 }
 
-function launchRunValues(
-  args: LaunchRunRowsArgs,
-  createdAt: Date,
-  metadata: RunMetadataValues,
-): typeof agentRuns.$inferInsert {
-  return {
-    id: args.identity.runId,
-    createdAt,
-    userId: args.userId,
-    orgId: args.orgId,
-    status: "pending",
-    prompt: args.content.prompt,
-    storageMounts: [args.memoryMount],
-    runnerGroup: args.runnerGroup,
-    launchSnapshot: args.launchSnapshot,
-    completedAt: null,
-    ...metadata,
-  };
-}
-
 type ModelLaunchMetadataValues = Pick<
   RunMetadataValues,
   "modelRuntimeProvider" | "modelRuntimeModel" | "builtInModelKeyId"
@@ -3240,7 +3144,7 @@ function launchThreadBindingCte({
 }
 
 function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
-  const { rowsArgs, metadata } = args.commit.persistence.rows;
+  const { rowsArgs } = args.commit.persistence.rows;
   // Capture creation metadata with the API clock immediately before atomic
   // publication. Returned dependencies fence writes, never these timestamps.
   const createdAt = nowDate();
@@ -3248,23 +3152,19 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
 
   const updatedThread = launchThreadBindingCte(args.commit);
   ctes.push(updatedThread);
-  const insertedRun = new QueryBuilder()
-    .$with("inserted_launch_run", {
-      id: agentRuns.id,
-      createdAt: agentRuns.createdAt,
+  // The Run is stored only as its active row, which launch inserts last. This
+  // materialized identity evaluates the claim guards once and gives dependent
+  // writes and the outcome the application-generated Run ID.
+  const launchRun = new QueryBuilder()
+    .$with("launch_run_identity", {
+      id: sql`id`.mapWith(activeAgentRuns.runId).as("id"),
     })
     .as(
-      pendingLaunchInsertSql(
-        agentRuns,
-        {
-          ...launchRunValues(rowsArgs, createdAt, metadata),
-          id: pendingLaunchGuardedRunId(args, updatedThread),
-        },
-        ["id", "createdAt"],
-        sql`EXISTS (SELECT 1 FROM inserted)`,
-      ),
+      sql`SELECT ${pendingLaunchGuardedRunId(args, updatedThread)} AS id,
+        ${createdAt.toISOString()}::timestamp AS created_at
+      WHERE EXISTS (SELECT 1 FROM inserted)`,
     );
-  ctes.push(insertedRun);
+  ctes.push(launchRun);
 
   const insertedDiagnosticRegistration = new QueryBuilder()
     .$with("inserted_launch_connector_diagnostic_registration", {})
@@ -3272,15 +3172,15 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
       pendingLaunchInsertSql(
         agentRunConnectorDiagnosticRegistrations,
         {
-          runId: returnedCteId(insertedRun),
+          runId: returnedCteId(launchRun),
           payload: args.commit.persistence.diagnosticRegistrationPayload,
           createdAt,
         },
         ["runId"],
-        sql`EXISTS (SELECT 1 FROM ${insertedRun})`,
+        sql`EXISTS (SELECT 1 FROM ${launchRun})`,
       ),
     );
-  // The insert executes with the statement and depends on insertedRun's ID.
+  // The insert executes with the statement and depends on launchRun's ID.
   // Its returned row need not participate in the final result join.
   ctes.push(insertedDiagnosticRegistration);
 
@@ -3288,7 +3188,7 @@ function buildAtomicLaunchCteContext(args: AtomicLaunchRowsPlanArgs) {
     rowsArgs,
     createdAt,
     ctes,
-    insertedRun,
+    launchRun,
     updatedThread,
   };
 }
@@ -3366,30 +3266,6 @@ interface ThreadRunCommand {
   readonly codexServiceTier?: CodexServiceTier;
   readonly reasoningEffort?: ReasoningEffort | null;
   readonly agentRunMetadata: AgentRunMetadata;
-}
-
-function deriveIntegrationHeartbeat(
-  triggerSource: TriggerSource,
-  delivery: QueuedLaunchMaterial["delivery"],
-): IntegrationHeartbeatConfig | null {
-  if (triggerSource === "telegram" && delivery.telegramDelivery !== undefined) {
-    return { type: "telegram", intervalSeconds: 4 };
-  }
-  if (
-    triggerSource === "agentphone" &&
-    delivery.agentphoneDelivery !== undefined &&
-    (delivery.agentphoneDelivery.channel === "imessage" ||
-      delivery.agentphoneDelivery.channel === "whatsapp")
-  ) {
-    return { type: "agentphone", intervalSeconds: 4 };
-  }
-  if (triggerSource === "wechat" && delivery.wechatDelivery !== undefined) {
-    return { type: "wechat", intervalSeconds: 5 };
-  }
-  if (triggerSource === "discord" && delivery.discordDelivery !== undefined) {
-    return { type: "discord", intervalSeconds: 6 };
-  }
-  return null;
 }
 
 // --- Thread-private implementation: launch input ---
@@ -3669,6 +3545,8 @@ function threadDispatchInput(args: ThreadRunContext): DirectRunInput {
       chatThreadId: rows.chatThreadId,
       framework: rows.launchSnapshot.framework,
       prompt: rows.content.prompt,
+      voice: projectLeadingVoice(args.input.context.inputEvent.userMessage)
+        ?.voice,
       appendSystemPrompt: rows.content.appendSystemPrompt,
       vars: rows.content.vars,
       modelProvider: rows.modelSelection.modelProviderType,
@@ -3735,26 +3613,25 @@ function pendingAtomicLaunchPlan(
           occurredAt: context.createdAt,
           environment: env("ENV"),
         },
-        sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,
+        sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
       ),
     );
-  const taskFact = new QueryBuilder()
-    .$with("launch_task_fact", {})
-    .as(copyWorkflowTaskFact("launch_workflow_source"));
-  const ctes = [...context.ctes, rewardSource, taskFact];
+  const ctes = [...context.ctes, rewardSource];
   const names = ctes.map((cte) => {
     return cte._.alias;
   });
   names.push("launch_claim_relations");
   const planned = ctes.map((cte) => {
-    return sql`${sql.identifier(cte._.alias)} AS ${cte === context.updatedThread ? sql`MATERIALIZED` : sql.empty()} (${cte._.sql})`;
+    const materialized =
+      cte === context.updatedThread || cte === context.launchRun;
+    return sql`${sql.identifier(cte._.alias)} AS ${materialized ? sql`MATERIALIZED` : sql.empty()} (${cte._.sql})`;
   });
   if (args.claim.automationQueueEventId !== null) {
     const beforeBinding = pendingLaunchBarrier(names);
     const binding = pendingLaunchMorningBriefBindingSql(
       args.claim.automationQueueEventId,
       context.rowsArgs.identity.runId,
-      sql`EXISTS (SELECT 1 FROM ${context.insertedRun}) AND ${beforeBinding} >= 0`,
+      sql`EXISTS (SELECT 1 FROM ${context.launchRun}) AND ${beforeBinding} >= 0`,
     );
     const name = "launch_morning_brief_binding";
     names.push(name);
@@ -3780,12 +3657,12 @@ function pendingAtomicLaunchPlan(
     ${sql.join(planned, sql`, `)},
     launch_active AS (${active})
     SELECT CASE
-      WHEN EXISTS (SELECT 1 FROM ${context.insertedRun}) THEN 'pending'
+      WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN 'pending'
       ${eligibility.capacityOutcome}
       ELSE 'claim-lost' END AS kind,
       (SELECT id FROM launch_workflow_source) AS "marketingRewardEventId",
-      (SELECT ${returnedCteColumn(context.insertedRun, "created_at")} FROM ${context.insertedRun})::text AS "createdAt",
-      CASE WHEN EXISTS (SELECT 1 FROM ${context.insertedRun}) THEN
+      (SELECT ${returnedCteColumn(context.launchRun, "created_at")} FROM ${context.launchRun})::text AS "createdAt",
+      CASE WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN
         ${notExists(earlierRunEvents)}
       END AS "isFirstRun",
       (SELECT ${returnedCteColumn(context.updatedThread, "hidden")} FROM ${context.updatedThread}) AS "threadHidden"
@@ -3902,7 +3779,7 @@ function pendingLaunchActivePublication(
   barrier: SQL,
 ) {
   const id = sql`CASE WHEN ${barrier} >= 0
-    THEN ${returnedCteId(context.insertedRun)} ELSE NULL END`;
+    THEN ${returnedCteId(context.launchRun)} ELSE NULL END`;
   const { metadata } = args.commit.persistence.rows;
   return pendingLaunchInsertSql(
     activeAgentRuns,
@@ -3911,7 +3788,6 @@ function pendingLaunchActivePublication(
       orgId: args.commit.createArgs.orgId,
       userId: args.commit.createArgs.userId,
       chatThreadId: args.commit.createArgs.chatThreadId,
-      debugRun: args.commit.launch.facts.debugRun,
       // Pending timeout starts at publication, after all admission waits.
       // Reuse the liveness clock used by Runner claim, not creation metadata.
       lastHeartbeatAt: sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`,
@@ -3919,7 +3795,6 @@ function pendingLaunchActivePublication(
       status: "pending",
       triggerSource: metadata.triggerSource,
       autonomyBudget: metadata.autonomyBudget,
-      prompt: context.rowsArgs.content.prompt,
       storageMounts: [context.rowsArgs.memoryMount],
       launchSnapshot: context.rowsArgs.launchSnapshot,
       runnerGroup: context.rowsArgs.runnerGroup,
@@ -3936,7 +3811,7 @@ function pendingLaunchActivePublication(
       selectedImageModel: metadata.selectedImageModel,
     },
     ["runId"],
-    sql`EXISTS (SELECT 1 FROM ${context.insertedRun})`,
+    sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
   );
 }
 

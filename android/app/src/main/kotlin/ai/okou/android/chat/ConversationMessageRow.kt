@@ -1,13 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.inlineImageSource
+import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.state.rememberEarlierRepliesExpanded
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -46,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -91,6 +93,8 @@ import kotlinx.coroutines.withContext
 
 internal sealed interface ConversationTimelineRow {
     val key: String
+    val turnActions: ConversationTurnActions?
+        get() = null
 }
 
 internal data class ConversationMessage(
@@ -100,8 +104,7 @@ internal data class ConversationMessage(
     val summary: ReplySummary? = null,
     val feedbackHeaderPhase: ReplyPhase? = null,
     val failureEventIds: List<String> = emptyList(),
-    val turnEnd: Boolean = false,
-    val replyTarget: ConversationReplyTarget? = null,
+    override val turnActions: ConversationTurnActions? = null,
 ) : ConversationTimelineRow {
     override val key: String
         get() =
@@ -496,9 +499,7 @@ internal fun ConversationActivity(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (runningFrame != null) {
-                Canvas(Modifier.size(14.dp)) {
-                    drawRunningWave(color, runningFrame.longValue, row = 0)
-                }
+                ConversationRunningMark(runningFrame)
             } else {
                 Box(Modifier.size(8.dp).background(color, CircleShape))
             }
@@ -625,7 +626,7 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    var requestedImage by remember(message.id) { mutableStateOf<ReplyMediaOpen?>(null) }
+    var requestedImage by rememberPendingInteraction<ReplyMediaOpen>(message.id)
     val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
@@ -661,6 +662,7 @@ private fun MessageBody(
                         links?.canOpen(it) == true
                     }
                 }
+            if (requestedImage != imageRequest) return@LaunchedEffect
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
                 focus == key ||
@@ -708,7 +710,10 @@ private fun MessageBody(
             message.role == HistoryRole.User &&
                 message.blocks.count { it.kind == HistoryBlockKind.Feedback } > 1
         ) {
-            if (fillBubbleWidth) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)
+            // Inline math needs the actual viewport to cap its placeholder width.
+            if (fillBubbleWidth || message.blocks.any { it.feedback?.mayRenderMath() == true })
+                Modifier.fillMaxWidth()
+            else Modifier.width(IntrinsicSize.Max)
         } else Modifier
     SelectionContainer {
         Column(
@@ -799,6 +804,7 @@ internal fun UserMessageBlocks(
     mutedForeground: Color,
     quoteBorderColor: Color,
     trigger: HistoryTrigger?,
+    forShare: Boolean = false,
 ) {
     // Attachments render together in ChatMessageAttachments below the text body, so omit them here
     // to match Web's bodyParts grouping across inline runs and consecutive feedback quotes.
@@ -825,6 +831,7 @@ internal fun UserMessageBlocks(
                 }
                 UserFeedbackGroup(
                     items = group,
+                    forShare = forShare,
                     bodyStyle = style,
                     foreground = foreground,
                     mutedForeground = mutedForeground,
@@ -849,6 +856,7 @@ internal fun UserMessageBlocks(
                         trigger.template,
                         style,
                         foreground,
+                        wrap = forShare,
                     )
                 } else if (run.size == 1 && run.single().kind == HistoryBlockKind.Text) {
                     Text(run.single().text, style = style, color = foreground)
@@ -894,16 +902,26 @@ internal fun UserMessageBlocks(
 @Composable
 private fun UserFeedbackGroup(
     items: List<HistoryFeedback>,
+    forShare: Boolean,
     bodyStyle: TextStyle,
     foreground: Color,
     mutedForeground: Color,
     borderColor: Color,
 ) {
-    val heading = feedbackGroupHeading(items)
+    val first = items.first()
+    val heading =
+        when {
+            !forShare -> feedbackGroupHeading(items)
+            items.any { it.suggestionTitle != null } ->
+                stringResource(R.string.conversation_feedback_suggestion)
+            first.source == HistoryFeedbackSource.Reply && first.forwardedChatTitle == null ->
+                feedbackGroupHeading(items)
+            else -> null
+        }
     val headingStyle = MaterialTheme.typography.bodySmall
     val quoteStyle = MaterialTheme.typography.bodyMedium
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(heading, style = headingStyle, color = mutedForeground)
+        if (heading != null) Text(heading, style = headingStyle, color = mutedForeground)
         for ((index, item) in items.withIndex()) {
             if (index > 0) HorizontalDivider(color = borderColor)
             Box(
@@ -916,7 +934,13 @@ private fun UserFeedbackGroup(
                     }
                     .padding(start = 12.dp),
             ) {
-                Text(item.displayQuote, style = quoteStyle, color = mutedForeground)
+                if (forShare && item.suggestionTitle != null) {
+                    Text(item.sharedQuote, style = quoteStyle, color = mutedForeground)
+                } else if (item.mayRenderMath()) {
+                    QuotedMathText(item.displayQuote, quoteStyle.copy(color = mutedForeground))
+                } else {
+                    Text(item.displayQuote, style = quoteStyle, color = mutedForeground)
+                }
             }
             if (item.note.any { it.kind != HistoryBlockKind.Text || it.text.isNotEmpty() }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -933,6 +957,9 @@ private fun UserFeedbackGroup(
         }
     }
 }
+
+private fun HistoryFeedback.mayRenderMath(): Boolean =
+    source !is HistoryFeedbackSource.Suggestion && displayQuote.mayContainMarkdownMath()
 
 @Composable
 private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
@@ -1001,15 +1028,16 @@ internal fun Modifier.conversationFindHighlight(
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     val reveal = highlight.reveal
+    val currentReveal by rememberUpdatedState(reveal)
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     if (reveal != null) {
-        LaunchedEffect(highlight.target) {
+        LaunchedWhileInteractive(highlight.target) {
             val bounds = snapshotFlow {
                 coordinates?.takeIf { it.isAttached }
             }
                 .filterNotNull()
                 .first()
-            reveal(bounds)
+            currentReveal?.invoke(bounds)
             if (bounds.isAttached) focus.requestFocus()
         }
     }

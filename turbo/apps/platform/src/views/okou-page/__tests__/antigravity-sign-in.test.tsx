@@ -198,8 +198,13 @@ test("the composer shows the Google AI plan group and icon for Gemini models", a
         selectedImageModel: null,
       },
       models: [
-        { id: "auto", name: "Okou", provider: "built-in" },
-        { id: "gemini-4-neon", name: "Gemini 4 Neon", provider: "antigravity" },
+        { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
+        {
+          id: "gemini-4-neon",
+          name: "Gemini 4 Neon",
+          shortName: "Gemini 4 Neon",
+          provider: "antigravity",
+        },
       ],
     });
   });
@@ -302,10 +307,11 @@ test("reconnecting a Google AI model from the composer opens the Google AI sign-
         selectedImageModel: null,
       },
       models: [
-        { id: "auto", name: "Okou", provider: "built-in" },
+        { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
         {
           id: "gemini-4-neon",
           name: "Gemini 4 Neon",
+          shortName: "Gemini 4 Neon",
           provider: "antigravity",
           ...(needsReconnect ? { availability: "reconnect_required" } : {}),
         },

@@ -89,7 +89,8 @@ internal class DefaultModelApiFixture(
 
     private val v2Models
         get(): String {
-            val autoItem = """{"id":"auto","name":"Okou","provider":"built-in"}"""
+            val autoItem =
+                """{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"}"""
             if (onlyAuto) {
                 return """{"preference":$preference,"models":[$autoItem]}"""
             }
@@ -111,9 +112,9 @@ internal class DefaultModelApiFixture(
                     ""","fastMultiplier":$gptFastMultiplier"""
                 else ""
             val gptItem =
-                """{"id":"$gptModel","name":"$gptLabel","provider":"codex"$availabilityField,"efforts":$gptEfforts,"defaultEffort":"medium"$tiersField$fastMultiplierField}"""
+                """{"id":"$gptModel","name":"$gptLabel","shortName":"$gptLabel","provider":"codex"$availabilityField,"efforts":$gptEfforts,"defaultEffort":"medium"$tiersField$fastMultiplierField}"""
             val claudeItem =
-                """{"id":"claude-test","name":"Claude Sonnet 5","provider":"claude"$availabilityField,"efforts":["medium","high"],"defaultEffort":"medium"}"""
+                """{"id":"claude-test","name":"Claude Sonnet 5","shortName":"Claude Sonnet 5","provider":"claude"$availabilityField,"efforts":["medium","high"],"defaultEffort":"medium"}"""
             val ordered =
                 if (gptSortOrder <= 2) listOf(autoItem, gptItem, claudeItem)
                 else listOf(autoItem, claudeItem, gptItem)

@@ -2,7 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
@@ -37,7 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -220,6 +222,7 @@ internal class ConversationFindVisit(
 
     fun onInputFocusChanged(focused: Boolean) {
         inputFocused = focused
+        if (focused) returnFocus.cancel()
     }
 
     suspend fun search(
@@ -712,8 +715,8 @@ internal fun ConversationFind(
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
     val mailModel = LocalMailDrafts.current
-    if (mailModel != null && visit.hasBatchLinks) ObserveMailBatchSwitch(mailModel)
-    LaunchedEffect(visit, cacheDirectory, mailModel) {
+    if (mailModel != null && visit.hasBatchLinks) ObserveMailSwitches(mailModel)
+    LaunchedWhileInteractive(visit, cacheDirectory, mailModel) {
         visit.search(
             cacheDirectory,
             timeFormats = snapshotFlow { timeFormat },
@@ -721,6 +724,12 @@ internal fun ConversationFind(
         )
     }
     ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)
+    LaunchedWhenInteractive(visit) {
+        if (visit.focusOnEntry && inputFocus.requestFocus()) {
+            visit.entryFocused()
+            keyboard?.show()
+        }
+    }
     val keyword = visit.keyword
     val results = visit.results
     val dates = rememberLocalActivityDates()
@@ -736,17 +745,14 @@ internal fun ConversationFind(
     val returnRow = returnRequest?.rowKey?.let(groups::findRowPosition)
     val canChooseAlternative =
         returnRequest != null && returnRow == null && !results.isNullOrEmpty()
-    LaunchedEffect(visit) {
-        if (visit.focusOnEntry && inputFocus.requestFocus()) {
-            visit.entryFocused()
-            keyboard?.show()
-        }
-    }
-    Column(
-        Modifier.fillMaxSize()
-            .restoreDirectoryFocus(
+    // On a live return with a hardware keyboard, Back can acquire focus before the
+    // restored query finishes. Only moving into the query should cancel the pending row.
+    val restoreResult =
+        if (results == null) Modifier
+        else
+            Modifier.restoreDirectoryFocus(
                 visit.returnFocus,
-                ready = results != null,
+                ready = true,
                 position = visit.position,
                 row = resultFocus,
                 fallback = inputFocus,
@@ -760,7 +766,8 @@ internal fun ConversationFind(
                 },
                 revealRow = returnRow,
             )
-            .testTag("conversation_find"),
+    Column(
+        Modifier.fillMaxSize().then(restoreResult).testTag("conversation_find"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

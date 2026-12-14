@@ -1,21 +1,15 @@
-import { computed, type Computed } from "ccstate";
+import { computed, type Computed, type State } from "ccstate";
 import {
   groupSemanticChatEvents,
-  isUsageEvent,
   semanticChatEventsFromChatEvents,
   type SemanticChatEventState,
   type SemanticChatGroups,
 } from "@okouai/api-contracts/contracts/chat-event-semantics";
 import type { ChatEvent } from "./chat-event-types.ts";
-import {
-  chatRunEventContextFromChatEvents,
-  deriveRunIndicatorStateFromChatEvents,
-  liveRunIdsFromChatEvents,
-} from "@okouai/api-contracts/contracts/chat-run-state";
+import { projectChatRuns } from "@okouai/api-contracts/contracts/chat-run-state";
 import {
   lastAssistantCancelledFromGroups,
   modelSelectionForChatRun,
-  queuedEventsFromSemanticEvents,
   type ChatRunModelSelection,
 } from "./chat-event-state.ts";
 
@@ -31,45 +25,25 @@ function latestCompletedUserEventIdFromGroups(
   if (activeGroups.at(-1)?.role !== "assistant") {
     return null;
   }
-  for (
-    let groupIndex = activeGroups.length - 1;
-    groupIndex >= 0;
-    groupIndex--
-  ) {
-    const group = activeGroups[groupIndex];
-    if (group?.role !== "user") {
-      continue;
-    }
-    for (
-      let eventIndex = group.events.length - 1;
-      eventIndex >= 0;
-      eventIndex--
-    ) {
-      const event = group.events[eventIndex]?.event;
-      if (
-        !event ||
-        (event.eventType !== "input.prompt" &&
-          event.eventType !== "input.automation" &&
-          event.eventType !== "input.rejected")
-      ) {
-        continue;
-      }
-      const runId = event.runId;
-      if (
-        event.eventType === "input.rejected" ||
-        runId === undefined ||
-        event.seqId === undefined
-      ) {
+  const completed = new Set<string>();
+  for (let i = activeGroups.length - 1; i >= 0; i--) {
+    const { events } = activeGroups[i]!;
+    for (let j = events.length - 1; j >= 0; j--) {
+      const { event } = events[j]!;
+      if (event.eventType === "run.completed") {
+        completed.add(event.runId);
+      } else if (event.eventType === "input.rejected") {
         return null;
+      } else if (
+        event.eventType === "input.prompt" ||
+        event.eventType === "input.automation"
+      ) {
+        return event.seqId !== undefined &&
+          event.runId !== undefined &&
+          completed.has(event.runId)
+          ? event.id
+          : null;
       }
-      const completed = activeGroups.slice(groupIndex + 1).some((later) => {
-        return later.events.some(({ event: candidate }) => {
-          return (
-            candidate.eventType === "run.completed" && candidate.runId === runId
-          );
-        });
-      });
-      return completed ? event.id : null;
     }
   }
   return null;
@@ -78,34 +52,36 @@ function latestCompletedUserEventIdFromGroups(
 /** Shared event projections owned by one thread's signal graph. */
 export function createChatEventProjectionSignals(
   chatEvents$: Computed<ChatEvent[]>,
+  persisted$: Computed<ChatEvent[]> | State<readonly ChatEvent[]>,
 ) {
-  const semanticEvents$ = computed((get): SemanticChatEventState[] => {
-    return semanticChatEventsFromChatEvents(get(chatEvents$));
-  });
   const semanticGroups$ = computed((get) => {
-    return groupSemanticChatEvents(get(semanticEvents$));
-  });
-  const hasEvents$ = computed((get): Promise<boolean> => {
-    return Promise.resolve(
-      get(semanticEvents$).some((entry) => {
-        return !isUsageEvent(entry.event);
-      }),
+    return groupSemanticChatEvents(
+      semanticChatEventsFromChatEvents(get(chatEvents$)),
     );
+  });
+  const hasEvents$ = computed((get) => {
+    return Promise.resolve(get(semanticGroups$).allGroups.length > 0);
   });
   const queuedEvents$ = computed((get) => {
-    return queuedEventsFromSemanticEvents(get(semanticEvents$));
-  });
-  const runContext$ = computed((get) => {
-    return chatRunEventContextFromChatEvents(get(chatEvents$));
-  });
-  const runIndicatorState$ = computed((get) => {
-    return deriveRunIndicatorStateFromChatEvents(
-      get(chatEvents$),
-      get(runContext$),
+    // Only unclaimed automations are queued, in one trailing user group.
+    const { activeGroups, allGroups } = get(semanticGroups$);
+    return (
+      allGroups[activeGroups.length]?.events.flatMap(({ event }) => {
+        return event.eventType === "input.automation" ? [event] : [];
+      }) ?? []
     );
   });
+  const persistedRuns$ = computed((get) => {
+    return projectChatRuns(get(persisted$));
+  });
+  const runs$ = computed((get) => {
+    const events = get(chatEvents$);
+    return events === get(persisted$)
+      ? get(persistedRuns$)
+      : projectChatRuns(events);
+  });
   const liveRunIds$ = computed((get) => {
-    return liveRunIdsFromChatEvents(get(chatEvents$), get(runContext$));
+    return get(runs$).liveRunIds;
   });
   const activeRunId$ = computed((get): string | null => {
     return get(liveRunIds$).at(-1) ?? null;
@@ -116,13 +92,13 @@ export function createChatEventProjectionSignals(
         modelSelectionForChatRun(
           get(chatEvents$),
           get(activeRunId$),
-          get(runContext$).revokedEventIds,
+          get(runs$).revokedEventIds,
         ),
       );
     },
   );
   const sending$ = computed((get): Promise<boolean> => {
-    const running = get(runIndicatorState$) !== null;
+    const running = get(runs$).state === "running";
     const lastAssistantCancelled = lastAssistantCancelledFromGroups(
       get(semanticGroups$),
     );
@@ -130,10 +106,18 @@ export function createChatEventProjectionSignals(
   });
 
   return {
+    serverRunState$: computed((get) => {
+      return get(persistedRuns$).state;
+    }),
+    latestRunId$: computed((get) => {
+      return get(runs$).latestRunId;
+    }),
+    liveRunId$: computed((get) => {
+      return get(runs$).latestLiveRunId;
+    }),
     latestCompletedUserEventId$: computed((get) => {
       return latestCompletedUserEventIdFromGroups(get(semanticGroups$));
     }),
-    semanticEvents$,
     semanticGroups$,
     hasEvents$,
     queuedEvents$,

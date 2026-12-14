@@ -3,9 +3,8 @@ import {
   auditDetailsSql,
   remoteConnectionAuditSql,
 } from "../services/audit-event-sql";
-import { publishRemoteConnectionDevice } from "../services/remote-device-publication";
 import { joinAll, settle } from "../utils";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { command, type Command } from "ccstate";
 import {
   and,
@@ -17,7 +16,6 @@ import {
   gt,
   inArray,
   lte,
-  ne,
   not,
   or,
   sql,
@@ -30,20 +28,14 @@ import {
 } from "@okouai/api-contracts/contracts/phone-use";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  phoneUseDevices as devices,
-  phoneUseGrants as grants,
-  phoneUseOperations as operations,
-} from "@okouai/db/schema/phone-use";
+import { phoneUseDevices as devices } from "@okouai/db/runtime/phone-use";
+import { phoneUseOperations as operations } from "@okouai/db/schema/phone-use";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import type { AuthContext } from "../../types/auth";
 
 import { env } from "../../lib/env";
-import {
-  pgBooleanDecoder,
-  pgTextDecoder,
-} from "../../lib/db-structured-result";
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import { providerUnavailable } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
 import { authRoute } from "../auth/auth-route";
@@ -69,10 +61,8 @@ import {
   phoneOperationGenerationMatches,
   phoneOperationRegistrationEnded,
 } from "../services/phone-use-operation-generation";
-import { notifyPhoneUseOwner$ } from "../services/phone-use-notifications.service";
 import {
   remoteDeviceAllowed,
-  remoteDeviceMode,
   remoteDeviceRunActive,
 } from "../services/remote-device-access";
 import {
@@ -213,7 +203,7 @@ const readPhoneDeviceGrant$ = command(
     target: PhoneRunTarget,
     signal: AbortSignal,
   ) => {
-    const id = target.deviceId ?? auth.phoneUseDeviceId;
+    const id = target.deviceId;
     const operation = get(db$)
       .select({ id: operations.id })
       .from(operations)
@@ -239,7 +229,6 @@ const readPhoneDeviceGrant$ = command(
       .where(
         and(
           owned(auth),
-          remoteDeviceMode(auth),
           remoteDeviceRunActive(auth, auth.runId),
           !target.operationId && id ? eq(devices.id, id) : undefined,
           target.operationId || target.cleanup ? exists(operation) : undefined,
@@ -252,115 +241,37 @@ const readPhoneDeviceGrant$ = command(
   },
 );
 
-const legacyPhoneAccessRequired =
-  "Enable your phone in this chat's Connectors menu. Start a new Run after authorization.";
 const runGrant$ = command(
   async ({ get, set }, target: PhoneRunTarget, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const features = await get(featureContext$);
-    signal.throwIfAborted();
-    const deviceMode = isFeatureEnabled(
-      FeatureSwitchKey.RemoteDevices,
-      features,
-    );
     if (
       auth.tokenType !== "agent" ||
       !auth.capabilities.includes("phone-use:write")
     ) {
-      deny(
-        deviceMode
-          ? "Start a new Run to use Phone Use with Remote Devices."
-          : legacyPhoneAccessRequired,
-      );
+      deny("Start a new Run to use Phone Use with Remote Devices.");
     }
-    if (deviceMode) {
-      const device = await set(readPhoneDeviceGrant$, auth, target, signal);
-      if (
-        !device ||
-        !(await verifyClerkComputerUseSession(
-          {
-            userId: auth.userId,
-            orgId: auth.orgId,
-            sessionId: device.sessionId,
-          },
-          signal,
-        ))
-      ) {
-        deny("This Run does not have current access to the iOS device");
-      }
-      // The wire grantId keeps the native session bound to the exact connection.
-      // deviceGeneration is the reconnect boundary for device-policy operations.
-      return {
-        id: device.id,
-        deviceId: device.id,
-        deviceGeneration: device.generation,
-        runId: auth.runId,
-        device,
-      };
-    }
-    if (!auth.phoneUseGrantId || !auth.phoneUseDeviceId) {
-      deny(legacyPhoneAccessRequired);
-    }
+    const device = await set(readPhoneDeviceGrant$, auth, target, signal);
     if (
-      target.deviceId !== undefined &&
-      target.deviceId.toLowerCase() !== auth.phoneUseDeviceId.toLowerCase()
+      !device ||
+      !(await verifyClerkComputerUseSession(
+        {
+          userId: auth.userId,
+          orgId: auth.orgId,
+          sessionId: device.sessionId,
+        },
+        signal,
+      ))
     ) {
-      deny(
-        "The requested iOS connection does not match the phone authorized for this Run",
-      );
+      deny("This Run does not have current access to the iOS device");
     }
-    const [grant] = await get(db$)
-      .select({
-        id: grants.id,
-        deviceId: grants.deviceId,
-        deviceGeneration: devices.generation,
-        sessionId: devices.sessionId,
-      })
-      .from(grants)
-      .innerJoin(
-        devices,
-        and(
-          eq(devices.id, grants.deviceId),
-          eq(devices.generation, grants.deviceGeneration),
-          eq(devices.userId, grants.userId),
-          eq(devices.orgId, grants.orgId),
-        ),
-      )
-      .innerJoin(
-        activeAgentRuns,
-        and(
-          eq(activeAgentRuns.chatThreadId, grants.threadId),
-          eq(activeAgentRuns.runId, auth.runId),
-          eq(activeAgentRuns.status, "running"),
-        ),
-      )
-      .where(
-        and(
-          eq(grants.id, auth.phoneUseGrantId),
-          eq(grants.deviceId, auth.phoneUseDeviceId),
-          eq(grants.orgId, auth.orgId),
-          eq(grants.userId, auth.userId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!grant) {
-      deny("This Run no longer has an active Phone Use grant");
-    }
-    const valid = await verifyClerkComputerUseSession(
-      { userId: auth.userId, orgId: auth.orgId, sessionId: grant.sessionId },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!valid) {
-      deny("The owner's Phone Use session has ended");
-    }
+    // The wire grantId keeps the native session bound to the exact connection.
+    // deviceGeneration is the reconnect boundary for device-policy operations.
     return {
-      id: grant.id,
-      deviceId: grant.deviceId,
-      deviceGeneration: grant.deviceGeneration,
+      id: device.id,
+      deviceId: device.id,
+      deviceGeneration: device.generation,
       runId: auth.runId,
-      device: null,
+      device,
     };
   },
 );
@@ -400,9 +311,10 @@ const list$ = command(async ({ get }, signal: AbortSignal) => {
       and(
         owned(auth),
         auth.tokenType === "agent"
-          ? sql`CASE WHEN ${remoteDeviceMode(auth)}
-        THEN ${remoteDeviceAllowed(devices)} AND ${remoteDeviceRunActive(auth, auth.runId)}
-        ELSE TRUE END`
+          ? and(
+              remoteDeviceAllowed(devices),
+              remoteDeviceRunActive(auth, auth.runId),
+            )
           : undefined,
       ),
     );
@@ -446,15 +358,15 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
     lastSeenAt: nowDate(),
   };
   const db = set(writeDb$);
-  const candidateId = randomUUID();
   const paired = db.$with("registered_phone_use_device").as(
     db
       .insert(devices)
-      .values({ ...values, remoteDeviceId: candidateId })
+      .values(values)
       .onConflictDoUpdate({
         target: [devices.orgId, devices.userId, devices.installationId],
         set: {
           ...values,
+          displayName: sql`CASE WHEN ${devices.nameCustomized} THEN ${devices.displayName} ELSE ${values.displayName} END`,
           generation: sql`${devices.generation}+1`,
         },
       })
@@ -467,13 +379,7 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
         ).as("audit_event_id"),
       }),
   );
-  const published = publishRemoteConnectionDevice(
-    db,
-    paired,
-    values.displayName,
-    candidateId,
-  );
-  const [device] = await db.with(paired, published).select().from(paired);
+  const [device] = await db.with(paired).select().from(paired);
   signal.throwIfAborted();
   if (!device) {
     throw new Error("Device registration returned no row");
@@ -583,15 +489,6 @@ const disconnect$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!disconnected) {
     conflict("Native connection was replaced");
   }
-  await set(writeDb$)
-    .delete(grants)
-    .where(
-      and(
-        eq(grants.deviceId, path.deviceId),
-        lte(grants.deviceGeneration, body.data.generation),
-      ),
-    );
-  signal.throwIfAborted();
   const retired = await set(writeDb$)
     .update(operations)
     .set({
@@ -667,138 +564,6 @@ const chats$ = command(async ({ get }, signal: AbortSignal) => {
   signal.throwIfAborted();
   return { status: 200 as const, body: { chats: rows } };
 });
-const grantBody$ = bodyResultOf(contract.grant);
-const ownedThread$ = command(
-  async ({ get }, threadId: string, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const [thread] = await get(db$)
-      .select({ id: chatThreads.id })
-      .from(chatThreads)
-      .where(
-        and(
-          eq(chatThreads.id, threadId),
-          eq(chatThreads.userId, auth.userId),
-          eq(chatThreads.orgId, auth.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!thread) {
-      missing();
-    }
-    return thread;
-  },
-);
-const chatGrant$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const { threadId } = get(pathParamsOf(contract.chatGrant));
-  await set(ownedThread$, threadId, signal);
-  const auth = get(organizationAuthContext$);
-  const [selection] = await get(db$)
-    .select({ deviceId: grants.deviceId, generation: grants.deviceGeneration })
-    .from(grants)
-    .innerJoin(
-      devices,
-      and(
-        eq(devices.id, grants.deviceId),
-        eq(devices.generation, grants.deviceGeneration),
-        owned(auth),
-      ),
-    )
-    .where(
-      and(
-        eq(grants.threadId, threadId),
-        eq(grants.orgId, auth.orgId),
-        eq(grants.userId, auth.userId),
-        sql`NOT ${remoteDeviceMode(auth)}`,
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  return { status: 200 as const, body: { selection: selection ?? null } };
-});
-const grant$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const body = await get(grantBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  if (body.data.allow && !(await set(feature$, signal))) {
-    deny("Phone Use is disabled");
-  }
-  const auth = get(organizationAuthContext$);
-  const features = await get(featureContext$);
-  signal.throwIfAborted();
-  if (isFeatureEnabled(FeatureSwitchKey.RemoteDevices, features)) {
-    deny("Manage iOS access on its Remote Device");
-  }
-  const thread = await set(ownedThread$, body.data.threadId, signal);
-  // Chat access belongs to the signed-in owner. Device lifecycle requests
-  // still require the phone's own session through host$.
-  const [device] = await get(db$)
-    .select()
-    .from(devices)
-    .where(
-      and(
-        owned(auth),
-        eq(devices.id, body.data.deviceId),
-        eq(devices.generation, body.data.generation),
-      ),
-    )
-    .limit(1);
-  signal.throwIfAborted();
-  if (!device) {
-    missing();
-  }
-  if (body.data.allow) {
-    if (
-      !(await verifyClerkComputerUseSession(
-        { orgId: auth.orgId, userId: auth.userId, sessionId: device.sessionId },
-        signal,
-      ))
-    ) {
-      deny("The phone's session has ended. Reconnect Okou iOS Use.");
-    }
-    await set(writeDb$)
-      .insert(grants)
-      .values({
-        orgId: auth.orgId,
-        userId: auth.userId,
-        threadId: thread.id,
-        deviceId: device.id,
-        deviceGeneration: device.generation,
-      })
-      .onConflictDoUpdate({
-        target: [grants.orgId, grants.userId, grants.threadId],
-        setWhere: and(
-          or(
-            ne(grants.deviceId, device.id),
-            ne(grants.deviceGeneration, device.generation),
-          ),
-          phoneDeviceAvailable(device, false),
-        ),
-        set: {
-          id: randomUUID(),
-          deviceId: device.id,
-          deviceGeneration: device.generation,
-          createdAt: nowDate(),
-        },
-      });
-  } else {
-    await set(writeDb$)
-      .delete(grants)
-      .where(
-        and(
-          eq(grants.orgId, auth.orgId),
-          eq(grants.userId, auth.userId),
-          eq(grants.threadId, thread.id),
-          eq(grants.deviceId, device.id),
-          eq(grants.deviceGeneration, device.generation),
-        ),
-      );
-  }
-  await set(notifyPhoneUseOwner$, auth, signal);
-  return { status: 200 as const, body: { ok: true as const } };
-});
 const stoppedPhoneRun$ = command(
   async (
     { get },
@@ -806,7 +571,6 @@ const stoppedPhoneRun$ = command(
       runId: string;
       deviceId: string;
       grantId?: string;
-      deviceGeneration?: number;
     },
     signal: AbortSignal,
   ) => {
@@ -818,9 +582,7 @@ const stoppedPhoneRun$ = command(
           eq(operations.runId, claim.runId),
           eq(operations.deviceId, claim.deviceId),
           claim.grantId ? eq(operations.grantId, claim.grantId) : undefined,
-          claim.deviceGeneration === undefined
-            ? ne(operations.grantId, operations.deviceId)
-            : eq(operations.grantId, operations.deviceId),
+          eq(operations.grantId, operations.deviceId),
           eq(operations.status, "succeeded"),
           sql`${operations.action}->>'kind' = 'session.stop'`,
         ),
@@ -833,7 +595,7 @@ const stoppedPhoneRun$ = command(
 const closeRunAdmission$ = command(
   async (
     { set },
-    claim: { runId: string; grantId: string; deviceGeneration?: number },
+    claim: { runId: string; grantId: string; deviceGeneration: number },
     signal: AbortSignal,
   ) => {
     const retired = await set(writeDb$)
@@ -848,9 +610,7 @@ const closeRunAdmission$ = command(
         and(
           eq(operations.runId, claim.runId),
           eq(operations.grantId, claim.grantId),
-          claim.deviceGeneration === undefined
-            ? undefined
-            : phoneOperationGenerationMatches(claim.deviceGeneration),
+          phoneOperationGenerationMatches(claim.deviceGeneration),
           inArray(operations.status, [
             "queued",
             "running",
@@ -902,25 +662,18 @@ const publishPhoneOperation$ = command(
       expiresAt: new Date(now() + 45_000),
     };
     const db = set(writeDb$);
-    if (grant.device) {
-      await db.execute(sql`
-        INSERT INTO ${operations} (id, org_id, user_id, run_id, grant_id, device_id, device_generation,
-          action, payload_hash, status, result, completed_at, expires_at)
-        SELECT ${values.id}::uuid, ${values.orgId}, ${values.userId}, ${values.runId}::uuid,
-          ${values.grantId}::uuid, ${values.deviceId}::uuid, ${grant.device.generation},
-          ${JSON.stringify(values.action)}::jsonb, ${values.payloadHash}, ${values.status},
-          ${values.result ? JSON.stringify(values.result) : null}::jsonb,
-          ${values.completedAt?.toISOString() ?? null}::timestamp, ${values.expiresAt.toISOString()}::timestamp
-        WHERE ${remoteDeviceMode(auth)} AND ${remoteDeviceRunActive(auth, grant.runId)}
-          AND ${phoneDeviceAvailable(device, !stopping)}
-        ON CONFLICT (id) DO NOTHING
-      `);
-    } else {
-      await db
-        .insert(operations)
-        .values(values)
-        .onConflictDoNothing({ target: operations.id });
-    }
+    await db.execute(sql`
+      INSERT INTO ${operations} (id, org_id, user_id, run_id, grant_id, device_id, device_generation,
+        action, payload_hash, status, result, completed_at, expires_at)
+      SELECT ${values.id}::uuid, ${values.orgId}, ${values.userId}, ${values.runId}::uuid,
+        ${values.grantId}::uuid, ${values.deviceId}::uuid, ${grant.device.generation},
+        ${JSON.stringify(values.action)}::jsonb, ${values.payloadHash}, ${values.status},
+        ${values.result ? JSON.stringify(values.result) : null}::jsonb,
+        ${values.completedAt?.toISOString() ?? null}::timestamp, ${values.expiresAt.toISOString()}::timestamp
+      WHERE ${remoteDeviceRunActive(auth, grant.runId)}
+        AND ${phoneDeviceAvailable(device, !stopping)}
+      ON CONFLICT (id) DO NOTHING
+    `);
     signal.throwIfAborted();
     const [row] = await get(db$)
       .select()
@@ -977,7 +730,6 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
         runId: grant.runId,
         deviceId: grant.deviceId,
         grantId: grant.id,
-        deviceGeneration: grant.device?.generation,
       },
       signal,
     ))
@@ -1213,26 +965,8 @@ const activeNativeRun$ = command(
               ),
           )
         : sql`FALSE`;
-    const legacy = exists(
-      db
-        .select({ id: grants.id })
-        .from(grants)
-        .where(
-          and(
-            eq(grants.threadId, activeAgentRuns.chatThreadId),
-            eq(grants.deviceId, device.id),
-            eq(grants.deviceGeneration, device.generation),
-            eq(grants.orgId, device.orgId),
-            eq(grants.userId, device.userId),
-            claim.grantId ? eq(grants.id, claim.grantId) : undefined,
-          ),
-        ),
-    );
     const [active] = await db
-      .select({
-        id: activeAgentRuns.runId,
-        deviceOperation: deviceOperation.mapWith(pgBooleanDecoder),
-      })
+      .select({ id: activeAgentRuns.runId })
       .from(activeAgentRuns)
       .where(
         and(
@@ -1243,7 +977,7 @@ const activeNativeRun$ = command(
           claim.threadId
             ? eq(activeAgentRuns.chatThreadId, claim.threadId)
             : undefined,
-          or(deviceOperation, legacy),
+          deviceOperation,
         ),
       )
       .limit(1);
@@ -1256,9 +990,6 @@ const activeNativeRun$ = command(
           runId: claim.runId,
           deviceId: device.id,
           ...(claim.grantId ? { grantId: claim.grantId } : {}),
-          ...(active?.deviceOperation
-            ? { deviceGeneration: device.generation }
-            : {}),
         },
         signal,
       ));
@@ -1536,7 +1267,7 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
             type: "remote_device",
             action: "operation.completed",
             runId: operations.runId,
-            deviceId: device.remoteDeviceId,
+            deviceId: device.id,
             connectionId: device.id,
             connectionKind: "ios",
             sourceEventId: sql`'ios:' || ${operations.id}::text || ':' || ${operations.status}`,
@@ -1598,8 +1329,6 @@ const validate$ = command(async ({ get, set }, signal: AbortSignal) => {
         runId: operation.runId,
         deviceId: device.id,
         grantId: operation.grantId,
-        deviceGeneration:
-          operation.grantId === device.id ? device.generation : undefined,
       },
       signal,
     ))
@@ -1616,8 +1345,6 @@ export const phoneUseRoutes: readonly RouteEntry[] = [
   { route: contract.disconnect, handler: guard(disconnect$, "session", true) },
   { route: contract.realtime, handler: guard(realtime$, "session") },
   { route: contract.chats, handler: guard(chats$, "session") },
-  { route: contract.grant, handler: guard(grant$, "session", true) },
-  { route: contract.chatGrant, handler: guard(chatGrant$, "session", true) },
   { route: contract.create, handler: guard(create$, "agent", true) },
   { route: contract.get, handler: guard(get$, "agent", true) },
   { route: contract.screenshot, handler: guard(screenshot$, "agent") },

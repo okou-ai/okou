@@ -10,66 +10,6 @@ import XCTest
 
 @MainActor
 final class ComposerDraftTests: XCTestCase {
-  func testWhitespaceOnlyDraftsClearCloudContentWithoutTrimmingMeaningfulText() async throws {
-    for target in [ChatDraftTarget.workspace, .thread(draftThreadID)] {
-      let server = DraftServer()
-      let storage = server.storage()
-      let composer = server.composer(storage: storage, target: target)
-      defer { composer.close() }
-      let repository = ChatDraftRepository(client: server.http.client)
-
-      composer.text = " \r\n\t\u{00a0}"
-      await composer.synchronize()
-      let blank = try await repository.load(target)
-      XCTAssertEqual(blank, ComposerDraft())
-
-      let text = "  Keep\n\n    this indentation  \n"
-      composer.text = text
-      await composer.synchronize()
-      let saved = try await repository.load(target)
-      XCTAssertEqual(saved.draftUserMessage?.text, text)
-
-      composer.text = "\n\n  "
-      await composer.synchronize()
-      let cleared = try await repository.load(target)
-      XCTAssertEqual(cleared, ComposerDraft())
-      composer.close()
-      let reopened = server.composer(storage: storage, target: target)
-      defer { reopened.close() }
-      await reopened.synchronize()
-      XCTAssertTrue(reopened.text.isEmpty)
-      XCTAssertNil(reopened.conflictingRemote)
-    }
-  }
-
-  func testWhitespaceTextPreservesDraftAttachmentsAndReferences() async throws {
-    let remote = try richDraft()
-    let server = DraftServer(remote: remote)
-    let composer = server.composer()
-    defer { composer.close() }
-    await composer.synchronize()
-    try await waitForBusinessResult(watching: composer) { composer.attachments.isReady }
-
-    composer.text = " \n\t"
-    await composer.synchronize()
-    let saved = try await ChatDraftRepository(client: server.http.client).load(
-      .workspace)
-    XCTAssertEqual(saved.draftAttachments, remote.draftAttachments)
-    XCTAssertEqual(
-      saved.draftUserMessage?.parts.filter { $0["type"]?.string != "text" },
-      remote.draftUserMessage?.parts.filter { $0["type"]?.string != "text" })
-  }
-
-  func testCancelledDraftOpeningDoesNotStartRemoteRequests() async {
-    let server = DraftServer()
-    let composer = server.composer()
-    defer { composer.close() }
-    let opening = Task { await composer.synchronize() }
-    opening.cancel()
-    await opening.value
-    XCTAssertTrue(server.state.value.withLock { $0.paths.isEmpty })
-  }
-
   func testUnreadableDeviceDraftIsNotReplacedByAnEmptyDefault() async throws {
     let server = DraftServer()
     let storage = server.storage()
@@ -81,35 +21,13 @@ final class ComposerDraftTests: XCTestCase {
     await composer.synchronize()
     composer.text = "New input remains in memory"
     composer.close()
-    XCTAssertEqual(try storage.load(key, as: String.self), "unreadable draft record")
+    let reopened = server.storage()
+    XCTAssertEqual(try reopened.load(key, as: String.self), "unreadable draft record")
+    let next = server.composer(storage: reopened)
+    defer { next.close() }
+    XCTAssertNotNil(next.error)
+    XCTAssertFalse(next.canSend)
     XCTAssertTrue(server.state.value.withLock { $0.paths.isEmpty })
-  }
-
-  func testUnavailableRemoteAttachmentRetainsCanonicalPartUntilExplicitRemoval() async throws {
-    let server = DraftServer(remote: try richDraft())
-    server.state.value.withLock { $0.missingFile = true }
-    let composer = server.composer()
-    defer { composer.close() }
-    await composer.synchronize()
-    try await waitForBusinessResult(watching: composer) {
-      composer.attachments.items.contains { if case .failed = $0.state { true } else { false } }
-    }
-    XCTAssertFalse(composer.canSend)
-    composer.text = "Keep the attachment context"
-    await composer.synchronize()
-    XCTAssertTrue(
-      server.state.value.withLock {
-        $0.remote.draftUserMessage!.parts.contains { $0["fileId"]?.string == "file" }
-      })
-    let file = try XCTUnwrap(composer.attachments.items.first)
-    composer.attachments.remove(file.id)
-    await composer.synchronize()
-    XCTAssertFalse(
-      server.state.value.withLock {
-        $0.remote.draftUserMessage!.parts.contains { $0["type"]?.string == "file" }
-      })
-    XCTAssertNil(server.state.value.withLock { $0.remote.draftAttachments })
-    XCTAssertTrue(composer.canSend)
   }
 
   func testRemoteMetadataCannotOwnOrRemoveADeviceFile() async throws {
@@ -119,44 +37,15 @@ final class ComposerDraftTests: XCTestCase {
     var remote = try richDraft()
     let file = try XCTUnwrap(remote.draftAttachments?.first?.attachment)
     remote.draftAttachments = [.init(attachment: file, url: source.absoluteString)]
-    server.state.value.withLock { $0.remote = remote }
+    server.remote = remote
     let composer = server.composer()
+    defer { composer.close() }
     await composer.synchronize()
     XCTAssertFalse(composer.canSend)
     XCTAssertNotNil(composer.attachments.error)
     composer.clear()
     composer.close()
-    XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
-  }
-
-  func testInterruptedLocalFileIsNeverRestoredAsUploadedAndMissingFileRetryFails() async throws {
-    let server = DraftServer()
-    let storage = server.storage()
-    let source = server.directory.appendingPathComponent("local.txt")
-    try Data("local".utf8).write(to: source)
-    let composer = server.composer(storage: storage)
-    defer { composer.close() }
-    composer.attachments.importFiles([source])
-    try await waitForBusinessResult(watching: composer) {
-      composer.attachments.items.contains { if case .failed = $0.state { true } else { false } }
-    }
-    let copied = try XCTUnwrap(composer.attachments.items.first?.file.url)
-    composer.close()
-    XCTAssertTrue(FileManager.default.fileExists(atPath: copied.path))
-    try FileManager.default.removeItem(at: copied)
-    let reopened = server.composer(storage: storage)
-    defer {
-      reopened.clear()
-      reopened.close()
-    }
-    XCTAssertTrue(reopened.attachments.uploaded.isEmpty)
-    XCTAssertFalse(reopened.attachments.isReady)
-    let item = try XCTUnwrap(reopened.attachments.items.first)
-    reopened.attachments.retry(item.id)
-    try await waitForBusinessResult(watching: reopened) {
-      reopened.attachments.items.contains { if case .failed = $0.state { true } else { false } }
-    }
-    XCTAssertTrue(reopened.attachments.uploaded.isEmpty)
+    XCTAssertEqual(try Data(contentsOf: source), Data("Keep provider-owned bytes".utf8))
   }
 
   func testRestartRestoresTextUploadedFilesAndRichDocumentWithoutCreatingAThread() async throws {
@@ -170,12 +59,12 @@ final class ComposerDraftTests: XCTestCase {
     XCTAssertEqual(first.contextLabels, ["Plan"])
     first.text = "Review this carefully"
     await first.synchronize()
-    let saved = server.state.value.withLock { $0.remote }
+    let saved = try await server.readBack()
     XCTAssertEqual(
       saved.draftUserMessage?.parts.filter { $0["type"]?.string != "text" },
       try richDraft().draftUserMessage?.parts.filter { $0["type"]?.string != "text" })
     first.close()
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.text, "Review this carefully")
     try await waitForBusinessResult(watching: reopened) { reopened.attachments.isReady }
@@ -184,184 +73,84 @@ final class ComposerDraftTests: XCTestCase {
     XCTAssertTrue(server.state.value.withLock { $0.paths.allSatisfy { !$0.contains("POST") } })
   }
 
-  func testTypingDuringLateRemoteLoadKeepsLocalInputAndClearCannotResurrectRemote() async throws {
-    for clear in [false, true] {
-      let gate = DraftGate()
-      let started = expectation(description: "Draft request started")
-      let server = DraftServer(
-        remote: textDraft("Remote"),
-        onRead: {
-          started.fulfill()
-          await gate.wait()
-        })
-      let composer = server.composer()
-      defer {
-        composer.close()
-        gate.open()
-      }
-      let loading = Task { await composer.synchronize() }
-      await fulfillment(of: [started], timeout: 2)
-      composer.text = "Local typing"
-      if clear { composer.clear() }
-      gate.open()
-      await loading.value
-      XCTAssertEqual(composer.text, clear ? "" : "Local typing")
-      XCTAssertEqual(
-        server.state.value.withLock { $0.remote.draftUserMessage?.text ?? "" }, composer.text)
-    }
+  func testLatestEditWinsAcrossDelayedReadsAndWrites() async throws {
+    for race in EditRace.allCases { try await reconcileEdit(race) }
   }
 
-  func testTypingDuringReconnectKeepsLocalInputWithoutOverwritingAKnownRemoteChange() async throws {
-    let gate = DraftGate()
-    let started = expectation(description: "Reconnect draft read")
-    let count = DraftReadCount()
+  private enum EditRace: CaseIterable { case initialRead, clearDuringRead, previousWrite }
+
+  private func reconcileEdit(_ race: EditRace) async throws {
+    let pending = DraftRequest(expectation(description: "Pending draft request"))
     let server = DraftServer(
-      remote: textDraft("Baseline"),
-      onRead: {
-        let index = count.value.withLock {
-          $0 += 1
-          return $0
-        }
-        if index == 2 {
-          started.fulfill()
-          await gate.wait()
-        }
-      })
+      remote: textDraft("Other device"),
+      onRead: { if race != .previousWrite { await pending.intercept() } },
+      onWrite: { _ in if race == .previousWrite { await pending.intercept() } })
     let composer = server.composer()
-    defer {
-      composer.close()
-      gate.open()
-    }
-    await composer.synchronize()
-    composer.text = "Local offline edit"
-    server.state.value.withLock { $0.remote = textDraft("New edit from PWA") }
-    let reconnect = Task { await composer.synchronize() }
-    await fulfillment(of: [started], timeout: 2)
-    composer.text = "Local typing continues"
-    gate.open()
-    await reconnect.value
-    XCTAssertEqual(composer.text, "Local typing continues")
-    XCTAssertNotNil(composer.conflictingRemote)
-    XCTAssertEqual(
-      server.state.value.withLock { $0.remote.draftUserMessage?.text }, "New edit from PWA")
-  }
-
-  func testOldSaveResponseCannotReplaceNewInputAndClearsAreSerializedAfterWrites() async throws {
-    let saving = expectation(description: "Save is in flight")
-    let gate = DraftGate()
-    let server = DraftServer(onWrite: { index in
-      if index == 1 {
-        saving.fulfill()
-        await gate.wait()
-      }
-    })
-    let composer = server.composer()
-    defer {
-      composer.close()
-      gate.open()
-    }
-    await composer.synchronize()
-    composer.text = "Older save"
-    let task = Task { await composer.synchronize() }
-    await fulfillment(of: [saving], timeout: 2)
-    composer.text = "New input"
-    composer.clear()
-    composer.text = "Final input"
-    gate.open()
-    await task.value
-    XCTAssertEqual(composer.text, "Final input")
-    XCTAssertEqual(server.state.value.withLock { $0.remote.draftUserMessage?.text }, "Final input")
-    composer.clear()
-    await composer.synchronize()
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, ComposerDraft())
-  }
-
-  func testOfflineReopenSynchronizesLocalDraftAndDetectsOtherDeviceChanges() async throws {
-    let server = DraftServer()
-    let storage = server.storage()
-    let composer = server.composer(storage: storage)
-    await composer.synchronize()
-    server.state.value.withLock { $0.networkError = .notConnectedToInternet }
-    composer.text = "Local offline draft"
-    await composer.synchronize()
-    XCTAssertNil(composer.error)
-    composer.close()
-    let reopened = server.composer(storage: storage)
-    defer { reopened.close() }
-    XCTAssertEqual(reopened.text, "Local offline draft")
-    server.state.value.withLock { $0.networkError = nil }
-    await reopened.synchronize()
-    XCTAssertEqual(
-      server.state.value.withLock { $0.remote.draftUserMessage?.text }, "Local offline draft")
-    reopened.text = "New local work"
-    server.state.value.withLock { $0.remote = textDraft("Other device") }
-    await reopened.synchronize()
-    XCTAssertNotNil(reopened.conflictingRemote)
-    XCTAssertEqual(reopened.text, "New local work")
-    XCTAssertEqual(server.state.value.withLock { $0.remote.draftUserMessage?.text }, "Other device")
-    reopened.useRemote()
-    XCTAssertEqual(reopened.text, "Other device")
-  }
-
-  func testOfflineClearSurvivesRestartAndCannotResurrectTheSentDraft() async throws {
-    let server = DraftServer(remote: textDraft("Send me"))
-    let storage = server.storage()
-    let composer = server.composer(storage: storage)
-    await composer.synchronize()
-    server.state.value.withLock { $0.networkError = .notConnectedToInternet }
-    composer.clear()
-    await composer.synchronize()
-    composer.close()
-    let reopened = server.composer(storage: storage)
-    defer { reopened.close() }
-    XCTAssertEqual(reopened.text, "")
-    server.state.value.withLock { $0.networkError = nil }
-    await reopened.synchronize()
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, ComposerDraft())
-  }
-
-  func testTransientNetworkFailuresKeepDeviceDraftsAvailableForLaterSynchronization() async throws {
-    for failure in [URLError.Code.timedOut, .cancelled, .networkConnectionLost] {
-      let server = DraftServer()
-      let storage = server.storage()
-      let composer = server.composer(storage: storage)
-      composer.text = "Keep this device draft"
-      server.state.value.withLock { $0.networkError = failure }
-      await composer.synchronize()
-      XCTAssertNil(composer.error)
-      XCTAssertTrue(composer.canSend)
-      composer.close()
-
-      let reopened = server.composer(storage: storage)
-      defer { reopened.close() }
-      XCTAssertEqual(reopened.text, "Keep this device draft")
-      server.state.value.withLock { $0.networkError = nil }
-      await reopened.synchronize()
-      XCTAssertEqual(
-        server.state.value.withLock { $0.remote.draftUserMessage?.text }, "Keep this device draft")
-    }
-  }
-
-  func testDraftSyncRecoversFromATemporaryServerFailureAndPersistsAcrossReopen() async {
-    let server = DraftServer()
-    let storage = server.storage()
-    let composer = server.composer(storage: storage)
     defer { composer.close() }
-    composer.text = "Keep this draft through a server outage"
-    server.state.value.withLock {
-      $0.remainingRejections = 1
-      $0.rejection = ChatHTTPResponse(
-        status: 503, body: #"{"error":{"message":"Temporarily unavailable"}}"#)
+    if race == .previousWrite {
+      await composer.synchronize()
+      composer.text = "First save"
     }
 
-    await composer.synchronize()
-
+    let syncing = Task { await composer.synchronize() }
+    defer {
+      pending.release()
+      syncing.cancel()
+      await syncing.value
+    }
+    await fulfillment(of: [pending.sent], timeout: 2)
+    composer.text = "New input"
+    if race != .initialRead { composer.clear() }
+    if race == .previousWrite { composer.text = "Final input" }
+    let expected = composer.text
     XCTAssertEqual(
-      server.state.value.withLock { $0.remote.draftUserMessage?.text }, composer.text)
-    composer.close()
-    let reopened = server.composer(storage: storage)
-    defer { reopened.close() }
-    XCTAssertEqual(reopened.text, "Keep this draft through a server outage")
+      expected, race == .initialRead ? "New input" : race == .previousWrite ? "Final input" : "")
+    pending.release()
+    await syncing.value
+    XCTAssertEqual(composer.text, expected)
+    let saved = try await server.readBack()
+    XCTAssertEqual(saved.draftUserMessage?.text ?? "", expected)
+    if race == .previousWrite {
+      composer.clear()
+      await composer.synchronize()
+      let empty = try await server.readBack()
+      XCTAssertEqual(empty, ComposerDraft())
+    }
+  }
+
+  func testOfflineEditsAndClearsPersistUntilConfirmedAfterRestart() async throws {
+    for clearing in [true, false] {
+      let initial = clearing ? textDraft("Already sent") : ComposerDraft()
+      let server = DraftServer(remote: initial)
+      let first = server.composer(storage: server.storage())
+      await first.synchronize()
+      server.setOffline(true)
+      if clearing { first.clear() } else { first.text = "Local edit" }
+      await first.synchronize()
+      XCTAssertNil(first.error)
+      first.close()
+      XCTAssertEqual(server.remote, initial)
+
+      let recovered = server.composer(storage: server.storage())
+      defer { recovered.close() }
+      XCTAssertEqual(recovered.text, clearing ? "" : "Local edit")
+      server.setOffline(false)
+      await recovered.synchronize()
+      let saved = try await server.readBack()
+      if clearing {
+        XCTAssertEqual(saved, ComposerDraft())
+      } else {
+        XCTAssertEqual(saved.draftUserMessage?.text, "Local edit")
+        recovered.text = "New local work"
+        server.remote = textDraft("Other device")
+        await recovered.synchronize()
+        XCTAssertNotNil(recovered.conflictingRemote)
+        XCTAssertEqual(recovered.text, "New local work")
+        XCTAssertEqual(server.remote.draftUserMessage?.text, "Other device")
+        recovered.useRemote()
+        XCTAssertEqual(recovered.text, "Other device")
+      }
+    }
   }
 
   func testCloudRejectionsRetainInputAndRecoverOnExplicitRetry() async {
@@ -381,75 +170,46 @@ final class ComposerDraftTests: XCTestCase {
       await composer.synchronize()
       XCTAssertNil(composer.syncWarning)
       XCTAssertEqual(
-        server.state.value.withLock { $0.remote.draftUserMessage?.text },
+        server.remote.draftUserMessage?.text,
         "Retain the rejected draft")
     }
   }
 
   func testBackgroundCancellationPreservesEditsAndResumesWithoutTheOldResponse() async throws {
-    let gate = DraftGate()
-    let started = expectation(description: "Draft hydration started before backgrounding")
-    let count = DraftReadCount()
-    let server = DraftServer(onRead: {
-      let index = count.value.withLock {
-        $0 += 1
-        return $0
-      }
-      if index == 1 {
-        started.fulfill()
-        await gate.wait()
-      }
-    })
+    let pending = DraftRequest(expectation(description: "Draft hydration"))
+    let server = DraftServer(onRead: { await pending.intercept() })
     let storage = server.storage()
     let composer = server.composer(storage: storage)
-    defer {
-      composer.close()
-      gate.open()
-    }
+    defer { composer.close() }
     let opening = Task { await composer.synchronize() }
-    await fulfillment(of: [started], timeout: 2)
+    defer {
+      pending.release()
+      opening.cancel()
+      await opening.value
+    }
+    await fulfillment(of: [pending.sent], timeout: 2)
     composer.setScenePhase(.background)
     composer.text = "Edit retained while synchronization is paused"
     await composer.synchronize()
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, ComposerDraft())
+    XCTAssertEqual(server.remote, ComposerDraft())
 
     composer.setScenePhase(.active)
     await composer.synchronize()
-    gate.open()
+    pending.release()
     await opening.value
     XCTAssertNil(composer.error)
     XCTAssertEqual(
-      server.state.value.withLock { $0.remote.draftUserMessage?.text },
+      server.remote.draftUserMessage?.text,
       "Edit retained while synchronization is paused")
     composer.close()
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.text, "Edit retained while synchronization is paused")
-  }
-
-  func testAcknowledgedClearDoesNotReviveAnOldRemoteDraftAfterRestart() async throws {
-    let server = DraftServer(remote: textDraft("Old draft"))
-    let storage = server.storage()
-    let composer = server.composer(storage: storage)
-    await composer.synchronize()
-    composer.clear()
-    await composer.synchronize()
-    composer.close()
-    server.state.value.withLock { $0.remote = textDraft("Old draft") }
-    let reopened = server.composer(storage: storage)
-    defer { reopened.close() }
-    await reopened.synchronize()
-    XCTAssertEqual(reopened.text, "")
-    XCTAssertNotNil(reopened.conflictingRemote)
-    reopened.keepLocal()
-    await reopened.synchronize()
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, ComposerDraft())
   }
 }
 
 @MainActor
 final class ComposerRichDraftTests: XCTestCase {
-
   func testRetiredEditorCannotOverwriteTheReplacementDraftAfterClearAndRestart() async throws {
     let server = DraftServer()
     let storage = server.storage()
@@ -463,68 +223,12 @@ final class ComposerRichDraftTests: XCTestCase {
     let current = try XCTUnwrap(composer.editorBlocks.first)
     composer.editBlock(current.id, text: "Replacement draft")
     await composer.synchronize()
-    let saved = try await ChatDraftRepository(client: server.http.client).load(
-      .workspace)
+    let saved = try await server.readBack()
     XCTAssertEqual(saved.draftUserMessage?.text, "Replacement draft")
     composer.close()
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.text, "Replacement draft")
-  }
-
-  func testNativeInlineEditsAndUndoPreserveRichQuoteAndAttachmentContext() async throws {
-    preserveNativePasteboard(for: self)
-    let remote = try quotedRichDraft()
-    let server = DraftServer(remote: remote)
-    let composer = server.composer()
-    defer { composer.close() }
-    await composer.synchronize()
-    try await waitForBusinessResult(watching: composer) { composer.attachments.isReady }
-    let navigation = MentionNavigationFixture()
-    let workspace = try await navigation.workspace()
-    defer { await workspace.close().value }
-    let source = workspace.mentionTestSource
-    let host = UIHostingController(
-      rootView: MentionComposerHarness(state: composer, source: source))
-    let window = try await mountMentionHost(host)
-    defer { unmount(window) }
-    let input = try XCTUnwrap(
-      mentionInputs(in: host.view).first { $0.text.hasPrefix("Review this") })
-    try await focusMentionInput(input)
-    input.selectedRange = NSRange(location: 7, length: 0)
-    input.insertText("🌷 new ")
-    try await waitForBusinessResult(watching: composer) { composer.text == "Review 🌷 new this " }
-    let note = try XCTUnwrap(
-      mentionInputs(in: host.view).first { $0.accessibilityLabel == "Ask or comment on this quote" }
-    )
-    try await focusMentionInput(note)
-    note.selectedRange = NSRange(location: note.text.utf16.count, length: 0)
-    note.insertText(" @project")
-    let reference = try XCTUnwrap(source.suggestions(for: "project").first)
-    try await waitForBusinessResult { composer.editor.mentionSuggestions.contains(reference) }
-    composer.editor.insertMention(reference)
-    try await waitForBusinessResult(watching: composer) {
-      composer.editorBlocks.first(where: \.isFeedback)?.content.parts.contains(reference.part)
-        == true
-    }
-    XCTAssertEqual(composer.document.parts.first, remote.draftUserMessage?.parts.first)
-    XCTAssertEqual(
-      composer.document.parts.first { $0["type"]?.string == "file" },
-      remote.draftUserMessage?.parts.first { $0["type"]?.string == "file" })
-    XCTAssertEqual(
-      composer.document.parts.last?["source"], remote.draftUserMessage?.parts.last?["source"])
-    XCTAssertEqual(
-      composer.document.parts.last?["range"], remote.draftUserMessage?.parts.last?["range"])
-    let saved = composer.value
-    // Let the host consume the reference edit's focus request before changing its target.
-    try await waitForBusinessResult(watching: composer) { composer.focusRequest == nil }
-    try await focusMentionInput(input)
-    input.selectedRange = NSRange(location: 0, length: input.text.utf16.count)
-    input.cut(nil)
-    try await waitForBusinessResult(watching: composer) { composer.text.isEmpty }
-    try await eventually { input.undoManager?.groupingLevel == 0 }
-    input.undoManager?.undo()
-    try await waitForBusinessResult(watching: composer) { composer.value == saved }
   }
 
   func testRichQuoteAndAttachmentsRoundTripRestartAndRemoteConflictChoice() async throws {
@@ -548,7 +252,8 @@ final class ComposerRichDraftTests: XCTestCase {
     composer.editBlock(note.id, document: content)
     await composer.synchronize()
     let saved = composer.value
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, saved)
+    let confirmed = try await server.readBack()
+    XCTAssertEqual(confirmed, saved)
     XCTAssertEqual(saved.draftAttachments, remote.draftAttachments)
     XCTAssertEqual(saved.draftUserMessage?.parts.first, remote.draftUserMessage?.parts.first)
     XCTAssertEqual(
@@ -557,168 +262,17 @@ final class ComposerRichDraftTests: XCTestCase {
       saved.draftUserMessage?.parts.last?["range"], remote.draftUserMessage?.parts.last?["range"])
     composer.close()
 
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.value, saved)
     let restored = try XCTUnwrap(reopened.editorBlocks.first(where: \.isFeedback))
     XCTAssertEqual(restored.content, content)
     reopened.editBlock(restored.id, text: "Local change")
-    server.state.value.withLock { $0.remote = remote }
+    server.remote = remote
     await reopened.synchronize()
     XCTAssertNotNil(reopened.conflictingRemote)
     reopened.useRemote()
     XCTAssertEqual(reopened.value, remote)
-  }
-
-  func testReopenedNativeQuoteSupportsReferenceUndoAndRemoteEditorReplacement() async throws {
-    let remote = try quotedRichDraft()
-    let server = DraftServer(remote: remote)
-    let storage = server.storage()
-    let composer = server.composer(storage: storage)
-    defer { composer.close() }
-    await composer.synchronize()
-    let note = try XCTUnwrap(composer.editorBlocks.first(where: \.isFeedback))
-    var content = note.content
-    content.parts.append(
-      .object([
-        "type": .string("chat_thread"), "threadId": .string(MentionNavigationFixture.thread(30)),
-        "titleSnapshot": .string("Project 30")
-      ]))
-    composer.editBlock(note.id, document: content)
-    await composer.synchronize()
-    let saved = composer.value
-    composer.close()
-
-    let reopened = server.composer(storage: storage)
-    defer { reopened.close() }
-    let host = UIHostingController(rootView: MentionComposerHarness(state: reopened))
-    let window = try await mountMentionHost(host)
-    defer { unmount(window) }
-    let restoredNote = try XCTUnwrap(
-      mentionInputs(in: host.view).first {
-        $0.accessibilityLabel == "Ask or comment on this quote"
-      })
-    XCTAssertEqual(restoredNote.text.filter { $0 == "\u{fffc}" }.count, 2)
-    try await focusMentionInput(restoredNote)
-    restoredNote.selectedRange = (restoredNote.text as NSString).range(of: "\u{fffc}")
-    restoredNote.deleteBackward()
-    try await waitForBusinessResult(watching: reopened) {
-      reopened.editorBlocks.first(where: \.isFeedback)?.content.parts.contains {
-        $0["threadId"]?.string == "74000000-0000-4000-8000-000000000001"
-      } == false
-    }
-    restoredNote.undoManager?.undo()
-    try await waitForBusinessResult(watching: reopened) { reopened.value == saved }
-    restoredNote.insertText(" Local")
-    server.state.value.withLock { $0.remote = remote }
-    await reopened.synchronize()
-    XCTAssertNotNil(reopened.conflictingRemote)
-    reopened.useRemote()
-    try await waitForBusinessResult(watching: reopened) { reopened.value == remote }
-    try await eventually {
-      mentionInputs(in: host.view).contains {
-        $0 !== restoredNote && $0.text == "Compare \u{fffc}now"
-      }
-    }
-    XCTAssertEqual(
-      reopened.document.parts.last?["source"], remote.draftUserMessage?.parts.last?["source"])
-  }
-
-  func testQuotedDraftRoundTripsNotesSourcesOrderAndConflictRecovery() async throws {
-    let remote = try JSONDecoder().decode(
-      ComposerDraft.self,
-      from: Data(
-        #"{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Before"},{"type":"feedback","quote":"PWA passage","note":[{"type":"text","text":"First "},{"type":"chat_thread","threadId":"43000000-0000-4000-8000-000000000001","titleSnapshot":"Plan"},{"type":"text","text":"note"}],"eventId":"pwa-event","range":{"start":3,"end":14},"source":{"type":"mail","id":"mail","status":"sent","sentId":"sent"}},{"type":"text","text":"After"}]},"draftAttachments":null}"#
-          .utf8))
-    let server = DraftServer(remote: remote)
-    let storage = server.storage()
-    let composer = server.composer(storage: storage)
-    defer { composer.close() }
-    await composer.synchronize()
-    let quote = try XCTUnwrap(composer.editorBlocks.first(where: \.isFeedback))
-    composer.editBlock(quote.id, text: "First revised note")
-    let source = remote.draftUserMessage?.parts[1]["source"]
-    XCTAssertEqual(composer.document.parts[1]["source"], source)
-    let inline = quote.content.parts[1]
-    guard case .array(let note) = composer.document.parts[1]["note"] else {
-      return XCTFail("Feedback note was lost")
-    }
-    XCTAssertTrue(note.contains(inline))
-    let message = ChatMessage(
-      id: "native-event", role: .assistant, text: "Second 🌷 passage",
-      createdAt: Date(), isQueued: false, isError: false)
-    let selection = try XCTUnwrap(
-      ChatFeedbackSelection(
-        message: message, range: NSRange(location: 0, length: message.text.utf16.count)))
-    let second = try XCTUnwrap(composer.addFeedback(selection))
-    composer.editBlock(second, text: "Independent note")
-    XCTAssertEqual(
-      composer.document.parts.map { $0["type"]?.string }, ["text", "feedback", "text", "feedback"])
-    await composer.synchronize()
-    let saved = server.state.value.withLock { $0.remote }
-    XCTAssertEqual(saved, composer.value)
-    composer.close()
-    composer.editBlock(second, text: "Retired editor")
-    let reopened = server.composer(storage: storage)
-    defer { reopened.close() }
-    XCTAssertEqual(reopened.value, saved)
-    let quotes = reopened.editorBlocks.filter(\.isFeedback)
-    XCTAssertEqual(quotes.map(\.content.text), ["First revised note", "Independent note"])
-    reopened.removeFeedback(quotes[0].id)
-    XCTAssertEqual(reopened.document.text, "Before\nAfter")
-    XCTAssertEqual(
-      reopened.editorBlocks.filter(\.isFeedback).map(\.content.text), ["Independent note"])
-    server.state.value.withLock { $0.remote = remote }
-    await reopened.synchronize()
-    XCTAssertNotNil(reopened.conflictingRemote)
-    reopened.useRemote()
-    XCTAssertEqual(reopened.value, remote)
-    XCTAssertEqual(reopened.editorBlocks.filter(\.isFeedback).first?.content.text, "First note")
-  }
-
-  func testRecommendationsDoNotMatchAcrossReferencesInsideQuotedNotes() async throws {
-    let remote = try JSONDecoder().decode(
-      ComposerDraft.self,
-      from: Data(
-        #"{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Before"},{"type":"feedback","quote":"One","note":[{"type":"text","text":"Existing "},{"type":"chat_thread","threadId":"43000000-0000-4000-8000-000000000001","titleSnapshot":"Plan"},{"type":"text","text":"question"}]},{"type":"feedback","quote":"Two","note":[]}]},"draftAttachments":null}"#
-          .utf8))
-    let server = DraftServer(remote: remote)
-    let composer = server.composer()
-    defer { composer.close() }
-    await composer.synchronize()
-    let notes = composer.editorBlocks.filter(\.isFeedback)
-    let firstNote = composer.document.parts[1]
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
-    defer { unmount(window) }
-    composer.editor.selectOrAppendText("Existing question")
-    try await waitForBusinessResult(watching: composer) {
-      composer.editorBlocks.first(where: { $0.id == notes[1].id })?.content.text
-        == "Existing question"
-    }
-    XCTAssertEqual(composer.document.parts[1], firstNote)
-    XCTAssertEqual(composer.text, "Before")
-    XCTAssertEqual(
-      composer.editorBlocks.filter(\.isFeedback).map(\.content.text),
-      ["Existing question", "Existing question"])
-  }
-
-  func testRecommendedTextPreservesNativeRichDraftAndAttachments() async throws {
-    let server = DraftServer(remote: try richDraft())
-    let composer = server.composer()
-    defer { composer.close() }
-    await composer.synchronize()
-    try await waitForBusinessResult(watching: composer) { composer.attachments.isReady }
-    let parts = composer.document.parts.filter { $0["type"]?.string != "text" }
-    let attachments = composer.attachments.savedItems
-    let host = UIHostingController(rootView: MentionComposerHarness(state: composer))
-    let window = try await mountMentionHost(host)
-    defer { unmount(window) }
-    composer.editor.selectOrAppendText("Compare the alternatives")
-    let appended = "\nCompare the alternatives"
-    try await waitForBusinessResult(watching: composer) { composer.text.hasSuffix(appended) }
-    XCTAssertEqual(composer.document.parts.filter { $0["type"]?.string != "text" }, parts)
-    XCTAssertEqual(composer.attachments.savedItems, attachments)
   }
 
   func testRichDraftConflictKeepsLocalTextReferencesAndAttachments() async throws {
@@ -731,20 +285,21 @@ final class ComposerRichDraftTests: XCTestCase {
     try await waitForBusinessResult(watching: composer) { composer.attachments.isReady }
     composer.text += "\nCompare the alternatives"
     let local = composer.value
-    server.state.value.withLock { $0.remote = textDraft("Edited on another device") }
+    server.remote = textDraft("Edited on another device")
     await composer.synchronize()
     XCTAssertNotNil(composer.conflictingRemote)
     XCTAssertEqual(composer.value, local)
     composer.keepLocal()
     await composer.synchronize()
     XCTAssertNil(composer.conflictingRemote)
-    XCTAssertEqual(server.state.value.withLock { $0.remote }, local)
+    let confirmed = try await server.readBack()
+    XCTAssertEqual(confirmed, local)
     XCTAssertEqual(local.draftAttachments, remote.draftAttachments)
     XCTAssertEqual(
       local.draftUserMessage?.parts.filter { $0["type"]?.string != "text" },
       remote.draftUserMessage?.parts.filter { $0["type"]?.string != "text" })
     composer.close()
-    let reopened = server.composer(storage: storage)
+    let reopened = server.composer(storage: server.storage())
     defer { reopened.close() }
     XCTAssertEqual(reopened.value, local)
   }

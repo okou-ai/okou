@@ -143,6 +143,13 @@
     <string name="conversation_action_unavailable_title">Azione non disponibile</string>
     <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
     <string name="chat_remote_access">Accesso a un dispositivo remoto</string>
+    <string name="chat_remote_service_exec">Esegui comandi</string>
+    <string name="chat_remote_service_fs">Accedi ai file</string>
+    <string name="chat_remote_service_forward">Inoltra qualsiasi porta TCP raggiungibile</string>
+    <string name="chat_remote_service_desktop">Desktop remoto</string>
+    <string name="chat_remote_service_resources">Risorse</string>
+    <string name="chat_remote_mac_access_scope">In tutte le tue chat, l’agente può eseguire comandi, accedere ai file e alla rete, controllare questo Mac e vedere l’utilizzo delle risorse.</string>
+    <string name="chat_remote_authorization_unavailable">Questo link di accesso remoto non è più valido. Chiedi a Okou di richiedere l’accesso al dispositivo remoto.</string>
     <string name="chat_remote_allow">Consenti per 1 ora</string>
     <string name="chat_remote_checking">Verifica della richiesta…</string>
     <string name="chat_remote_check_failed">Impossibile verificare questa richiesta.</string>
@@ -153,6 +160,8 @@
     <string name="chat_remote_sending_followup">Accesso consentito. Invio del messaggio di seguito…</string>
     <string name="chat_remote_followup_unconfirmed">Accesso consentito. Impossibile confermare il messaggio di seguito.</string>
     <string name="chat_remote_followup_sent">Messaggio di seguito inviato</string>
+    <string name="chat_followup_rejected">Messaggio di seguito rifiutato</string>
+    <string name="chat_followup_revoked">Messaggio di seguito ritirato</string>
     <string name="chat_remote_cancelled">Richiesta annullata</string>
     <string name="chat_remote_browser_handoff">Autorizza %1$s nel browser.</string>
     <string name="chat_continue_authorization">Continua con l’autorizzazione</string>

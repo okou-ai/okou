@@ -19,24 +19,8 @@ public struct ChatConnectorSelection: Codable, Equatable, Sendable {
   }
 }
 
-public enum ChatRemoteProtocol: String, Codable, CaseIterable, Sendable {
-  case ssh, vnc
-}
-
-public struct ChatRemoteOverride: Codable, Equatable, Sendable {
-  public let `protocol`: ChatRemoteProtocol
-  public let connectionId: String
-  public let enabled: Bool
-  public init(protocol: ChatRemoteProtocol, connectionId: String, enabled: Bool) {
-    self.protocol = `protocol`
-    self.connectionId = connectionId
-    self.enabled = enabled
-  }
-}
-
 /// New-chat choices are carried by the owning composer until its first send.
 public struct ChatComposerOptions: Codable, Equatable, Sendable {
-  public var initialRemoteAccessOverrides: [ChatRemoteOverride] = []
   public var computerAccess: ChatComputerAccess?
   public init() {}
 }
@@ -63,20 +47,6 @@ extension ChatConnectorTarget {
   public var key: String { kind + ":" + (connectorSlug ?? customConnectorId ?? "") }
 }
 
-public struct ChatRemoteHost: Decodable, Identifiable, Sendable {
-  public let connectionId: String
-  public let displayName: String
-  public let defaultEnabled: Bool
-  public let overrideEnabled: Bool?
-  public let enabled: Bool?
-  public var id: String { connectionId }
-}
-
-public struct ChatThreadRemoteAccess: Decodable, Sendable {
-  public let ssh: [ChatRemoteHost]
-  public let vnc: [ChatRemoteHost]
-}
-
 public struct ChatComputerHost: Decodable, Identifiable, Sendable {
   public let id: String
   public let displayName: String
@@ -87,8 +57,6 @@ public struct ChatRemotesOverview: Decodable, Sendable {
   public let computerUseHosts: [ChatComputerHost]
   public let cloudBrowserAvailable: Bool
   public let cloudBrowserEnabledByDefault: Bool
-  public let sshHosts: [ChatRemoteHost]
-  public let vncHosts: [ChatRemoteHost]
 }
 
 public struct ChatConnectorAccounts: Decodable, Sendable {
@@ -103,28 +71,6 @@ public struct ChatConnectorAccounts: Decodable, Sendable {
     connections = try values.decode([ChatConnectorAccount].self, forKey: .connections)
     nextCursor = try values.decode(String?.self, forKey: .nextCursor)
     defaultConnection = try values.decode(ChatConnectorAccount?.self, forKey: .defaultConnection)
-  }
-}
-
-public struct ChatVncConnection: Decodable, Sendable {
-  public let id: String
-  public let transport: Transport?
-  public let security: Security
-  public struct Transport: Decodable, Sendable {
-    public let type: String
-    public let connectionId: String?
-  }
-  public struct Security: Decodable, Sendable {
-    public let kdc: Kdc?
-  }
-  public struct Kdc: Decodable, Sendable { public let transport: Transport }
-  public var sshDependencies: [String] {
-    Array(
-      Set(
-        [transport, security.kdc?.transport].compactMap {
-          $0?.type == "ssh" ? $0?.connectionId : nil
-        })
-    ).sorted()
   }
 }
 
@@ -154,28 +100,6 @@ public struct ChatComposerAccess: Sendable {
 
   public func remotes() async throws -> ChatRemotesOverview {
     try await client.request("/api/remotes/overview")
-  }
-  public func remoteAccess(threadID: String) async throws -> ChatThreadRemoteAccess {
-    try await client.request("/api/chat-threads/\(threadID)/remote-access")
-  }
-  public func vncConnections() async throws -> [ChatVncConnection] {
-    struct Response: Decodable, Sendable { let connections: [ChatVncConnection] }
-    let response: Response = try await client.request("/api/vnc/connections")
-    return response.connections
-  }
-  public func setRemote(
-    threadID: String, protocol: ChatRemoteProtocol, connectionID: String, enabled: Bool?
-  ) async throws {
-    struct Body: Encodable { let enabled: Bool }
-    if let enabled {
-      try await client.data(
-        "/api/chat-threads/\(threadID)/remote-access/\(`protocol`.rawValue)/\(connectionID)",
-        method: "PUT", body: JSONEncoder().encode(Body(enabled: enabled)))
-    } else {
-      try await client.data(
-        "/api/chat-threads/\(threadID)/remote-access/\(`protocol`.rawValue)/\(connectionID)",
-        method: "DELETE")
-    }
   }
   public func computerAccess(threadID: String) async throws -> ChatComputerAccess {
     let metadata: ThreadMetadata = try await client.request(

@@ -147,6 +147,12 @@ test(
     });
     const { runId, threadId } = await runWorkflow(member, workflowId);
     const execution = await runs.executionInput(runId);
+    await expect(
+      taskProgress(context, owner.actor, "workflow"),
+    ).resolves.toMatchObject({
+      completedCount: 0,
+      pendingCount: 1,
+    });
     await createPublicAutomationRunApi(context).complete(
       member,
       runId,

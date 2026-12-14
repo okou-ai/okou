@@ -16,10 +16,7 @@ import {
   chatThreadSnapshotProjectionSchema,
   chatThreadWorkspacePathSchema,
 } from "../validators/chat-threads";
-import {
-  workspaceLocalConnectionSchema,
-  workspaceSkillSchema,
-} from "../validators/workspaces";
+import { workspaceSkillSchema } from "../validators/workspaces";
 
 import {
   projectSchema,
@@ -83,17 +80,6 @@ export const projectsContract = c.router({
         projectId: uuid(),
         revision: string().min(1),
         skills: array(workspaceSkillSchema),
-      }).strict(),
-      ...errors,
-    },
-  },
-  localConnections: {
-    method: "GET",
-    path: "/api/projects/local-connections",
-    headers: authHeadersSchema,
-    responses: {
-      200: object({
-        connections: array(workspaceLocalConnectionSchema),
       }).strict(),
       ...errors,
     },

@@ -105,7 +105,15 @@ function isAllowedUrl(url: URL, sourceUrl: string): boolean {
   );
 }
 
-export function parseTrustedPlatformUrl(value: string): URL | null {
+/** Keep the source text for claims and callbacks. Never rebuild it from URL. */
+export interface TrustedPlatformLink {
+  readonly value: string;
+  readonly url: URL;
+}
+
+export function parseTrustedPlatformLink(
+  value: string,
+): TrustedPlatformLink | null {
   const url = parseUrl(value);
-  return url && isAllowedUrl(url, value) ? url : null;
+  return url && isAllowedUrl(url, value) ? { value, url } : null;
 }

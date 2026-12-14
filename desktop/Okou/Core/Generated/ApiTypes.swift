@@ -322,18 +322,16 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
         public static let desktop = Self(rawValue: "desktop")
         public static let ios = Self(rawValue: "ios")
-        public static let ssh = Self(rawValue: "ssh")
-        public static let vnc = Self(rawValue: "vnc")
 
         /// Every value the contract declared when this file was generated.
         public static let knownValues: [Kind] = [
           .desktop,
           .ios,
-          .ssh,
-          .vnc,
         ]
       }
 
+      public let supportsTerminal: Bool?
+      public let supportsRemoteDesktop: Bool?
       public let id: String
       public let kind: Kind
       public let displayName: String
@@ -341,12 +339,16 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       public let sshDependencyIds: [String]
 
       public init(
+        supportsTerminal: Bool? = nil,
+        supportsRemoteDesktop: Bool? = nil,
         id: String,
         kind: Kind,
         displayName: String,
         lastSeenAt: String?,
         sshDependencyIds: [String]
       ) {
+        self.supportsTerminal = supportsTerminal
+        self.supportsRemoteDesktop = supportsRemoteDesktop
         self.id = id
         self.kind = kind
         self.displayName = displayName
@@ -355,6 +357,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
 
       private enum CodingKeys: String, CodingKey {
+        case supportsTerminal = "supportsTerminal"
+        case supportsRemoteDesktop = "supportsRemoteDesktop"
         case id = "id"
         case kind = "kind"
         case displayName = "displayName"
@@ -364,6 +368,9 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        supportsTerminal = try container.decodeIfPresent(Bool.self, forKey: .supportsTerminal)
+        supportsRemoteDesktop = try container.decodeIfPresent(
+          Bool.self, forKey: .supportsRemoteDesktop)
         id = try container.decode(String.self, forKey: .id)
         kind = try container.decode(Kind.self, forKey: .kind)
         displayName = try container.decode(String.self, forKey: .displayName)
@@ -380,6 +387,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
       public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(supportsTerminal, forKey: .supportsTerminal)
+        try container.encodeIfPresent(supportsRemoteDesktop, forKey: .supportsRemoteDesktop)
         try container.encode(id, forKey: .id)
         try container.encode(kind, forKey: .kind)
         try container.encode(displayName, forKey: .displayName)
@@ -388,24 +397,223 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
     }
 
+    public enum Sharing: Codable, Equatable, Sendable {
+      case `private`
+      case organization
+      case members([String])
+
+      private enum CodingKeys: String, CodingKey {
+        case scope = "scope"
+        case userIds = "userIds"
+      }
+
+      public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .scope) {
+        case "private":
+          self = .`private`
+        case "organization":
+          self = .organization
+        case "members":
+          self = .members(try container.decode([String].self, forKey: .userIds))
+        case let value:
+          throw DecodingError.dataCorruptedError(
+            forKey: .scope, in: container,
+            debugDescription: "Unsupported scope: \(value)")
+        }
+      }
+
+      public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .`private`:
+          try container.encode("private", forKey: .scope)
+        case .organization:
+          try container.encode("organization", forKey: .scope)
+        case .members(let value):
+          try container.encode("members", forKey: .scope)
+          try container.encode(value, forKey: .userIds)
+        }
+      }
+    }
+
+    public struct ServicesElement: Codable, Equatable, Sendable {
+      /// Known wire values are constants; unknown values decode with their raw string.
+      public struct Service: RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+
+        public static let exec = Self(rawValue: "exec")
+        public static let fs = Self(rawValue: "fs")
+        public static let forward = Self(rawValue: "forward")
+        public static let desktop = Self(rawValue: "desktop")
+
+        /// Every value the contract declared when this file was generated.
+        public static let knownValues: [Service] = [
+          .exec,
+          .fs,
+          .forward,
+          .desktop,
+        ]
+      }
+
+      /// Known wire values are constants; unknown values decode with their raw string.
+      public struct Action: RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+
+        public static let ask = Self(rawValue: "ask")
+        public static let allow = Self(rawValue: "allow")
+        public static let deny = Self(rawValue: "deny")
+
+        /// Every value the contract declared when this file was generated.
+        public static let knownValues: [Action] = [
+          .ask,
+          .allow,
+          .deny,
+        ]
+      }
+
+      public let service: Service
+      public let action: Action
+      public let expiresAt: String?
+
+      public init(service: Service, action: Action, expiresAt: String?) {
+        self.service = service
+        self.action = action
+        self.expiresAt = expiresAt
+      }
+
+      private enum CodingKeys: String, CodingKey {
+        case service = "service"
+        case action = "action"
+        case expiresAt = "expiresAt"
+      }
+
+      public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        service = try container.decode(Service.self, forKey: .service)
+        action = try container.decode(Action.self, forKey: .action)
+        guard container.contains(.expiresAt) else {
+          throw DecodingError.keyNotFound(
+            CodingKeys.expiresAt,
+            DecodingError.Context(
+              codingPath: container.codingPath,
+              debugDescription: "expiresAt is required"))
+        }
+        expiresAt = try container.decodeIfPresent(String.self, forKey: .expiresAt)
+      }
+
+      public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(service, forKey: .service)
+        try container.encode(action, forKey: .action)
+        try container.encode(expiresAt, forKey: .expiresAt)
+      }
+    }
+
+    public struct ResourcePolicy: Codable, Equatable, Sendable {
+      /// Known wire values are constants; unknown values decode with their raw string.
+      public struct Action: RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+
+        public static let ask = Self(rawValue: "ask")
+        public static let allow = Self(rawValue: "allow")
+        public static let deny = Self(rawValue: "deny")
+
+        /// Every value the contract declared when this file was generated.
+        public static let knownValues: [Action] = [
+          .ask,
+          .allow,
+          .deny,
+        ]
+      }
+
+      public let action: Action
+      public let expiresAt: String?
+
+      public init(action: Action, expiresAt: String?) {
+        self.action = action
+        self.expiresAt = expiresAt
+      }
+
+      private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case expiresAt = "expiresAt"
+      }
+
+      public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        action = try container.decode(Action.self, forKey: .action)
+        guard container.contains(.expiresAt) else {
+          throw DecodingError.keyNotFound(
+            CodingKeys.expiresAt,
+            DecodingError.Context(
+              codingPath: container.codingPath,
+              debugDescription: "expiresAt is required"))
+        }
+        expiresAt = try container.decodeIfPresent(String.self, forKey: .expiresAt)
+      }
+
+      public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(action, forKey: .action)
+        try container.encode(expiresAt, forKey: .expiresAt)
+      }
+    }
+
     public let id: String
     public let displayName: String
     public let accessAllowed: Bool
     public let accessExpiresAt: String?
     public let connections: [ConnectionsElement]
+    public let sharing: Sharing?
+    public let sharedWithMe: Bool?
+    public let managed: Bool?
+    public let ownerAccess: Bool?
+    public let supportsResources: Bool?
+    public let unifiedAccess: Bool?
+    public let services: [ServicesElement]?
+    public let resourcePolicy: ResourcePolicy?
 
     public init(
       id: String,
       displayName: String,
       accessAllowed: Bool,
       accessExpiresAt: String?,
-      connections: [ConnectionsElement]
+      connections: [ConnectionsElement],
+      sharing: Sharing? = nil,
+      sharedWithMe: Bool? = nil,
+      managed: Bool? = nil,
+      ownerAccess: Bool? = nil,
+      supportsResources: Bool? = nil,
+      unifiedAccess: Bool? = nil,
+      services: [ServicesElement]? = nil,
+      resourcePolicy: ResourcePolicy? = nil
     ) {
       self.id = id
       self.displayName = displayName
       self.accessAllowed = accessAllowed
       self.accessExpiresAt = accessExpiresAt
       self.connections = connections
+      self.sharing = sharing
+      self.sharedWithMe = sharedWithMe
+      self.managed = managed
+      self.ownerAccess = ownerAccess
+      self.supportsResources = supportsResources
+      self.unifiedAccess = unifiedAccess
+      self.services = services
+      self.resourcePolicy = resourcePolicy
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -414,6 +622,14 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case accessAllowed = "accessAllowed"
       case accessExpiresAt = "accessExpiresAt"
       case connections = "connections"
+      case sharing = "sharing"
+      case sharedWithMe = "sharedWithMe"
+      case managed = "managed"
+      case ownerAccess = "ownerAccess"
+      case supportsResources = "supportsResources"
+      case unifiedAccess = "unifiedAccess"
+      case services = "services"
+      case resourcePolicy = "resourcePolicy"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -430,6 +646,14 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       }
       accessExpiresAt = try container.decodeIfPresent(String.self, forKey: .accessExpiresAt)
       connections = try container.decode([ConnectionsElement].self, forKey: .connections)
+      sharing = try container.decodeIfPresent(Sharing.self, forKey: .sharing)
+      sharedWithMe = try container.decodeIfPresent(Bool.self, forKey: .sharedWithMe)
+      managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
+      ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
+      supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
+      unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
+      services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
+      resourcePolicy = try container.decodeIfPresent(ResourcePolicy.self, forKey: .resourcePolicy)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -439,6 +663,14 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encode(accessAllowed, forKey: .accessAllowed)
       try container.encode(accessExpiresAt, forKey: .accessExpiresAt)
       try container.encode(connections, forKey: .connections)
+      try container.encodeIfPresent(sharing, forKey: .sharing)
+      try container.encodeIfPresent(sharedWithMe, forKey: .sharedWithMe)
+      try container.encodeIfPresent(managed, forKey: .managed)
+      try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
+      try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
+      try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
+      try container.encodeIfPresent(services, forKey: .services)
+      try container.encodeIfPresent(resourcePolicy, forKey: .resourcePolicy)
     }
   }
 

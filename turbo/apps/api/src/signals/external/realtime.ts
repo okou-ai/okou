@@ -3,8 +3,6 @@ import { HTTPException } from "hono/http-exception";
 import Ably, { type CapabilityOp } from "ably";
 import { SignJWT } from "jose";
 import type { RunnerBrowserInvalidate } from "@okouai/api-contracts/contracts/runner-browser";
-import type { RunnerSshInvalidate } from "@okouai/api-contracts/contracts/runner-ssh";
-import type { RunnerVncInvalidate } from "@okouai/api-contracts/contracts/runner-vnc";
 import {
   foregroundChannelName,
   mailDraftChangedEvent,
@@ -66,8 +64,33 @@ export async function isUserInForeground(
   return members.items.length > 0;
 }
 
+export interface HostAvailability {
+  readonly online: boolean;
+  readonly ablyLatencyMs?: number;
+}
+
+// Ably timestamps member updates. A missed sample must not turn a live host offline.
+function readLatency(data: unknown, timestamp: number): number | undefined {
+  const age = now() - timestamp;
+  if (
+    !(age >= 0 && age < 60_000) ||
+    !data ||
+    typeof data !== "object" ||
+    !("ablyLatencyMs" in data)
+  ) {
+    return undefined;
+  }
+  const ms = data.ablyLatencyMs;
+  return typeof ms === "number" &&
+    Number.isInteger(ms) &&
+    ms >= 0 &&
+    ms < 10_000
+    ? ms
+    : undefined;
+}
+
 /** Presence is scoped to one registered Desktop connection, never a user-wide socket. */
-export async function computerUseHostIsPresent(
+export async function computerUseHostPresence(
   target: {
     readonly userId: string;
     readonly orgId: string;
@@ -75,7 +98,7 @@ export async function computerUseHostIsPresent(
     readonly connectionGeneration: number;
   },
   signal: AbortSignal,
-): Promise<boolean> {
+): Promise<HostAvailability> {
   signal.throwIfAborted();
   const started = performance.now();
   const request = async () => {
@@ -97,7 +120,11 @@ export async function computerUseHostIsPresent(
       present,
       durationMs: performance.now() - started,
     });
-    return present;
+    const member = members.items[0];
+    const ablyLatencyMs = member && readLatency(member.data, member.timestamp);
+    return ablyLatencyMs === undefined
+      ? { online: present }
+      : { online: present, ablyLatencyMs };
   };
   const result = await settleIncludingAbort(
     awaitWithSignal(
@@ -355,6 +382,7 @@ export function publishComputerUseAccessChangedSafely(target: {
 
 /** Notify an online host immediately when its access or credential is revoked. */
 export function publishComputerUseAccessRevokedSafely(target: {
+  readonly agentsOnly?: boolean;
   readonly userId: string;
   readonly orgId: string;
   readonly hostId: string;
@@ -370,7 +398,10 @@ export function publishComputerUseAccessRevokedSafely(target: {
     tapError(
       ablyClient()
         .channels.get(channelName)
-        .publish(computerUseAccessRevokedEvent, null),
+        .publish(
+          computerUseAccessRevokedEvent,
+          target.agentsOnly ? "agents" : null,
+        ),
       (error) => {
         L.warn("Unable to publish computer-use access revocation", {
           error,
@@ -381,13 +412,43 @@ export function publishComputerUseAccessRevokedSafely(target: {
   );
 }
 
+// Each peer can write only its own SDP and read only its counterpart.
+// No access to wake channels, other grants, or subsequent connections.
+export async function createNodeWebRtcTokens(pipeId: string, exp: number) {
+  const { keyName, keySecret } = parseAblyApiKey(env("ABLY_API_KEY"));
+  const issuedAt = Math.floor(now() / 1000);
+  const key = new TextEncoder().encode(keySecret);
+  const sign = (publish: string, read: string) => {
+    return new SignJWT({
+      "x-ably-capability": JSON.stringify({
+        [publish]: ["publish"],
+        [read]: ["history"],
+      }),
+    })
+      .setProtectedHeader({ typ: "JWT", alg: "HS256", kid: keyName })
+      .setIssuedAt(issuedAt)
+      .setExpirationTime(Math.min(exp, issuedAt + 30))
+      .sign(key);
+  };
+  const offer = `okou-rtc-${pipeId}-offer`;
+  const answer = `okou-rtc-${pipeId}-answer`;
+  const [client, host] = await Promise.all([
+    sign(offer, answer),
+    sign(answer, offer),
+  ]);
+  return { client, host };
+}
+
 export interface ComputerUsePipeWakePayload {
+  readonly webRtcToken?: string;
   readonly pipeId: string;
   readonly sub: string;
   readonly port: number;
   readonly exp: number;
   readonly hostSig: string;
-  readonly mode: "forward" | "remote" | "directories";
+  readonly mode: "tunnel";
+  /** Delivered only to this generation of the host, never to pipe-worker. */
+  readonly desktop?: { readonly ticketId: string; readonly pairingKey: string };
   readonly relayUrl: string;
 }
 
@@ -701,7 +762,7 @@ export function publishPresentationTemplatesChangedForOrgSafely(
   return Promise.resolve();
 }
 
-/** Re-read shell approval eligibility after a committed thread/run change. */
+/** Re-read authorization card eligibility after a committed thread/run change. */
 export async function publishDesktopShellAuthorizationChangedSafely(
   userId: string,
 ): Promise<void> {
@@ -959,22 +1020,6 @@ export async function publishConnectorRuntimeSyncBatch(
       "Ably did not acknowledge the connector runtime sync batch",
     );
   }
-}
-
-export async function publishSshInvalidationToRunnerGroup(
-  group: string,
-  notification: RunnerSshInvalidate,
-): Promise<void> {
-  const channel = ablyClient().channels.get(`runner-group:${group}`);
-  await channel.publish("ssh-authority-invalidated", notification);
-}
-
-export async function publishVncInvalidationToRunnerGroup(
-  group: string,
-  notification: RunnerVncInvalidate,
-): Promise<void> {
-  const channel = ablyClient().channels.get(`runner-group:${group}`);
-  await channel.publish("vnc-authority-invalidated", notification);
 }
 
 export async function publishBrowserInvalidationToRunnerGroup(

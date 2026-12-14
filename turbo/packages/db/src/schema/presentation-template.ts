@@ -1,27 +1,11 @@
-import type { TemplateGuidanceBundle } from "../jsonb-contracts/content-bundle";
 import { sql } from "drizzle-orm";
-import {
-  check,
-  index,
-  jsonb,
-  pgTable,
-  real,
-  text,
-  timestamp,
-  uuid,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { check, index, pgTable, real } from "drizzle-orm/pg-core";
+import { presentationTemplateColumns } from "../columns/presentation-template";
 
-/**
- * Who can see a template. Private templates are visible only to their owner;
- * public templates are available to every member of the owning organization.
- */
-export const PRESENTATION_TEMPLATE_VISIBILITIES = [
-  "private",
-  "public",
-] as const;
-export type PresentationTemplateVisibility =
-  (typeof PRESENTATION_TEMPLATE_VISIBILITIES)[number];
+export {
+  PRESENTATION_TEMPLATE_VISIBILITIES,
+  type PresentationTemplateVisibility,
+} from "../columns/presentation-template";
 
 /**
  * Presentation templates compiled from a deck the user uploaded.
@@ -46,29 +30,13 @@ export type PresentationTemplateVisibility =
 export const presentationTemplates = pgTable(
   "presentation_templates",
   {
-    id: uuid("id").defaultRandom().primaryKey(),
-    orgId: text("org_id").notNull(),
-    ownerUserId: text("owner_user_id").notNull(),
-    visibility: varchar("visibility", { length: 16 })
-      .$type<PresentationTemplateVisibility>()
-      .notNull()
-      .default("private"),
-    title: text("title").notNull(),
-    /** Immutable guidance identity; validated at publication and Run preparation. */
-    guidanceBundle: jsonb("guidance_bundle").$type<TemplateGuidanceBundle>(),
-    /** Private artifact object key assigned by the normal upload route. */
-    sourceStorageKey: text("source_storage_key").notNull(),
-    sourceFilename: text("source_filename").notNull(),
-    pageKeys: text("page_keys")
-      .array()
-      .notNull()
-      .default(sql`'{}'::text[]`),
-    /** Legacy compatibility column retained until #26578; new imports leave it null. */
+    ...presentationTemplateColumns(),
+    /**
+     * Retired by #26578: no runtime reader or writer. The runtime mapping in
+     * `runtime/presentation-template.ts` omits it so outgoing API statements
+     * never name it; a later release drops the physical column.
+     */
     aspectRatio: real("aspect_ratio"),
-    createdBy: text("created_by").notNull(),
-    updatedBy: text("updated_by").notNull(),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-    updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (table) => {
     return [

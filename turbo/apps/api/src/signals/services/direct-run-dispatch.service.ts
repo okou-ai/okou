@@ -562,7 +562,7 @@ interface PreparedRunDelivery {
   readonly contextSnapshot: Omit<
     Parameters<typeof recordRunContextSnapshot>[0],
     "recordedAt"
-  >;
+  > | null;
 }
 
 interface RunDelivery extends PreparedRunDelivery {
@@ -573,6 +573,9 @@ function firstOwnerSnapshotScheduler({
   contextSnapshot,
   resolveFirstPostHandoff,
 }: RunDelivery) {
+  if (!contextSnapshot) {
+    return null;
+  }
   let pendingRecordedAt: Date | undefined = nowDate();
   const schedule = () => {
     const recordedAt = pendingRecordedAt;

@@ -223,7 +223,8 @@ function AccountMenuSubscriptionProviderSection({
             showAction={onOpenUsage !== undefined}
           />
           <div className="flex flex-col gap-2">
-            {row.type === "antigravity" && windows.length === 0 && (
+            {/* ChatGPT shows only its weekly window, which some plans omit. */}
+            {windows.length === 0 && (
               <span className="text-muted-foreground">
                 {t(($) => {
                   return $.settings.accountMenu.subscriptions.usageUnavailable;

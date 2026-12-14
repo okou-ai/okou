@@ -24,9 +24,9 @@ import { env } from "../../lib/env";
 import { PRESIGNED_URL_TTL_SECONDS } from "../../lib/presigned-urls";
 import {
   chatIndicators,
-  chatThreadDetail,
   chatThreadDraftIds,
 } from "../services/chat-thread.service";
+import { chatThreadReadState } from "../services/chat-thread-read-state-query";
 import { chatSearch } from "../services/chat-search.service";
 import {
   catchUpChatThreadEvents,
@@ -55,8 +55,7 @@ import { chatThreadPinRoutes } from "./chat-threads-pin";
 import { chatThreadPinOrderRoutes } from "./chat-threads-pin-order";
 import { chatThreadRenameRoutes } from "./chat-threads-rename";
 import { chatThreadUnpinRoutes } from "./chat-threads-unpin";
-import { chatThreadArchiveRoutes } from "./chat-threads-archive";
-import { chatThreadMuteRoutes } from "./chat-threads-mute";
+import { chatThreadArchiveAndMuteRoutes } from "./chat-threads-archive-and-mute";
 import { chatResponseFeedbackRoutes } from "./chat-response-feedback";
 
 const chatThreadIdSchema = uuid();
@@ -79,7 +78,7 @@ const getChatThreadInner$ = computed(async (get) => {
   }
 
   const thread = await get(
-    chatThreadDetail({
+    chatThreadReadState({
       threadId: params.id,
       userId: auth.userId,
       orgId: auth.orgId,
@@ -89,7 +88,8 @@ const getChatThreadInner$ = computed(async (get) => {
     return chatThreadNotFound();
   }
 
-  return { status: 200 as const, body: thread };
+  const lastReadAt = thread.lastReadAt?.toISOString() ?? null;
+  return { status: 200 as const, body: { lastReadAt } };
 });
 
 const getChatThreadSnapshotInner$ = computed(async (get) => {
@@ -340,7 +340,7 @@ const listChatThreadArtifactsInner$ = command(
       return chatThreadNotFound();
     }
     const thread = await get(
-      chatThreadDetail({
+      chatThreadReadState({
         orgId: auth.orgId,
         threadId: params.threadId,
         userId: auth.userId,
@@ -476,8 +476,7 @@ export const chatThreadRoutes: readonly RouteEntry[] = [
   ...chatThreadActivitySummaryRoutes,
   ...chatThreadFollowupRoutes,
   ...chatInputStatusRoutes,
-  ...chatThreadArchiveRoutes,
-  ...chatThreadMuteRoutes,
+  ...chatThreadArchiveAndMuteRoutes,
   ...chatResponseFeedbackRoutes,
   ...chatThreadsArtifactsSyncRoutes,
   ...chatThreadComputerUseHostRoutes,

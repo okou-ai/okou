@@ -17,7 +17,7 @@ import type {
 export function runnerStateColumns() {
   return {
     runnerId: uuid("runner_id").primaryKey(),
-    /** Official configured host locality; null for omitted or PAT observations. */
+    /** Official configured host locality; null when omitted by the Runner. */
     runnerHostname: varchar("runner_hostname", { length: 255 }),
     /** Host-local ingress service activity, not public reachability. */
     ingressServiceActive: boolean("ingress_service_active")

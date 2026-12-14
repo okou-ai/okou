@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.12.85](https://github.com/okou-ai/okou/compare/runner-host-v0.12.84...runner-host-v0.12.85) (2026-12-13)
+
+
+### Bug Fixes
+
+* **runner-storage:** probe cached archive under shared lock before background fill ([#56131](https://github.com/okou-ai/okou/issues/56131)) ([b3b0a25](https://github.com/okou-ai/okou/commit/b3b0a252d244787f56ef876b6de718192e60fb13))
+
+## [0.12.84](https://github.com/okou-ai/okou/compare/runner-host-v0.12.83...runner-host-v0.12.84) (2026-12-13)
+
+## [0.12.83](https://github.com/okou-ai/okou/compare/runner-host-v0.12.82...runner-host-v0.12.83) (2026-12-13)
+
+## [0.12.82](https://github.com/okou-ai/okou/compare/runner-host-v0.12.81...runner-host-v0.12.82) (2026-12-13)
+
+## [0.12.81](https://github.com/okou-ai/okou/compare/runner-host-v0.12.80...runner-host-v0.12.81) (2026-12-13)
+
+## [0.12.80](https://github.com/okou-ai/okou/compare/runner-host-v0.12.79...runner-host-v0.12.80) (2026-12-13)
+
+## [0.12.79](https://github.com/okou-ai/okou/compare/runner-host-v0.12.78...runner-host-v0.12.79) (2026-12-12)
+
+## [0.12.78](https://github.com/okou-ai/okou/compare/runner-host-v0.12.77...runner-host-v0.12.78) (2026-12-11)
+
+## [0.12.77](https://github.com/okou-ai/okou/compare/runner-host-v0.12.76...runner-host-v0.12.77) (2026-12-11)
+
+## [0.12.76](https://github.com/okou-ai/okou/compare/runner-host-v0.12.75...runner-host-v0.12.76) (2026-12-11)
+
 ## [0.12.75](https://github.com/okou-ai/okou/compare/runner-host-v0.12.74...runner-host-v0.12.75) (2026-12-11)
 
 

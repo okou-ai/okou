@@ -113,8 +113,7 @@ internal class ChatConnectorOptions(
     private val onUnauthenticated: (Job?) -> Unit = {},
     private val onPolicySaved: (String, String, ConnectorMemberPolicy) -> Unit = { _, _, _ -> },
     private val onPolicyAccountMissing: (String, String) -> Unit = { _, _ -> },
-    private val onPolicyAccessLost: (String, String) -> Unit = { _, _ -> },
-    private val onPolicyUncertain: (String, String) -> Unit = { _, _ -> },
+    private val onPolicyInvalidated: (String, String, Boolean) -> Unit = { _, _, _ -> },
     private val canReportPolicyFailure: (ConnectorPolicyOrigin) -> Boolean = { true },
     private val onError: (Exception) -> Unit,
 ) {
@@ -901,20 +900,20 @@ internal class ChatConnectorOptions(
         val interrupted = policyRequests[slug]?.job?.isActive == true
         cancelPolicyRead(slug)
         forgetPolicy(slug, connectionId)
-        if (status == 403) {
-            updateDetails(slug) {
-                it.copy(
-                    policies =
-                        it.policies.copy(
-                            data = it.policies.data?.minus(connectionId),
-                            confirmedAt = null,
-                        ),
+        mutable.update { state ->
+            val detail = state.details[slug] ?: return@update state
+            val policies =
+                detail.policies.copy(
+                    data = detail.policies.data?.minus(connectionId),
+                    confirmedAt = null,
                 )
-            }
-            onPolicyAccessLost(slug, connectionId)
-        } else {
-            onPolicyUncertain(slug, connectionId)
+            state.copy(
+                details = state.details + (slug to detail.copy(policies = policies)),
+                // An open picker observes this revision and reads just the missing policy data.
+                revision = if (mayHaveSaved) state.revision + 1 else state.revision,
+            )
         }
+        onPolicyInvalidated(slug, connectionId, mayHaveSaved)
         if (refreshOverview) showOverview(opening = false)
         if (interrupted) showPolicies(slug)
     }

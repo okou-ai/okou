@@ -16,6 +16,8 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
@@ -49,7 +51,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -385,6 +389,100 @@ class BrowserUserActionCardTest {
     }
 
     @Test
+    fun revocationIsVisibleWhileTheFollowupPostIsStillWaitingForItsResponse() {
+        BrowserUserActionFixture().use { api ->
+            val action = browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
+            api.response = action
+            val sending = CountDownLatch(1)
+            val reply = CountDownLatch(1)
+            api.composer.beforeSendReturn = {
+                sending.countDown()
+                check(reply.await(5, TimeUnit.SECONDS))
+            }
+            val history = MutableStateFlow(ConversationUiState())
+            val settled = CountDownLatch(1)
+            render(api, history = history) {
+                val model = checkNotNull(LocalBrowserUserActions.current)
+                LaunchedEffect(model) {
+                    model.observe(browserInputRequest).first {
+                        it?.followup == BrowserFollowup.Revoked && it.operation == null
+                    }
+                    settled.countDown()
+                }
+                val receipts = history.collectAsState().value.transcript?.inputReceipts.orEmpty()
+                CompositionLocalProvider(LocalConversationInputReceipts provides receipts) {
+                    BrowserUserActionCard(browserInputRequest, "card")
+                }
+            }
+            try {
+                compose.waitUntilAtLeastOneExists(hasText("Continue") and isEnabled(), 5_000)
+                compose.onNodeWithText("Continue").performClick()
+                compose.waitUntil(5_000) {
+                    compose.waitForIdle()
+                    sending.count == 0L
+                }
+                history.value =
+                    historyWithInput(
+                        browserInputRequest.threadId,
+                        action.callbackIds.success.clientEventId,
+                        FollowupDelivery.Revoked,
+                    )
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up revoked"), 5_000)
+                compose.onNodeWithText("Follow-up revoked").assertIsDisplayed()
+                compose.onNodeWithText("Check status").assertDoesNotExist()
+                compose.onNodeWithText("Continue").assertDoesNotExist()
+            } finally {
+                reply.countDown()
+            }
+            // The transcript can update the label before the owner receives the HTTP response.
+            compose.waitUntil(5_000) {
+                compose.waitForIdle()
+                settled.count == 0L
+            }
+            compose.onNodeWithText("Follow-up revoked").assertIsDisplayed()
+            assertEquals(1, api.composer.requests.count { it.method == "POST" })
+        }
+    }
+
+    @Test
+    fun transcriptRevocationSettlesBrowserFollowupWhenStatusReadFails() {
+        BrowserUserActionFixture().use { api ->
+            val action =
+                browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
+                    .copy(callbackDelivered = true)
+            api.response = action
+            val handler = api.composer.chats.commandResponse
+            api.composer.chats.commandResponse = { call ->
+                if (call.requestUrl?.encodedPath.orEmpty().endsWith("/status"))
+                    MockResponse().setResponseCode(503)
+                else handler(call)
+            }
+            val receipts = mutableStateOf<Map<String, FollowupDelivery>>(emptyMap())
+            render(api) {
+                CompositionLocalProvider(LocalConversationInputReceipts provides receipts.value) {
+                    BrowserUserActionCard(browserInputRequest, "card")
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
+            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.runOnIdle {
+                receipts.value =
+                    mapOf(action.callbackIds.cancellation.clientEventId to FollowupDelivery.Revoked)
+            }
+            compose.onNodeWithText("Check status").assertIsDisplayed()
+            compose.runOnIdle {
+                receipts.value =
+                    mapOf(action.callbackIds.success.clientEventId to FollowupDelivery.Revoked)
+            }
+            compose.onNodeWithText("Follow-up revoked").assertIsDisplayed()
+            compose.onNodeWithText("Check status").assertDoesNotExist()
+            compose.onNodeWithText("Continue").assertDoesNotExist()
+            assertTrue(api.composer.requests.none { it.method == "POST" })
+            assertTrue(api.requests.all { it.method == "GET" })
+        }
+    }
+
+    @Test
     fun ordinaryReadFailureHasNoManualRetryAndRetainsActionsWhenKnown() {
         val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         BrowserUserActionFixture().use { api ->
@@ -445,7 +543,7 @@ class BrowserUserActionCardTest {
             verify("Couldn’t check this request.") { it.onSurfaceVariant }
 
             api.readFailure = null
-            api.cancel = { MockResponse().setResponseCode(400) }
+            api.cancel = { MockResponse().setResponseCode(429) }
             compose.runOnIdle {
                 assertTrue(
                     changes.tryEmit(
@@ -469,9 +567,74 @@ class BrowserUserActionCardTest {
         }
     }
 
+    @Test
+    fun sheetStatusColorsDistinguishReadFailuresFromValidationAndFileRejections() {
+        BrowserUserActionFixture().use { api ->
+            val action = browserInputResponse()
+            val editor = BrowserActionEditor("card", BrowserInputForm(action))
+            val entry = mutableStateOf(BrowserActionEntry(browserInputRequest, action, editor))
+            render(api) {
+                BrowserUserActionSheet(
+                    entry.value,
+                    checkNotNull(entry.value.editor),
+                    checkNotNull(LocalBrowserUserActions.current),
+                )
+            }
+
+            fun verify(
+                label: String,
+                editorProblem: BrowserEditorProblem? = null,
+                readProblem: BrowserActionProblem? = null,
+                role: (ColorScheme) -> Color,
+            ) {
+                compose.runOnIdle {
+                    entry.value =
+                        entry.value.copy(
+                            editor = editor.copy(problem = editorProblem),
+                            problem = readProblem,
+                        )
+                }
+                for (isDark in listOf(false, true)) {
+                    compose.runOnIdle { dark.value = isDark }
+                    val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, isDark)
+                    compose
+                        .onNodeWithText(label, useUnmergedTree = true)
+                        .assertIsDisplayed()
+                        .assertTextColor(role(colors))
+                }
+            }
+
+            verify(
+                "Couldn’t check the website. Try again.",
+                editorProblem = BrowserEditorProblem.CheckFailed,
+            ) {
+                it.onSurfaceVariant
+            }
+            verify(
+                "Couldn’t check this request.",
+                readProblem = BrowserActionProblem.ReadFailed,
+            ) {
+                it.onSurfaceVariant
+            }
+            verify(
+                "The website rejected an input. Check the website, then review your entries.",
+                editorProblem = BrowserEditorProblem.InvalidValue,
+            ) {
+                it.error
+            }
+            verify(
+                "Couldn’t use these files. Check the file limits or choose them again.",
+                editorProblem = BrowserEditorProblem.FileFailed,
+            ) {
+                it.error
+            }
+        }
+    }
+
     private fun render(
         api: BrowserUserActionFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
+        history: MutableStateFlow<ConversationUiState>? = null,
         content: @Composable () -> Unit,
     ) {
         val owner = ViewModelStore()
@@ -494,6 +657,7 @@ class BrowserUserActionCardTest {
                         changes,
                         {},
                         { throw it },
+                        history = history,
                     )
                 }
             OkouTheme(dark = dark.value) {

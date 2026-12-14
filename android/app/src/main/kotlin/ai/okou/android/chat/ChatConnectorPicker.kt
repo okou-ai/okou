@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
@@ -111,18 +113,19 @@ import androidx.lifecycle.repeatOnLifecycle
 internal fun ChatConnectorOptionsButton(
     options: ChatConnectorOptions?,
     composer: ChatComposerModel,
-    composerState: ComposerState,
+    hasDraft: Boolean,
     target: ComposerTarget,
     editorFocused: Boolean,
     editorFocus: FocusRequester,
     manageConnectors: (ConnectorAccountTarget?) -> Unit,
     defaultModel: DefaultModelSettings? = null,
-    conversationModel: ConversationModelControls? = null,
+    modelPicker: ChatModelPickerState? = null,
     conversationSnackbar: SnackbarHostState? = null,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit = {},
     onConnectorFeedbackInSheet: (Boolean) -> Unit = {},
     attachmentPickerActive: Boolean = false,
     pickAttachment: ((photos: Boolean) -> Unit)? = null,
+    takePhoto: (() -> Unit)? = null,
     selectWorkflow: ((ComposerWorkflowsItem) -> Unit)? = null,
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
@@ -132,8 +135,8 @@ internal fun ChatConnectorOptionsButton(
     onChatOptionsDismissed: () -> Unit = {},
     onOpen: () -> Unit,
     onRestoreEditor: () -> Unit,
-    openModelFromRecovery: Boolean = false,
-    onRecoveryModelOpened: () -> Unit = {},
+    openModelDirectly: Boolean = false,
+    onDirectModelOpened: () -> Unit = {},
     openConnectorPermissions: ((String) -> Unit)? = null,
     restoreConnectorPermissionFocus: (() -> Unit)? = null,
 ) {
@@ -156,22 +159,24 @@ internal fun ChatConnectorOptionsButton(
     val accountsScroll = key(presentation.connectorSlug) { rememberScrollState() }
     val readAnnouncements = remember(options, target.key) { PaneReadAnnouncements() }
     val connectorSnackbar = remember(options, target.key) { SnackbarHostState() }
+    val interactive = LocalDestinationInteractive.current
     val page = if (editAvailable) presentation.page else ComposerOptionsPage.Closed
-    val open = page != ComposerOptionsPage.Closed
+    val open = interactive && page != ComposerOptionsPage.Closed
     val routeFeedback by rememberUpdatedState(onOptionsFeedbackInOverlay)
     val routeConnectorFeedback by rememberUpdatedState(onConnectorFeedbackInSheet)
     DisposableEffect(defaultModel, open) {
         if (open) defaultModel?.showComposerOptions(true)
         onDispose { if (open) defaultModel?.showComposerOptions(false) }
     }
-    LaunchedEffect(editAvailable) {
+    LaunchedWhenInteractive(editAvailable) {
         if (!editAvailable) {
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
             restoreEntry = null
         }
     }
-    LaunchedEffect(dismissOptionsToken, dismissChatOptions) {
+    LaunchedWhenInteractive(dismissOptionsToken, dismissChatOptions) {
+        // A preview must leave the origin's dismissal pending for the active editor.
         if (dismissOptionsToken > 0 || dismissChatOptions) {
             presentation = ComposerOptionsPresentation()
             restoreTrigger = false
@@ -180,7 +185,13 @@ internal fun ChatConnectorOptionsButton(
             if (dismissChatOptions) onChatOptionsDismissed()
         }
     }
-    LaunchedEffect(page, restoreTrigger, attachmentPickerActive, editAvailable) {
+    LaunchedWhenInteractive(
+        page,
+        restoreTrigger,
+        presentation.restoreEditor,
+        attachmentPickerActive,
+        editAvailable,
+    ) {
         if (
             editAvailable &&
                 page == ComposerOptionsPage.Closed &&
@@ -198,53 +209,41 @@ internal fun ChatConnectorOptionsButton(
         }
     }
 
-    val modelState = defaultModel?.state?.collectAsStateWithLifecycle()?.value
-    val catalog = modelState?.options
-    val override = composerState.journal?.newChatModel.takeIf { conversationModel == null }
-    val confirmed = conversationModel?.confirmed
-    val edits = conversationModel?.edits
-    val shown = remember(confirmed, edits) { confirmed?.withModelEdits(edits) }
-    val selection =
-        remember(override, modelState, shown) {
-            shown?.modelSelection() ?: override ?: modelState?.draftDefaults()
-        }
-    val selectedId = catalog?.resolve(selection?.model) ?: selection?.model
-    val choice = catalog?.choices?.firstOrNull { it.id == selectedId }
-    val showModel =
-        workspacePreparing ||
-            modelState != null &&
-                (catalog == null || selectedId != null || catalog.choices.any { it.canSelect })
-    val modelChoices =
-        if (confirmed != null || modelState?.record != null && composerState.journal != null)
-            catalog?.choices
-        else null
-    val modelEnabled =
-        showModel &&
-            modelChoices != null &&
-            (conversationModel != null || composerState.canEditDraftModel(target))
+    val modelState = modelPicker?.defaults
+    val catalogUnavailable = modelState?.catalogUnavailable == true && modelState.options == null
+    val conversationModel = modelPicker?.conversation
+    val selectedId = modelPicker?.selectedId
+    val choice = modelPicker?.choice
+    val showModel = workspacePreparing || modelPicker?.visible == true
+    val modelChoices = modelPicker?.choices
+    val modelEnabled = modelPicker?.enabled == true
 
-    val canPickAttachments = pickAttachment != null && composerState.journal != null
-    val canBrowseWorkflows = selectWorkflow != null && composerState.journal != null
+    val canPickAttachments = pickAttachment != null && hasDraft
+    val canBrowseWorkflows = selectWorkflow != null && hasDraft
     val showConnectors = workspacePreparing || options != null
 
-    LaunchedEffect(openModelFromRecovery, editAvailable, conversationModel != null) {
-        if (openModelFromRecovery && editAvailable && conversationModel != null) {
-            presentation =
-                ComposerOptionsPresentation(ComposerOptionsPage.Model, fromRecovery = true)
-            focus.clearFocus()
-            keyboard?.hide()
-            onRecoveryModelOpened()
+    fun openOptions(directModel: Boolean) {
+        onOpen()
+        presentation =
+            ComposerOptionsPresentation(
+                if (directModel) ComposerOptionsPage.Model else ComposerOptionsPage.Options,
+                editorFocused,
+                imeVisible,
+                directModel = directModel,
+            )
+        // The modal has its own window. Keep keyboard focus on the direct opener underneath.
+        if (!directModel || editorFocused) focus.clearFocus()
+        keyboard?.hide()
+    }
+    LaunchedWhenInteractive(openModelDirectly) {
+        if (openModelDirectly) {
+            if (editAvailable && modelPicker != null) openOptions(directModel = true)
+            onDirectModelOpened()
         }
     }
 
     IconButton(
-        onClick = {
-            onOpen()
-            presentation =
-                ComposerOptionsPresentation(ComposerOptionsPage.Options, editorFocused, imeVisible)
-            focus.clearFocus()
-            keyboard?.hide()
-        },
+        onClick = { openOptions(directModel = false) },
         enabled =
             editAvailable &&
                 (canPickAttachments || canBrowseWorkflows || modelEnabled || options != null),
@@ -260,14 +259,14 @@ internal fun ChatConnectorOptionsButton(
             modifier = Modifier.size(24.dp),
         )
     }
-    if (page == ComposerOptionsPage.Closed || dismissOptionsToken > 0 || dismissChatOptions) return
+    if (!open || dismissOptionsToken > 0 || dismissChatOptions) return
 
     val optionsScroll = rememberScrollState()
     val workflowCatalog = composer.workflowCatalog.takeIf { selectWorkflow != null }
     if (page == ComposerOptionsPage.Workflow && workflowCatalog == null) return
 
     val showingWorkflow = page == ComposerOptionsPage.Workflow
-    val showingModel = page == ComposerOptionsPage.Model && selection != null
+    val showingModel = page == ComposerOptionsPage.Model && modelPicker != null
     val showingOverview = page == ComposerOptionsPage.Connectors
     val showingAccounts = page == ComposerOptionsPage.ConnectorAccounts
     val showingConnectors = showingOverview || showingAccounts
@@ -281,10 +280,12 @@ internal fun ChatConnectorOptionsButton(
     }
     val state = options?.state?.collectAsStateWithLifecycle()?.value
     SideEffect {
-        readAnnouncements.retain(
-            listOfNotNull(state?.overview?.failureRound) +
-                state?.details.orEmpty().values.mapNotNull { it.accounts.failureRound },
-        )
+        if (interactive) {
+            readAnnouncements.retain(
+                listOfNotNull(state?.overview?.failureRound) +
+                    state?.details.orEmpty().values.mapNotNull { it.accounts.failureRound },
+            )
+        }
     }
     val overview = state?.overview
     val overviewData = overview?.data
@@ -368,13 +369,13 @@ internal fun ChatConnectorOptionsButton(
     fun close() {
         restoreConnectorPermissionFocus?.invoke()
         restoreEntry = null
-        restoreTrigger = !presentation.fromRecovery
+        restoreTrigger = !presentation.directModel || !modelEnabled
         presentation =
             presentation.copy(
                 page = ComposerOptionsPage.Closed,
                 returnAccount = null,
                 connectorSlug = null,
-                fromRecovery = false,
+                directModel = false,
             )
     }
 
@@ -382,7 +383,7 @@ internal fun ChatConnectorOptionsButton(
         val current = presentation
         // A release can arrive after the page changes and before the modal recomposes.
         if (current.page != page || current.connectorSlug != slug) return
-        if (current.fromRecovery && page == ComposerOptionsPage.Model) {
+        if (current.directModel && page == ComposerOptionsPage.Model) {
             close()
             return
         }
@@ -508,9 +509,11 @@ internal fun ChatConnectorOptionsButton(
                     )
             }
         } else if (showingModel) {
+            val selection = modelPicker.selection
             ModelPickerContent(
                 choices = modelChoices,
                 selectedId = selectedId,
+                selectionKnown = modelPicker.selectionKnown,
                 effort = choice?.let { selection.effortFor(it) },
                 fast = selection.fast && choice?.fastMultiplier != null,
                 select = { id ->
@@ -546,7 +549,7 @@ internal fun ChatConnectorOptionsButton(
                             )
                         else if (effort != selection.effortFor(choice)) {
                             val preserveServerTier =
-                                when (shown?.serviceTier) {
+                                when (modelPicker.tier) {
                                     ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
                                         choice.supportsUltrafast
                                     ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
@@ -583,7 +586,7 @@ internal fun ChatConnectorOptionsButton(
                 },
                 focusedModel = rememberSettingsChoiceFocus(),
                 backFocus = modelBackFocus,
-                catalogUnavailable = catalog == null && modelState?.catalogUnavailable == true,
+                catalogUnavailable = catalogUnavailable,
                 catalogReadStartedAt = modelState?.catalogReadStartedAt,
             )
         } else if (!showingConnectors) {
@@ -615,6 +618,19 @@ internal fun ChatConnectorOptionsButton(
                         icon = R.drawable.ic_image,
                         chevron = false,
                     )
+                    if (takePhoto != null) {
+                        ConnectorOptionRow(
+                            stringResource(R.string.chat_attachment_take_photo),
+                            onClick = {
+                                takePhoto()
+                                close()
+                            },
+                            modifier = Modifier.testTag("chat-options-camera"),
+                            enabled = canPickAttachments,
+                            icon = R.drawable.ic_photo_camera,
+                            chevron = false,
+                        )
+                    }
                     ConnectorOptionRow(
                         stringResource(R.string.chat_attachment_files),
                         onClick = {
@@ -647,24 +663,25 @@ internal fun ChatConnectorOptionsButton(
                 }
                 if (showModel || showConnectors) ChatOptionsHeading(R.string.chat_options_settings)
                 if (showModel) {
-                    val value =
-                        choice?.label
-                            ?: selectedId?.let { id ->
-                                modelState?.record?.confirmedLabel?.takeIf {
-                                    override == null && confirmed == null
-                                } ?: id
-                            }
-                            ?: stringResource(R.string.settings_auto_model)
+                    val label = modelPicker?.takeIf { it.selectionKnown }?.label()
+                    val status =
+                        if (catalogUnavailable) stringResource(R.string.chat_list_first_load_failed)
+                        else null
                     ConnectorOptionRow(
                         stringResource(R.string.chat_options_model),
                         onClick = {
                             presentation = presentation.copy(page = ComposerOptionsPage.Model)
                         },
                         modifier =
-                            Modifier.focusRequester(modelFocus).testTag("chat-options-model"),
+                            Modifier.focusRequester(modelFocus)
+                                .testTag("chat-options-model")
+                                .semantics {
+                                    if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
+                                },
                         enabled = modelEnabled,
                         icon = R.drawable.ic_memory,
-                        supportingText = value,
+                        // An empty string reserves the supporting line while reads are pending.
+                        supportingText = listOfNotNull(label, status).joinToString(" · "),
                     )
                 }
                 if (showConnectors)
@@ -829,7 +846,7 @@ internal fun ChatConnectorOptionsButton(
         contentKey = contentKey,
         navigationDepth = navigationDepth,
         backPreview =
-            if (presentation.fromRecovery) null
+            if (presentation.directModel) null
             else
                 SettingsSheetBackPreview(
                     when {
@@ -872,7 +889,9 @@ private fun ChatConnectorReadPlaceholder(
             ConnectorReadFailureContent(
                 failure,
                 unavailable,
-                Modifier,
+                if (failure == ConnectorReadFailure.Unavailable)
+                    Modifier.padding(horizontal = 16.dp)
+                else Modifier,
                 ContentIllustrationLayout.Panel,
                 failureTitle = failureTitle,
             )

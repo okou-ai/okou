@@ -56,7 +56,6 @@ async function findControl(
 
 const AUDIT_ENABLED = Object.freeze({
   [FeatureSwitchKey.AuditEvents]: true,
-  [FeatureSwitchKey.RemoteDevices]: true,
 });
 
 const THREAD_DEPLOY = "10000000-0000-4000-8000-000000000001";

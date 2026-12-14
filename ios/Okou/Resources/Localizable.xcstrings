@@ -1211,76 +1211,6 @@
         }
       }
     },
-    "SSH access": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SSH 访问"
-          }
-        }
-      }
-    },
-    "SSH access allowed": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已允许 SSH 访问"
-          }
-        }
-      }
-    },
-    "SSH access revoked": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已撤销 SSH 访问"
-          }
-        }
-      }
-    },
-    "SSH access denied": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已拒绝 SSH 访问"
-          }
-        }
-      }
-    },
-    "SSH request expired": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SSH 申请已过期"
-          }
-        }
-      }
-    },
-    "SSH request changed": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SSH 申请已变更"
-          }
-        }
-      }
-    },
-    "SSH request unavailable": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "SSH 申请不可用"
-          }
-        }
-      }
-    },
     "This host · This chat only": {
       "localizations": {
         "zh-Hans": {
@@ -1568,16 +1498,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂时无法批准此申请。"
-          }
-        }
-      }
-    },
-    "Local preview · No SSH access is granted": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本地预览 · 不会授予实际 SSH 访问权限"
           }
         }
       }
@@ -4002,43 +3922,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "已允許 · 永不過期" }
-        }
-      }
-    },
-    "Also enable SSH: %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "SSH ebenfalls aktivieren: %@" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Activar también SSH: %@" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Activer aussi SSH : %@" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "SSH भी चालू करें: %@" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Aktifkan juga SSH: %@" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Attiva anche SSH: %@" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "SSH も有効にする：%@" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "SSH도 활성화: %@" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Ativar também o SSH: %@" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "同时启用 SSH：%@" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "同時啟用 SSH：%@" }
         }
       }
     },
@@ -20821,80 +20704,6 @@
         }
       }
     },
-    "Set up SSH": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "SSH einrichten" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Configurar SSH" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Configurer SSH" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "SSH सेट अप करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Siapkan SSH" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Configura SSH" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "SSH を設定" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "SSH 설정" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Configurar SSH" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "设置 SSH" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "設定 SSH" }
-        }
-      }
-    },
-    "Set up VNC": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "VNC einrichten" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Configurar VNC" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Configurer VNC" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "VNC सेट अप करें" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Siapkan VNC" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Configura VNC" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "VNC を設定" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "VNC 설정" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Configurar VNC" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "设置 VNC" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "設定 VNC" }
-        }
-      }
-    },
     "Settings": {
       "localizations": {
         "de": {
@@ -21948,43 +21757,6 @@
             "state": "translated",
             "value": "試算表"
           }
-        }
-      }
-    },
-    "SSH enabled: %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "SSH aktiviert: %@" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "SSH activado: %@" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "SSH activé : %@" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "SSH चालू: %@" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "SSH aktif: %@" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "SSH attivo: %@" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "SSH 有効：%@" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "SSH 활성화됨: %@" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "SSH ativado: %@" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "已启用 SSH：%@" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "已啟用 SSH：%@" }
         }
       }
     },

@@ -55,7 +55,6 @@
       // The gallery has no workspace session, so its cards share a Store of their own.
       let graph = CCState.Store()
       cards = try [
-        "/computer-use/authorize/preview_computer",
         "/browser/authorize/preview_browser",
         "/computer-use/shell/authorize/72000000-0000-4000-8000-000000000003"
       ].map { path in
@@ -99,8 +98,7 @@
         return
       }
       let isShell = url.path.contains("/shell/")
-      let isBrowser = url.path.contains("/browser/")
-      let key = isShell ? "shell" : isBrowser ? "browser" : "computer"
+      let key = isShell ? "shell" : "browser"
       let status = Self.states.withLock { states in
         if request.httpMethod == "POST" {
           states[host, default: [:]][key] =
@@ -119,12 +117,9 @@
       if isShell {
         body =
           "{\(common),\"computerUseHostId\":\"\(hostID)\",\"computerName\":\"Preview Mac\",\"reason\":\"Build the iOS app and take a screenshot on Preview Mac.\",\"status\":\"\(status)\",\"approvalBlockedReason\":null,\"requestExpiresAt\":\"\(expiry)\",\"grantExpiresAt\":\"\(expiry)\"}"
-      } else if isBrowser {
-        body =
-          "{\(common),\"expiresAt\":\"\(expiry)\",\"completedAt\":\(completion),\"cloudBrowserEnabled\":\(status == "approved")}"
       } else {
         body =
-          "{\(common),\"source\":\"chat\",\"expiresAt\":\"\(expiry)\",\"completedAt\":\(completion),\"computerUseHostId\":\"\(hostID)\",\"hosts\":[{\"id\":\"\(hostID)\",\"displayName\":\"Preview Mac\",\"status\":\"online\"}]}"
+          "{\(common),\"expiresAt\":\"\(expiry)\",\"completedAt\":\(completion),\"cloudBrowserEnabled\":\(status == "approved")}"
       }
       guard
         let response = HTTPURLResponse(

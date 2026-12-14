@@ -1,24 +1,18 @@
+import { nodeTunnelRoutes } from "../../node-tunnel";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { randomUUID } from "node:crypto";
 
 import {
-  computerUseAuthorizationRequestsContract,
   computerUseHostsContract,
   computerUseSessionHostsContract,
-  type ComputerUseAuthorizationRequestApplyResponse,
-  type ComputerUseAuthorizationRequestCreateResponse,
-  type ComputerUseAuthorizationRequestResponse,
   type ComputerUseHostListResponse,
 } from "@okouai/api-contracts/contracts/computer-use";
-import { desktopShellContract } from "@okouai/api-contracts/contracts/desktop-shell";
-import { desktopShellAuthorizationContract } from "@okouai/api-contracts/contracts/desktop-shell-authorization";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import type { ApiTestUser } from "./api-bdd";
 import { createRouteMocks } from "./route-test";
 import { computerUseRoutes } from "../../computer-use";
-import { computerUseAuthorizationRoutes } from "../../computer-use-authorization";
-import { desktopShellAuthorizationRoutes } from "../../desktop-shell-authorization";
 
 interface AuthHeaders {
   readonly authorization?: string;
@@ -47,12 +41,10 @@ interface ComputerUseHostStartOptions {
   readonly appVersion?: string;
   readonly osVersion?: string;
   readonly supportedCapabilities?: readonly string[];
+  readonly localPort?: number;
 }
 
-const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = [
-  "pipe.direct",
-  "directories.pipe",
-] as const;
+const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = ["node.tunnel.v2"] as const;
 
 function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
@@ -60,7 +52,7 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
     // unless the test is exercising reactivation of the same installation.
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",
-    appVersion: options.appVersion ?? "1.6.0",
+    appVersion: options.appVersion ?? "1.9.1",
     osVersion: options.osVersion ?? "macOS 15",
     supportedCapabilities: [
       ...(options.supportedCapabilities ??
@@ -70,6 +62,9 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
       accessibility: true,
       screenRecording: true,
     },
+    ...(options.localPort === undefined
+      ? {}
+      : { localPort: options.localPort }),
   };
 }
 
@@ -146,67 +141,14 @@ export function createComputerUseBddApi(
     );
   }
 
-  function authorizationRequestsClient() {
-    return setupApp({ context, routes: computerUseAuthorizationRoutes })(
-      computerUseAuthorizationRequestsContract,
-    );
-  }
-
   return {
-    async requestCreatePipe(
-      auth: ComputerUseAuth,
-      body: { readonly hostId?: string; readonly port: number },
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409)[] = [200],
-    ) {
-      return await run(() => {
+    requestTunnelPipe(auth: ComputerUseAuth, connectionId: string) {
+      return run(() => {
         return accept(
-          setupApp({ context, routes: computerUseRoutes })(
-            desktopShellContract,
-          ).createPipe({ headers: authenticate(auth), body }),
-          statuses,
-        );
-      });
-    },
-    async requestDesktopShellAccess(
-      auth: ComputerUseAuth,
-      reason: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409 | 410)[] = [200],
-    ) {
-      return await run(() => {
-        return accept(
-          setupApp({ context, routes: desktopShellAuthorizationRoutes })(
-            desktopShellAuthorizationContract,
-          ).create({ headers: authenticate(auth), body: { reason } }),
-          statuses,
-        );
-      });
-    },
-    async readDesktopShellAccess(
-      auth: ComputerUseAuth,
-      id: string,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409 | 410)[] = [200],
-    ) {
-      return await run(() => {
-        return accept(
-          setupApp({ context, routes: desktopShellAuthorizationRoutes })(
-            desktopShellAuthorizationContract,
-          ).get({ headers: authenticate(auth), params: { id } }),
-          statuses,
-        );
-      });
-    },
-    async actDesktopShellAccess(
-      auth: ComputerUseAuth,
-      id: string,
-      action: "approve" | "deny" | "revoke",
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409 | 410)[] = [200],
-    ) {
-      return await run(() => {
-        return accept(
-          setupApp({ context, routes: desktopShellAuthorizationRoutes })(
-            desktopShellAuthorizationContract,
-          )[action]({ headers: authenticate(auth), params: { id }, body: {} }),
-          statuses,
+          setupApp({ context, routes: nodeTunnelRoutes })(
+            nodeTunnelContract,
+          ).createPipe({ headers: authenticate(auth), body: { connectionId } }),
+          [403],
         );
       });
     },
@@ -384,104 +326,6 @@ export function createComputerUseBddApi(
                 ...DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES,
               ],
             },
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async createComputerUseAuthorizationRequest(
-      auth: ComputerUseAuth,
-    ): Promise<ComputerUseAuthorizationRequestCreateResponse> {
-      return await run(async () => {
-        const response = await accept(
-          authorizationRequestsClient().create({
-            headers: authenticate(auth),
-            body: {},
-          }),
-          [200],
-        );
-        return response.body;
-      });
-    },
-
-    async requestCreateComputerUseAuthorizationRequest(
-      auth: ComputerUseAuth,
-      statuses: readonly (200 | 400 | 401 | 403 | 404 | 409)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          authorizationRequestsClient().create({
-            headers: authenticate(auth),
-            body: {},
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async readComputerUseAuthorizationRequest(
-      actor: ApiTestUser,
-      requestToken: string,
-    ): Promise<ComputerUseAuthorizationRequestResponse> {
-      return await run(async () => {
-        const response = await accept(
-          authorizationRequestsClient().get({
-            headers: authenticate(actor),
-            params: { requestToken },
-          }),
-          [200],
-        );
-        return response.body;
-      });
-    },
-
-    async requestReadComputerUseAuthorizationRequest(
-      actor: ApiTestUser | null,
-      requestToken: string,
-      statuses: readonly (200 | 401 | 403 | 404 | 410)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          authorizationRequestsClient().get({
-            headers: authenticate(actor),
-            params: { requestToken },
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async applyComputerUseAuthorizationRequest(
-      actor: ApiTestUser,
-      requestToken: string,
-      computerUseHostId: string,
-    ): Promise<ComputerUseAuthorizationRequestApplyResponse> {
-      return await run(async () => {
-        const response = await accept(
-          authorizationRequestsClient().apply({
-            headers: authenticate(actor),
-            params: { requestToken },
-            body: { computerUseHostId },
-          }),
-          [200],
-        );
-        return response.body;
-      });
-    },
-
-    async requestApplyComputerUseAuthorizationRequest(
-      actor: ApiTestUser | null,
-      requestToken: string,
-      computerUseHostId: string,
-      statuses: readonly (200 | 401 | 403 | 404 | 410)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          authorizationRequestsClient().apply({
-            headers: authenticate(actor),
-            params: { requestToken },
-            body: { computerUseHostId },
           }),
           statuses,
         );

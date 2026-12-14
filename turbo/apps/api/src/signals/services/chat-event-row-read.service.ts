@@ -12,7 +12,6 @@ import { chatThreadOrganizationPredicate } from "./chat-thread-organization.serv
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatEventSearchMessageWatermarks } from "@okouai/db/schema/chat-event-search";
 import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
-import { runOutputMaterializations } from "@okouai/db/schema/run-output-materialization";
 import { command, computed, type Computed } from "ccstate";
 import { and, asc, desc, eq, gt, isNotNull, lte, not, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -21,18 +20,8 @@ import { db$ } from "../external/db";
 import { canonicalChatEventContent } from "./canonical-chat-event-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
 
-export interface CompletedRunOutput {
-  readonly latestAssistant: {
-    readonly sequenceNumber: number;
-    readonly content: string;
-  } | null;
-  readonly resultFallback: {
-    readonly sequenceNumber: number;
-    readonly content: string;
-  } | null;
-}
-
-/** The callback observes cancellation after this complete read batch. */
+/** Text of the newest non-blank output message the Runner reported delivering
+ * (sequence <= `lastEventSequence`). A Run with none has no reply. */
 export const loadCompletedRunOutput$ = command(
   async (
     { get },
@@ -40,26 +29,13 @@ export const loadCompletedRunOutput$ = command(
       readonly runId: string;
       readonly lastEventSequence: number | null;
     },
-  ): Promise<CompletedRunOutput> => {
+  ): Promise<string | null> => {
     if (args.lastEventSequence === null) {
-      return { latestAssistant: null, resultFallback: null };
+      return null;
     }
 
-    const db = get(db$);
-    const [state] = await db
-      .select({
-        latestResultSequence: runOutputMaterializations.latestResultSequence,
-        latestResultText: runOutputMaterializations.latestResultText,
-      })
-      .from(runOutputMaterializations)
-      .where(eq(runOutputMaterializations.runId, args.runId))
-      .limit(1);
-
-    const [event] = await db
-      .select({
-        content: canonicalChatEventContent(),
-        sequenceNumber: chatEvents.runEventSequenceNumber,
-      })
+    const [event] = await get(db$)
+      .select({ content: canonicalChatEventContent() })
       .from(chatEvents)
       .where(
         and(
@@ -73,22 +49,7 @@ export const loadCompletedRunOutput$ = command(
       )
       .orderBy(desc(chatEvents.runEventSequenceNumber))
       .limit(1);
-
-    const latestAssistant =
-      !event || event.content === null || event.sequenceNumber === null
-        ? null
-        : { content: event.content, sequenceNumber: event.sequenceNumber };
-    const resultFallback =
-      state?.latestResultSequence !== null &&
-      state?.latestResultSequence !== undefined &&
-      state.latestResultSequence <= args.lastEventSequence &&
-      state.latestResultText !== null
-        ? {
-            sequenceNumber: state.latestResultSequence,
-            content: state.latestResultText,
-          }
-        : null;
-    return { latestAssistant, resultFallback };
+    return event?.content ?? null;
   },
 );
 

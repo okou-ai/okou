@@ -1,12 +1,12 @@
+import { runDiagnostics } from "@okouai/db/schema/run-diagnostic";
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
-import { normalizeRunFailureReason } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import {
   runResultSchema,
   runStatusSchema,
 } from "@okouai/api-contracts/contracts/runs";
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
+import { MEMORY_ARTIFACT_NAME } from "@okouai/core/storage-names";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
@@ -19,11 +19,11 @@ import {
   uuid,
   type infer as zInfer,
 } from "zod";
-import { zodDriverValueDecoder } from "../../lib/db-structured-result";
 import {
-  copyWorkflowTaskFact,
-  workflowRewardCompletedEventInsert,
-} from "./workflow-reward-source-publication";
+  pgBooleanDecoder,
+  zodDriverValueDecoder,
+} from "../../lib/db-structured-result";
+import { workflowRewardCompletedEventInsert } from "./workflow-reward-source-publication";
 import type { MarketingRewardSourceEvent } from "../../lib/marketing-reward-events";
 
 type CompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
@@ -36,31 +36,30 @@ interface CompletionPublicationInput {
   readonly environment: MarketingRewardSourceEvent["environment"];
 }
 
+/** The active row is the only completion authority. Its Run has no committed
+ * result yet, so every accepted output is a first publication. */
 const completionRunColumns = Object.freeze({
-  id: agentRuns.id,
-  orgId: agentRuns.orgId,
-  userId: agentRuns.userId,
-  chatThreadId: agentRuns.chatThreadId,
-  status: agentRuns.status,
-  failureReason: agentRuns.failureReason,
-  cancellationRecoveryCompleted: agentRuns.cancellationRecoveryCompleted,
-  triggerSource: agentRuns.triggerSource,
-  launchSnapshot: agentRuns.launchSnapshot,
-  storageMounts: agentRuns.storageMounts,
-  framework: agentRuns.framework,
-  frameworkSessionId: agentRuns.frameworkSessionId,
-  result: agentRuns.result,
-  modelProvider: agentRuns.modelProvider,
-  modelProviderId: agentRuns.modelProviderId,
-  modelProviderCredentialScope: agentRuns.modelProviderCredentialScope,
-  selectedModel: agentRuns.selectedModel,
-  modelRuntimeProvider: agentRuns.modelRuntimeProvider,
-  modelRuntimeModel: agentRuns.modelRuntimeModel,
-  runnerHostname: agentRuns.runnerHostname,
-  runnerId: agentRuns.runnerId,
-  runnerHeartbeatGeneration: agentRuns.runnerHeartbeatGeneration,
-  sandboxStartupPath: agentRuns.sandboxStartupPath,
-  startedAt: agentRuns.startedAt,
+  id: sql`${activeAgentRuns.runId}`.mapWith(activeAgentRuns.runId).as("id"),
+  orgId: activeAgentRuns.orgId,
+  userId: activeAgentRuns.userId,
+  chatThreadId: activeAgentRuns.chatThreadId,
+  status: activeAgentRuns.status,
+  cancellationRecoveryCompleted: activeAgentRuns.cancellationRecoveryCompleted,
+  triggerSource: activeAgentRuns.triggerSource,
+  launchSnapshot: activeAgentRuns.launchSnapshot,
+  storageMounts: activeAgentRuns.storageMounts,
+  modelProvider: activeAgentRuns.modelProvider,
+  modelProviderId: activeAgentRuns.modelProviderId,
+  modelProviderCredentialScope: activeAgentRuns.modelProviderCredentialScope,
+  selectedModel: activeAgentRuns.selectedModel,
+  modelRuntimeProvider: activeAgentRuns.modelRuntimeProvider,
+  modelRuntimeModel: activeAgentRuns.modelRuntimeModel,
+  runnerGroup: activeAgentRuns.runnerGroup,
+  runnerHostname: activeAgentRuns.runnerHostname,
+  runnerId: activeAgentRuns.runnerId,
+  runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
+  sandboxStartupPath: activeAgentRuns.sandboxStartupPath,
+  startedAt: activeAgentRuns.startedAt,
 });
 
 function returned(columns: Readonly<Record<string, PgColumn>>) {
@@ -86,15 +85,6 @@ function validResult(value: SQL) {
           OR (item ? 'missingRootPolicy' AND (jsonb_typeof(item->'missingRootPolicy') IS DISTINCT FROM 'string' OR item->>'missingRootPolicy' NOT IN ('fail','preserveParentVersion')))))`;
 }
 
-function normalizedResult(value: SQL) {
-  return sql`(CASE WHEN ${value} ? 'framework' THEN jsonb_build_object('framework',${value}->'framework') ELSE '{}'::jsonb END)
-    || (CASE WHEN ${value} ? 'frameworkSessionId' THEN jsonb_build_object('frameworkSessionId',${value}->'frameworkSessionId') ELSE '{}'::jsonb END)
-    || (CASE WHEN ${value} ? 'storageOutputs' THEN jsonb_build_object('storageOutputs',
-      (SELECT COALESCE(jsonb_agg(jsonb_build_object('name',item->'name','version',item->'version')
-        || CASE WHEN item ? 'missingRootPolicy' THEN jsonb_build_object('missingRootPolicy',item->'missingRootPolicy') ELSE '{}'::jsonb END ORDER BY ord),'[]'::jsonb)
-      FROM ${arrayElements(sql`${value}->'storageOutputs'`)} WITH ORDINALITY AS entry(item,ord))) ELSE '{}'::jsonb END)`;
-}
-
 function outputFacts(input: CompletionPublicationInput) {
   const output = input.body.completion;
   const requested = sql`${JSON.stringify(output?.storageOutputs ?? [])}::jsonb`;
@@ -113,9 +103,7 @@ function outputFacts(input: CompletionPublicationInput) {
       FILTER (WHERE mount->'writeback' = 'true'::jsonb),'[]'::jsonb)
       FROM ${arrayElements(sql`r.storage_mounts`)} WITH ORDINALITY AS mounts(mount,ord)
       LEFT JOIN ${arrayElements(requested)} AS requested ON mount->'writeback' = 'true'::jsonb
-        AND mount->>'name' = requested->>'name') AS output_storage,
-    ${validResult(sql`r.result`)} AS existing_valid,
-    ${normalizedResult(sql`r.result`)} AS existing_result
+        AND mount->>'name' = requested->>'name') AS output_storage
     FROM completion_locked_run AS r`;
 }
 
@@ -136,18 +124,14 @@ function outputIdentity(input: CompletionPublicationInput) {
 
 function outputDecision(input: CompletionPublicationInput) {
   const identity = outputIdentity(input);
-  const matchesPiSession = sql`(${identity.sessionId}::text = COALESCE(r.framework_session_id,
+  const matchesPiSession = sql`(${identity.sessionId}::text =
     CASE WHEN r.trigger_source = 'proactive'
-      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END))`;
-  const exactRetry = sql`r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL
-    AND r.existing_valid AND r.result ? 'storageOutputs'
-    AND r.framework = ${identity.type} AND r.framework_session_id = ${identity.sessionId}
-    AND r.existing_result->'storageOutputs' = r.output_storage`;
-  return sql`SELECT r.*, ${exactRetry} AS exact_retry,
-    (CASE WHEN ${exactRetry} THEN r.existing_result ELSE jsonb_build_object('storageOutputs',r.output_storage)
+      THEN r.id::text ELSE COALESCE(r.chat_thread_id,r.id)::text END)`;
+  return sql`SELECT r.*,
+    (jsonb_build_object('storageOutputs',r.output_storage)
       || CASE WHEN r.launch_snapshot->>'framework' = ${identity.type}
         THEN jsonb_build_object('framework',${identity.type}::text,'frameworkSessionId',${identity.sessionId}::text)
-        ELSE '{}'::jsonb END END) AS output_result,
+        ELSE '{}'::jsonb END) AS output_result,
     CASE
       WHEN r.chat_thread_id IS DISTINCT FROM ${input.expectedChatThreadId}::uuid THEN 'retry'
       WHEN r.status NOT IN ('queued','pending','running','completed','failed','timeout','cancelled') THEN 'invalid-status'
@@ -161,82 +145,55 @@ function outputDecision(input: CompletionPublicationInput) {
           OR r.launch_snapshot->>'framework' IS DISTINCT FROM ${identity.type}::text
           OR r.launch_snapshot->>'framework' = 'pi' AND ${matchesPiSession} IS NOT TRUE) THEN 'native'
       WHEN COALESCE(r.launch_snapshot->>'framework' = 'pi',false) <> ${identity.type === "pi"} THEN 'type'
-      WHEN r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL AND NOT COALESCE(r.existing_valid,false) THEN 'invalid-data'
-      WHEN r.status IN ('completed','failed','cancelled') AND r.result IS NOT NULL AND r.result ? 'storageOutputs' AND r.missing_version THEN 'invalid-version'
-      WHEN ${exactRetry} THEN 'ready'
-      WHEN r.status IN ('completed','failed','cancelled') AND (r.status = 'completed' OR r.result IS NOT NULL) THEN 'committed'
-      WHEN r.launch_snapshot->'schemaVersion' = '5'::jsonb AND r.framework_session_id IS NOT NULL
-        AND r.framework_session_id <> ${identity.sessionId}::text THEN 'native'
       WHEN r.missing_version THEN 'invalid-version'
       ELSE 'ready' END AS decision
     FROM completion_output_facts AS r`;
 }
 
-function mutationPlan(
-  input: CompletionPublicationInput,
-  terminalStatus: "completed" | "failed",
-) {
+/** Bind the reported native session to the active Run's current Thread. */
+function nativeThreadPublication(input: CompletionPublicationInput) {
   const output = input.body.completion;
-  const eligible = sql`d.decision = 'ready' AND d.status <> 'timeout'`;
-  const active = sql`d.status IN ('pending','running')`;
-  const newOutput = sql`${output !== undefined} AND NOT COALESCE(d.exact_retry,false)`;
+  // A row condition keeps the parameter's length coercion out of plan-time
+  // constant folding, so rejected decisions never evaluate it.
+  const ready = sql`d.decision = 'ready'`;
   return new PgDialect().buildUpdateQuery({
-    table: agentRuns,
+    table: chatThreads,
     set: {
-      framework: sql`CASE WHEN ${newOutput} THEN ${sql.param(output?.cliAgentType ?? null, agentRuns.framework)} ELSE ${agentRuns.framework} END`,
-      frameworkSessionId: sql`CASE WHEN ${newOutput} THEN ${sql.param(output?.cliAgentSessionId ?? null, agentRuns.frameworkSessionId)} ELSE ${agentRuns.frameworkSessionId} END`,
-      result: sql`CASE WHEN ${output !== undefined} THEN d.output_result ELSE ${agentRuns.result} END`,
-      lastEventSequence:
-        input.body.lastEventSequence === undefined
-          ? sql`${agentRuns.lastEventSequence}`
-          : sql`GREATEST(COALESCE(${agentRuns.lastEventSequence},-1),${input.body.lastEventSequence})`,
-      status: sql`CASE WHEN ${active} THEN ${terminalStatus} ELSE ${agentRuns.status} END`,
-      completedAt: sql`CASE WHEN ${active} THEN ${sql.param(input.at, agentRuns.completedAt)}::timestamp ELSE ${agentRuns.completedAt} END`,
-      failureReason: sql`CASE WHEN ${active} THEN ${terminalStatus === "failed" ? normalizeRunFailureReason(input.body.exitCode !== 0 ? input.body.failureReason : undefined) : null} ELSE ${agentRuns.failureReason} END`,
-      sandboxId:
-        input.body.sandboxId === undefined
-          ? sql`${agentRuns.sandboxId}`
-          : sql`CASE WHEN ${active} THEN ${input.body.sandboxId} WHEN d.status = 'cancelled' THEN COALESCE(${agentRuns.sandboxId},${input.body.sandboxId}) ELSE ${agentRuns.sandboxId} END`,
-      cancellationRecoveryCompleted: sql`CASE WHEN d.status = 'cancelled' AND d.cancellation_recovery_completed = false THEN true ELSE ${agentRuns.cancellationRecoveryCompleted} END`,
+      framework: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentType ?? null, chatThreads.framework)} ELSE ${chatThreads.framework} END`,
+      frameworkSessionId: sql`CASE WHEN ${ready} THEN ${sql.param(output?.cliAgentSessionId ?? null, chatThreads.frameworkSessionId)} ELSE ${chatThreads.frameworkSessionId} END`,
+      frameworkSessionRunId: sql`d.id`,
     },
     from: sql`completion_decision AS d`,
     joins: [],
     where: and(
-      eq(agentRuns.id, sql`d.id`),
-      eligible,
-      sql`(${output !== undefined} OR ${input.body.lastEventSequence !== undefined} OR ${active}
-        OR d.status = 'cancelled' AND (d.cancellation_recovery_completed = false OR ${input.body.sandboxId !== undefined}))`,
-      sql`(SELECT ${count()} FROM completion_native_owner) >= 0`,
-    ),
-    returning: returned({
-      id: agentRuns.id,
-      userId: agentRuns.userId,
-      orgId: agentRuns.orgId,
-      chatThreadId: agentRuns.chatThreadId,
-      framework: agentRuns.framework,
-      frameworkSessionId: agentRuns.frameworkSessionId,
-    }),
-  });
-}
-
-function nativeThreadPublication() {
-  return new PgDialect().buildUpdateQuery({
-    table: chatThreads,
-    set: {
-      framework: sql`changed.framework`,
-      frameworkSessionId: sql`changed.framework_session_id`,
-      frameworkSessionRunId: sql`changed.id`,
-    },
-    from: sql`completion_changed_run AS changed`,
-    joins: [],
-    where: and(
-      eq(chatThreads.id, sql`changed.chat_thread_id`),
-      eq(chatThreads.userId, sql`changed.user_id`),
-      eq(chatThreads.orgId, sql`changed.org_id`),
-      sql`EXISTS (SELECT 1 FROM completion_native_owner AS owner WHERE owner.run_id = changed.id)`,
+      eq(chatThreads.id, sql`d.chat_thread_id`),
+      eq(chatThreads.userId, sql`d.user_id`),
+      eq(chatThreads.orgId, sql`d.org_id`),
+      sql`d.decision = 'ready' AND d.status <> 'timeout' AND ${output !== undefined}`,
     ),
     returning: returned({ id: chatThreads.id }),
   });
+}
+
+function publishDiagnostics(
+  qb: QueryBuilder,
+  input: CompletionPublicationInput,
+) {
+  if (!input.body.diagnostics) {
+    return [];
+  }
+  const write = new PgDialect().buildInsertQuery({
+    table: runDiagnostics,
+    select: true,
+    values: sql`SELECT d.id, d.chat_thread_id,
+        ${sql.param(input.at, runDiagnostics.completedAt)},
+        ${sql.param(input.body.diagnostics, runDiagnostics.payload)}
+      FROM completion_decision AS d
+      WHERE d.decision = 'ready' AND d.status IN ('pending','running')
+        AND d.chat_thread_id IS NOT NULL AND d.org_id = ${input.orgId}`,
+    onConflict: sql`do nothing`,
+  });
+  return [qb.$with("completion_run_diagnostics", {}).as(write)];
 }
 
 function terminalCleanup() {
@@ -252,7 +209,7 @@ function terminalCleanup() {
     slots: dialect.buildDeleteQuery({
       table: activeAgentRuns,
       where: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_decision WHERE decision = 'ready')
-      AND (SELECT ${count()} FROM completion_changed_run) >= 0 AND (SELECT ${count()} FROM completion_native_thread) >= 0
+      AND (SELECT ${count()} FROM completion_native_thread) >= 0
       AND (SELECT ${count()} FROM completion_last_thread_run_meta) >= 0
       AND (SELECT ${count()} FROM completion_diagnostics) >= 0`,
       returning: returned({
@@ -276,28 +233,34 @@ function workflowCompletionSource(
       environment: input.environment,
     },
     sql`${terminalStatus === "completed"} AND EXISTS (
-      SELECT 1 FROM completion_decision AS d JOIN completion_changed_run AS changed ON changed.id = d.id
+      SELECT 1 FROM completion_decision AS d
       WHERE d.status IN ('pending','running') AND d.decision = 'ready')`,
   );
 }
 
-/** The existing Run/active-owner locks precede every parent write; slot DELETE stays last. */
+/**
+ * Every decision reads the locked active row; a Run whose slot is already
+ * released is not found. The slot DELETE stays last.
+ */
 export function completionPublicationPlan(input: CompletionPublicationInput) {
   const qb = new QueryBuilder();
   const locked = qb.$with("completion_locked_run").as(
     qb
       .select(completionRunColumns)
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, input.body.runId),
-          eq(agentRuns.userId, input.userId),
+          eq(activeAgentRuns.runId, input.body.runId),
+          eq(activeAgentRuns.userId, input.userId),
         ),
       )
-      .for("update", { of: agentRuns })
+      .for("update")
       .limit(1),
   );
   const output = input.body.completion;
+  const memoryOutput = output?.storageOutputs?.find((item) => {
+    return item.name === MEMORY_ARTIFACT_NAME;
+  });
   const terminalStatus =
     input.body.exitCode === 0 && output !== undefined ? "completed" : "failed";
   const cleanup = terminalCleanup();
@@ -307,31 +270,21 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
       locked,
       qb.$with("completion_output_facts", {}).as(outputFacts(input)),
       qb.$with("completion_decision", {}).as(outputDecision(input)),
-      // This is the same ownership-row lock previously taken by the identity
-      // self-update. Reading it avoids updating and then deleting one tuple.
-      qb.$with("completion_native_owner", {})
-        .as(sql`SELECT owner.run_id FROM ${activeAgentRuns} AS owner JOIN completion_decision AS d ON owner.run_id = d.id
-        AND owner.chat_thread_id = d.chat_thread_id AND owner.user_id = d.user_id AND owner.org_id = d.org_id
-        WHERE d.decision = 'ready' AND d.status <> 'timeout' AND d.chat_thread_id IS NOT NULL
-          AND ${output !== undefined} AND NOT COALESCE(d.exact_retry,false) FOR UPDATE OF owner`),
       qb
-        .$with("completion_changed_run", {})
-        .as(mutationPlan(input, terminalStatus)),
-      qb.$with("completion_native_thread", {}).as(nativeThreadPublication()),
+        .$with("completion_native_thread", {})
+        .as(nativeThreadPublication(input)),
       qb
         .$with("completion_workflow_source", {})
         .as(workflowCompletionSource(input, terminalStatus)),
       qb
-        .$with("completion_task_fact", {})
-        .as(copyWorkflowTaskFact("completion_workflow_source")),
-      qb
         .$with("completion_terminal_runs", {})
         .as(
-          sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id FROM completion_decision AS d JOIN completion_changed_run AS changed ON changed.id = d.id WHERE d.status IN ('pending','running')`,
+          sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id FROM completion_decision AS d WHERE d.decision = 'ready' AND d.status IN ('pending','running')`,
         ),
+      ...publishDiagnostics(qb, input),
       qb.$with("completion_last_thread_run_meta", {}).as(
         upsertLastThreadRunMetaSql({
-          condition: sql`${agentRuns.id} IN (SELECT id FROM completion_terminal_runs)`,
+          condition: sql`${activeAgentRuns.runId} IN (SELECT id FROM completion_terminal_runs)`,
           completedAt: input.at,
         }),
       ),
@@ -340,13 +293,19 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
     ],
     from: locked,
     fields: {
+      runnerGroup: locked.runnerGroup,
+      // An unchanged writeback returns its mount version. Only use this
+      // comparison to skip work, never as proof of publication.
+      memoryChanged: (memoryOutput
+        ? sql`(${locked.storageMounts} @> ${JSON.stringify([{ name: memoryOutput.name, version: memoryOutput.version }])}::jsonb) IS FALSE`
+        : sql`false`
+      ).mapWith(pgBooleanDecoder),
       workflowCompletionEventId:
         sql`(SELECT id FROM completion_workflow_source)`.mapWith(
           zodDriverValueDecoder(uuid().nullable()),
         ),
       run: {
         id: locked.id,
-        failureReason: locked.failureReason,
         orgId: locked.orgId,
         status: sql`${locked.status}`.mapWith(
           zodDriverValueDecoder(runStatusSchema),
@@ -376,7 +335,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
             "mount",
             "native",
             "type",
-            "committed",
             "missing-mounts",
             "invalid-version",
             "invalid-data",

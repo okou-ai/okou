@@ -162,10 +162,6 @@ class ProactiveSettingsPageTest {
             val rows = switches.map { compose.onNode(it).assertIsToggleable().assertIsOn() }
             val positions = rows.map { it.getUnclippedBoundsInRoot().top }
             assertTrue(positions.zipWithNext().all { (earlier, later) -> earlier < later })
-            compose
-                .onNodeWithText(app.getString(R.string.settings_for_you_sources_hint))
-                .performScrollTo()
-                .assertIsDisplayed()
 
             val offers = rows[1].performScrollTo()
             val detail = app.getString(R.string.settings_offers_detail)
@@ -176,7 +172,7 @@ class ProactiveSettingsPageTest {
             rows[2].assertIsOn().assertIsEnabled()
             write.countDown()
 
-            val failure = hasText("Couldn’t save Offers. Restored the previous setting.")
+            val failure = hasText("Couldn’t confirm the change to Offers.")
             compose.waitUntilExactlyOneExists(failure, 10_000)
             compose.onNode(failure).assertIsDisplayed()
             compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
@@ -356,7 +352,7 @@ class ProactiveSettingsPageTest {
         openProactiveWithMissingTimezone()
         chooseKathmandu()
 
-        val notice = hasText(app.getString(R.string.settings_timezone_save_rejected))
+        val notice = hasText(app.getString(R.string.settings_timezone_save_failed))
         compose.waitUntilExactlyOneExists(notice, 10_000)
         val trigger = compose.onNode(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
         trigger.assertIsDisplayed().assertIsEnabled().performClick()
@@ -446,7 +442,7 @@ class ProactiveSettingsPageTest {
     }
 
     @Test
-    @Config(sdk = [24, 35])
+    @Config(sdk = [28, 35])
     fun savedIanaAliasUsesTheLocalizedNameOfItsCanonicalZone() {
         val saved = "Asia/Kathmandu"
         val canonical = TimeZone.getCanonicalID(saved)

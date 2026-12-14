@@ -1,37 +1,14 @@
-import { Skeleton } from "@okouai/ui";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useGet, useSet } from "ccstate-react";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import {
-  mountRemoteDeviceDirectory$,
-  remoteDevicesEnabled$,
-} from "../../signals/remote-devices.ts";
+import { mountRemoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { RemoteDeviceDirectory } from "./remote-device-directory.tsx";
-import {
-  GuidedRemoteControlPanel,
-  GuidedPrivateNetworkPanel,
-} from "./remote-guided-directory.tsx";
 
-export function RemoteControlPanel({ covered }: { readonly covered: boolean }) {
-  const enabled = useLastLoadable(remoteDevicesEnabled$);
+export function RemoteControlPanel() {
   const session = useGet(authenticatedSessionKey$);
   const mount = useSet(mountRemoteDeviceDirectory$);
-  if (enabled.state === "loading") {
-    return <Skeleton className="h-28 w-full" />;
-  }
-  if (enabled.state === "hasData" && enabled.data) {
-    return (
-      <div key={session} ref={mount}>
-        <RemoteDeviceDirectory />
-      </div>
-    );
-  }
-  return <GuidedRemoteControlPanel covered={covered} />;
-}
-
-export function PrivateNetworkPanel({
-  covered,
-}: {
-  readonly covered: boolean;
-}) {
-  return <GuidedPrivateNetworkPanel covered={covered} />;
+  return (
+    <div key={session} ref={mount}>
+      <RemoteDeviceDirectory />
+    </div>
+  );
 }

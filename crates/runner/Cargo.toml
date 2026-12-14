@@ -1,6 +1,6 @@
 [package]
 name = "runner"
-version = "0.265.4"
+version = "0.269.5"
 edition.workspace = true
 
 [dependencies]
@@ -67,7 +67,6 @@ path = "cli_package/mod.rs"
 cli-test-support = { workspace = true, features = ["test-support"] }
 raw-http-test-support = { workspace = true, features = ["test-support"] }
 sandbox-firecracker = { workspace = true, features = ["test-support"] }
-runner-remote = { workspace = true, features = ["test-support"] }
 hyper = { workspace = true, features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 http-body-util = "0.1"
@@ -96,6 +95,7 @@ tracing-test-support.workspace = true
 # runner-rs. They are not used by Runner tests; cfg(any()) keeps them out of
 # ordinary native test builds without removing the release graph edges.
 [target.'cfg(any())'.dev-dependencies]
+okou-node = { workspace = true }
 guest-agent = { workspace = true }
 guest-storage-apply = { workspace = true }
 guest-init = { workspace = true }

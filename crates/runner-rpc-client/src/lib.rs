@@ -7,7 +7,9 @@ use std::future::Future;
 use std::io;
 use std::time::Duration;
 
-use runner_rpc_proto::{Delivery, ErrorCode, MAX_REQUEST_BYTES, Response, ResponseReader};
+use runner_rpc_proto::{
+    Delivery, ErrorCode, MAX_REQUEST_BYTES, Request, Response, ResponseReader, VERSION,
+};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::time::{Instant, timeout_at};
@@ -20,9 +22,42 @@ pub async fn run() -> io::Result<bool> {
     run_with_io(tokio::io::stdin(), tokio::io::stdout(), connect_vsock).await
 }
 
+/// In-process one-shot RPC. Discard progress and return the terminal response
+/// only after the same deadline, framing and EOF checks as the CLI helper.
+pub async fn call<F: Future<Output = io::Result<UnixStream>>>(
+    method: &str,
+    params: serde_json::Value,
+    connect: impl FnOnce() -> F,
+) -> Response {
+    let deadline = Instant::now() + TIMEOUT;
+    let mut sent = false;
+    let mut output_usable = true;
+    let result = timeout_at(deadline, async {
+        let request = Request {
+            version: VERSION,
+            method: method.to_owned(),
+            params: serde_json::value::to_raw_value(&params)
+                .map_err(|_| ErrorCode::InvalidRequest)?,
+            remaining_ms: None,
+        };
+        request.validate().map_err(|_| ErrorCode::InvalidRequest)?;
+        exchange(
+            request,
+            &mut tokio::io::sink(),
+            connect,
+            &mut sent,
+            &mut output_usable,
+            deadline,
+        )
+        .await
+    })
+    .await;
+    terminal_response(result, sent)
+}
+
 /// Run one request with externally supplied I/O. The executable never exposes
 /// a destination override. Returns true after a valid result, not business success.
-pub async fn run_with_io<R, W, S, C, F>(mut input: R, mut output: W, connect: C) -> io::Result<bool>
+pub async fn run_with_io<R, W, S, C, F>(input: R, mut output: W, connect: C) -> io::Result<bool>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -33,17 +68,25 @@ where
     let deadline = Instant::now() + TIMEOUT;
     let mut sent = false;
     let mut output_usable = true;
-    let result = timeout_at(
-        deadline - TERMINAL_BUDGET,
+    let result = timeout_at(deadline - TERMINAL_BUDGET, async {
+        let mut bytes = Vec::new();
+        input
+            .take((MAX_REQUEST_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|_| ErrorCode::InvalidRequest)?;
+        let request =
+            runner_rpc_proto::parse_request(&bytes).map_err(|_| ErrorCode::InvalidRequest)?;
         exchange(
-            &mut input,
+            request,
             &mut output,
             connect,
             &mut sent,
             &mut output_usable,
             deadline - TERMINAL_BUDGET,
-        ),
-    )
+        )
+        .await
+    })
     .await;
     publish_terminal(result, sent, output_usable, deadline, async |terminal| {
         emit(&mut output, &terminal).await
@@ -95,8 +138,8 @@ fn terminal_response(
     }
 }
 
-async fn exchange<R, W, S, C, F>(
-    input: &mut R,
+async fn exchange<W, S, C, F>(
+    request: Request,
     output: &mut W,
     connect: C,
     sent: &mut bool,
@@ -104,19 +147,11 @@ async fn exchange<R, W, S, C, F>(
     deadline: Instant,
 ) -> Result<Response, ErrorCode>
 where
-    R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
     S: AsyncRead + AsyncWrite + Unpin,
     C: FnOnce() -> F,
     F: Future<Output = io::Result<S>>,
 {
-    let mut bytes = Vec::new();
-    input
-        .take((MAX_REQUEST_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .await
-        .map_err(|_| ErrorCode::InvalidRequest)?;
-    let request = runner_rpc_proto::parse_request(&bytes).map_err(|_| ErrorCode::InvalidRequest)?;
     let mut stream = dispatch_request(request, connect, sent, deadline, 60_000).await?;
     stream.shutdown().await.map_err(|_| ErrorCode::Transport)?;
     let mut responses = ResponseReader::new(stream);
@@ -144,7 +179,7 @@ fn response_read_error(error: io::Error) -> ErrorCode {
 }
 
 async fn dispatch_request<S, C, F>(
-    mut request: runner_rpc_proto::Request,
+    mut request: Request,
     connect: C,
     sent: &mut bool,
     deadline: Instant,

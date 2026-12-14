@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">链接仅包含选中的消息，之后的消息不会加入。</string>
+    <string name="conversation_share_snapshot_hint">仅分享选中的消息快照（含附件和关联成果），不会包含后续新消息。</string>
+    <string name="conversation_share_incomplete">链接可能包含无法预览的内容。</string>
     <string name="conversation_share_title">分享对话</string>
     <string name="conversation_share_all">全选</string>
     <string name="conversation_share_clear">取消全选</string>
@@ -10,6 +11,10 @@
     <string name="conversation_share_create">创建链接</string>
     <string name="conversation_share_creating">正在创建链接…</string>
     <string name="conversation_share_link_ready">链接已创建</string>
+    <string name="conversation_share_private">仅自己</string>
+    <string name="conversation_share_workspace">工作区成员</string>
+    <string name="conversation_share_who_can_view">谁可以查看</string>
+    <string name="conversation_share_named_workspace_hint">「%1$s」的成员可以打开</string>
     <string name="conversation_share_private_hint">只有你可以打开此链接。</string>
     <string name="conversation_share_workspace_hint">原工作区的成员可以打开此链接。</string>
     <string name="conversation_share_selection_changed">部分消息已不可用，请检查你的选择。</string>

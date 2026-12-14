@@ -2,8 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
@@ -27,7 +31,9 @@ import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
 import ai.okou.android.state.ChatSearchState
+import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchControlHeight
+import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
 import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceSegmentedRowPadding
@@ -146,7 +152,7 @@ internal fun WorkspaceHubSearchField(
     onInputFocusGained: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(focusOnEntry) {
+    LaunchedWhenInteractive(focusOnEntry) {
         if (focusOnEntry) {
             inputFocus.requester.requestFocus()
             keyboard?.show()
@@ -247,6 +253,7 @@ internal fun WorkspaceSearchScreen(
         { _, _ ->
         },
 ) {
+    val interactive = LocalDestinationInteractive.current
     ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
     val incomingResults =
         SearchSources(
@@ -384,7 +391,9 @@ internal fun WorkspaceSearchScreen(
             }
             val returnType = search.directoryCardReturnType
             if (
-                returnType != null && (!typesEnabled || directories.none { it.type == returnType })
+                interactive &&
+                    returnType != null &&
+                    (!typesEnabled || directories.none { it.type == returnType })
             ) {
                 SideEffect { search.clearDirectoryCardReturn() }
             }
@@ -801,12 +810,13 @@ private fun SearchResults(
         remember(messageHits, chatsById) {
             messageHits.asSequence().map { it.threadId }.filterNot(chatsById::containsKey).toSet()
         }
+    val interactive = LocalDestinationInteractive.current
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
     val uncheckedChats = missingMessageChats - unresolvedChats
     if (missingMessageChats.isNotEmpty()) {
         val latestMissingChats by rememberUpdatedState(missingMessageChats)
         val latestListConfirmation by rememberUpdatedState(list.confirmedAt)
-        LaunchedEffect(keyword, messageHits) {
+        LaunchedWhileInteractive(keyword, messageHits) {
             // Composition can hide a snapshot that briefly contained a matched chat.
             snapshotFlow { latestListConfirmation to (latestMissingChats - unresolvedChats) }
                 .collect { (_, chats) ->
@@ -983,7 +993,7 @@ private fun SearchResults(
     val readNotice =
         if (showChats && !grouped && chatRefreshFailed) R.string.chat_search_saved_chats
         else R.string.chat_search_unavailable
-    SideEffect { search.updateReadFailure(showReadNotice) }
+    SideEffect { if (interactive) search.updateReadFailure(showReadNotice) }
     val snackbar =
         rememberPaneReadFeedback(
             search.readAnnouncements,
@@ -994,7 +1004,8 @@ private fun SearchResults(
     val resultFocus = remember { FocusRequester() }
     val anchor = search.pendingAnchor
     val inputMode = LocalInputModeManager.current
-    val request = search.returnFocus.pending.takeIf { restoreResultFocus }
+    val activeRestoreResultFocus = restoreResultFocus && interactive
+    val request = search.returnFocus.pending.takeIf { activeRestoreResultFocus }
     val pendingFocus = request?.rowKey
     val position = search.position
     val (wasAtTop, previousPosition, firstResult) =
@@ -1028,7 +1039,7 @@ private fun SearchResults(
         }
     }
     val waitingForAnchor = anchor?.let { waitingForResult(it.key) } == true
-    LaunchedEffect(anchor, items, waitingForAnchor, pendingFocus) {
+    LaunchedWhenInteractive(anchor, items, waitingForAnchor, pendingFocus) {
         if (anchor != null) {
             val index = items.indexOfFirst { it.key == anchor.key }.takeIf { it >= 0 }
             // Use the selected result as the position if its former anchor is still loading.
@@ -1091,7 +1102,12 @@ private fun SearchResults(
             contentPadding =
                 if (showFailure && accessFailure == null && !hasDirectories)
                     PaddingValues(horizontal = 16.dp)
-                else PaddingValues(bottom = 24.dp),
+                else
+                    PaddingValues(
+                        bottom =
+                            if (showEmpty) workspaceSearchEmptyBottomPadding
+                            else workspaceHubListBottomPadding,
+                    ),
         ) {
             itemsIndexed(
                 items,
@@ -1112,7 +1128,7 @@ private fun SearchResults(
                             search,
                             row.key,
                             checkNotNull(segmentPositions[index]),
-                            restoreResultFocus,
+                            activeRestoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
                             icon = R.drawable.ic_chat.takeIf { grouped },
                             metadata = metadata,
@@ -1137,7 +1153,7 @@ private fun SearchResults(
                             search,
                             row.key,
                             checkNotNull(segmentPositions[index]),
-                            restoreResultFocus,
+                            activeRestoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
                             icon = R.drawable.ic_chat_bubble.takeIf { grouped },
                             snippet =
@@ -1159,7 +1175,7 @@ private fun SearchResults(
                             search,
                             row.key,
                             checkNotNull(segmentPositions[index]),
-                            restoreResultFocus,
+                            activeRestoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
                             icon = R.drawable.ic_account_tree,
                             badge =
@@ -1187,7 +1203,7 @@ private fun SearchResults(
                             search,
                             row.key,
                             checkNotNull(segmentPositions[index]),
-                            restoreResultFocus,
+                            activeRestoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
                             icon = R.drawable.ic_description,
                             metadata = stringResource(hit.kind.label()),
@@ -1217,7 +1233,7 @@ private fun SearchResults(
                             search,
                             row.key,
                             checkNotNull(segmentPositions[index]),
-                            restoreResultFocus,
+                            activeRestoreResultFocus,
                             highlightedSearchText(hit.name, keyword),
                             icon = R.drawable.ic_extension,
                             badge =
@@ -1289,7 +1305,9 @@ private fun SearchResults(
                     } else {
                         SearchEmpty(
                             type,
-                            (viewportHeight - 24.dp).coerceAtLeast(0.dp),
+                            (viewportHeight - workspaceSearchEmptyBottomPadding).coerceAtLeast(
+                                0.dp,
+                            ),
                             onSelectType,
                         )
                     }

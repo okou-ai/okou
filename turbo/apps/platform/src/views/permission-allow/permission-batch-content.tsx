@@ -30,6 +30,7 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
+import { useCardReceipt } from "../okou-page/use-card-receipt.ts";
 import { AvatarFromUrl } from "../okou-page/sidebar-shared.tsx";
 
 function useBatchResources(signals: PermissionBatchSignals) {
@@ -47,7 +48,9 @@ function useBatchResources(signals: PermissionBatchSignals) {
   const [confirmState, confirm] = useLoadableSet(signals.confirm$);
   const descriptor = signals.descriptor;
   const busy = confirmState.state === "loading";
+  const receipt = useCardReceipt(signals);
   const continued =
+    !receipt &&
     Boolean(descriptor.threadId && descriptor.callbackPrompt) &&
     confirmState.state === "hasData" &&
     confirmState.data === true;
@@ -64,86 +67,63 @@ function useBatchResources(signals: PermissionBatchSignals) {
       target.state === "hasError" ||
       currentGrants.state === "hasError" ||
       currentMetadata.state === "hasError",
+    receipt,
     continued,
     dismissed,
     expiresIn,
     setExpiresIn,
     dismiss,
-    saveFailed: confirmState.state === "hasError",
+    saveFailed: !receipt && confirmState.state === "hasError",
     confirm,
     descriptor,
     busy,
   };
 }
 
-type BatchResources = ReturnType<typeof useBatchResources>;
-
-function getBatchMetadata(
-  { metadata, descriptor }: BatchResources,
-  ready: boolean,
-) {
-  const groups = metadata
-    .map((connector) => {
-      return {
-        connector,
-        items: descriptor.items.filter((item) => {
-          return item.connectorSlug === connector.connectorSlug;
-        }),
-      };
-    })
-    .filter((group) => {
-      return group.items.length > 0;
-    });
-  const complete =
-    ready &&
-    descriptor.items.every((item) => {
-      const connector = groups.find((group) => {
-        return group.connector.connectorSlug === item.connectorSlug;
-      })?.connector;
-      return (
-        connector &&
-        findPermissionInMetadata(connector, item.permission) !== null
-      );
-    });
-  return { groups, complete };
-}
-
-function getBatchPolicy(
-  resources: BatchResources,
-  { groups, complete }: ReturnType<typeof getBatchMetadata>,
-  loadFailed: boolean,
-) {
-  const { grants, descriptor, saveFailed, continued } = resources;
-  const chosenGrants = grants;
-  const allowedCount =
-    complete && !loadFailed
-      ? descriptor.items.filter((item) => {
-          const connector = groups.find((group) => {
-            return group.connector.connectorSlug === item.connectorSlug;
-          })?.connector;
-          return (
-            connector &&
-            resolveUserPermissionGrantPolicy(
-              chosenGrants,
-              connector,
-              item.permission,
-            ) === "allow"
-          );
-        }).length
-      : 0;
-  const allowed =
-    complete && !loadFailed && allowedCount === descriptor.items.length;
-  const callbackFailed = allowed && !continued && saveFailed;
-
-  return { allowedCount, allowed, callbackFailed, chosenGrants };
-}
-
 function useBatchState(signals: PermissionBatchSignals) {
   const resources = useBatchResources(signals);
-  const { ready, loadFailed } = resources;
-  const metadataState = getBatchMetadata(resources, ready);
-  const policy = getBatchPolicy(resources, metadataState, loadFailed);
-  return { ...resources, ...metadataState, ...policy, ready, loadFailed };
+  const { metadata, descriptor, grants, ready, loadFailed } = resources;
+  const groups = metadata.flatMap((connector) => {
+    const items = descriptor.items.filter((item) => {
+      return item.connectorSlug === connector.connectorSlug;
+    });
+    return items.length > 0 ? [{ connector, items }] : [];
+  });
+
+  // A retained catalog may not cover the current request. Check the entire
+  // batch before using any saved policies.
+  const verified = [];
+  if (ready) {
+    for (const { connectorSlug, permission } of descriptor.items) {
+      const connector = metadata.find((entry) => {
+        return entry.connectorSlug === connectorSlug;
+      });
+      if (!connector || !findPermissionInMetadata(connector, permission)) {
+        break;
+      }
+      verified.push({ connector, permission });
+    }
+  }
+  const complete = ready && verified.length === descriptor.items.length;
+  const canCheck = complete && !loadFailed;
+  const allowedCount = canCheck
+    ? verified.filter(({ connector, permission }) => {
+        return (
+          resolveUserPermissionGrantPolicy(grants, connector, permission) ===
+          "allow"
+        );
+      }).length
+    : 0;
+  const allowed = canCheck && allowedCount === descriptor.items.length;
+  return {
+    ...resources,
+    groups,
+    complete,
+    allowedCount,
+    allowed,
+    callbackFailed: allowed && resources.saveFailed,
+    chosenGrants: grants,
+  };
 }
 
 type BatchState = ReturnType<typeof useBatchState>;
@@ -381,6 +361,13 @@ function BatchFeedback({ batch }: BatchViewProps) {
     saveFailed,
     callbackFailed,
   } = batch;
+  if (batch.receipt) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        {batch.receipt}
+      </p>
+    );
+  }
   return (
     <>
       {!allowed && (loadFailed || (ready && !complete)) && (
@@ -456,7 +443,7 @@ function BatchActions({
   }
   return (
     <>
-      {!allowed && (
+      {!allowed && !batch.receipt && (
         <Button
           type="button"
           disabled={busy || loadFailed || !complete || saveFailed}
@@ -578,7 +565,9 @@ function BatchCardStatus({ batch }: BatchViewProps) {
   return (
     <>
       <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-        {!ready ? (
+        {batch.receipt ? (
+          <span role="status">{batch.receipt}</span>
+        ) : !ready ? (
           <LoadingSkeleton
             variant="text"
             label={t(($) => {
@@ -628,20 +617,8 @@ function BatchCardStatus({ batch }: BatchViewProps) {
 
 function BatchCardSummary({ batch }: BatchViewProps) {
   const { t } = useTranslation();
-  const {
-    allowed,
-    busy,
-    callbackFailed,
-    complete,
-    loadFailed,
-    ready,
-    saveFailed,
-  } = batch;
-  const failed =
-    loadFailed ||
-    (ready && !complete) ||
-    (!allowed && saveFailed) ||
-    callbackFailed;
+  const { allowed, busy, complete, loadFailed, ready, saveFailed } = batch;
+  const failed = loadFailed || (ready && !complete) || saveFailed;
   return (
     <div className="flex h-full w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center">
       <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
@@ -674,7 +651,7 @@ function BatchCardSummary({ batch }: BatchViewProps) {
           />
         }
       >
-        {allowed
+        {allowed || batch.receipt
           ? t(($) => {
               return $.authorization.permissionBatch.details;
             })

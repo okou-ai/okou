@@ -1,3 +1,4 @@
+import { createLiveDiagnostics } from "../agent-context.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { userMessageDocumentSchema } from "@okouai/api-contracts/validators/chat-threads";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
@@ -6,22 +7,10 @@ import {
   isAutoSelectedModel,
   sameSelectedModel,
 } from "@okouai/core/auto-run-model";
-import {
-  chatEventCompatibilityRole,
-  isChatEventContentTextType,
-  isChatInputEventType,
-  isChatRunTerminalEventType,
-  revokedChatEventIds,
-} from "@okouai/api-contracts/contracts/chat-events";
+import { isChatRunTerminalEventType } from "@okouai/api-contracts/contracts/chat-events";
 import type {
-  ChatRunOptionsRequest,
   ChatThreadDraft,
-  FeedbackNotePart,
-  GenerationTemplateRequest,
-  ClientChatEvent as PersistedChatEvent,
-  ResolvedAttachFile,
   UserMessageDocument,
-  UserMessageInputDocument,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -42,23 +31,11 @@ import { createThreadArtifactCatalogs } from "../artifacts-page/create-artifact-
 import { createChatRelationSignals } from "./chat-relations.ts";
 import {
   createDraftSignals,
-  createRestoredAttachment,
   type DraftSignals,
 } from "../okou-page/chat-draft.ts";
-import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
 import { rootSignal$ } from "../root-signal.ts";
-import {
-  debounceCommand,
-  detach,
-  Reason,
-  resetSignal,
-  settle,
-} from "../utils.ts";
-import type {
-  ChatEvent,
-  OptimisticChatEvent,
-  OptimisticUserMessageAssociation,
-} from "./chat-event-types.ts";
+import { debounceCommand, detach, Reason, settle } from "../utils.ts";
+import type { ChatEvent } from "./chat-event-types.ts";
 import { createChatComposerLayoutOnRef } from "./chat-layout.ts";
 import { createChatRunUsageSignals } from "./chat-run-usage.ts";
 import {
@@ -74,10 +51,7 @@ import {
   type ThreadScrollPosition,
 } from "./chat-thread-scroll.ts";
 import { createHeaderAutomationSignals } from "./header-automation-menu.ts";
-import {
-  collectSuccessfulAttachmentInfos,
-  prepareUserMessageFromDraft$,
-} from "./resolve-draft-attachments.ts";
+import { prepareUserMessageFromDraft$ } from "./resolve-draft-attachments.ts";
 import { createSessionOutputStreamSignals } from "./session-output-stream.ts";
 import {
   createThreadSidebarSignals,
@@ -85,12 +59,9 @@ import {
 } from "./thread-sidebar.ts";
 import { createThreadImageNavigationSignals } from "./event-image-navigation.ts";
 
-import {
-  isInterruptControlEvent,
-  isInterruptedAssistantCancellation,
-  isUsageEvent,
-  type SemanticChatGroups as GenericSemanticChatGroups,
-  type SemanticChatEventState,
+import type {
+  SemanticChatGroups as GenericSemanticChatGroups,
+  SemanticChatEventState,
 } from "@okouai/api-contracts/contracts/chat-event-semantics";
 import type { Root } from "hast";
 import {
@@ -123,6 +94,7 @@ import {
   createComposerSignals,
   type ComposerSignals,
   type ComposerSubmission,
+  type ComposerSubmissionAction,
 } from "../okou-page/composer-signals.ts";
 import {
   createComposerConnectorSignals,
@@ -132,11 +104,7 @@ import { isServiceTierAvailableForSelection } from "../okou-page/model-default-s
 import { createPersonalModelProviderAuthSignals } from "../okou-page/personal-model-provider-auth.ts";
 import { reloadMountedComposerWorkflows$ } from "../okou-page/tiptap-workflow-composer.ts";
 import { createBrowserPresenceSignals } from "./browser-presence.ts";
-import {
-  messageDocumentToPrompt,
-  textToMessageDocument,
-  trimUserMessageForSend,
-} from "../okou-page/user-message-document-codec.ts";
+import { trimUserMessageForSend } from "../okou-page/user-message-document-codec.ts";
 import { parseComposerVisualizationPreferences } from "../okou-page/composer-additional-info.ts";
 import {
   createArtifactCardSignalsRegistry,
@@ -148,11 +116,12 @@ import { createBrowserSessionSignals } from "./browser-session-block.ts";
 import { activeSidebarBrowserThreadId$ } from "./thread-sidebar-coordinator.ts";
 import { createBrowserUserActionCardSignalsRegistry } from "./browser-user-action-block.ts";
 import { createElicitationActionCardSignalsRegistry } from "./elicitation-action-block.ts";
+import type { CardInputReceipts, CardReceipt } from "./action-callback.ts";
 import type { ChatActionContext } from "./chat-action-context.ts";
 import { createChatConversationLocatorSignals } from "./chat-conversation-locator.ts";
 import {
   chatEventTreeContent,
-  chatEventTreePlan,
+  planChatEventBody,
   isTransientOutputMessage,
 } from "./chat-event-body-blocks.ts";
 import {
@@ -163,14 +132,11 @@ import { replyTurnKey } from "./chat-event-group-keys.ts";
 import {
   createChatEventSignals,
   type ChatEventSignals,
-  type SendChatEventInput,
-  type SendInputChatEvent,
 } from "./chat-event-signals.ts";
 import type { RunIndicatorState } from "@okouai/api-contracts/contracts/chat-run-state";
 import type {
   ChatEventGroup,
   EnrichedChatEvent,
-  UserMessageFeedbackNoteRenderPart,
   UserMessageRenderDocument,
   UserMessageRenderPart,
 } from "./chat-event.ts";
@@ -181,10 +147,7 @@ import type {
 } from "./chat-forward.ts";
 import type {
   ChatPanelSignals,
-  EventImageGroupProjection,
   MessageListSignals,
-  QueueMessageOptions,
-  SendMessageOptions,
   ThinkingIndicators,
 } from "./chat-panel-signals.ts";
 import { isCancelledRunEvent } from "./chat-run-lifecycle.ts";
@@ -202,18 +165,15 @@ import { createForwardChatComposerSignals } from "../okou-page/workspace-compose
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 import { createChatThreadPinSignals } from "./chat-thread-pin.ts";
 import {
+  createDraftSync,
   createRemoteChatThreadDraft,
-  patchChatThreadDraft$,
   patchChatThreadModelSelection$,
   subscribeChatThreadRealtime$,
 } from "./chat-thread-remote-signals.ts";
 import { createChatThreadSharingSignals } from "./chat-thread-sharing.ts";
 import { getChatThreadTitleParts } from "./chat-thread-title.ts";
 import { compareCreatedAt } from "./compare-created-at.ts";
-import { createComputerUseAuthorizationCardSignalsRegistry } from "./computer-use-authorization-block.ts";
 import { createBrowserAuthorizationCardSignalsRegistry } from "./browser-authorization-block.ts";
-import { createHostAuthorizationCardSignalsRegistry } from "./host-authorization-block.ts";
-import { createDesktopShellAuthorizationCardSignalsRegistry } from "./desktop-shell-authorization-block.ts";
 import { createConnectorAccountActionCardSignalsRegistry } from "./connector-account-action-block.ts";
 import { createRemoteDeviceApprovalRegistry } from "./remote-device-approval-block.ts";
 import { createConnectorCardSignalsRegistry } from "./connector-action-block.ts";
@@ -252,10 +212,7 @@ import {
   type ThreadFollowupSignals,
 } from "./thread-followup.ts";
 import { unreadThroughAt } from "./unread-through-at.ts";
-import {
-  canonicalUserMessageFileUrl,
-  userMessageFileAttachments,
-} from "./user-message-files.ts";
+import { canonicalUserMessageFileUrl } from "./user-message-files.ts";
 
 const L = logger("ChatThread");
 
@@ -265,17 +222,6 @@ const noOpComposerDraftAction$ = command(
     return Promise.resolve();
   },
 );
-
-function isInputChatEvent(
-  event: ChatEvent,
-): event is Extract<
-  ChatEvent,
-  { eventType: "input.prompt" | "input.rejected" }
-> {
-  return (
-    event.eventType === "input.prompt" || event.eventType === "input.rejected"
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Thinking-indicator constants and helpers
@@ -543,176 +489,8 @@ const copyEvent$ = command(
 );
 
 // ---------------------------------------------------------------------------
-// Sub-factory: draft server sync (debounced PATCH)
-// ---------------------------------------------------------------------------
-
-/** Milliseconds to wait before persisting a draft change to the server. */
-const DRAFT_SYNC_DEBOUNCE_MS = 500;
-
-function createDraftSync(threadId: string, draft: DraftSignals) {
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-  // A reset signal is used to abort any in-flight debounced sync when a new
-  // change comes in or when the draft is cleared on send.
-  const draftSyncReset$ = resetSignal();
-
-  const syncDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    if (get(optimisticCreateUnsettled$)) {
-      L.debug("draft sync skipped for unsettled optimistic thread create", {
-        threadId,
-      });
-      return;
-    }
-
-    const attachments = get(draft.attachments$);
-
-    const infos = await Promise.allSettled(
-      attachments.map((a) => {
-        return get(a.fileInfo$);
-      }),
-    );
-    signal.throwIfAborted();
-    // A failed lookup is unknown, not an absent saved reference. Handoff
-    // cleanup may persist confirmed removals even when annotation rebuild fails.
-    const unresolved = infos.find((info) => {
-      return info.status === "rejected";
-    });
-    if (unresolved?.status === "rejected") {
-      throw unresolved.reason;
-    }
-    const persisted = collectSuccessfulAttachmentInfos(attachments, infos).map(
-      (r) => {
-        const annotations = get(r.attachment.annotations$);
-        const annotatedFileId = get(r.attachment.annotatedFileId$);
-        return {
-          id: r.info.id,
-          url: r.info.url,
-          filename: r.attachment.filename,
-          contentType: r.info.contentType,
-          size: r.info.size,
-          ...(annotatedFileId ? { annotatedFileId } : {}),
-          ...(annotations ? { annotations } : {}),
-        };
-      },
-    );
-    const payload = buildDraftPersistencePayload({
-      input: get(draft.input$),
-      editorDocument: set(draft.readEditorDocument$),
-      restoredUserMessage: set(draft.peekRestoredUserMessage$),
-      generationTemplate: get(draft.generationTemplate$),
-      attachments: persisted,
-      voiceClipIds: get(draft.voiceClipIds$),
-    });
-
-    const direction = get(draft.suggestionDirection$);
-    await set(
-      patchChatThreadDraft$,
-      {
-        threadId,
-        ...payload,
-        suggestionPreset:
-          payload.userMessage && direction?.direction_type === "preset"
-            ? direction
-            : undefined,
-      },
-      signal,
-    );
-  });
-
-  const debouncedSyncDraft$ = debounceCommand(
-    syncDraft$,
-    DRAFT_SYNC_DEBOUNCE_MS,
-  );
-
-  const queueDraftSync$ = command(async ({ set }, signal: AbortSignal) => {
-    const debouncedSignal = set(draftSyncReset$, signal);
-    await set(debouncedSyncDraft$, debouncedSignal);
-  });
-
-  const cancelDraftSync$ = command(({ set }) => {
-    set(draftSyncReset$);
-  });
-
-  const flushDraftClear$ = command(
-    async ({ get, set }, signal: AbortSignal) => {
-      set(draftSyncReset$);
-      if (get(optimisticCreateUnsettled$)) {
-        L.debug(
-          "draft clear sync skipped for unsettled optimistic thread create",
-          { threadId },
-        );
-        return;
-      }
-      await set(
-        patchChatThreadDraft$,
-        {
-          threadId,
-          userMessage: null,
-          attachments: null,
-        },
-        signal,
-      );
-    },
-  );
-
-  return { queueDraftSync$, cancelDraftSync$, flushDraftClear$ };
-}
-
-// ---------------------------------------------------------------------------
 // Sub-factory: paginated chat events
 // ---------------------------------------------------------------------------
-
-/**
- * Merge new events into existing groups.
- *
- * Upsert semantics by `id`: if an incoming event's id already exists in
- * the groups, its fields are replaced in place — this lets an optimistic
- * user row reconcile with the server-pushed row without React unmounting
- * and remounting the event (the React key stays the same).
- */
-function mergeIntoGroups(
-  groups: ChatEventGroup[],
-  events: EnrichedChatEvent[],
-): ChatEventGroup[] {
-  const result = groups.map((g) => {
-    return { ...g, events: [...g.events] };
-  });
-
-  const positionById = new Map<string, { groupIdx: number; msgIdx: number }>();
-  for (let gi = 0; gi < result.length; gi++) {
-    const group = result[gi]!;
-    for (let mi = 0; mi < group.events.length; mi++) {
-      positionById.set(group.events[mi]!.id, { groupIdx: gi, msgIdx: mi });
-    }
-  }
-
-  for (const event of events) {
-    const existing = positionById.get(event.id);
-    if (existing) {
-      result[existing.groupIdx]!.events[existing.msgIdx] = event;
-      continue;
-    }
-
-    const last = result[result.length - 1];
-    if (last && shouldMergeIntoGroup(last, event)) {
-      last.events.push(event);
-      positionById.set(event.id, {
-        groupIdx: result.length - 1,
-        msgIdx: last.events.length - 1,
-      });
-    } else {
-      const role = chatEventCompatibilityRole(event.eventType);
-      result.push({
-        beginEventId: event.id,
-        role,
-        events: [event],
-      });
-      positionById.set(event.id, { groupIdx: result.length - 1, msgIdx: 0 });
-    }
-  }
-  return result;
-}
 
 function firstRunIdForGroup(group: ChatEventGroup): string | undefined {
   return group.events.find((event) => {
@@ -720,115 +498,30 @@ function firstRunIdForGroup(group: ChatEventGroup): string | undefined {
   })?.runId;
 }
 
-function shouldMergeIntoGroup(
-  group: ChatEventGroup,
-  event: EnrichedChatEvent,
-): boolean {
-  if (group.role !== chatEventCompatibilityRole(event.eventType)) {
-    return false;
-  }
-  if (group.role !== "assistant") {
-    return true;
-  }
-
-  const groupRunId = firstRunIdForGroup(group);
-  if (groupRunId === undefined || event.runId === undefined) {
-    return true;
-  }
-  return groupRunId === event.runId;
-}
-
-function orderEventsByRunTurn(
-  events: readonly EnrichedChatEvent[],
-): EnrichedChatEvent[] {
-  const items: {
-    order: number;
-    events: EnrichedChatEvent[];
-  }[] = [];
-  const itemByRunId = new Map<string, (typeof items)[number]>();
-
-  for (const event of events) {
-    const runId = event.runId;
-    if (runId === undefined) {
-      items.push({ order: items.length, events: [event] });
-      continue;
-    }
-
-    const existing = itemByRunId.get(runId);
-    if (existing) {
-      existing.events.push(event);
-      continue;
-    }
-
-    const item = { order: items.length, events: [event] };
-    itemByRunId.set(runId, item);
-    items.push(item);
-  }
-
-  return items
-    .sort((a, b) => {
-      return a.order - b.order;
-    })
-    .flatMap((item) => {
-      return item.events;
-    });
-}
-
-function groupEventsForDisplay(events: EnrichedChatEvent[]): ChatEventGroup[] {
-  const activeEvents: EnrichedChatEvent[] = [];
-  const queuedEvents: EnrichedChatEvent[] = [];
-  for (const event of events) {
-    if (isUsageEvent(event)) {
-      continue;
-    }
-    if (
-      chatEventCompatibilityRole(event.eventType) === "user" &&
-      event.isQueued
-    ) {
-      queuedEvents.push(event);
-      continue;
-    }
-    activeEvents.push(event);
-  }
-
-  return [
-    ...mergeIntoGroups([], orderEventsByRunTurn(activeEvents)),
-    ...mergeIntoGroups([], queuedEvents),
-  ];
-}
-
 // While a run is active or a prompt is being sent, a conversation that ends
 // with the user turn gets an empty assistant turn whose status row shows the
 // thinking indicator. Queued automation groups trail the active groups.
 function withPendingAssistantGroup(
   groups: ChatEventGroup[],
+  activeCount: number,
   runActive: boolean,
 ): ChatEventGroup[] {
   if (!runActive) {
     return groups;
   }
-  let lastActiveIndex = groups.length - 1;
-  while (
-    lastActiveIndex >= 0 &&
-    groups[lastActiveIndex]!.events.every((event) => {
-      return event.isQueued;
-    })
-  ) {
-    lastActiveIndex--;
-  }
   // With only queued automation, the empty turn opens the conversation.
-  const lastActive = groups[lastActiveIndex];
+  const lastActive = groups[activeCount - 1];
   if (lastActive !== undefined && lastActive.role !== "user") {
     return groups;
   }
   return [
-    ...groups.slice(0, lastActiveIndex + 1),
+    ...groups.slice(0, activeCount),
     {
       beginEventId: replyTurnKey(lastActive),
       role: "assistant",
       events: [],
     },
-    ...groups.slice(lastActiveIndex + 1),
+    ...groups.slice(activeCount),
   ];
 }
 
@@ -860,15 +553,24 @@ function renderChatGroups(
 }
 
 function createRenderedChatGroups(
-  semanticEvents$: Computed<SemanticChatEventState[]>,
+  semanticGroups$: ChatEventSignals["semanticGroups$"],
   runActive$: Computed<boolean>,
   eventRenderResources$: Computed<ChatEventRenderResources>,
 ) {
   const allSemanticChatGroups$ = computed((get): ChatEventGroup[] => {
+    // Storage has already reconciled optimistic and persisted rows by ID.
+    // Keep the same turns as the status and follow-up projections.
+    const { activeGroups, allGroups } = get(semanticGroups$);
+    const groups = allGroups.map(({ role, events }) => {
+      return {
+        beginEventId: events[0]!.event.id,
+        role,
+        events: enrichedChatEventsFromSemantic(events),
+      };
+    });
     return withPendingAssistantGroup(
-      groupEventsForDisplay(
-        enrichedChatEventsFromSemantic(get(semanticEvents$)),
-      ),
+      groups,
+      activeGroups.length,
       get(runActive$),
     );
   });
@@ -881,62 +583,10 @@ function createRenderedChatGroups(
       get(eventRenderResources$),
     );
   });
-  const eventImageGroups$ = computed((get): EventImageGroupProjection[] => {
-    return get(allChatGroups$).map((group) => {
-      return {
-        id: group.beginEventId,
-        role: group.role,
-        events: group.events.map((event) => {
-          return {
-            id: event.id,
-            userMessage: isInputChatEvent(event)
-              ? event.userMessage
-              : undefined,
-            userMessageRenderDocument: event.userMessageRenderDocument,
-            tree: event.tree,
-          };
-        }),
-      };
-    });
-  });
-
   return {
-    allChatGroups$,
     allSemanticChatGroups$,
-    eventImageGroups$,
+    allChatGroups$,
   };
-}
-
-function feedbackNoteRenderPart(
-  part: FeedbackNotePart,
-): UserMessageFeedbackNoteRenderPart {
-  switch (part.type) {
-    case "text": {
-      const text = part.text;
-      return {
-        type: "text",
-        part: text === part.text ? part : { ...part, text },
-      };
-    }
-    case "artifact": {
-      return { type: "artifact", part };
-    }
-    case "project": {
-      return { type: "project", part };
-    }
-    case "workspace_file": {
-      return { type: "workspace_file", part };
-    }
-    case "workspace_skill": {
-      return { type: "workspace_skill", part };
-    }
-    case "chat_thread": {
-      return { type: "chat_thread", part };
-    }
-    case "template": {
-      return { type: "template", part };
-    }
-  }
 }
 
 interface UserMessagePartRegistries {
@@ -949,36 +599,10 @@ const registerUserMessageRenderPart$ = command(
     part: Exclude<UserMessagePart, { type: "additional_info" | "voice" }>,
     registries: UserMessagePartRegistries,
   ): UserMessageRenderPart => {
-    const { artifactCardSignals } = registries;
+    if (isChatRunReference(part)) {
+      return { type: "source", kind: "chat", part };
+    }
     switch (part.type) {
-      case "text": {
-        const text = part.text;
-        return {
-          type: "text",
-          part: text === part.text ? part : { ...part, text },
-        };
-      }
-      case "artifact": {
-        return { type: "artifact", part };
-      }
-      case "project": {
-        return { type: "project", part };
-      }
-      case "workspace_file": {
-        return { type: "workspace_file", part };
-      }
-      case "workspace_skill": {
-        return { type: "workspace_skill", part };
-      }
-      case "chat_thread": {
-        if (isChatRunReference(part)) {
-          return { type: "source", kind: "chat", part };
-        }
-        return { type: "chat_thread", part };
-      }
-      case "template": {
-        return { type: "template", part };
-      }
       case "automation": {
         return { type: "automation", part };
       }
@@ -991,34 +615,25 @@ const registerUserMessageRenderPart$ = command(
           : { type: part.type, kind: "external", part };
       }
       case "file": {
-        const renderFileId = part.annotatedFileId ?? part.fileId;
-        const url = canonicalUserMessageFileUrl(renderFileId);
-        const renderContentType = part.annotatedFileId
-          ? "image/png"
-          : part.contentType;
+        const attachment = {
+          filename: part.filenameSnapshot,
+          url: canonicalUserMessageFileUrl(part.annotatedFileId ?? part.fileId),
+          contentType: part.annotatedFileId ? "image/png" : part.contentType,
+        };
         return {
           type: part.type,
           part,
-          signals: set(artifactCardSignals.register$, {
-            filename: part.filenameSnapshot,
-            url,
-            contentType: renderContentType,
-            kind: classifyChatAttachment({
-              filename: part.filenameSnapshot,
-              url,
-              contentType: renderContentType,
-            }),
+          signals: set(registries.artifactCardSignals.register$, {
+            ...attachment,
+            kind: classifyChatAttachment(attachment),
           }),
         };
       }
       case "feedback": {
-        return {
-          type: part.type,
-          part,
-          note: part.note.map(feedbackNoteRenderPart),
-        };
+        return { type: part.type, part };
       }
     }
+    return { type: "inline", part };
   },
 );
 
@@ -1080,43 +695,6 @@ const registerUserMessageRenderDocument$ = command(
     };
   },
 );
-
-interface ServerChatEventProjectionEntry {
-  event: PersistedChatEvent;
-  source: "server";
-  optimisticUserMessageAssociation?: never;
-}
-
-interface OptimisticChatEventProjectionEntry {
-  event: OptimisticChatEvent;
-  source: "optimistic";
-  optimisticUserMessageAssociation?: OptimisticUserMessageAssociation;
-}
-
-type ChatEventProjectionEntry =
-  ServerChatEventProjectionEntry | OptimisticChatEventProjectionEntry;
-
-function isPersistedChatEvent(event: ChatEvent): event is PersistedChatEvent {
-  return event.seqId !== undefined;
-}
-
-function createRawEventsComputed(
-  chatEvents$: Computed<ChatEvent[]>,
-): Computed<ChatEventProjectionEntry[]> {
-  return computed((get): ChatEventProjectionEntry[] => {
-    return get(chatEvents$).map((event) => {
-      if (isPersistedChatEvent(event)) {
-        return { event, source: "server" };
-      }
-      return {
-        event,
-        source: "optimistic",
-        optimisticUserMessageAssociation:
-          event.optimisticUserMessageAssociation,
-      };
-    });
-  });
-}
 
 function enrichedChatEventsFromSemantic(
   entries: readonly SemanticChatEventState[],
@@ -1214,132 +792,19 @@ function createEventSemanticSignals(
   };
 }
 
-function isServerProjectionEntry(entry: ChatEventProjectionEntry): boolean {
-  return entry.source === "server";
-}
-
 function latestRunFinishCreatedAtFromRaw(
-  raw: readonly ChatEventProjectionEntry[],
+  raw: readonly ChatEvent[],
 ): string | undefined {
   for (let index = raw.length - 1; index >= 0; index--) {
-    const entry = raw[index]!;
-    if (!isServerProjectionEntry(entry)) {
-      continue;
-    }
-    const { event } = entry;
-    if (isChatRunTerminalEventType(event.eventType)) {
-      return event.createdAt;
-    }
-  }
-  return undefined;
-}
-
-function latestAssistantTextCreatedAtFromRaw(
-  raw: readonly ChatEventProjectionEntry[],
-): string | undefined {
-  const revokedEventIds = revokedChatEventIds(
-    raw.map((entry) => {
-      return entry.event;
-    }),
-  );
-  const interruptedRunIds = new Set(
-    raw.flatMap((entry) => {
-      const { event } = entry;
-      return isInterruptControlEvent(event) && event.interruptsRunId
-        ? [event.interruptsRunId]
-        : [];
-    }),
-  );
-  for (let index = raw.length - 1; index >= 0; index--) {
-    const event = raw[index]!.event;
-    if (revokedEventIds.has(event.id)) {
-      continue;
-    }
-    if (isInterruptControlEvent(event)) {
-      return event.createdAt;
-    }
+    const event = raw[index]!;
     if (
-      chatEventCompatibilityRole(event.eventType) === "assistant" &&
-      isChatEventContentTextType(event.eventType) &&
-      !isUsageEvent(event) &&
-      !isInterruptedAssistantCancellation(event, interruptedRunIds) &&
-      (event.content?.trim().length ?? 0) > 0
+      event.seqId !== undefined &&
+      isChatRunTerminalEventType(event.eventType)
     ) {
       return event.createdAt;
     }
   }
   return undefined;
-}
-
-/**
- * A Run starts at its first consumed input. Later steering, output or usage
- * from that Run cannot move it ahead of a newer Run.
- */
-function latestRunIdFromRaw(
-  raw: readonly ChatEventProjectionEntry[],
-): string | null {
-  const seenRunIds = new Set<string>();
-  let latestRunId: string | null = null;
-  for (const { event } of raw) {
-    if (
-      isChatInputEventType(event.eventType) &&
-      "runId" in event &&
-      typeof event.runId === "string" &&
-      !seenRunIds.has(event.runId)
-    ) {
-      seenRunIds.add(event.runId);
-      latestRunId = event.runId;
-    }
-  }
-  return latestRunId;
-}
-
-/** The newest Run while nothing has ended or interrupted it yet. */
-function liveRunIdFromRaw(
-  raw: readonly ChatEventProjectionEntry[],
-): string | null {
-  const runId = latestRunIdFromRaw(raw);
-  if (runId === null) {
-    return null;
-  }
-  const ended = raw.some(({ event }) => {
-    return (
-      (isInterruptControlEvent(event) && event.interruptsRunId === runId) ||
-      ("runId" in event &&
-        event.runId === runId &&
-        isChatRunTerminalEventType(event.eventType))
-    );
-  });
-  return ended ? null : runId;
-}
-
-function createLatestEventSignals(
-  rawEvents$: Computed<ChatEventProjectionEntry[]>,
-) {
-  const latestRunId$ = computed((get): string | null => {
-    return latestRunIdFromRaw(get(rawEvents$));
-  });
-  const liveRunId$ = computed((get): string | null => {
-    return liveRunIdFromRaw(get(rawEvents$));
-  });
-  const latestRunFinishCreatedAt$ = computed(
-    (get): Promise<string | undefined> => {
-      return Promise.resolve(latestRunFinishCreatedAtFromRaw(get(rawEvents$)));
-    },
-  );
-  const latestAssistantTextCreatedAt$ = computed(
-    (get): Promise<string | undefined> => {
-      return Promise.resolve(
-        latestAssistantTextCreatedAtFromRaw(get(rawEvents$)),
-      );
-    },
-  );
-  return {
-    latestRunId$,
-    liveRunId$,
-    latestRunFinishCreatedAt$,
-    latestAssistantTextCreatedAt$,
-  };
 }
 
 interface EventTreeRegistries {
@@ -1375,20 +840,8 @@ interface EventTreeRegistries {
   readonly elicitationActionCardSignals: ReturnType<
     typeof createElicitationActionCardSignalsRegistry
   >;
-  readonly computerUseAuthorizationCardSignals: ReturnType<
-    typeof createComputerUseAuthorizationCardSignalsRegistry
-  >;
   readonly browserAuthorizationCardSignals: ReturnType<
     typeof createBrowserAuthorizationCardSignalsRegistry
-  >;
-  readonly vncAuthorizationCardSignals: ReturnType<
-    typeof createHostAuthorizationCardSignalsRegistry
-  >;
-  readonly sshAuthorizationCardSignals: ReturnType<
-    typeof createHostAuthorizationCardSignalsRegistry
-  >;
-  readonly desktopShellAuthorizationCardSignals: ReturnType<
-    typeof createDesktopShellAuthorizationCardSignalsRegistry
   >;
   readonly planUpgradeCardSignals: ReturnType<
     typeof createPlanUpgradeCardSignalsRegistry
@@ -1402,261 +855,134 @@ interface EventTreeRegistries {
   readonly imageLoads: ImageLoadRegistry;
 }
 
-type PermissionCardDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  { type: "permission-action" | "permission-batch-action" }
->;
-
-function createPermissionCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    ({ set }, descriptor: PermissionCardDescriptorBlock): MarkdownCardRef => {
-      if (descriptor.type === "permission-batch-action") {
-        return {
-          kind: descriptor.type,
-          originalUrl: descriptor.descriptor.originalUrl,
-          signals: set(
-            cards.permissionBatchCardSignals.register$,
-            descriptor.descriptor,
-          ),
-        };
-      }
-      return {
-        kind: descriptor.type,
-        signals: set(
-          cards.permissionCardSignals.register$,
-          descriptor.descriptor,
-        ),
-      };
-    },
-  );
-}
-
-type HostAuthorizationDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  {
-    type:
-      "ssh-authorization" | "vnc-authorization" | "desktop-shell-authorization";
-  }
->;
-
-function createHostAuthorizationCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    (
-      { set },
-      descriptor: HostAuthorizationDescriptorBlock,
-    ): MarkdownCardRef => {
-      switch (descriptor.type) {
-        case "vnc-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.vncAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "ssh-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.sshAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "desktop-shell-authorization": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.desktopShellAuthorizationCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-      }
-    },
-  );
-}
-
-type MailDraftCardDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  { type: "mail-draft" }
->;
-
-function createMailDraftCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    ({ set }, descriptor: MailDraftCardDescriptorBlock): MarkdownCardRef => {
-      return {
-        kind: descriptor.type,
-        signals: set(
-          cards.mailDraftCardSignals.register$,
-          descriptor.descriptor,
-        ),
-      };
-    },
-  );
-}
-
-type UserActionCardDescriptorBlock = Extract<
-  CardDescriptorBlock,
-  {
-    type:
-      | "banking-action"
-      | "wallet-action"
-      | "browser-user-action"
-      | "elicitation-action";
-  }
->;
-
-function createUserActionCardRefRegistrar(cards: EventTreeRegistries) {
-  return command(
-    ({ set }, descriptor: UserActionCardDescriptorBlock): MarkdownCardRef => {
-      switch (descriptor.type) {
-        case "banking-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.bankingCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "wallet-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.walletCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "browser-user-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.browserUserActionCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-        case "elicitation-action": {
-          return {
-            kind: descriptor.type,
-            signals: set(
-              cards.elicitationActionCardSignals.register$,
-              descriptor.descriptor,
-            ),
-          };
-        }
-      }
-    },
-  );
-}
-
 function createCardRefRegistrar(
   cards: EventTreeRegistries,
 ): Command<MarkdownCardRef, [CardDescriptorBlock]> {
-  const registerPermissionCardRef$ = createPermissionCardRefRegistrar(cards);
-  const registerHostAuthorizationCardRef$ =
-    createHostAuthorizationCardRefRegistrar(cards);
-  const registerMailDraftCardRef$ = createMailDraftCardRefRegistrar(cards);
-  const registerUserActionCardRef$ = createUserActionCardRefRegistrar(cards);
   return command(
-    ({ set }, descriptor: CardDescriptorBlock): MarkdownCardRef => {
-      switch (descriptor.type) {
+    (
+      { set },
+      { type: kind, descriptor }: CardDescriptorBlock,
+    ): MarkdownCardRef => {
+      switch (kind) {
         case "subscription-reset": {
           return {
-            kind: descriptor.type,
+            kind,
             signals: set(
               cards.subscriptionResetCardSignals.register$,
-              descriptor.descriptor,
+              descriptor,
             ),
           };
         }
         case "connector-action": {
           return {
-            kind: descriptor.type,
-            signals: set(
-              cards.connectorCardSignals.register$,
-              descriptor.descriptor,
-            ),
+            kind,
+            signals: set(cards.connectorCardSignals.register$, descriptor),
           };
         }
         case "connector-account-action": {
           return {
-            kind: descriptor.type,
+            kind,
             signals: set(
               cards.connectorAccountActionCardSignals.register$,
-              descriptor.descriptor,
+              descriptor,
             ),
           };
         }
         case "remote-device-approval": {
           const { register$ } = cards.remoteDeviceApprovalSignals;
-          const signals = set(register$, descriptor.descriptor);
-          return { kind: descriptor.type, signals };
+          const signals = set(register$, descriptor);
+          return { kind, signals };
         }
-        case "permission-action":
         case "permission-batch-action": {
-          return set(registerPermissionCardRef$, descriptor);
-        }
-        case "unavailable-action": {
-          return { kind: descriptor.type };
-        }
-        case "computer-use-authorization": {
           return {
-            kind: descriptor.type,
+            kind,
+            originalUrl: descriptor.originalUrl,
             signals: set(
-              cards.computerUseAuthorizationCardSignals.register$,
-              descriptor.descriptor,
+              cards.permissionBatchCardSignals.register$,
+              descriptor,
             ),
           };
+        }
+        case "permission-action": {
+          return {
+            kind,
+            signals: set(cards.permissionCardSignals.register$, descriptor),
+          };
+        }
+        case "unavailable-action": {
+          return { kind };
         }
         case "browser-authorization": {
           return {
-            kind: descriptor.type,
+            kind,
             signals: set(
               cards.browserAuthorizationCardSignals.register$,
-              descriptor.descriptor,
+              descriptor,
             ),
           };
-        }
-        case "ssh-authorization":
-        case "vnc-authorization":
-        case "desktop-shell-authorization": {
-          return set(registerHostAuthorizationCardRef$, descriptor);
         }
         case "plan-upgrade": {
           return {
-            kind: descriptor.type,
-            signals: set(
-              cards.planUpgradeCardSignals.register$,
-              descriptor.descriptor,
-            ),
+            kind,
+            signals: set(cards.planUpgradeCardSignals.register$, descriptor),
           };
         }
         case "mail-draft": {
-          return set(registerMailDraftCardRef$, descriptor);
+          return {
+            kind,
+            signals: set(cards.mailDraftCardSignals.register$, descriptor),
+          };
         }
         case "browser-session": {
           return {
-            kind: descriptor.type,
+            kind,
             signals: cards.browserSessionSignals,
           };
         }
-        default: {
-          return set(registerUserActionCardRef$, descriptor);
+        case "banking-action": {
+          return {
+            kind,
+            signals: set(cards.bankingCardSignals.register$, descriptor),
+          };
+        }
+        case "wallet-action": {
+          return {
+            kind,
+            signals: set(cards.walletCardSignals.register$, descriptor),
+          };
+        }
+        case "browser-user-action": {
+          return {
+            kind,
+            signals: set(
+              cards.browserUserActionCardSignals.register$,
+              descriptor,
+            ),
+          };
+        }
+        case "elicitation-action": {
+          return {
+            kind,
+            signals: set(
+              cards.elicitationActionCardSignals.register$,
+              descriptor,
+            ),
+          };
         }
       }
     },
   );
 }
 
-interface EventTree {
+interface EventBodyIdentity {
   readonly content: string;
   /** The same text and ID can switch from a streaming URL tail to final. */
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
+  readonly footnotesEnabled: boolean;
+}
+
+interface EventTree extends EventBodyIdentity {
   readonly tree: Root | undefined;
   /** Diagram sources this event shows, prepared when it becomes visible. */
   readonly diagramCodes?: readonly string[];
@@ -1664,11 +990,18 @@ interface EventTree {
 
 interface RichEventTreePlan {
   readonly eventId: string;
-  readonly content: string;
+  readonly body: EventBodyIdentity;
   readonly treeSource: string;
   readonly descriptors: readonly CardDescriptorBlock[];
-  readonly requireUrlTerminator: boolean;
-  readonly mailDraftBatchEnabled: boolean;
+}
+
+function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
+  return (
+    entry?.content === body.content &&
+    entry.requireUrlTerminator === body.requireUrlTerminator &&
+    entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
+    entry.footnotesEnabled === body.footnotesEnabled
+  );
 }
 
 function createEventTreeParser(registries: EventTreeRegistries) {
@@ -1696,6 +1029,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       const tree = parseMarkdownTree(plan.treeSource, {
         math: true,
         mermaid: true,
+        footnotes: plan.body.footnotesEnabled,
         cards,
         tableExportThreadId: chatActionContext.threadId,
       });
@@ -1713,11 +1047,11 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       );
       set(embedMarkdownMailDrafts$, tree, mailDraftCardSignals, {
         registry: mailDraftBatch,
-        enabled: plan.mailDraftBatchEnabled,
-        sourceLinks: plan.mailDraftBatchEnabled
+        enabled: plan.body.mailDraftBatchEnabled,
+        sourceLinks: plan.body.mailDraftBatchEnabled
           ? markdownMailDraftBatchLinks(
               plan.treeSource,
-              plan.requireUrlTerminator && !/\s$/u.test(plan.content),
+              plan.body.requireUrlTerminator && !/\s$/u.test(plan.body.content),
             )
           : [],
       });
@@ -1729,15 +1063,24 @@ function createEventTreeParser(registries: EventTreeRegistries) {
   );
 }
 
+function needsTreeFeatures(event: ChatEvent): boolean {
+  const content = event.content;
+  if (
+    !content ||
+    !(content.includes("/mail/drafts/batch") || content.includes("[^"))
+  ) {
+    return false;
+  }
+  return chatEventTreeContent(event) !== null;
+}
+
 function planEventTreeUpdates(
   events: readonly ChatEvent[],
   current: ReadonlyMap<string, EventTree>,
   chatActionContext: ChatActionContext,
   mailDraftBatchEnabled: boolean,
-): {
-  readonly next: Map<string, EventTree> | undefined;
-  readonly richPlans: RichEventTreePlan[];
-} {
+  footnotesEnabled: boolean,
+) {
   let next: Map<string, EventTree> | undefined;
   const richPlans: RichEventTreePlan[] = [];
   for (const event of events) {
@@ -1745,47 +1088,28 @@ function planEventTreeUpdates(
     if (content === null) {
       continue;
     }
-    const requireUrlTerminator = isTransientOutputMessage(event);
-    const eventBatchEnabled =
-      mailDraftBatchEnabled && content.includes("/mail/drafts/batch");
-    const cached = current.get(event.id);
-    if (
-      cached?.content === content &&
-      cached.requireUrlTerminator === requireUrlTerminator &&
-      cached.mailDraftBatchEnabled === eventBatchEnabled
-    ) {
+    const eventId = event.id;
+    const body = {
+      content,
+      requireUrlTerminator: isTransientOutputMessage(event),
+      mailDraftBatchEnabled:
+        mailDraftBatchEnabled && content.includes("/mail/drafts/batch"),
+      footnotesEnabled: footnotesEnabled && content.includes("[^"),
+    };
+    if (sameEventBody(current.get(eventId), body)) {
       continue;
     }
-    const plan = chatEventTreePlan(event, chatActionContext, eventBatchEnabled);
-    if (plan === null) {
-      continue;
-    }
+    const plan = planChatEventBody(body, eventId, chatActionContext);
     const plainTree = createPlainMarkdownTree(plan.treeSource, {
       mathEnabled: true,
     });
     next ??= new Map(current);
-    if (plainTree !== null) {
-      next.set(event.id, {
-        content: plan.content,
-        requireUrlTerminator: plan.requireUrlTerminator,
-        mailDraftBatchEnabled: eventBatchEnabled,
-        tree: plainTree,
-      });
-      continue;
+    // Hide the prior tree during a rich parse. The pending entry also
+    // deduplicates concurrent ensures for the same body.
+    next.set(eventId, { ...body, tree: plainTree ?? undefined });
+    if (plainTree === null) {
+      richPlans.push({ eventId, body, ...plan });
     }
-    // A streaming event must stop showing its prior tree while the new rich
-    // body loads. This pending identity also deduplicates concurrent ensures.
-    next.set(event.id, {
-      content: plan.content,
-      requireUrlTerminator: plan.requireUrlTerminator,
-      mailDraftBatchEnabled: eventBatchEnabled,
-      tree: undefined,
-    });
-    richPlans.push({
-      eventId: event.id,
-      ...plan,
-      mailDraftBatchEnabled: eventBatchEnabled,
-    });
   }
   return { next, richPlans };
 }
@@ -1837,19 +1161,15 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
-          pendingEntry?.content !== plan.content ||
-          pendingEntry.requireUrlTerminator !== plan.requireUrlTerminator ||
-          pendingEntry.mailDraftBatchEnabled !== plan.mailDraftBatchEnabled ||
-          pendingEntry.tree !== undefined
+          !sameEventBody(pendingEntry, plan.body) ||
+          pendingEntry?.tree !== undefined
         ) {
           continue;
         }
         const { tree, diagramCodes } = set(parseEventTree$, plan);
         parsed ??= new Map(pending);
         parsed.set(plan.eventId, {
-          content: plan.content,
-          requireUrlTerminator: plan.requireUrlTerminator,
-          mailDraftBatchEnabled: plan.mailDraftBatchEnabled,
+          ...plan.body,
           tree,
           diagramCodes,
         });
@@ -1875,12 +1195,13 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
-      const hasBatchLinks = events.some((event) => {
-        return chatEventTreeContent(event)?.includes("/mail/drafts/batch");
-      });
+      const features = events.some(needsTreeFeatures)
+        ? await get(featureSwitches$)
+        : undefined;
       const mailDraftBatchEnabled =
-        hasBatchLinks &&
-        (await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend];
+        features?.[FeatureSwitchKey.MailBatchSend] === true;
+      const footnotesEnabled =
+        features?.[FeatureSwitchKey.MarkdownFootnotes] === true;
       signal.throwIfAborted();
       const current = get(internalEventTrees$);
       const { next, richPlans } = planEventTreeUpdates(
@@ -1888,6 +1209,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
         current,
         chatActionContext,
         mailDraftBatchEnabled,
+        footnotesEnabled,
       );
       if (next) {
         set(internalEventTrees$, next);
@@ -1901,15 +1223,10 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
-      set(registries.desktopShellAuthorizationCardSignals.subscribe$, signal);
-      set(registries.sshAuthorizationCardSignals.subscribe$, signal);
-      set(registries.vncAuthorizationCardSignals.subscribe$, signal);
-      set(registries.computerUseAuthorizationCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);
       set(registries.browserAuthorizationCardSignals.subscribe$, signal);
       set(registries.walletCardSignals.subscribe$, signal);
       set(registries.mailDraftBatch.subscribe$, signal);
-      set(registries.mailDraftCardSignals.subscribe$, signal);
     },
   );
 
@@ -1965,29 +1282,32 @@ function createUserMessageRenderDocumentSignals(
   return { internalUserMessageDocuments$, ensureUserMessageDocuments$ };
 }
 
-function createElicitationAnsweredEventIds(
+function createCardInputReceipts(
   chatEvents$: Computed<readonly ChatEvent[]>,
-): Computed<ReadonlySet<string>> {
-  return computed((get): ReadonlySet<string> => {
-    const answered = new Set<string>();
+): CardInputReceipts {
+  return computed((get) => {
+    const receipts = new Map<string, CardReceipt>();
     for (const event of get(chatEvents$)) {
       if (event.seqId === undefined) {
         continue;
       }
       if (event.eventType === "input.prompt") {
-        answered.add(event.id.toLowerCase());
+        receipts.set(event.id.toLowerCase(), "sent");
         if (event.revokesEventId !== undefined) {
-          answered.add(event.revokesEventId.toLowerCase());
+          receipts.set(event.revokesEventId.toLowerCase(), "sent");
         }
       } else if (
         (event.eventType === "input.rejected" ||
           event.eventType === "control.revoke") &&
         event.revokesEventId !== undefined
       ) {
-        answered.add(event.revokesEventId.toLowerCase());
+        receipts.set(
+          event.revokesEventId.toLowerCase(),
+          event.eventType === "input.rejected" ? "rejected" : "revoked",
+        );
       }
     }
-    return answered;
+    return receipts;
   });
 }
 
@@ -2025,33 +1345,21 @@ function createPagedEventResources({
     createArtifactCardSignalsRegistry(artifactDetails);
   const subscriptionResetCardSignals =
     createSubscriptionResetCardSignalsRegistry();
-  const connectorCardSignals = createConnectorCardSignalsRegistry();
-  const answeredEventIds$ = createElicitationAnsweredEventIds(
-    chatEvents.chatEvents$,
-  );
+  const receipts$ = createCardInputReceipts(chatEvents.chatEvents$);
+  const connectorCardSignals = createConnectorCardSignalsRegistry(receipts$);
   const connectorAccountActionCardSignals =
-    createConnectorAccountActionCardSignalsRegistry(
-      connector,
-      answeredEventIds$,
-    );
-  const permissionCardSignals = createPermissionCardSignalsRegistry();
-  const permissionBatchCardSignals = createPermissionBatchCardSignalsRegistry();
-  const bankingCardSignals = createBankingCardSignalsRegistry();
+    createConnectorAccountActionCardSignalsRegistry(connector, receipts$);
+  const permissionCardSignals = createPermissionCardSignalsRegistry(receipts$);
+  const permissionBatchCardSignals =
+    createPermissionBatchCardSignalsRegistry(receipts$);
+  const bankingCardSignals = createBankingCardSignalsRegistry(receipts$);
   const walletCardSignals = createWalletCardSignalsRegistry(chatActionContext);
   const browserUserActionCardSignals =
     createBrowserUserActionCardSignalsRegistry();
   const elicitationActionCardSignals =
-    createElicitationActionCardSignalsRegistry(answeredEventIds$);
-  const computerUseAuthorizationCardSignals =
-    createComputerUseAuthorizationCardSignalsRegistry(threadId);
+    createElicitationActionCardSignalsRegistry(receipts$);
   const browserAuthorizationCardSignals =
     createBrowserAuthorizationCardSignalsRegistry(chatActionContext);
-  const vncAuthorizationCardSignals =
-    createHostAuthorizationCardSignalsRegistry("vnc", threadId);
-  const sshAuthorizationCardSignals =
-    createHostAuthorizationCardSignalsRegistry("ssh", threadId);
-  const desktopShellAuthorizationCardSignals =
-    createDesktopShellAuthorizationCardSignalsRegistry(threadId);
   const planUpgradeCardSignals = createPlanUpgradeCardSignalsRegistry();
   const mermaidDiagrams = createMermaidDiagramRegistry(openDiagramLightbox$);
   const imageLoads = createImageLoadRegistry();
@@ -2070,11 +1378,7 @@ function createPagedEventResources({
       walletCardSignals,
       browserUserActionCardSignals,
       elicitationActionCardSignals,
-      computerUseAuthorizationCardSignals,
       browserAuthorizationCardSignals,
-      desktopShellAuthorizationCardSignals,
-      sshAuthorizationCardSignals,
-      vncAuthorizationCardSignals,
       planUpgradeCardSignals,
       mailDraftCardSignals,
       mailDraftBatch,
@@ -2123,9 +1427,7 @@ function createPagedEventProjections({
   thinkingSources: ThinkingIndicatorSources;
   eventRenderResources$: Computed<ChatEventRenderResources>;
 }) {
-  const { chatEvents$, semanticEvents$, semanticGroups$, hasEvents$ } =
-    chatEvents;
-  const rawEvents$ = createRawEventsComputed(chatEvents$);
+  const { chatEvents$, semanticGroups$, hasEvents$ } = chatEvents;
   const { serverRunState$, hasOptimisticUserMessage$ } = thinkingSources;
   // Transcript activity includes server-queued and unacknowledged input;
   // unlike sending$, it is not just a live Run that has not been cancelled.
@@ -2133,16 +1435,19 @@ function createPagedEventProjections({
     return get(serverRunState$) !== null || get(hasOptimisticUserMessage$);
   });
   return {
-    rawEvents$,
     chatEvents$,
     hasEvents$,
-    ...createLatestEventSignals(rawEvents$),
+    latestRunId$: chatEvents.latestRunId$,
+    liveRunId$: chatEvents.liveRunId$,
+    latestRunFinishCreatedAt$: computed((get) => {
+      return Promise.resolve(latestRunFinishCreatedAtFromRaw(get(chatEvents$)));
+    }),
     ...createEventSemanticSignals(semanticGroups$, {
       ...thinkingSources,
       runActive$,
     }),
     ...createRenderedChatGroups(
-      semanticEvents$,
+      semanticGroups$,
       runActive$,
       eventRenderResources$,
     ),
@@ -2247,7 +1552,7 @@ function createEventChangeEffects({
   readonly chatEvents: ChatEventSignals;
   readonly projections: Pick<
     ReturnType<typeof createPagedEventProjections>,
-    "rawEvents$" | "latestRunFinishCreatedAt$"
+    "latestRunFinishCreatedAt$"
   >;
   readonly scroll: ChatThreadScrollSignals;
   readonly syncVisibleEventTrees$: Command<
@@ -2295,11 +1600,7 @@ function createEventChangeEffects({
     },
   );
   const afterEventsChange$ = command(
-    async (
-      { get, set },
-      _handler: ChatEventChangeHandler,
-      signal: AbortSignal,
-    ): Promise<void> => {
+    async ({ get, set }, signal: AbortSignal): Promise<void> => {
       signal.throwIfAborted();
       const hasOptimisticUserMessage = get(
         chatEvents.hasOptimisticUserMessage$,
@@ -2481,7 +1782,9 @@ function createChatThreadMessagePipeline({
   const initialEventsReadyView$ = computed((get): boolean => {
     return get(initialEventsReady$);
   });
+  const diagnostics = createLiveDiagnostics(projections.liveRunId$);
   const renderWindow = createChatRenderWindow({
+    syncDiagnostics$: diagnostics.sync$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
     eventRenderResources$: resources.eventRenderResources$,
@@ -2552,10 +1855,15 @@ function createChatThreadMessagePipeline({
     resourceCatalog: effects.resourceCatalog,
     imageNavigation: createThreadImageNavigationSignals(
       threadId,
-      projections.eventImageGroups$,
+      projections.allChatGroups$,
       effects.sidebar,
     ),
     ...lifecycle,
+    setup$: command(async ({ set }, signal: AbortSignal) => {
+      set(diagnostics.setup$, signal);
+      await set(lifecycle.setup$, signal);
+    }),
+    liveDiagnostics$: diagnostics.live$,
     initialEventsReady$: initialEventsReadyView$,
     ...assistantErrorRecovery,
     ...projections,
@@ -2583,7 +1891,7 @@ function createThreadDraftPersistence(
   draft: DraftSignals,
   threadDraft$: Computed<Promise<ChatThreadDraft | null>>,
 ) {
-  const sync = createDraftSync(threadId, draft);
+  const sync = createDraftSync(draft, threadId);
   return {
     ...sync,
     loadDraft$: createThreadDraftLoad(
@@ -2774,6 +2082,7 @@ function scrollTargetStartIndex(
 }
 
 interface ChatRenderWindowOptions {
+  readonly syncDiagnostics$: Command<void, []>;
   readonly allSemanticChatGroups$: Computed<ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
   readonly eventRenderResources$: Computed<ChatEventRenderResources>;
@@ -2906,6 +2215,7 @@ function createEnsureVisibleEventTrees({
 }
 
 function createChatRenderWindow({
+  syncDiagnostics$,
   allSemanticChatGroups$,
   threadScrollPosition$,
   eventRenderResources$,
@@ -2954,7 +2264,10 @@ function createChatRenderWindow({
   });
   const renderedVisibleChatGroups$ = computed((get) => {
     return renderChatGroups(
-      get(visibleChatGroups$),
+      // Semantic grouping separates the queue before the window is sliced.
+      get(visibleChatGroups$).filter((group) => {
+        return !group.events[0]?.isQueued;
+      }),
       get(eventRenderResources$),
     );
   });
@@ -2968,7 +2281,10 @@ function createChatRenderWindow({
   const transcriptPages = createTranscriptPages(
     transcriptWindow,
     visibleRows$,
-    syncVisibleRows$,
+    command(({ set }) => {
+      set(syncVisibleRows$);
+      set(syncDiagnostics$);
+    }),
     threadScrollPosition$,
   );
 
@@ -3129,384 +2445,134 @@ function createRunTracking({
 // Sub-factory: sendMessage command
 // ---------------------------------------------------------------------------
 
-interface PreparedSendMessageResult {
-  prompt: string;
-  attachments: ResolvedAttachFile[] | undefined;
-  hasTextContent: boolean;
-}
-
-function prepareTextOnlyUserMessage(
-  prompt: string,
-): PreparedSendMessageResult | null {
-  const trimmedPrompt = prompt.trim();
-  if (!trimmedPrompt) {
-    return null;
-  }
-  return {
-    prompt: trimmedPrompt,
-    attachments: undefined,
-    hasTextContent: true,
-  };
-}
-
-function userMessageForSend({
-  prompt,
-  editorDocument,
-  generationTemplate,
-  attachments,
-}: {
-  readonly prompt: string;
-  readonly editorDocument: SendMessageOptions["editorDocument"];
-  readonly generationTemplate: GenerationTemplateRequest | undefined;
-  readonly attachments: ResolvedAttachFile[] | undefined;
-}): UserMessageInputDocument {
-  const userMessage = editorDocument
-    ? editorDocument.toMessageDocument({
-        selectedTemplate: generationTemplate,
-        attachments,
-      })
-    : textToMessageDocument(prompt, undefined, attachments);
-  const trimmedUserMessage = userMessage
-    ? trimUserMessageForSend(userMessage)
-    : null;
-  if (!trimmedUserMessage) {
-    throw new Error("Failed to serialize user message");
-  }
-  return trimmedUserMessage;
-}
-
-function queueUserMessage(
-  options: QueueMessageOptions,
-  result: PreparedSendMessageResult,
-): UserMessageInputDocument {
-  return userMessageForSend({
-    prompt: result.prompt,
-    editorDocument: options.editorDocument,
-    generationTemplate: options.generationTemplate,
-    attachments: result.attachments,
-  });
-}
-
-function sendRuntimeOptions(
-  features: Partial<Record<FeatureSwitchKey, boolean>>,
-  modelSelection: ModelProviderSelection | null,
-) {
-  return {
-    runOptions: runOptionsFromModelProviderSelection(modelSelection),
-    realAgentInPreviewEnabled:
-      features[FeatureSwitchKey.RealAgentInPreview] ?? false,
-  };
-}
-
-interface SendMessageDeps {
+interface MessageCommandsDeps {
   readonly threadId: string;
-  modelSelectionForSend$: Command<
+  readonly modelSelectionForSend$: Command<
     Promise<ModelSelectionForSend>,
     [AbortSignal]
   >;
-  draft: DraftSignals;
-  cancelDraftSync$: Command<void, []>;
-  flushDraftClear$: Command<Promise<void>, [AbortSignal]>;
-  sendEvent$: Command<Promise<void>, [SendChatEventInput, AbortSignal]>;
+  readonly draft: DraftSignals;
+  readonly cancelDraftSync$: Command<void, []>;
+  readonly flushDraftClear$: Command<Promise<void>, [AbortSignal]>;
+  readonly sendEvent$: ChatEventSignals["sendEvent$"];
+  readonly queuedEvents$: ChatEventSignals["queuedEvents$"];
+  readonly liveRunIds$: ChatEventSignals["liveRunIds$"];
+  readonly forward?: ChatForwardContext;
+  readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
-interface ValidatedSendMessageRequest {
-  readonly prompt: string;
-  readonly options: SendMessageOptions | undefined;
-  readonly modelSelection: ModelSelectionForSend;
-}
-
-function generationTemplateForSend(
-  request: ValidatedSendMessageRequest,
-  draftGenerationTemplate: GenerationTemplateRequest | undefined,
-): GenerationTemplateRequest | undefined {
-  return request.options?.editorDocument
-    ? request.options.generationTemplate
-    : draftGenerationTemplate;
-}
-
-function prepareSendMessageResult(
-  textOnly: boolean,
-  prompt: string,
-  prepareFromDraft: () => Promise<PreparedSendMessageResult | null>,
-): Promise<PreparedSendMessageResult | null> {
-  return textOnly
-    ? Promise.resolve(prepareTextOnlyUserMessage(prompt))
-    : prepareFromDraft();
-}
-
-function flushDraftForSend(
-  forward: ChatForwardContext | undefined,
-  flush: () => Promise<void>,
-): Promise<void> {
-  return forward ? Promise.resolve() : flush();
-}
-
-function sendInputForRequest(args: {
-  readonly request: ValidatedSendMessageRequest;
-  readonly result: PreparedSendMessageResult;
-  readonly userMessage: UserMessageInputDocument;
-  readonly runOptions: ChatRunOptionsRequest | undefined;
-  readonly realAgentInPreviewEnabled: boolean;
-}): SendInputChatEvent {
-  const { request, result } = args;
-  return {
-    kind: "input",
-    delivery: "run",
-    prompt: result.prompt,
-    hasTextContent: result.hasTextContent,
-    userMessage: args.userMessage,
-    selectedModel: request.modelSelection.selection.selectedModel,
-    ...(args.runOptions === undefined ? {} : { runOptions: args.runOptions }),
-    ...(args.realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
-    ...(request.options?.revokesEventId === undefined
-      ? {}
-      : { revokesEventId: request.options.revokesEventId }),
-    ...(request.options?.forward ? { source: request.options.forward } : {}),
-    ...(request.options?.onOptimisticSend
-      ? { onOptimisticSend: request.options.onOptimisticSend }
-      : {}),
-  };
-}
-
-function createPerformSendMessage(deps: SendMessageDeps) {
-  const { threadId, draft, cancelDraftSync$, flushDraftClear$, sendEvent$ } =
-    deps;
-  return command(
-    async (
-      { get, set },
-      request: ValidatedSendMessageRequest,
-      signal: AbortSignal,
-    ): Promise<boolean> => {
-      const features = await get(featureSwitches$);
-      signal.throwIfAborted();
-      const generationTemplate = generationTemplateForSend(
-        request,
-        get(draft.generationTemplate$),
-      );
-      const submissionPrompt = request.prompt;
-      const result = await prepareSendMessageResult(
-        request.options?.includeDraftAttachments === false,
-        submissionPrompt,
-        () => {
-          return set(
-            prepareUserMessageFromDraft$,
-            draft,
-            submissionPrompt,
-            signal,
-          );
-        },
-      );
-      signal.throwIfAborted();
-      if (!result) {
-        L.debug("sendMessage$ prepare returned null, abort", { threadId });
-        return false;
-      }
-      signal.throwIfAborted();
-      const userMessage = userMessageForSend({
-        prompt: result.prompt,
-        editorDocument: request.options?.editorDocument,
-        generationTemplate,
-        attachments: result.attachments,
-      });
-      const suggestionDirection = request.options?.editorDocument
-        ? get(draft.suggestionDirection$)
-        : undefined;
-      set(cancelDraftSync$);
-      set(draft.clear$);
-      const { runOptions, realAgentInPreviewEnabled } = sendRuntimeOptions(
-        features,
-        request.modelSelection.selection,
-      );
-      await Promise.all([
-        flushDraftForSend(request.options?.forward, () => {
-          return set(flushDraftClear$, signal);
-        }),
-        set(
-          sendEvent$,
-          {
-            suggestionDirection,
-            ...sendInputForRequest({
-              request,
-              result,
-              userMessage,
-              runOptions,
-              realAgentInPreviewEnabled,
-            }),
-          },
-          signal,
-        ),
-      ]);
-      signal.throwIfAborted();
-      L.debug("sendMessage$ POST accepted", { threadId });
-      return true;
-    },
-  );
-}
-
-function createSendMessage(deps: SendMessageDeps) {
-  const { threadId, modelSelectionForSend$ } = deps;
-  const performSendMessage$ = createPerformSendMessage(deps);
+function createThreadSubmitMessageSignal({
+  threadId,
+  modelSelectionForSend$,
+  draft,
+  cancelDraftSync$,
+  flushDraftClear$,
+  sendEvent$,
+  forward,
+  onOptimisticSend,
+}: MessageCommandsDeps) {
   const optimisticCreateUnsettled$ =
     optimisticChatThreadCreateUnsettled(threadId);
   return command(
     async (
       { get, set },
-      prompt: string,
-      options: SendMessageOptions | undefined,
+      action: ComposerSubmissionAction,
+      submission: ComposerSubmission,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      L.debug("sendMessage$ start", { threadId, promptLen: prompt.length });
-      if (get(optimisticCreateUnsettled$)) {
-        return false;
-      }
-      const modelSelection = await set(modelSelectionForSend$, signal);
-      signal.throwIfAborted();
-      return await set(
-        performSendMessage$,
-        {
-          prompt,
-          options,
-          modelSelection,
-        },
-        signal,
-      );
-    },
-  );
-}
-
-function createQueueMessage(deps: SendMessageDeps) {
-  const {
-    threadId,
-    modelSelectionForSend$,
-    draft,
-    cancelDraftSync$,
-    flushDraftClear$,
-    sendEvent$,
-  } = deps;
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-
-  return command(
-    async (
-      { get, set },
-      prompt: string,
-      options: QueueMessageOptions,
-      signal: AbortSignal,
-    ): Promise<boolean> => {
-      if (get(optimisticCreateUnsettled$)) {
-        L.debug("queueMessage$ optimistic thread create unsettled, abort", {
+      if (action === "send") {
+        L.debug("sendMessage$ start", {
           threadId,
+          promptLen: submission.prompt.length,
         });
+      }
+      if (get(optimisticCreateUnsettled$)) {
+        if (action === "queue") {
+          L.debug("queueMessage$ optimistic thread create unsettled, abort", {
+            threadId,
+          });
+        }
         return false;
       }
       const modelSelection = await set(modelSelectionForSend$, signal);
+      signal.throwIfAborted();
+
+      // A run takes its feature snapshot before uploads settle. Queuing only
+      // needs it when a message is ready, after waiting for attachments.
+      const runFeatures =
+        action === "send" ? await get(featureSwitches$) : null;
       signal.throwIfAborted();
       const result = await set(
         prepareUserMessageFromDraft$,
         draft,
-        prompt,
+        submission.prompt,
         signal,
       );
       if (!result) {
+        if (action === "send") {
+          signal.throwIfAborted();
+          L.debug("sendMessage$ prepare returned null, abort", { threadId });
+        }
         return false;
       }
       signal.throwIfAborted();
-      const features = await get(featureSwitches$);
+      const features = runFeatures ?? (await get(featureSwitches$));
       signal.throwIfAborted();
-      const userMessage = queueUserMessage(options, result);
+      const document = submission.editorDocument.toMessageDocument({
+        selectedTemplate: submission.generationTemplate,
+        attachments: result.attachments,
+      });
+      const userMessage = document ? trimUserMessageForSend(document) : null;
+      if (!userMessage) {
+        throw new Error("Failed to serialize user message");
+      }
       const suggestionDirection = get(draft.suggestionDirection$);
-
       set(cancelDraftSync$);
       set(draft.clear$);
-
-      const { runOptions, realAgentInPreviewEnabled } = sendRuntimeOptions(
-        features,
+      const runOptions = runOptionsFromModelProviderSelection(
         modelSelection.selection,
       );
       await Promise.all([
-        options.forward ? Promise.resolve() : set(flushDraftClear$, signal),
+        forward ? Promise.resolve() : set(flushDraftClear$, signal),
         set(
           sendEvent$,
           {
             kind: "input",
-            delivery: "queue",
+            delivery: action === "queue" ? "queue" : "run",
             suggestionDirection,
             prompt: result.prompt,
             hasTextContent: result.hasTextContent,
             userMessage,
             selectedModel: modelSelection.selection.selectedModel,
             ...(runOptions === undefined ? {} : { runOptions }),
-            ...(realAgentInPreviewEnabled ? { realAgentInPreview: true } : {}),
-            ...(options.forward ? { source: options.forward } : {}),
-            ...(options.onOptimisticSend
-              ? { onOptimisticSend: options.onOptimisticSend }
+            ...(features[FeatureSwitchKey.RealAgentInPreview]
+              ? { realAgentInPreview: true }
+              : {}),
+            ...(forward ? { source: forward } : {}),
+            ...(onOptimisticSend
+              ? {
+                  onOptimisticSend: () => {
+                    onOptimisticSend(submission);
+                  },
+                }
               : {}),
           },
           signal,
         ),
       ]);
       signal.throwIfAborted();
-
+      if (action === "send") {
+        L.debug("sendMessage$ POST accepted", { threadId });
+      }
       return true;
     },
   );
 }
 
-interface RecallMessageDeps {
-  readonly threadId: string;
-  readonly queuedEvents$: ChatEventSignals["queuedEvents$"];
-  draft: DraftSignals;
-  queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
-  sendEvent$: Command<Promise<void>, [SendChatEventInput, AbortSignal]>;
-}
-
-function createRecallMessage(deps: RecallMessageDeps) {
-  const { queuedEvents$, draft, queueDraftSync$, sendEvent$ } = deps;
-
-  return command(async ({ get, set }, eventId: string, signal: AbortSignal) => {
-    const event = get(queuedEvents$).find((candidate) => {
-      return candidate.id === eventId;
-    });
-    if (!event || event.eventType !== "input.prompt") {
-      return;
-    }
-    const userMessage = event.userMessage;
-    const templatePart = userMessage.parts.find((part) => {
-      return part.type === "template";
-    });
-    await set(
-      draft.seed$,
-      {
-        content: messageDocumentToPrompt(userMessage) ?? "",
-        userMessage,
-        generationTemplate:
-          templatePart?.type === "template" ? templatePart.template : undefined,
-        attachments: userMessageFileAttachments(userMessage).map(
-          createRestoredAttachment,
-        ),
-      },
-      signal,
-    );
-
-    await set(
-      sendEvent$,
-      {
-        kind: "revoke",
-        revokesEventId: event.id,
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await set(queueDraftSync$, signal);
-    signal.throwIfAborted();
-  });
-}
-
 function createSkipAutomationEvent({
   queuedEvents$,
   sendEvent$,
-}: RecallMessageDeps) {
+}: MessageCommandsDeps) {
   return command(
     async (
       { get, set },
@@ -3514,9 +2580,7 @@ function createSkipAutomationEvent({
       signal: AbortSignal,
     ): Promise<void> => {
       const event = get(queuedEvents$).find((candidate) => {
-        return (
-          candidate.id === eventId && candidate.eventType === "input.automation"
-        );
+        return candidate.id === eventId;
       });
       if (!event) {
         return;
@@ -3535,39 +2599,20 @@ function createSkipAutomationEvent({
   );
 }
 
-interface MessageCommandsDeps extends SendMessageDeps, RecallMessageDeps {
-  readonly liveRunIds$: ChatEventSignals["liveRunIds$"];
-}
-
-function createMessageCommands(deps: MessageCommandsDeps) {
-  return {
-    sendMessage$: createSendMessage(deps),
-    queueMessage$: createQueueMessage(deps),
-    recallMessage$: createRecallMessage(deps),
-  };
-}
-
 function createThreadMessageActions(deps: MessageCommandsDeps) {
   return {
-    ...createMessageCommands(deps),
+    submitMessage$: createThreadSubmitMessageSignal(deps),
     skipAutomationEvent$: createSkipAutomationEvent(deps),
     cancelRun$: createInterruptLiveRuns(deps),
   };
 }
 
-/**
- * Stop interrupts the thread's live runs only. Queued follow-ups stay in the
- * queue bar; the user recalls them one by one.
- */
+/** Stop interrupts live runs only. Skipping an automation is a separate action. */
 function createInterruptLiveRuns({
   threadId,
   liveRunIds$,
   sendEvent$,
-}: {
-  readonly threadId: string;
-  readonly liveRunIds$: ChatEventSignals["liveRunIds$"];
-  sendEvent$: Command<Promise<void>, [SendChatEventInput, AbortSignal]>;
-}) {
+}: MessageCommandsDeps) {
   const optimisticCreateUnsettled$ =
     optimisticChatThreadCreateUnsettled(threadId);
   return command(async ({ get, set }, signal: AbortSignal): Promise<void> => {
@@ -3613,8 +2658,8 @@ function createThinkingIndicatorSignals() {
 
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
+    liveDiagnostics$: events.liveDiagnostics$,
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
-    latestAssistantTextCreatedAt$: events.latestAssistantTextCreatedAt$,
     visibleRows$: events.visibleRows$,
     transcriptPages: events.transcriptPages,
     visibleRunUsageSignals$: events.visibleRunUsageSignals$,
@@ -3644,7 +2689,6 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly forward?: ChatForwardContext;
   /** Writes in a dialog over another page rather than under the thread. */
   readonly inPlace: boolean;
-  readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
   readonly connector: ComposerSignals["connector"];
   readonly followup: ThreadFollowupSignals;
 }
@@ -3655,69 +2699,6 @@ interface ChatThreadComposerContext {
   readonly inPlace?: boolean;
   readonly forward?: ChatForwardContext;
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
-}
-
-function createThreadSubmitMessageSignal(
-  options: CreateChatThreadComposerSignalsOptions,
-) {
-  const { messageActions } = options;
-  return command(
-    async (
-      { set },
-      action: "send" | "queue",
-      submission: ComposerSubmission,
-      signal: AbortSignal,
-    ): Promise<boolean> => {
-      const onOptimisticSend = options.onOptimisticSend
-        ? () => {
-            options.onOptimisticSend?.(submission);
-          }
-        : undefined;
-      return action === "queue"
-        ? await set(
-            messageActions.queueMessage$,
-            submission.prompt,
-            {
-              generationTemplate: submission.generationTemplate,
-              editorDocument: submission.editorDocument,
-              ...(options.forward ? { forward: options.forward } : {}),
-              onOptimisticSend,
-            },
-            signal,
-          )
-        : await set(
-            messageActions.sendMessage$,
-            submission.prompt,
-            {
-              generationTemplate: submission.generationTemplate,
-              editorDocument: submission.editorDocument,
-              ...(options.forward ? { forward: options.forward } : {}),
-              onOptimisticSend,
-            },
-            signal,
-          );
-    },
-  );
-}
-
-function createThreadPendingActionSignals(
-  options: CreateChatThreadComposerSignalsOptions,
-) {
-  const { messageActions } = options;
-  const removeQueuedMessage$ = command(
-    async ({ set }, eventId: string, signal: AbortSignal): Promise<void> => {
-      await set(messageActions.recallMessage$, eventId, signal);
-    },
-  );
-  const removeAutomationEvent$ = command(
-    async ({ set }, eventId: string, signal: AbortSignal): Promise<void> => {
-      await set(messageActions.skipAutomationEvent$, eventId, signal);
-    },
-  );
-  return {
-    removeQueuedMessage$,
-    removeAutomationEvent$,
-  };
 }
 
 function createChatThreadComposerSignals(
@@ -3754,9 +2735,9 @@ function createChatThreadComposerSignals(
     selectedModelOauthAvailable$: modelSelection.selectedModelOauthAvailable$,
     setModelSelection$: modelSelection.setModelSelection$,
     configureSelectedModel$: modelSelection.configureSelectedModel$,
-    submitMessage$: createThreadSubmitMessageSignal(options),
+    submitMessage$: messageActions.submitMessage$,
     cancelRun$: messageActions.cancelRun$,
-    ...createThreadPendingActionSignals(options),
+    removeAutomationEvent$: messageActions.skipAutomationEvent$,
   });
 }
 
@@ -3784,7 +2765,7 @@ function createThreadComposerSignalsWithContext(
   draft: DraftSignals,
   persistence: ThreadDraftPersistence,
 ): ComposerSignals {
-  const connector = createComposerConnectorSignals(threadId);
+  const connector = createComposerConnectorSignals();
   const modelSelection = createModelSelection(threadId, context.threadMeta$);
   const modelSelectionForSend$ = createModelSelectionForSend(modelSelection);
   const { queueDraftSync$, cancelDraftSync$, flushDraftClear$, loadDraft$ } =
@@ -3804,7 +2785,8 @@ function createThreadComposerSignalsWithContext(
     queuedEvents$: chatEvents.queuedEvents$,
     liveRunIds$: chatEvents.liveRunIds$,
     draft,
-    queueDraftSync$,
+    forward: context.forward,
+    onOptimisticSend: context.onOptimisticSend,
     cancelDraftSync$,
     flushDraftClear$,
     sendEvent$: chatEvents.sendEvent$,
@@ -3829,7 +2811,6 @@ function createThreadComposerSignalsWithContext(
           ),
     forward: context.forward,
     inPlace: context.inPlace === true,
-    onOptimisticSend: context.onOptimisticSend,
   });
 }
 
@@ -3882,7 +2863,9 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     ({ set }, signal: AbortSignal): ChatForwardComposerState => {
       signal.throwIfAborted();
       set(composer.setup$, signal);
-      set(composer.feedback.add$, forward);
+      if ("quote" in forward) {
+        set(composer.feedback.add$, forward);
+      }
       return { target, composer };
     },
   );
@@ -3924,7 +2907,6 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
     scrollContainer$: scroll.scrollContainer$,
     threadScrollPosition$: scroll.threadScrollPosition$,
     awayFromBottom$: scroll.awayFromBottom$,
-    scrollTo$: scroll.scrollTo$,
     scrollToTop$: scroll.scrollToTop$,
     scrollToBottom$: scroll.scrollToBottom$,
     restoreScrollPosition$: scroll.restoreScrollPosition$,
@@ -4022,7 +3004,7 @@ export function createChatPanelSignals(
   const sharing = createChatThreadSharingSignals(
     threadId,
     messages.scroll,
-    messagePipeline.allChatGroups$,
+    messagePipeline.allSemanticChatGroups$,
     feedback.close$,
   );
   const locator = createChatConversationLocatorSignals({

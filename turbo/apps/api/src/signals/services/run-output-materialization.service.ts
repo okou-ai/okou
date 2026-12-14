@@ -8,7 +8,6 @@ import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { publicAssistantBalanceError } from "./run-balance-presentation";
 
@@ -22,12 +21,7 @@ import {
   type InsertAssistantEventsInput,
 } from "./chat-event-shared.service";
 import { recordFirstAssistantEventAcknowledgementMetric } from "./chat-first-assistant-event-metric.service";
-import { runMetadataWritePlan } from "./agent-run-metadata-write.service";
 import { captureRunNativeSession$ } from "./run-native-session.service";
-import {
-  upsertRunOutputMaterialization$,
-  type RunOutputCandidate as OutputCandidate,
-} from "./run-output.service";
 import {
   assertRunOutputOwner,
   prepareRunOutputOwnership$,
@@ -103,45 +97,6 @@ function hasAssistantEventItems(events: readonly AgentEvent[]): boolean {
   });
 }
 
-function resultText(event: AgentEvent): string | null {
-  if (event.type !== "result") {
-    return null;
-  }
-
-  const directResult = event.result;
-  if (typeof directResult === "string" && directResult.trim().length > 0) {
-    return directResult;
-  }
-
-  const eventData = recordOf(event.eventData);
-  const nestedResult = eventData?.result;
-  if (typeof nestedResult === "string" && nestedResult.trim().length > 0) {
-    return nestedResult;
-  }
-
-  return null;
-}
-
-function latestCandidate(
-  events: readonly AgentEvent[],
-  extractText: (event: AgentEvent) => string | null,
-): OutputCandidate | null {
-  let latest: OutputCandidate | null = null;
-  for (const event of events) {
-    const content = extractText(event);
-    if (content === null) {
-      continue;
-    }
-    if (latest === null || event.sequenceNumber > latest.sequenceNumber) {
-      latest = {
-        sequenceNumber: event.sequenceNumber,
-        content,
-      };
-    }
-  }
-  return latest;
-}
-
 function eventOutputId(event: AgentEvent): string {
   if (typeof event.runEventId === "string") {
     return event.runEventId;
@@ -187,38 +142,23 @@ interface AssistantEventInsertion {
   readonly shouldAttemptFirstAssistantEventClaim: boolean;
 }
 
-function preparedRunOutputProjection(payload: RunEventBatch): {
-  readonly payload: RunEventBatch;
-  readonly latestResult: OutputCandidate | null;
-} {
-  return {
-    payload,
-    latestResult: latestCandidate(payload.events, resultText),
-  };
-}
-
 interface AdmittedRunOutputArgs {
   readonly payload: RunEventBatch;
-  readonly latestResult: OutputCandidate | null;
   readonly diagnostics: RunOutputDiagnostics;
   readonly insertion: AssistantEventInsertion | undefined;
 }
 
-async function observeRunOutputAuxiliaryWrite<T>(
+/** The metric is best effort after the event commit; failures only log. */
+async function observeFirstAssistantMetricWrite<T>(
   args: AdmittedRunOutputArgs,
-  failures: unknown[],
-  observation: {
-    readonly phase: "run_materialization" | "first_assistant_metric";
-    readonly startedAt: number;
-  },
+  startedAt: number,
   write: Promise<T>,
   signal: AbortSignal,
 ): Promise<T | undefined> {
-  const { phase, startedAt } = observation;
   const result = await settleIncludingAbort(write);
   recordSandboxOperation({
     sandboxType: "runner",
-    actionType: `run_output_${phase}`,
+    actionType: "run_output_first_assistant_metric",
     durationMs: performance.now() - startedAt,
     success: result.ok,
     runId: args.payload.runId,
@@ -226,20 +166,10 @@ async function observeRunOutputAuxiliaryWrite<T>(
   if (result.ok) {
     return result.value;
   }
-  if (phase === "first_assistant_metric") {
-    log.warn("First assistant metric write failed after event commit", {
-      runId: args.payload.runId,
-      errorCode: safeSqlStateCode(result.error),
-    });
-    signal.throwIfAborted();
-    return undefined;
-  }
-  // Each projection gets its own attempt after the event commit. Required
-  // materializations retry with the existing input receipt; event IDs dedupe.
-  if (failures.length === 0) {
-    args.diagnostics.recordFailure(result.error);
-  }
-  failures.push(result.error);
+  log.warn("First assistant metric write failed after event commit", {
+    runId: args.payload.runId,
+    errorCode: safeSqlStateCode(result.error),
+  });
   signal.throwIfAborted();
   return undefined;
 }
@@ -252,76 +182,28 @@ const materializeAdmittedRunOutputEvents$ = command(
   ): Promise<void> => {
     const db = set(writeDb$);
     const { payload } = args;
-    const failures: unknown[] = [];
-
-    args.diagnostics.enter("run_materialization");
-    const materializationStartedAt = performance.now();
-    await observeRunOutputAuxiliaryWrite(
-      args,
-      failures,
-      { phase: "run_materialization", startedAt: materializationStartedAt },
-      set(upsertRunOutputMaterialization$, {
-        runId: payload.runId,
-        latestResult: args.latestResult,
-      }),
-      signal,
-    );
-    signal.throwIfAborted();
 
     let firstAssistantAcknowledgement = null;
     if (args.insertion?.shouldAttemptFirstAssistantEventClaim ?? false) {
       const acknowledgedAt = nowDate();
-      const firstAssistantClaimWhere = and(
-        eq(agentRuns.id, payload.runId),
-        isNotNull(agentRuns.apiStartedAt),
-        isNull(agentRuns.firstAssistantEventAcknowledgedAt),
-      );
-      if (!firstAssistantClaimWhere) {
-        throw new Error("First assistant acknowledgement predicate is empty");
-      }
       args.diagnostics.enter("first_assistant_metric");
       const acknowledgementStartedAt = performance.now();
-      const plan = runMetadataWritePlan({
-        patch: { firstAssistantEventAcknowledgedAt: acknowledgedAt },
-        where: firstAssistantClaimWhere,
-      });
-      const claimedRun = db.$with("run_output_first_assistant_run").as(
-        db
-          .update(agentRuns)
-          .set({
-            firstAssistantEventAcknowledgedAt:
-              plan.patch.firstAssistantEventAcknowledgedAt,
-          })
-          .where(plan.where)
-          .returning(plan.returning),
-      );
-      const claimedActive = db.$with("run_output_first_assistant_active").as(
-        db
-          .update(activeAgentRuns)
-          .set({
-            firstAssistantEventAcknowledgedAt:
-              plan.patch.firstAssistantEventAcknowledgedAt,
-          })
-          .from(claimedRun)
-          .where(eq(activeAgentRuns.runId, claimedRun.id))
-          .returning({ runId: activeAgentRuns.runId }),
-      );
       const [firstAssistantClaim] =
-        (await observeRunOutputAuxiliaryWrite(
+        (await observeFirstAssistantMetricWrite(
           args,
-          failures,
-          {
-            phase: "first_assistant_metric",
-            startedAt: acknowledgementStartedAt,
-          },
+          acknowledgementStartedAt,
+          // The active row alone claims the first acknowledgement.
           db
-            .with(claimedRun, claimedActive)
-            .select({
-              id: claimedRun.id,
-              apiStartedAt: claimedRun.apiStartedAt,
-            })
-            .from(claimedRun)
-            .leftJoin(claimedActive, eq(claimedActive.runId, claimedRun.id)),
+            .update(activeAgentRuns)
+            .set({ firstAssistantEventAcknowledgedAt: acknowledgedAt })
+            .where(
+              and(
+                eq(activeAgentRuns.runId, payload.runId),
+                isNotNull(activeAgentRuns.apiStartedAt),
+                isNull(activeAgentRuns.firstAssistantEventAcknowledgedAt),
+              ),
+            )
+            .returning({ apiStartedAt: activeAgentRuns.apiStartedAt }),
           signal,
         )) ?? [];
       firstAssistantAcknowledgement = firstAssistantClaim?.apiStartedAt
@@ -337,9 +219,6 @@ const materializeAdmittedRunOutputEvents$ = command(
         ...firstAssistantAcknowledgement,
       });
     }
-    if (failures.length > 0) {
-      throw failures[0];
-    }
     signal.throwIfAborted();
   },
 );
@@ -348,7 +227,7 @@ const materializePreparedRunOutputEvents$ = command(
   async (
     { set },
     args: {
-      readonly prepared: ReturnType<typeof preparedRunOutputProjection>;
+      readonly payload: RunEventBatch;
       readonly preparedOwnership: PreparedRunOutputOwnership;
       readonly diagnostics: RunOutputDiagnostics;
     },
@@ -356,11 +235,10 @@ const materializePreparedRunOutputEvents$ = command(
   ): Promise<void> => {
     // Initialize the database before ownership, session and event side effects.
     set(writeDb$);
-    const { prepared, preparedOwnership, diagnostics } = args;
+    const { payload, preparedOwnership, diagnostics } = args;
     const { ownership } = preparedOwnership;
-    const { payload } = prepared;
     const items = assistantEventItems({
-      events: prepared.payload.events,
+      events: payload.events,
       modelProvider: preparedOwnership.modelProvider,
     });
     // No transaction or run lock: a timeout committed after preparation may admit
@@ -418,7 +296,6 @@ const materializePreparedRunOutputEvents$ = command(
       materializeAdmittedRunOutputEvents$,
       {
         payload,
-        latestResult: prepared.latestResult,
         insertion,
         diagnostics,
       },
@@ -435,7 +312,6 @@ const prepareAndMaterializeRunOutputEvents$ = command(
   ): Promise<RunOutputMaterializationResult> => {
     const { payload, diagnostics } = admission;
     diagnostics.startAttempt("preparation");
-    const prepared = preparedRunOutputProjection(payload);
 
     const preparedOwnership = await set(
       prepareRunOutputOwnership$,
@@ -450,7 +326,7 @@ const prepareAndMaterializeRunOutputEvents$ = command(
     diagnostics.enter("preparation");
     await set(
       materializePreparedRunOutputEvents$,
-      { prepared, preparedOwnership, diagnostics },
+      { payload, preparedOwnership, diagnostics },
       signal,
     );
     return "accepted";

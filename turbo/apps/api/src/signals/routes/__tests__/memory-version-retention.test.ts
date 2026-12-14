@@ -5,7 +5,10 @@ import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import {
+  TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+} from "../../../__tests__/test-timeouts";
 import { env, mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
@@ -264,6 +267,55 @@ test(
       await hoursLater(48, prune);
       expect(storedObjects(memory, checklist)).toHaveLength(2);
       expect(storedObjects(memory, rollout)).toStrictEqual([]);
+    });
+  },
+);
+
+test(
+  "skips peer warming when deleting all files recreates the retired empty Memory archive",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    mockEnv("CRON_SECRET", CRON_SECRET);
+    const retention = (
+      await setupApp({
+        context,
+        routes: cronPruneMemoryVersionsRoutes,
+        isolatePg: true,
+      })
+    )(cronPruneMemoryVersionsContract);
+    const memory = createPublicRunnerMemory(context);
+    await memory.run(async () => {
+      const group = await memory.initializeNative();
+      memory.installObjects();
+      const first = await memory.startExecution("Write the launch checklist");
+      await memory.api.registerDirectRunner(group, {
+        hostname: "peer.example.com",
+      });
+      const warmed: string[] = [];
+      server.use(
+        http.post(/\/control\/memory-warm$/, ({ request }) => {
+          warmed.push(request.url);
+          return new HttpResponse(null, { status: 202 });
+        }),
+      );
+      await memory.publish(first, notes(CHECKLIST));
+      await flushWaitUntilForTest();
+      expect(warmed).toHaveLength(1);
+
+      await hoursLater(48, () => {
+        return accept(
+          retention.prune({
+            headers: { authorization: `Bearer ${CRON_SECRET}` },
+          }),
+          [200],
+        );
+      });
+      // A fresh tar.gz has nonzero size even when its manifest has no files.
+      const clear = await memory.startExecution("Remove all notes");
+      const empty = await memory.publish(clear, []);
+      expect(empty).toBe(first.memory.versionId);
+      await flushWaitUntilForTest();
+      expect(warmed).toHaveLength(1);
     });
   },
 );

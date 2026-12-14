@@ -12537,6 +12537,20 @@ data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant14(
     val `scope`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant14Scope,
 ) : SaveWorkspaceDraftDraftUserMessagePartsItem
 
+@Serializable
+enum class SaveWorkspaceDraftDraftUserMessagePartsItemVariant15Type {
+    @SerialName("chat_fork") CHAT_FORK,
+}
+
+@Serializable
+data class SaveWorkspaceDraftDraftUserMessagePartsItemVariant15(
+    val `type`: SaveWorkspaceDraftDraftUserMessagePartsItemVariant15Type,
+    val `threadId`: String,
+    val `titleSnapshot`: String,
+    val `runId`: String,
+    val `eventId`: String,
+) : SaveWorkspaceDraftDraftUserMessagePartsItem
+
 object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
     KSerializer<SaveWorkspaceDraftDraftUserMessagePartsItem> {
     override val descriptor =
@@ -12685,6 +12699,16 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "workspace_skill")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("chat_fork")
+                } == true &&
+                    value.containsKey("threadId") &&
+                    value.containsKey("titleSnapshot") &&
+                    value.containsKey("runId") &&
+                    value.containsKey("eventId")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "chat_fork")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -12759,6 +12783,11 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
             13 ->
                 input.json.decodeFromJsonElement(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant14.serializer(),
+                    value,
+                )
+            14 ->
+                input.json.decodeFromJsonElement(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant15.serializer(),
                     value,
                 )
             else ->
@@ -12838,6 +12867,11 @@ object SaveWorkspaceDraftDraftUserMessagePartsItemSerializer :
             is SaveWorkspaceDraftDraftUserMessagePartsItemVariant14 ->
                 encoder.encodeSerializableValue(
                     SaveWorkspaceDraftDraftUserMessagePartsItemVariant14.serializer(),
+                    value,
+                )
+            is SaveWorkspaceDraftDraftUserMessagePartsItemVariant15 ->
+                encoder.encodeSerializableValue(
+                    SaveWorkspaceDraftDraftUserMessagePartsItemVariant15.serializer(),
                     value,
                 )
         }
@@ -14399,6 +14433,20 @@ data class SaveThreadDraftDraftUserMessagePartsItemVariant14(
     val `scope`: SaveThreadDraftDraftUserMessagePartsItemVariant14Scope,
 ) : SaveThreadDraftDraftUserMessagePartsItem
 
+@Serializable
+enum class SaveThreadDraftDraftUserMessagePartsItemVariant15Type {
+    @SerialName("chat_fork") CHAT_FORK,
+}
+
+@Serializable
+data class SaveThreadDraftDraftUserMessagePartsItemVariant15(
+    val `type`: SaveThreadDraftDraftUserMessagePartsItemVariant15Type,
+    val `threadId`: String,
+    val `titleSnapshot`: String,
+    val `runId`: String,
+    val `eventId`: String,
+) : SaveThreadDraftDraftUserMessagePartsItem
+
 object SaveThreadDraftDraftUserMessagePartsItemSerializer :
     KSerializer<SaveThreadDraftDraftUserMessagePartsItem> {
     override val descriptor =
@@ -14547,6 +14595,16 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "workspace_skill")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("chat_fork")
+                } == true &&
+                    value.containsKey("threadId") &&
+                    value.containsKey("titleSnapshot") &&
+                    value.containsKey("runId") &&
+                    value.containsKey("eventId")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "chat_fork")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -14621,6 +14679,11 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
             13 ->
                 input.json.decodeFromJsonElement(
                     SaveThreadDraftDraftUserMessagePartsItemVariant14.serializer(),
+                    value,
+                )
+            14 ->
+                input.json.decodeFromJsonElement(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant15.serializer(),
                     value,
                 )
             else ->
@@ -14702,6 +14765,11 @@ object SaveThreadDraftDraftUserMessagePartsItemSerializer :
                     SaveThreadDraftDraftUserMessagePartsItemVariant14.serializer(),
                     value,
                 )
+            is SaveThreadDraftDraftUserMessagePartsItemVariant15 ->
+                encoder.encodeSerializableValue(
+                    SaveThreadDraftDraftUserMessagePartsItemVariant15.serializer(),
+                    value,
+                )
         }
     }
 }
@@ -14758,6 +14826,7 @@ data class UserModelsPreference(
     val `modelSettings`: Map<String, UserModelsPreferenceModelSettingsValue>,
     val `updatedAt`: String? = null,
     val `selectedImageModel`: String? = null,
+    val `selectedExpandedImageModel`: String? = null,
 )
 
 @Serializable
@@ -14810,7 +14879,7 @@ data class UserModelsModelsItem(
     val `id`: String,
     val `name`: String,
     val `provider`: UserModelsModelsItemProvider,
-    val `shortName`: String? = null,
+    val `shortName`: String,
     val `availability`: UserModelsModelsItemAvailability? = null,
     val `efforts`: List<UserModelsModelsItemEffortsItem>? = null,
     val `defaultEffort`: UserModelsModelsItemDefaultEffort? = null,
@@ -14852,6 +14921,7 @@ data class DefaultModelPreference(
     val `serviceTier`: DefaultModelPreferenceServiceTier?,
     val `modelSettings`: Map<String, DefaultModelPreferenceModelSettingsValue>,
     val `selectedImageModel`: String? = null,
+    val `selectedExpandedImageModel`: String? = null,
 )
 
 @Serializable
@@ -15321,8 +15391,8 @@ data class RecoveryBillingConcurrencySubscriptionsItem(
 
 @Serializable
 data class RecoveryBilling(
-    val `orgId`: String? = null,
-    val `planKey`: String? = null,
+    val `orgId`: String,
+    val `planKey`: String?,
     val `tier`: String,
     val `status`: RecoveryBillingStatus,
     val `canBuyConcurrency`: Boolean,
@@ -15445,6 +15515,71 @@ data class UsagePackCredits(
     val `totalCredits`: Long,
     val `purchasedCredits`: Long,
     val `bonusCredits`: Long,
+)
+
+@Serializable
+data class UsageSubscriptionTokensPeriod(
+    val `start`: String,
+    val `end`: String,
+)
+
+@Serializable
+enum class UsageSubscriptionTokensGranularity {
+    @SerialName("hour") HOUR,
+    @SerialName("day") DAY,
+}
+
+@Serializable
+data class UsageSubscriptionTokensTotals(
+    val `totalTokens`: Double,
+    val `inputTokens`: Double,
+    val `outputTokens`: Double,
+    val `cacheReadTokens`: Double,
+    val `cacheWriteTokens`: Double,
+    val `requests`: Double,
+)
+
+@Serializable
+data class UsageSubscriptionTokensModelsItem(
+    val `modelKey`: String,
+    val `label`: String,
+    val `totalTokens`: Double,
+    val `inputTokens`: Double,
+    val `outputTokens`: Double,
+    val `cacheReadTokens`: Double,
+    val `cacheWriteTokens`: Double,
+    val `requests`: Double,
+)
+
+@Serializable
+data class UsageSubscriptionTokensBucketsItemByModelItem(
+    val `modelKey`: String,
+    val `totalTokens`: Double,
+    val `inputTokens`: Double,
+    val `outputTokens`: Double,
+    val `cacheReadTokens`: Double,
+    val `cacheWriteTokens`: Double,
+    val `requests`: Double,
+)
+
+@Serializable
+data class UsageSubscriptionTokensBucketsItem(
+    val `bucketStart`: String,
+    val `bucketKey`: String,
+    val `label`: String,
+    val `totalTokens`: Double,
+    val `requests`: Double,
+    val `byModel`: List<UsageSubscriptionTokensBucketsItemByModelItem>,
+)
+
+@Serializable
+data class UsageSubscriptionTokens(
+    val `period`: UsageSubscriptionTokensPeriod?,
+    val `granularity`: UsageSubscriptionTokensGranularity,
+    val `timezone`: String,
+    val `totals`: UsageSubscriptionTokensTotals,
+    val `models`: List<UsageSubscriptionTokensModelsItem>,
+    val `buckets`: List<UsageSubscriptionTokensBucketsItem>,
 )
 
 @Serializable data object ActivateModelAccountRequest
@@ -17241,6 +17376,20 @@ data class SendRequestVariant1UserMessagePartsItemVariant15(
     val `scope`: SendRequestVariant1UserMessagePartsItemVariant15Scope,
 ) : SendRequestVariant1UserMessagePartsItem
 
+@Serializable
+enum class SendRequestVariant1UserMessagePartsItemVariant16Type {
+    @SerialName("chat_fork") CHAT_FORK,
+}
+
+@Serializable
+data class SendRequestVariant1UserMessagePartsItemVariant16(
+    val `type`: SendRequestVariant1UserMessagePartsItemVariant16Type,
+    val `threadId`: String,
+    val `titleSnapshot`: String,
+    val `runId`: String,
+    val `eventId`: String,
+) : SendRequestVariant1UserMessagePartsItem
+
 object SendRequestVariant1UserMessagePartsItemSerializer :
     KSerializer<SendRequestVariant1UserMessagePartsItem> {
     override val descriptor =
@@ -17395,6 +17544,16 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                             field.isString &&
                             field.content == "workspace_skill")
                     }),
+                ((value["type"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("chat_fork")
+                } == true &&
+                    value.containsKey("threadId") &&
+                    value.containsKey("titleSnapshot") &&
+                    value.containsKey("runId") &&
+                    value.containsKey("eventId")) &&
+                    (value["type"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "chat_fork")
+                    }),
             )
         if (matches.count { it } != 1)
             throw SerializationException(
@@ -17474,6 +17633,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
             14 ->
                 input.json.decodeFromJsonElement(
                     SendRequestVariant1UserMessagePartsItemVariant15.serializer(),
+                    value,
+                )
+            15 ->
+                input.json.decodeFromJsonElement(
+                    SendRequestVariant1UserMessagePartsItemVariant16.serializer(),
                     value,
                 )
             else ->
@@ -17560,6 +17724,11 @@ object SendRequestVariant1UserMessagePartsItemSerializer :
                     SendRequestVariant1UserMessagePartsItemVariant15.serializer(),
                     value,
                 )
+            is SendRequestVariant1UserMessagePartsItemVariant16 ->
+                encoder.encodeSerializableValue(
+                    SendRequestVariant1UserMessagePartsItemVariant16.serializer(),
+                    value,
+                )
         }
     }
 }
@@ -17580,6 +17749,7 @@ data class SendRequestVariant1(
     val `chatThreadEventId`: String? = null,
     val `chatThreadSortEventId`: String? = null,
     val `sourceRunId`: String? = null,
+    val `sourceEventId`: String? = null,
     val `model`: CanonicalOptional<String?> = CanonicalOptional.Absent,
     val `runOptions`: SendRequestVariant1RunOptions? = null,
     val `userMessage`: SendRequestVariant1UserMessage,
@@ -17721,6 +17891,7 @@ data class SendRequestVariant4(
     val `chatThreadEventId`: String,
     val `chatThreadSortEventId`: String? = null,
     val `sourceRunId`: String? = null,
+    val `sourceEventId`: String? = null,
     val `model`: CanonicalOptional<String?> = CanonicalOptional.Absent,
     val `runOptions`: SendRequestVariant1RunOptions? = null,
     val `userMessage`: SendRequestVariant1UserMessage,
@@ -18044,17 +18215,164 @@ object InputStatusSerializer : KSerializer<InputStatus> {
 enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
     @SerialName("desktop") DESKTOP,
     @SerialName("ios") IOS,
-    @SerialName("ssh") SSH,
-    @SerialName("vnc") VNC,
 }
 
 @Serializable
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
+    val `supportsTerminal`: Boolean? = null,
+    val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
     val `displayName`: String,
     val `lastSeenAt`: String?,
     val `sshDependencyIds`: List<String>,
+)
+
+@Serializable(with = RemoteDeviceDirectoryDevicesItemSharingSerializer::class)
+sealed interface RemoteDeviceDirectoryDevicesItemSharing
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemSharingVariant1Scope {
+    @SerialName("private") PRIVATE,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSharingVariant1(
+    val `scope`: RemoteDeviceDirectoryDevicesItemSharingVariant1Scope,
+) : RemoteDeviceDirectoryDevicesItemSharing
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemSharingVariant2Scope {
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSharingVariant2(
+    val `scope`: RemoteDeviceDirectoryDevicesItemSharingVariant2Scope,
+) : RemoteDeviceDirectoryDevicesItemSharing
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemSharingVariant3Scope {
+    @SerialName("members") MEMBERS,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemSharingVariant3(
+    val `scope`: RemoteDeviceDirectoryDevicesItemSharingVariant3Scope,
+    val `userIds`: List<String>,
+) : RemoteDeviceDirectoryDevicesItemSharing
+
+object RemoteDeviceDirectoryDevicesItemSharingSerializer :
+    KSerializer<RemoteDeviceDirectoryDevicesItemSharing> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemSharing",
+        )
+
+    override fun deserialize(decoder: Decoder): RemoteDeviceDirectoryDevicesItemSharing {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for RemoteDeviceDirectoryDevicesItemSharing",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for RemoteDeviceDirectoryDevicesItemSharing",
+                )
+        val matches =
+            listOf(
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("private")
+                } == true,
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("organization")
+                } == true,
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("members")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous RemoteDeviceDirectoryDevicesItemSharing variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant2.serializer(),
+                    value,
+                )
+            2 ->
+                input.json.decodeFromJsonElement(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant3.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException(
+                    "Unknown RemoteDeviceDirectoryDevicesItemSharing variant",
+                )
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: RemoteDeviceDirectoryDevicesItemSharing) {
+        when (value) {
+            is RemoteDeviceDirectoryDevicesItemSharingVariant1 ->
+                encoder.encodeSerializableValue(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant1.serializer(),
+                    value,
+                )
+            is RemoteDeviceDirectoryDevicesItemSharingVariant2 ->
+                encoder.encodeSerializableValue(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant2.serializer(),
+                    value,
+                )
+            is RemoteDeviceDirectoryDevicesItemSharingVariant3 ->
+                encoder.encodeSerializableValue(
+                    RemoteDeviceDirectoryDevicesItemSharingVariant3.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemServicesItemService {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+}
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemServicesItemAction {
+    @SerialName("ask") ASK,
+    @SerialName("allow") ALLOW,
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemServicesItem(
+    val `service`: RemoteDeviceDirectoryDevicesItemServicesItemService,
+    val `action`: RemoteDeviceDirectoryDevicesItemServicesItemAction,
+    val `expiresAt`: String?,
+)
+
+@Serializable
+enum class RemoteDeviceDirectoryDevicesItemResourcePolicyAction {
+    @SerialName("ask") ASK,
+    @SerialName("allow") ALLOW,
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class RemoteDeviceDirectoryDevicesItemResourcePolicy(
+    val `action`: RemoteDeviceDirectoryDevicesItemResourcePolicyAction,
+    val `expiresAt`: String?,
 )
 
 @Serializable
@@ -18064,6 +18382,14 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `accessAllowed`: Boolean,
     val `accessExpiresAt`: String?,
     val `connections`: List<RemoteDeviceDirectoryDevicesItemConnectionsItem>,
+    val `sharing`: RemoteDeviceDirectoryDevicesItemSharing? = null,
+    val `sharedWithMe`: Boolean? = null,
+    val `managed`: CanonicalTrue? = null,
+    val `ownerAccess`: Boolean? = null,
+    val `supportsResources`: Boolean? = null,
+    val `unifiedAccess`: Boolean? = null,
+    val `services`: List<RemoteDeviceDirectoryDevicesItemServicesItem>? = null,
+    val `resourcePolicy`: RemoteDeviceDirectoryDevicesItemResourcePolicy? = null,
 )
 
 @Serializable
@@ -18075,6 +18401,198 @@ data class RemoteDeviceDirectory(
 data class ApproveRemoteDeviceRequest(
     val `deviceId`: String,
 )
+
+@Serializable
+data class ApproveRemoteConnectionRequest(
+    val `deviceId`: String,
+)
+
+@Serializable(with = SetRemoteDeviceServiceAccessRequestSerializer::class)
+sealed interface SetRemoteDeviceServiceAccessRequest
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant1Service {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+    @SerialName("resources") RESOURCES,
+    @SerialName("mac") MAC,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant1Action {
+    @SerialName("allow") ALLOW,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant1ExpiresIn {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("always") ALWAYS,
+    @SerialName("2h") VALUE_2H,
+}
+
+@Serializable
+data class SetRemoteDeviceServiceAccessRequestVariant1(
+    val `service`: SetRemoteDeviceServiceAccessRequestVariant1Service,
+    val `action`: SetRemoteDeviceServiceAccessRequestVariant1Action,
+    val `expiresIn`: SetRemoteDeviceServiceAccessRequestVariant1ExpiresIn,
+) : SetRemoteDeviceServiceAccessRequest
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant2Service {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+    @SerialName("resources") RESOURCES,
+    @SerialName("mac") MAC,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant2Action {
+    @SerialName("deny") DENY,
+}
+
+@Serializable
+data class SetRemoteDeviceServiceAccessRequestVariant2(
+    val `service`: SetRemoteDeviceServiceAccessRequestVariant2Service,
+    val `action`: SetRemoteDeviceServiceAccessRequestVariant2Action,
+) : SetRemoteDeviceServiceAccessRequest
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant3Service {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+    @SerialName("resources") RESOURCES,
+    @SerialName("mac") MAC,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant3Action {
+    @SerialName("ask") ASK,
+}
+
+@Serializable
+data class SetRemoteDeviceServiceAccessRequestVariant3(
+    val `service`: SetRemoteDeviceServiceAccessRequestVariant3Service,
+    val `action`: SetRemoteDeviceServiceAccessRequestVariant3Action,
+) : SetRemoteDeviceServiceAccessRequest
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant4Service {
+    @SerialName("exec") EXEC,
+    @SerialName("fs") FS,
+    @SerialName("forward") FORWARD,
+    @SerialName("desktop") DESKTOP,
+    @SerialName("resources") RESOURCES,
+    @SerialName("mac") MAC,
+}
+
+@Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant4Action {
+    @SerialName("approve") APPROVE,
+}
+
+@Serializable
+data class SetRemoteDeviceServiceAccessRequestVariant4(
+    val `service`: SetRemoteDeviceServiceAccessRequestVariant4Service,
+    val `action`: SetRemoteDeviceServiceAccessRequestVariant4Action,
+    val `threadId`: String,
+) : SetRemoteDeviceServiceAccessRequest
+
+object SetRemoteDeviceServiceAccessRequestSerializer :
+    KSerializer<SetRemoteDeviceServiceAccessRequest> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.SetRemoteDeviceServiceAccessRequest",
+        )
+
+    override fun deserialize(decoder: Decoder): SetRemoteDeviceServiceAccessRequest {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for SetRemoteDeviceServiceAccessRequest",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException(
+                    "Expected object for SetRemoteDeviceServiceAccessRequest",
+                )
+        val matches =
+            listOf(
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("allow")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("deny")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("ask")
+                } == true,
+                (value["action"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("approve")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous SetRemoteDeviceServiceAccessRequest variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceServiceAccessRequestVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceServiceAccessRequestVariant2.serializer(),
+                    value,
+                )
+            2 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceServiceAccessRequestVariant3.serializer(),
+                    value,
+                )
+            3 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceServiceAccessRequestVariant4.serializer(),
+                    value,
+                )
+            else ->
+                throw SerializationException("Unknown SetRemoteDeviceServiceAccessRequest variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: SetRemoteDeviceServiceAccessRequest) {
+        when (value) {
+            is SetRemoteDeviceServiceAccessRequestVariant1 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceServiceAccessRequestVariant1.serializer(),
+                    value,
+                )
+            is SetRemoteDeviceServiceAccessRequestVariant2 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceServiceAccessRequestVariant2.serializer(),
+                    value,
+                )
+            is SetRemoteDeviceServiceAccessRequestVariant3 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceServiceAccessRequestVariant3.serializer(),
+                    value,
+                )
+            is SetRemoteDeviceServiceAccessRequestVariant4 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceServiceAccessRequestVariant4.serializer(),
+                    value,
+                )
+        }
+    }
+}
 
 @Serializable
 data class RemoteDevice(
@@ -19681,6 +20199,21 @@ data class ForYouCardsQuery(
     val `type`: ForYouCardsQueryType? = null,
     val `creditExpiry`: ForYouCardsQueryCreditExpiry? = null,
     val `cursor`: String? = null,
+)
+
+@Serializable
+enum class SubscriptionTokenUsageQueryRange {
+    @SerialName("today") TODAY,
+    @SerialName("yesterday") YESTERDAY,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("billingPeriod") BILLINGPERIOD,
+}
+
+@Serializable
+data class SubscriptionTokenUsageQuery(
+    val `range`: SubscriptionTokenUsageQueryRange,
+    val `tz`: String,
 )
 
 @Serializable(with = HistoryRowsQuerySerializer::class) sealed interface HistoryRowsQuery

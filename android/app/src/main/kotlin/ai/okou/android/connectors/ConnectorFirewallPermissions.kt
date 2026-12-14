@@ -134,10 +134,10 @@ internal data class ConnectorFirewallDraft(
 
     fun canReset(
         catalog: ConnectorPermissionCatalog,
-        confirmed: Map<String, ConnectorPermissionGrant>,
+        confirmed: Map<String, ConnectorPermissionGrant>?,
         now: Instant,
     ): Boolean =
-        !resetPending && confirmed.values.any { it.isActive(now) } ||
+        !resetPending && (confirmed == null || confirmed.values.any { it.isActive(now) }) ||
             edits.any { (permission, choice) ->
                 catalog.supports(permission) &&
                     !choice.matches(catalog.defaultPolicy(permission), null)
@@ -145,45 +145,38 @@ internal data class ConnectorFirewallDraft(
 
     fun prune(
         catalog: ConnectorPermissionCatalog,
-        confirmed: Map<String, ConnectorPermissionGrant>,
+        confirmed: Map<String, ConnectorPermissionGrant>?,
         now: Instant,
     ): ConnectorFirewallDraft {
-        val active = confirmed.filterValues { it.isActive(now) }
-        val normalized = copy(edits = effectiveChanges(catalog, active))
-        return if (normalized.savePlan(catalog, active) == null) ConnectorFirewallDraft()
-        else normalized
+        val plan = savePlan(catalog, confirmed, now) ?: return ConnectorFirewallDraft()
+        return copy(edits = plan.grants)
     }
 
     fun savePlan(
         catalog: ConnectorPermissionCatalog,
-        confirmed: Map<String, ConnectorPermissionGrant>,
+        confirmed: Map<String, ConnectorPermissionGrant>?,
         now: Instant,
-    ): ConnectorFirewallSavePlan? = savePlan(catalog, confirmed.filterValues { it.isActive(now) })
-
-    private fun savePlan(
-        catalog: ConnectorPermissionCatalog,
-        active: Map<String, ConnectorPermissionGrant>,
     ): ConnectorFirewallSavePlan? {
-        val changes = effectiveChanges(catalog, active)
+        val active = confirmed?.filterValues { it.isActive(now) }
+        val baseline = if (resetPending) emptyMap() else active
+        val changes = edits.filter { (permission, choice) ->
+            if (!catalog.supports(permission)) return@filter false
+            // An unknown baseline cannot prove that the user's choice is already in effect.
+            if (baseline == null) return@filter true
+            val grant = baseline[permission]
+            !choice.matches(grant?.policy ?: catalog.defaultPolicy(permission), grant?.expiresAt)
+        }
         if (!resetPending) {
             return changes.takeIf { it.isNotEmpty() }?.let { ConnectorFirewallSavePlan(false, it) }
         }
         val sameGrants =
-            active.keys == changes.keys &&
+            active != null &&
+                active.keys == changes.keys &&
                 changes.all { (permission, choice) ->
                     val grant = active.getValue(permission)
                     choice.matches(grant.policy, grant.expiresAt)
                 }
         return if (sameGrants) null else ConnectorFirewallSavePlan(true, changes)
-    }
-
-    private fun effectiveChanges(
-        catalog: ConnectorPermissionCatalog,
-        active: Map<String, ConnectorPermissionGrant>,
-    ): Map<String, ConnectorFirewallChoice> = edits.filter { (permission, choice) ->
-        if (!catalog.supports(permission)) return@filter false
-        val grant = active[permission].takeUnless { resetPending }
-        !choice.matches(grant?.policy ?: catalog.defaultPolicy(permission), grant?.expiresAt)
     }
 }
 

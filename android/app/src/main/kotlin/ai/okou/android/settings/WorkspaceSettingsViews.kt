@@ -5,8 +5,10 @@ import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadProgress
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouMotion
 import ai.okou.android.PackagedBuildCommit
@@ -32,6 +34,7 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
+import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -44,6 +47,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -111,9 +115,19 @@ internal fun WorkspaceSettingsProgress(
 ) {
     if (destination == SettingsDestination.FeatureSwitches) {
         val state by model.featureSwitches.state.collectAsStateWithLifecycle()
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_feature_switches_refreshing,
+                visible = state.catalog.refreshing,
+            )
+        }
+        return
+    }
+    if (destination == SettingsDestination.ModelUsage) {
+        val state by model.modelUsage.state.collectAsStateWithLifecycle()
         ContentReadProgress(
-            R.string.settings_feature_switches_refreshing,
-            visible = state.catalog.refreshing,
+            R.string.settings_refreshing_model_usage,
+            visible = state.data.refreshing,
         )
         return
     }
@@ -140,15 +154,21 @@ internal fun WorkspaceSettingsVisibility(
     destination: SettingsDestination?,
 ) {
     if (model == null || destination == null) return
+    val activity = LocalActivity.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     SideEffect {
         model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
     }
-    DisposableEffect(model) {
+    DisposableEffect(model, activity) {
         onDispose {
             model.visible(null)
             model.builtInTools?.leaveSettings()
             model.proactive?.leaveSettings()
+            if (activity?.isChangingConfigurations == true) {
+                model.modelUsage.hide()
+            } else {
+                model.modelUsage.leaveSettings()
+            }
         }
     }
 }
@@ -188,6 +208,15 @@ internal fun WorkspaceSettingsFeedback(
                     R.string.settings_accounts_update_failed,
                     model::dismissRefreshFailure,
                 )
+            SettingsDestination.ModelUsage -> {
+                val usageState by model.modelUsage.state.collectAsStateWithLifecycle()
+                settingsRefreshError(
+                    snackbar,
+                    usageState.data.refreshFailure,
+                    R.string.settings_model_usage_refresh_failed,
+                    model.modelUsage::dismissRefreshFailure,
+                )
+            }
             SettingsDestination.CreditBalance ->
                 settingsRefreshError(
                     snackbar,
@@ -234,7 +263,7 @@ internal fun WorkspaceSettingsFeedback(
                         PaneFeedbackFailure(
                             snackbar,
                             receipt,
-                            stringResource(R.string.settings_model_save_rolled_back),
+                            stringResource(R.string.settings_model_save_failed),
                         ) {
                             model.defaultModel.dismissSaveFailure(receipt)
                         }
@@ -258,7 +287,7 @@ private val SettingsNotice.message: Int
                 R.string.settings_feature_switches_refresh_failed
             SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
             SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
-            SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_rolled_back
+            SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_failed
             SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
             SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
             SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed
@@ -624,18 +653,15 @@ private fun ModelAccountRow(
 ) {
     val name = accountDisplayName(account, index)
     val isActive = account.isActive == true
-    val (selection, selectionWeight) =
-        when {
-            isActive -> stringResource(R.string.settings_account_current) to FontWeight.SemiBold
-            account.needsReconnect -> stringResource(R.string.settings_account_reconnect) to null
-            switching -> stringResource(R.string.settings_account_switching) to null
-            else -> stringResource(R.string.settings_account_select) to null
-        }
+    val plan =
+        account.planType?.trim()?.takeIf(String::isNotEmpty)?.replaceFirstChar { it.titlecase() }
+    val statusText =
+        if (account.needsReconnect) stringResource(R.string.settings_account_reconnect) else null
     val colors = MaterialTheme.colorScheme
     val selectionEnabled = actionsEnabled && !account.needsReconnect
     val foreground = colors.onSurface
     val showStacked = settingsDetailsStacked()
-    val selectionStyle = MaterialTheme.typography.bodyMedium
+    val supportingStyle = MaterialTheme.typography.bodyMedium
     val resetCredits = account.availableResetCredits()
     val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
@@ -644,7 +670,7 @@ private fun ModelAccountRow(
     var resetFocused by remember { mutableStateOf(false) }
     // Capture focus before Compose detaches a hidden reset button.
     val restoreHiddenResetFocus = !showReset && resetFocused
-    LaunchedEffect(
+    LaunchedWhenInteractive(
         resetDialogOpen,
         resetting,
         showReset,
@@ -653,7 +679,7 @@ private fun ModelAccountRow(
         restoreHiddenResetFocus,
     ) {
         if (restoreFocusAfterReset) {
-            if (resetDialogOpen || resetting) return@LaunchedEffect
+            if (resetDialogOpen || resetting) return@LaunchedWhenInteractive
             onResetFocusRestored()
             if (!showReset || !resetButtonFocus.requestFocus()) {
                 if (!rowFocus.requestFocus() && account.needsReconnect) {
@@ -688,27 +714,43 @@ private fun ModelAccountRow(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    account.planType?.trim()?.takeIf(String::isNotEmpty)?.let {
-                        Text(
-                            it.replaceFirstChar { letter -> letter.titlecase() },
-                            style = selectionStyle,
-                            color = colors.onSurfaceVariant,
-                        )
+                if (plan != null || statusText != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        plan?.let {
+                            Text(
+                                it,
+                                style = supportingStyle,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        statusText?.let {
+                            Text(
+                                it,
+                                color = foreground,
+                                style = supportingStyle,
+                            )
+                        }
                     }
-                    Text(
-                        selection,
-                        color = foreground,
-                        style = selectionStyle,
-                        fontWeight = selectionWeight,
+                }
+            }
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (switching) {
+                    val switchingDescription = stringResource(R.string.settings_account_switching)
+                    OkouCircularProgressIndicator(
+                        Modifier.size(20.dp).semantics {
+                            contentDescription = switchingDescription
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    RadioButton(
+                        selected = isActive,
+                        onClick = null,
+                        enabled = selectionEnabled && !groupSwitching,
                     )
                 }
             }
-            RadioButton(
-                selected = isActive,
-                onClick = null,
-                enabled = selectionEnabled && !groupSwitching,
-            )
         }
     }
 
@@ -792,10 +834,12 @@ private fun ModelAccountResetSection(
     val countText = NumberFormat.getIntegerInstance(locale).format(credits)
     val expiration: @Composable (Modifier) -> Unit = { modifier ->
         if (expiresAt != null) {
+            val expiringSoon = expiresAt.isResetCreditExpiringSoon(nowMillis)
             Text(
                 expiryLabel(expiresAt, locale, nowMillis),
                 modifier,
-                color = colors.onSurfaceVariant,
+                color = if (expiringSoon) colors.error else colors.onSurfaceVariant,
+                fontWeight = if (expiringSoon) FontWeight.Medium else null,
                 style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             )
         }

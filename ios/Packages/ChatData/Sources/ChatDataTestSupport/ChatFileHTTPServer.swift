@@ -19,10 +19,12 @@ public final class ChatFileHTTPServer: Sendable {
     guard let scheme = url.scheme, let host = url.host, let port = url.port else { return false }
     return origins.withLock { $0.contains("\(scheme)://\(host):\(port)") }
   }
+  private let paths: Set<String>
   private let listener: NWListener
   private let handler: @Sendable (URLRequest) async -> Response
   private let queue = DispatchQueue(label: "ai.okou.tests.file-http")
   private struct State: Sendable {
+    var issuedDownloads: Set<URL> = []
     var closed = false
     var origin: String?
     var connections: [NWConnection] = []
@@ -31,7 +33,10 @@ public final class ChatFileHTTPServer: Sendable {
   }
   private let state = Mutex(State())
 
-  public init(handler: @escaping @Sendable (URLRequest) async -> Response) throws {
+  public init(
+    paths: Set<String> = ["/"], handler: @escaping @Sendable (URLRequest) async -> Response
+  ) throws {
+    self.paths = paths
     self.handler = handler
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -71,6 +76,22 @@ public final class ChatFileHTTPServer: Sendable {
       connection.start(queue: queue)
       receive(connection, bytes: Data())
     }
+  }
+
+  /// A signed URL is valid only after its owning API fixture has issued this exact download.
+  public func registerDownload(_ url: URL) {
+    state.withLock { _ = $0.issuedDownloads.insert(url) }
+  }
+
+  private func response(for request: URLRequest) async -> Response {
+    guard request.httpMethod == "GET", request.httpBody?.isEmpty != false else {
+      return Response(status: 405)
+    }
+    guard let url = request.url,
+      (url.query == nil && paths.contains(url.path(percentEncoded: true)))
+        || state.withLock({ $0.issuedDownloads.contains(url) })
+    else { return Response(status: 404) }
+    return await handler(request)
   }
 
   public func start() async throws -> URL {
@@ -166,7 +187,12 @@ public final class ChatFileHTTPServer: Sendable {
           forHTTPHeaderField: String(line[..<colon]))
       }
       let body = Data(bytes[separator.upperBound...])
-      let length = Int(request.value(forHTTPHeaderField: "Content-Length") ?? "0") ?? 0
+      guard let length = Int(request.value(forHTTPHeaderField: "Content-Length") ?? "0"),
+        length >= 0
+      else {
+        close(connection)
+        return
+      }
       guard body.count >= length else {
         receive(connection, bytes: bytes)
         return
@@ -180,7 +206,7 @@ public final class ChatFileHTTPServer: Sendable {
             close(connection)
             return
           }
-          let result = await handler(received)
+          let result = await self.response(for: received)
           guard !Task.isCancelled else {
             close(connection)
             return

@@ -1,10 +1,4 @@
-import {
-  useGet,
-  useLastLoadable,
-  useLastResolved,
-  useLoadable,
-  useSet,
-} from "ccstate-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import type { Element, Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import {
@@ -31,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { iso } from "zod";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { cn } from "@okouai/ui";
-
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   escapeHtmlTags,
   parseMarkdownTree,
@@ -45,6 +39,7 @@ import {
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { ArtifactDescriptor } from "../../signals/chat-page/artifact-card-signals.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
@@ -57,8 +52,6 @@ import {
 import { isSafeMediaUrl } from "../../lib/media-url.ts";
 import { resolveArtifactImageTransformOrigin } from "../../lib/platform-host.ts";
 import {
-  CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS,
-  CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS,
   ChatVideoPreviewButton,
   MarkdownCardView,
 } from "../okou-page/chat-body-cards.tsx";
@@ -119,7 +112,12 @@ function PlainLink({
     (absolute === href ||
       (URL.canParse(absolute) && new URL(absolute).href === href));
   return (
-    <a {...linkProps} href={href} target="_blank" rel="noopener noreferrer">
+    <a
+      {...linkProps}
+      href={href}
+      target={href?.startsWith("#") ? "_self" : "_blank"}
+      rel="noopener noreferrer"
+    >
       {icon}
       {address && displaysDestination ? urlLabel(address) : children}
     </a>
@@ -319,12 +317,14 @@ function MailDraftBatchLink({
   );
 }
 
+type MediaLinkProps = MarkdownAnchorProps & { readonly hoverCard?: boolean };
+
 function MediaLink({
   href,
   children,
   hoverCard = false,
   ...rest
-}: MarkdownAnchorProps & { readonly hoverCard?: boolean }) {
+}: MediaLinkProps) {
   const pageSignal = useGet(pageSignal$);
   const openArtifact = useSet(openMarkdownArtifact$);
   const openMailDraft = useSet(openThreadMailDraft$);
@@ -378,7 +378,7 @@ function MediaLink({
 }
 
 function MediaLinkWithHoverCard(props: MarkdownAnchorProps) {
-  return <MediaLink {...props} hoverCard />;
+  return <MediaLinkRenderer {...props} hoverCard />;
 }
 
 function ArtifactImage({
@@ -417,9 +417,7 @@ function PlainLinkRenderer(
   return <PlainLink {...rest}>{children}</PlainLink>;
 }
 
-function MediaLinkRenderer(
-  props: { children?: ReactNode } & MarkdownAnchorProps,
-) {
+function MediaLinkRenderer(props: MediaLinkProps) {
   const { children, ...rest } = props;
   const node = props.node;
   const chatThreadLink =
@@ -665,7 +663,6 @@ export function SharedThreadArtifactCard({
 }) {
   const { t } = useTranslation();
   const resourceUrl = useLoadable(signals.resourceUrl$);
-  const previewImage = useLastLoadable(signals.previewImageUrl$);
   const openPreview = useSet(signals.openPreview$);
   const pageSignal = useGet(pageSignal$);
   const title =
@@ -675,7 +672,8 @@ export function SharedThreadArtifactCard({
   if (signals.kind === "video") {
     return (
       <ChatVideoPreviewButton
-        resourceUrl$={signals.resourceUrl$}
+        signals={signals}
+        compact={compact}
         ariaLabel={t(
           ($) => {
             return $.chat.attachments.previewFile;
@@ -684,19 +682,10 @@ export function SharedThreadArtifactCard({
             filename: title,
           },
         )}
-        buttonClassName={
-          compact
-            ? CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS
-            : CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS
-        }
         filename={signals.filename}
         onPreview={() => {
           openPreview(title, pageSignal);
         }}
-        posterClassName="h-full w-full"
-        posterLoad={signals.previewImageLoad}
-        previewImageUrl$={signals.previewImageUrl$}
-        videoClassName="h-full w-full object-contain"
         testId="markdown-artifact-preview-video"
         unavailableLabel={
           resourceUrl.state === "hasError"
@@ -708,6 +697,17 @@ export function SharedThreadArtifactCard({
       />
     );
   }
+  const unavailable =
+    resourceUrl.state === "hasError" ? (
+      <span
+        role="status"
+        className="absolute inset-0 flex items-center justify-center px-3 text-sm text-muted-foreground"
+      >
+        {t(($) => {
+          return $.artifacts.access.title;
+        })}
+      </span>
+    ) : null;
   return (
     <SitePreviewCard
       href={signals.url}
@@ -722,32 +722,21 @@ export function SharedThreadArtifactCard({
         openPreview(title, pageSignal);
       }}
     >
-      {resourceUrl.state === "hasError" ? (
-        <span
-          role="status"
-          className="absolute inset-0 flex items-center justify-center px-3 text-sm text-muted-foreground"
-        >
-          {t(($) => {
-            return $.artifacts.access.title;
-          })}
-        </span>
-      ) : signals.kind === "html" ? (
+      {signals.kind === "html" ? (
         <SitePreviewContent
-          resourceUrl$={signals.resourceUrl$}
+          signals={signals}
           title={title}
-          previewImageLoad={signals.previewImageLoad}
-          previewImagePending={previewImage.state === "loading"}
-          previewImageUrl={
-            previewImage.state === "hasData" ? previewImage.data : undefined
-          }
+          unavailable={unavailable}
         />
       ) : (
-        <span className="absolute inset-0 flex items-center justify-center">
-          <FilePreviewIcon
-            filename={signals.filename}
-            contentType={signals.contentType}
-          />
-        </span>
+        (unavailable ?? (
+          <span className="absolute inset-0 flex items-center justify-center">
+            <FilePreviewIcon
+              filename={signals.filename}
+              contentType={signals.contentType}
+            />
+          </span>
+        ))
       )}
     </SitePreviewCard>
   );
@@ -1036,10 +1025,10 @@ export function Markdown({
   readonly mediaPreview?: boolean;
   readonly escapeHtml?: boolean;
 }) {
-  const tree = parseMarkdownTree(
-    escapeHtml ? escapeHtmlTags(source) : source,
-    {},
-  );
+  const features = useLastResolved(featureSwitches$);
+  const tree = parseMarkdownTree(escapeHtml ? escapeHtmlTags(source) : source, {
+    footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes] === true,
+  });
   return (
     <MarkdownTreeFrame
       className={className}

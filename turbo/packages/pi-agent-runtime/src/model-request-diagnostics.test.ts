@@ -19,6 +19,7 @@ import { piAgentStreamForConfig } from "./model";
 import { resolvePiAgentModel } from "./model-catalog";
 import { createPiAgentSessionForRuntime } from "./session-runtime";
 import { piModelFailureReason } from "./model-request-diagnostics";
+import authFailed from "./test/fixtures/provider-auth-failed.json";
 import cyberSafetyRefusal from "./test/fixtures/provider-cyber-safety-refusal.json";
 import rateLimit from "./test/fixtures/provider-rate-limit.json";
 import requestProcessingError from "./test/fixtures/provider-request-processing-error.json";
@@ -172,6 +173,36 @@ function successResponse(text?: string) {
 
 describe("Pi model request diagnostics", () => {
   it.each([
+    {
+      evidence: "an unrelated 401 with a numeric error code",
+      status: 401,
+      body: { error: { code: 401, message: "Another failure" } },
+      reason: undefined,
+    },
+    {
+      evidence: "the authentication message with a string code",
+      status: 401,
+      body: { error: { code: "401", message: "User not found." } },
+      reason: undefined,
+    },
+    {
+      evidence: "a conflicting HTTP status for the authentication message",
+      status: 400,
+      body: { error: { code: 401, message: "User not found." } },
+      reason: undefined,
+    },
+    {
+      evidence: "an explicit key error with the same message",
+      status: 401,
+      body: {
+        error: {
+          type: "invalid_api_key",
+          code: 401,
+          message: "User not found.",
+        },
+      },
+      reason: "invalid_api_key",
+    },
     {
       evidence: "the non-400 status",
       status: 401,
@@ -626,6 +657,16 @@ describe("Pi model request diagnostics", () => {
 describe("shared Auto route failure fixtures", () => {
   it.each(
     [
+      {
+        fixture: "provider-auth-failed",
+        expected: authFailed,
+        respond: () => {
+          return HttpResponse.json(
+            { error: { message: "User not found.", code: 401 } },
+            { status: 401 },
+          );
+        },
+      },
       {
         fixture: "provider-rate-limit",
         expected: rateLimit,

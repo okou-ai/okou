@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.R
@@ -24,15 +25,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -56,8 +61,18 @@ fun AssistantRecoveryPanel(
     onOpenCredits: (() -> Unit)? = null,
     onNewChat: (() -> Unit)? = null,
     onChangeModel: (() -> Unit)? = null,
-    savingModel: Boolean = false,
+    listState: State<ChatListUiState>? = null,
 ) {
+    val savingModel by
+        remember(listState, target.threadId) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                target.threadId?.let { id ->
+                    listState?.value?.conversationModelEdits?.get(id)?.pending?.any {
+                        it.isModelSwitch
+                    }
+                } == true
+            }
+        }
     val outputError =
         if (failure.status == "output.error") {
             failure.blocks
@@ -122,12 +137,14 @@ fun AssistantRecoveryPanel(
     if (openModelAccounts != null) {
         val openFocus = remember { FocusRequester() }
         var openFocused by remember { mutableStateOf(false) }
-        val restoreModifier =
-            if (restoreOpenModelAccountsFocus == null) Modifier
-            else
-                Modifier.onGloballyPositioned {
-                    if (openFocus.requestFocus()) restoreOpenModelAccountsFocus()
-                }
+        val restoreFocus = restoreOpenModelAccountsFocus != null
+        val onFocusRestored by rememberUpdatedState(restoreOpenModelAccountsFocus)
+        LaunchedWhileInteractive(restoreFocus) {
+            if (restoreFocus) {
+                withFrameNanos {}
+                if (openFocus.requestFocus()) onFocusRestored?.invoke()
+            }
+        }
         ConversationFailureCard(failure) {
             FlowRow(
                 Modifier.padding(top = 8.dp),
@@ -137,7 +154,7 @@ fun AssistantRecoveryPanel(
                 Button(
                     onClick = { openModelAccounts(openFocused) },
                     modifier =
-                        Modifier.focusRequester(openFocus).then(restoreModifier).onFocusChanged {
+                        Modifier.focusRequester(openFocus).onFocusChanged {
                             openFocused = it.isFocused
                         },
                 ) {
@@ -409,11 +426,16 @@ internal fun AssistantFailureCard(reason: String?, content: @Composable () -> Un
 }
 
 @Composable
-internal fun ConversationUnavailableActionCard(modifier: Modifier = Modifier) {
+internal fun ConversationUnavailableActionCard(
+    modifier: Modifier = Modifier,
+    retiredRemoteAccess: Boolean = false,
+) {
     FailureFeedbackCard(
         title = R.string.conversation_action_unavailable_title,
         modifier = modifier,
-        description = R.string.conversation_action_unavailable_description,
+        description =
+            if (retiredRemoteAccess) R.string.chat_remote_authorization_unavailable
+            else R.string.conversation_action_unavailable_description,
         testTag = "conversation_unavailable_action_card",
     )
 }

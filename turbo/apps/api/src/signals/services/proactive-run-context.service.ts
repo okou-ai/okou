@@ -10,7 +10,7 @@ import {
 } from "@okouai/api-contracts/contracts/proactive";
 import { proactiveOccurrences } from "@okouai/db/schema/proactive-schedule";
 import { command, computed, type Computed } from "ccstate";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { boolean, date, object, enum as zEnum } from "zod";
 import { db$ } from "../external/db";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
@@ -125,11 +125,3 @@ export const proactiveRunReceipt$ = command(
     return row ?? null;
   },
 );
-
-export function morningBriefReceiptSql(
-  runId: SQL,
-  orgId: string,
-  userId: string,
-) {
-  return sql`EXISTS (SELECT 1 FROM proactive_occurrences receipt WHERE receipt.run_id=${runId} AND receipt.org_id=${orgId} AND receipt.user_id=${userId} AND receipt.task='morning-brief')`;
-}

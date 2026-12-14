@@ -10,6 +10,23 @@
     <string name="mail_review_sending">Mengirim…</string>
     <string name="mail_review_sent">Terkirim</string>
     <string name="mail_review_bounced">Dikembalikan</string>
+    <string name="mail_review_bounce_address_not_found">Alamat tidak ditemukan</string>
+    <string name="mail_review_bounce_domain_not_found">Domain tidak ditemukan</string>
+    <string name="mail_review_bounce_mailbox_full">Kotak masuk penuh</string>
+    <string name="mail_review_bounce_rejected">Ditolak oleh server penerima</string>
+    <string name="mail_review_bounce_sending_limit">Batas pengiriman tercapai</string>
+    <string name="mail_review_bounce_undeliverable">Tidak dapat dikirim</string>
+    <string name="mail_review_bounce_show_addresses">Tampilkan alamat</string>
+    <string name="mail_review_bounce_show_less">Tampilkan lebih sedikit</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="other">%d dikembalikan</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="other">Semua %d penerima dikembalikan</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="other">%d alamat lain dikembalikan</item>
+    </plurals>
     <string name="mail_review_deleted">Dihapus</string>
     <string name="mail_review_unavailable">Draf email tidak tersedia</string>
     <string name="mail_review_read_failed">Draf ini tidak dapat dimuat.</string>

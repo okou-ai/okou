@@ -7,9 +7,7 @@ Rust crates live in `crates/` and use `cargo test` for testing. The same princip
 Native command/fixture invocation belongs with its owning tests:
 [Runner behavior](../../crates/runner/tests/behavior/),
 [sandbox-firecracker native drivers](../../crates/sandbox-firecracker/tests/native/),
-[nbd-cow native execution](../../crates/nbd-cow/tests/README.md),
-[Kerberos worker](../../crates/kerberos-worker/README.md) and
-[RFB/GSSAPI fixtures](../../crates/rfb-client/tests/QEMU_GSSAPI.md).
+[nbd-cow native execution](../../crates/nbd-cow/tests/README.md).
 Their local infrastructure regressions remain registered in the existing CI
 script shards; GitHub-specific artifact and workflow adapters stay in `.github`.
 
@@ -90,9 +88,7 @@ cargo test --manifest-path crates/Cargo.toml --profile local --locked \
 cargo test --manifest-path crates/Cargo.toml --profile local --locked \
   -j 1 -p runner-network --test network_log_memory -- --test-threads=1
 
-# Extracted Runner guest RPC, usage, SSH, and VNC owner tests.
-# Includes native TLS/Noise/DERP/TCP and common SSH tests with synthetic external
-# services, real encrypted traffic, binary transfers and physical IO retirement.
+# Runner guest RPC, usage and browser owner tests.
 cargo test --manifest-path crates/Cargo.toml --profile local --locked \
   -j 1 -p runner-remote -- --test-threads=1
 

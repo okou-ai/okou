@@ -576,7 +576,10 @@ fn platform_environment_claim_filters_reserved_keys_and_applies_trusted_last() {
     ]));
     ctx.platform_environment = HashMap::from([
         ("DUPLICATE".into(), "trusted".into()),
-        ("OKOU_TOKEN".into(), "trusted-token".into()),
+        (
+            "OKOU_TOKEN".into(),
+            "vm0_sandbox_header.claims.signature".into(),
+        ),
         ("OKOU_PLATFORM_ONLY".into(), "trusted-platform".into()),
         (
             guest_contracts::env::USE_MOCK_CODEX_ENV.into(),
@@ -590,7 +593,10 @@ fn platform_environment_claim_filters_reserved_keys_and_applies_trusted_last() {
             ("CUSTOM_ENV".into(), "kept".into()),
             ("DUPLICATE".into(), "trusted".into()),
             ("CUSTOM_USER_KEY".into(), "untrusted".into()),
-            ("OKOU_TOKEN".into(), "trusted-token".into()),
+            (
+                "OKOU_TOKEN".into(),
+                "vm0_sandbox_header.claims.proxy".into()
+            ),
             ("OKOU_PLATFORM_ONLY".into(), "trusted-platform".into()),
             (
                 guest_contracts::env::USE_MOCK_CODEX_ENV.into(),
@@ -1831,4 +1837,16 @@ fn build_env_json_exports_debug_run_and_integration_heartbeat() {
         Some("1")
     );
     assert!(!env_debug.contains_key(guest_contracts::env::CANONICAL_INTEGRATION_HEARTBEAT_ENV));
+}
+
+#[test]
+fn initial_voice_metadata_survives_guest_payload_serialization() {
+    let mut context = minimal_context();
+    let voice = json!({
+        "fileIds": ["09fa5199-89c4-458b-b8d0-0197ea6e322b"],
+        "transcribePrompt": "transcribe"
+    });
+    context.voice = Some(serde_json::from_value(voice.clone()).unwrap());
+    let payload = build_run_payload_for_run(&context).unwrap();
+    assert_eq!(serde_json::to_value(payload).unwrap()["voice"], voice);
 }

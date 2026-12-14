@@ -101,6 +101,7 @@ export const dispatchCancelSideEffects$ = command(
         {
           runId: result.runId,
           status: "failed",
+          settleWorkflowAutomation: true,
           runSnapshot: result.runSnapshot,
         },
         signal,

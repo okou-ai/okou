@@ -206,6 +206,19 @@ fn emit_post_result_pair() {
     let _ = emit_result_pair(false, "Done.");
 }
 
+/// Emit a completed turn the way Claude Code does: the reply as an assistant
+/// text event, then the success result carrying the same text.
+fn emit_reply_result_turn(reply: &str) {
+    let session_id = generate_session_id();
+    let mut transcript = JsonlTranscript::default();
+    transcript.emit_value(init_event(&session_id, &["Bash"]));
+    transcript.emit_value(assistant_text_event(&session_id, reply));
+    transcript.emit_value(result_event(&session_id, false, reply));
+    transcript.write_session_history(&session_id);
+
+    let _ = std::io::stdout().flush();
+}
+
 fn emit_result_pair(is_error: bool, result: &str) -> String {
     let session_id = generate_session_id();
     let mut transcript = JsonlTranscript::default();
@@ -418,7 +431,7 @@ pub(super) fn run_orphan_pipe_scenario(output_format: &str) -> ExitCode {
             return ExitCode::from(1);
         }
 
-        emit_post_result_pair();
+        emit_reply_result_turn("Done.");
     }
     ExitCode::SUCCESS
 }

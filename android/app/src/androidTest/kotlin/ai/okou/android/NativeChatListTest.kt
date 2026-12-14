@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
@@ -138,63 +140,33 @@ class NativeChatListTest {
     }
 
     @Test
-    fun cachedUnreadFilterOpensBeforeIndicatorsAndRemainsUsableAfterFailure() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val app = instrumentation.targetContext.applicationContext as TestOkouApplication
-        val device = UiDevice.getInstance(instrumentation)
-        val previous = app.chatService
-        val savedPreferences = app.snapshotApiPreferences()
-        val directory = app.noBackupFilesDir.resolve("chat-list")
-        val savedCache = ChatCacheSnapshot(directory, app.chatCache)
-        fun unreadFiles() =
-            directory
-                .listFiles { file -> file.name.endsWith("-unread.json") }
-                .orEmpty()
-                .associate { it.name to it.readText() }
-        val originalUnread = unreadFiles()
-        val fixture = ChatListApiFixture()
-        val requested = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val fail = AtomicBoolean(true)
-        val jobs = mutableListOf<Job>()
-        val failures = mutableListOf<Throwable>()
-        var scenario: ActivityScenario<MainActivity>? = null
-        app.chatService = fixture.service
-        fun text(value: String) =
-            checkNotNull(
-                device.wait(Until.findObject(By.pkg(app.packageName).text(value)), 10_000),
-            ) {
-                "Missing $value"
-            }
-        fun launch() {
-            scenario = ActivityScenario.launch(MainActivity::class.java)
-            device.awaitChatList(app)
-            checkNotNull(scenario).onActivity { activity ->
-                val chats =
-                    checkNotNull(
-                            ViewModelProvider(activity)[SessionModel::class.java]
-                                .uiState
-                                .value
-                                .ready,
-                        )
-                        .chats
-                jobs += checkNotNull(chats.viewModelScope.coroutineContext[Job])
-            }
-        }
-        try {
+    fun cachedHomePaintsBeforeInputWhileRefreshIsPending() =
+        withCachedHome("paint") {
+            fixture.beforeResponse = { release.await() }
             launch()
-            text("Research")
-            assertTrue(
-                device.wait(
-                    object : Condition<UiDevice, Boolean> {
-                        override fun apply(device: UiDevice) = unreadFiles() != originalUnread
-                    },
-                    10_000,
-                ),
+            // A hit-testable Compose row can still be missing from the hardware-rendered frame.
+            val bounds = text("Research").visibleBounds
+            val frame = checkNotNull(takeScreenshot().copy(Bitmap.Config.ARGB_8888, false))
+            val pixels = IntArray(bounds.width() * bounds.height())
+            frame.getPixels(
+                pixels,
+                0,
+                bounds.width(),
+                bounds.left,
+                bounds.top,
+                bounds.width(),
+                bounds.height(),
             )
-            checkNotNull(scenario).close()
-            runBlocking { withTimeout(10_000) { jobs.last().join() } }
+            val lightest = pixels.maxOf(Color::luminance)
+            val darkest = pixels.minOf(Color::luminance)
+            assertTrue("Cached project title did not paint after launch", lightest - darkest > 0.2f)
+        }
 
+    @Test
+    fun cachedUnreadFilterOpensBeforeIndicatorsAndRemainsUsableAfterFailure() =
+        withCachedHome("unread") {
+            val requested = CountDownLatch(1)
+            val fail = AtomicBoolean(true)
             fixture.indicators = {
                 requested.countDown()
                 release.await()
@@ -242,20 +214,87 @@ class NativeChatListTest {
             fail.set(false)
             text(app.getString(R.string.chat_empty_unread))
             assertTrue(device.wait(Until.gone(syncing), 10_000))
+        }
+
+    private class CachedHome(
+        val app: TestOkouApplication,
+        val device: UiDevice,
+        val launch: () -> Unit,
+    ) {
+        val fixture = ChatListApiFixture()
+        val release = CountDownLatch(1)
+
+        fun text(value: String) =
+            checkNotNull(
+                device.wait(Until.findObject(By.pkg(app.packageName).text(value)), 10_000),
+            ) {
+                "Missing $value"
+            }
+    }
+
+    private fun withCachedHome(name: String, verify: CachedHome.() -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as TestOkouApplication
+        val device = UiDevice.getInstance(instrumentation)
+        val previous = app.chatService
+        val savedPreferences = app.snapshotApiPreferences()
+        val directory = app.noBackupFilesDir.resolve("chat-list")
+        val savedCache = ChatCacheSnapshot(directory, app.chatCache)
+        fun unreadFiles() =
+            directory
+                .listFiles { file -> file.name.endsWith("-unread.json") }
+                .orEmpty()
+                .associate { it.name to it.readText() }
+        val originalUnread = unreadFiles()
+        val jobs = mutableListOf<Job>()
+        val failures = mutableListOf<Throwable>()
+        var scenario: ActivityScenario<MainActivity>? = null
+        fun launch() {
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            device.awaitChatList(app)
+            checkNotNull(scenario).onActivity { activity ->
+                val chats =
+                    checkNotNull(
+                            ViewModelProvider(activity)[SessionModel::class.java]
+                                .uiState
+                                .value
+                                .ready,
+                        )
+                        .chats
+                jobs += checkNotNull(chats.viewModelScope.coroutineContext[Job])
+            }
+        }
+        val home = CachedHome(app, device, ::launch)
+        try {
+            app.chatService = home.fixture.service
+            launch()
+            home.text("Research")
+            assertTrue(
+                device.wait(
+                    object : Condition<UiDevice, Boolean> {
+                        override fun apply(device: UiDevice) = unreadFiles() != originalUnread
+                    },
+                    10_000,
+                ),
+            )
+            checkNotNull(scenario).close()
+            runBlocking { withTimeout(10_000) { jobs.last().join() } }
+
+            home.verify()
         } catch (error: Throwable) {
             failures.add(error)
             try {
-                takeScreenshot().writeToTestStorage("native-cached-unread-failure.png")
+                takeScreenshot().writeToTestStorage("native-cached-$name-failure.png")
             } catch (diagnostic: Throwable) {
                 error.addSuppressed(diagnostic)
             }
         } finally {
-            release.countDown()
+            home.release.countDown()
             for (cleanup in
                 listOf<() -> Unit>(
                     { scenario?.close() },
                     { runBlocking { withTimeout(10_000) { jobs.forEach { it.join() } } } },
-                    { fixture.close() },
+                    { home.fixture.close() },
                     { savedCache.restore() },
                     { app.restoreApiPreferences(savedPreferences) },
                     { app.chatService = previous },

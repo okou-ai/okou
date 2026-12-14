@@ -1,3 +1,4 @@
+import { parseTrustedPlatformLink } from "../chat-page/trusted-platform-url.ts";
 import { computed } from "ccstate";
 
 import {
@@ -9,10 +10,11 @@ import { pathParams$, searchParams$ } from "../route.ts";
 export const browserUserActionPageDescriptor$ = computed((get) => {
   const requestToken = String(get(pathParams$)?.browserActionToken ?? "");
   const query = get(searchParams$).toString();
-  const result = parseBrowserUserActionUrl(
+  const link = parseTrustedPlatformLink(
     `/browser/actions/${encodeURIComponent(requestToken)}${query ? `?${query}` : ""}`,
   );
-  return result.status === "valid" ? result.descriptor : null;
+  const result = link && parseBrowserUserActionUrl(link);
+  return result?.status === "valid" ? result.descriptor : null;
 });
 
 export const browserUserActionPageSignals$ = computed((get) => {

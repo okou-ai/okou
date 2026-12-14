@@ -45,7 +45,6 @@ import {
 } from "../../../../signals/okou-page/settings/custom-connectors.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
 import { CustomConnectorUpdateConfirm } from "./custom-connector-update-confirm.tsx";
-import { CustomConnectorNetworkField } from "./custom-connector-network-field.tsx";
 import { CustomConnectorIconField } from "./custom-connector-icon-field.tsx";
 
 type CreateField = Exclude<
@@ -815,7 +814,6 @@ function oauthConfigFromForm(
 interface CustomConnectorSharedDefinition extends CustomConnectorDefinitionParts {
   readonly displayName: string;
   readonly iconDataUrl?: string | null;
-  readonly networkBinding?: CreateCustomConnectorBody["networkBinding"];
   readonly authMode: "none" | "manual" | "oauth" | "automatic";
   readonly oauthConfig?: NonNullable<UpdateCustomConnectorBody["oauthConfig"]>;
 }
@@ -855,16 +853,6 @@ function sharedDefinitionFromForm(
     displayName: form.displayName.trim(),
     ...(form.iconDataUrl !== (connector?.iconDataUrl ?? "")
       ? { iconDataUrl: form.iconDataUrl || null }
-      : {}),
-    ...(form.cloudflareConfigId !== (connector?.networkBinding?.configId ?? "")
-      ? {
-          networkBinding: form.cloudflareConfigId
-            ? {
-                type: "cloudflare_access" as const,
-                configId: form.cloudflareConfigId,
-              }
-            : null,
-        }
       : {}),
     ...definition,
     authMode,
@@ -1191,10 +1179,8 @@ function CustomConnectorForm({
   canSubmit,
   onSubmit,
   onCancel,
-  connector,
   iconField,
 }: AuthenticationFieldsProps & {
-  readonly connector?: CustomConnectorResponse;
   readonly iconField: ReactNode;
   readonly setKind: (kind: CustomConnectorResponse["kind"]) => void;
   readonly submitting: boolean;
@@ -1218,14 +1204,6 @@ function CustomConnectorForm({
         editing={editing}
         advancedApiDefinition={advancedApiDefinition}
         selectAuthMethod={selectAuthMethod}
-      />
-      <CustomConnectorNetworkField
-        connector={connector}
-        configId={form.cloudflareConfigId}
-        onChange={(value) => {
-          setField("cloudflareConfigId", value);
-        }}
-        disabled={submitting}
       />
       <DialogFooter>
         <Button
@@ -1382,7 +1360,6 @@ export function CustomConnectorCreateDialog({
                 <ConnectorNameField form={form} setField={setField} />
               </CustomConnectorIconField>
             }
-            connector={connector}
             form={form}
             setField={setField}
             setKind={setKind}

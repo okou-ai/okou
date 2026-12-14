@@ -37,15 +37,41 @@ public final class ChatHTTPFixture: Sendable {
   public let clientVersion: String
   public let session: URLSession
 
+  /// Enforce the credential boundary before a route can mutate or return server state.
+  /// Signed downloads share the session but must not receive first-party headers.
+  public static func scopedAPI(
+    version: String,
+    acceptsBearer: @escaping @Sendable (String) -> Bool = { $0 == "Bearer local-test-session" },
+    handler: @escaping Handler
+  ) -> Handler {
+    { request in
+      let authorization = request.value(forHTTPHeaderField: "Authorization")
+      let client = request.value(forHTTPHeaderField: "X-Client-Type")
+      let build = request.value(forHTTPHeaderField: "X-Client-Version")
+      guard let url = request.url else { throw URLError(.unsupportedURL) }
+      if url.path.hasPrefix("/api/") {
+        guard let authorization, acceptsBearer(authorization), client == "iOS", build == version
+        else { throw URLError(.unsupportedURL) }
+      } else {
+        guard authorization == nil, client == nil, build == nil,
+          request.value(forHTTPHeaderField: "X-Client-Session-Id") == nil
+        else { throw URLError(.unsupportedURL) }
+      }
+      return try await handler(request)
+    }
+  }
+
   public init(
     clientVersion: String = "1.2.3",
-    onUnhandledRequest: @escaping @Sendable (String) -> Void, handler: @escaping Handler
+    onUnhandledRequest: @escaping @Sendable (String) -> Void,
+    onHandledRequest: (@Sendable (URLRequest) -> Void)? = nil, handler: @escaping Handler
   ) {
     self.clientVersion = clientVersion
     let fixtureHost = UUID().uuidString.lowercased() + ".example.invalid"
     baseURL = URL(string: "https://" + fixtureHost)!
     ChatFixtureURLProtocol.handlers.withLock {
-      $0[fixtureHost] = ChatFixtureURLProtocol.Route(handler: handler, report: onUnhandledRequest)
+      $0[fixtureHost] = ChatFixtureURLProtocol.Route(
+        handler: handler, report: onUnhandledRequest, onHandled: onHandledRequest)
     }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [ChatFixtureURLProtocol.self]
@@ -80,6 +106,7 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
   struct Route: Sendable {
     let handler: ChatHTTPFixture.Handler
     let report: @Sendable (String) -> Void
+    let onHandled: (@Sendable (URLRequest) -> Void)?
   }
   static let ownerHeader = "X-Okou-Test-Fixture"
   static let handlers = Mutex<[String: Route]>([:])
@@ -141,7 +168,15 @@ private final class ChatFixtureURLProtocol: URLProtocol, @unchecked Sendable {
       forwarded.setValue(nil, forHTTPHeaderField: Self.ownerHeader)
       let result: ChatHTTPResponse
       do {
-        result = try await route.handler(forwarded)
+        let validated = try validatedFixtureAPIRequest(forwarded)
+        result = try await route.handler(validated)
+        do {
+          try validateFixtureHistoryResponse(result, to: validated)
+        } catch {
+          route.report(description + " [history response violates the requested page]")
+          throw error
+        }
+        route.onHandled?(validated)
       } catch let error as URLError where error.code == .unsupportedURL {
         route.report(description + " [owned handler rejected request for fixture \(owner)]")
         throw error
@@ -231,13 +266,22 @@ public func chatRequestBody(_ request: URLRequest) -> Data {
 
 /// The follow-up API accepts a single UUID in an authenticated POST to the owning thread.
 public func followupRequestEventID(_ request: URLRequest, threadID: String) throws -> String {
-  guard request.httpMethod == "POST", request.url?.path == "/api/chat-threads/\(threadID)/followup",
+  guard matchesChatRequest(request, method: "POST", path: "/api/chat-threads/\(threadID)/followup"),
     request.value(forHTTPHeaderField: "Authorization") == "Bearer local-test-session",
     let body = try? JSONDecoder().decode([String: String].self, from: chatRequestBody(request)),
     body.count == 1, let id = body["userEventId"]
   else { throw URLError(.unsupportedURL) }
   guard isAPIUUID(id) else { throw URLError(.unsupportedURL) }
   return id
+}
+
+/// A chat event fixture may only acknowledge writes to the conversation it serves.
+public func requireChatEventTarget(_ request: URLRequest, threadID: String) throws {
+  struct Target: Decodable { let threadId: String }
+  guard matchesChatRequest(request, method: "POST", path: "/api/chat/events"),
+    let target = try? JSONDecoder().decode(Target.self, from: chatRequestBody(request)),
+    target.threadId == threadID
+  else { throw URLError(.unsupportedURL) }
 }
 
 /// The API accepts RFC UUIDs, including the nil and max UUIDs.
@@ -300,4 +344,17 @@ public func userModelsResponse(
   return ChatHTTPResponse(
     body: "{\"preference\":\(preference),\"models\":[\(([auto] + rows).joined(separator: ","))]}"
   )
+}
+
+/// Holds one HTTP response until the caller releases it or the request is cancelled.
+/// Finishing the stream before wait starts also releases the waiter.
+public final class HTTPResponseGate: Sendable {
+  private let signal = AsyncStream<Void>.makeStream()
+  public init() {}
+
+  public func open() { signal.continuation.finish() }
+
+  public func wait() async {
+    for await _ in signal.stream { return }
+  }
 }

@@ -42,6 +42,7 @@ final class ConversationProjection {
   private let replaceStream: Command<Void, [ConversationStore.StreamedOutput]>
   private let messagesValue: Computed<[ChatMessage]>
   private let itemsValue: Computed<[ConversationItem]>
+  private let durableMessageIDs: Computed<Set<String>>
   private let streamedValue: Computed<[ConversationStore.StreamedOutput]>
   /// Everything the transcript reads, for CCStateSwiftUI.
   let value: Computed<Value>
@@ -66,13 +67,19 @@ final class ConversationProjection {
         messages: try get(messages), history: value.presentedHistory, expanded: value.expanded)
     }
     itemsValue = items
+    // Only a live run needs the fallback IDs. Keep stream changes out of this dependency.
+    let durableMessages = Computed { get in try get(input).history?.messages ?? [] }
+    let messageIDs = Computed { get in
+      Set(try get(durableMessages).lazy.map { $0.id.lowercased() })
+    }
+    durableMessageIDs = messageIDs
     let streamed = Computed<[ConversationStore.StreamedOutput]> { get in
-      let value = try get(input)
-      let persisted = value.history?.persistedEventIDs ?? []
-      let messageIDs = Set((value.history?.messages ?? []).map { $0.id.lowercased() })
-      return try get(streamedInput).filter {
-        !$0.text.isEmpty && !persisted.contains($0.eventID)
-          && !messageIDs.contains($0.eventID)
+      let outputs = try get(streamedInput)
+      guard !outputs.isEmpty else { return [] }
+      let persisted = try get(input).history?.persistedEventIDs ?? []
+      let confirmed = try get(messageIDs)
+      return outputs.filter {
+        !$0.text.isEmpty && !persisted.contains($0.eventID) && !confirmed.contains($0.eventID)
       }
     }
     streamedValue = streamed
@@ -103,6 +110,11 @@ final class ConversationProjection {
   var messages: [ChatMessage] { read(messagesValue) }
   var items: [ConversationItem] { read(itemsValue) }
   var streamed: [ConversationStore.StreamedOutput] { read(streamedValue) }
+
+  func isPersisted(_ eventID: String) -> Bool {
+    history?.persistedEventIDs.contains(eventID) == true
+      || read(durableMessageIDs).contains(eventID)
+  }
 
   func confirmHistory(_ history: ChatHistory?) {
     guard history != snapshot.history else { return }

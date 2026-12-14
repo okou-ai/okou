@@ -1,3 +1,4 @@
+import { cleanDiagnostics$ } from "../services/run-diagnostics.service";
 import { cronCleanupBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
 import { command } from "ccstate";
 import type { RouteEntry } from "../route-entry";
@@ -20,6 +21,8 @@ const cleanup$ = command(async ({ get, set }, signal: AbortSignal) => {
   const cleanedAttachments = await set(cleanupWorkflowAttachments$, workSignal);
   signal.throwIfAborted();
   await set(cleanupUnconnectedEmailMessages$, workSignal);
+  signal.throwIfAborted();
+  await set(cleanDiagnostics$, workSignal);
   signal.throwIfAborted();
   return {
     status: 200 as const,

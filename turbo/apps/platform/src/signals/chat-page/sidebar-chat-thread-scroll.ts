@@ -22,7 +22,7 @@ import {
   sidebarChatThreadItemSignalsRegistry$,
   type SidebarChatThreadItemSignals,
 } from "./sidebar-chat-thread-item.ts";
-import { activeChatThreadFilter$ } from "../okou-page/chat-thread-filter.ts";
+import { chatThreadFilter$ } from "../okou-page/chat-thread-filter.ts";
 import {
   createProjectFoldMotionSignals,
   type ProjectFoldMotion,
@@ -458,10 +458,8 @@ export function createSidebarChatThreadScrollSignals({
   const foldMotion = createProjectFoldMotionSignals(domSignals, rowHeight);
   // Share the list projection while each viewport owns its scroll and fold state.
   const list$ = computed(async (get): Promise<SidebarChatThreadListSignals> => {
-    const [filter, list] = await Promise.all([
-      get(activeChatThreadFilter$),
-      get(source$),
-    ]);
+    const filter = get(chatThreadFilter$);
+    const list = await get(source$);
     const showAllChatsRow = filter !== "all" && filter !== "unarchived";
     return createSidebarChatThreadViewportSignals(
       domSignals,

@@ -3,7 +3,11 @@
   "extends": ["../../.oxlintrc.json"],
   "overrides": [
     {
-      "files": ["eslint.config.mjs", "vitest.config.ts"],
+      "files": [
+        "eslint.config.mjs",
+        "vitest.config.ts",
+        "vitest.interop.config.ts"
+      ],
       "rules": {
         "import/no-default-export": "off"
       }

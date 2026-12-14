@@ -90,12 +90,12 @@
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
       let graph = CCState.Store()
       self.graph = graph
-      let featureSwitches = SidebarFeatureSwitches(enabled: ["remoteDevices", "mailBatchSend"])
+      let featureSwitches = SidebarFeatureSwitches(enabled: ["mailBatchSend"])
       let confirmedSwitches = CCState.State(
         WorkspaceFeatureSwitches.Confirmed(switches: featureSwitches, revision: 1))
       let switchesComputed = Computed { try $0(confirmedSwitches) }
       remoteDevices = RemoteDeviceResources(
-        client: client, graph: graph, switches: switchesComputed, lifetime: remoteLifetime,
+        client: client, graph: graph, lifetime: remoteLifetime,
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
       approvals = ApprovalCardRegistry(
         thread: thread, commands: commands, sync: sync, graph: graph,
@@ -128,13 +128,10 @@
         "\(base)/mail/drafts/batch?batch=75000000-0000-4000-8000-000000000043",
         "\(base)/connectors/permissions?orgId=org_preview&userId=user_preview&connectorSlug=github&permission=pull_request%3Awrite&action=allow&expiresIn=24h&method=POST&path=%2Frepos%2Fokou-ai%2Fokou%2Fpulls&reason=Create+PR+for+iOS+chat+card+updates&threadId=\(threadID)&callbackPrompt=Continue+after+allowing+GitHub",
         "\(base)/connectors/permissions/batch?orgId=org_preview&userId=user_preview&action=allow&expiresIn=24h&items=\(batchItems)&threadId=\(threadID)&callbackPrompt=Continue+after+allowing+batch",
-        "\(base)/chats/\(threadID)?remoteDeviceApproval=75000000-0000-4000-8000-000000000051&actionId=75000000-0000-4000-8000-000000000052&reason=Run+iOS+build+verification+and+inspect+simulator+logs+on+your+MacBook+Pro&threadId=\(threadID)&callbackPrompt=Continue+after+device+approval",
-        "\(base)/computer-use/authorize/preview_computer",
+        "\(base)/chats/\(threadID)?remoteConnectionApproval=75000000-0000-4000-8000-000000000051&actionId=75000000-0000-4000-8000-000000000052&reason=Run+iOS+build+verification+and+inspect+simulator+logs+on+your+MacBook+Pro&threadId=\(threadID)&callbackPrompt=Continue+after+device+approval",
         "\(base)/browser/authorize/preview_browser",
         "\(base)/computer-use/shell/authorize/75000000-0000-4000-8000-000000000061?threadId=\(threadID)&callbackPrompt=Continue+after+shell+approval",
         "\(base)/connectors/github/connect?threadId=\(threadID)&callbackPrompt=Continue+after+connecting+GitHub",
-        "\(base)/ssh/authorize/75000000-0000-4000-8000-000000000001",
-        "\(base)/vnc/authorize/75000000-0000-4000-8000-000000000002",
         "\(base)/browser/actions/\(token)?threadId=\(threadID)&callbackPrompt=Continue+after+sign+in",
         "\(base)/browsers/\(threadID)",
         "\(base)/banking/access?reason=Inspect+recent+cloud+invoices&threadId=\(threadID)&callbackPrompt=Continue+banking+check",

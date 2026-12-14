@@ -1,33 +1,17 @@
-import {
-  array,
-  boolean,
-  enum as zEnum,
-  object,
-  string,
-  type infer as zInfer,
-} from "zod";
+export interface FeishuRunFile {
+  readonly fileId: string;
+  readonly messageId: string;
+  readonly fileKey: string;
+  readonly type: "file" | "image";
+}
 
-const feishuRunFileSchema = object({
-  fileId: string().min(1),
-  messageId: string().min(1),
-  fileKey: string().min(1),
-  type: zEnum(["file", "image"]),
-});
-
-export const feishuDeliveryTargetSchema = object({
-  installationId: string(),
-  connectionId: string(),
-  chatId: string(),
-  messageId: string(),
-  threadId: string(),
-  replyInThread: boolean(),
-  reactionId: string().optional(),
-  files: array(feishuRunFileSchema).optional(),
-});
-
-export type FeishuDeliveryTarget = zInfer<typeof feishuDeliveryTargetSchema>;
-
-export const feishuChatCallbackPayloadSchema =
-  feishuDeliveryTargetSchema.extend({
-    chatEventId: string(),
-  });
+export interface FeishuDeliveryTarget {
+  readonly installationId: string;
+  readonly connectionId: string;
+  readonly chatId: string;
+  readonly messageId: string;
+  readonly threadId: string;
+  readonly replyInThread: boolean;
+  readonly reactionId?: string;
+  readonly files?: readonly FeishuRunFile[];
+}

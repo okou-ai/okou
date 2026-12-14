@@ -2,9 +2,13 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
@@ -16,6 +20,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,29 +28,51 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun ArtifactVisibilityLifecycle(model: ArtifactCatalogModel?) {
+    if (model == null) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model) {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) model.pause()
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> model.resume()
+                Lifecycle.Event.ON_STOP -> model.pause()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            model.pause()
+        }
+    }
+}
 
 @Composable
 internal fun ArtifactDetailPane(
@@ -88,17 +115,29 @@ internal fun ArtifactDetailPane(
         } else null
     val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
-    LaunchedEffect(model, selectedId, gallery) {
+    LaunchedWhenInteractive(model, selectedId, gallery) {
         if (gallery == null) model?.select(selectedId)
     }
 
     if (selectedId != null) {
-        Column(modifier.fillMaxSize()) {
+        val openingFallback = model == null || saveLauncher == null || previewRecovery != null
+        Column(
+            modifier.fillMaxSize().let {
+                if (openingFullScreenMedia && openingFallback) {
+                    it.background(MaterialTheme.colorScheme.surface)
+                } else it
+            },
+        ) {
             val backLabel =
                 if (!fromAllSearch) R.string.artifact_return_list
                 else R.string.chat_search_close_artifact_preview
             val openingFilter =
-                gallery?.query?.filter ?: page.catalogOpening?.query?.filter ?: ArtifactFilter.All
+                retainLivePageContent(
+                    LocalDestinationInteractive.current,
+                    gallery?.query?.filter
+                        ?: page.catalogOpening?.query?.filter
+                        ?: ArtifactFilter.All,
+                )
             val scopeTitle =
                 stringResource(
                     when {
@@ -173,17 +212,7 @@ internal fun ArtifactDetailPane(
             }
         }
     } else if (wide) {
-        Box(
-            modifier.fillMaxSize().padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                stringResource(R.string.artifact_select_prompt),
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        WorkspaceDetailEmptyPlaceholder(R.string.artifact_select_prompt, modifier)
     }
 }
 
@@ -228,7 +257,12 @@ internal fun ArtifactSelectionPreview(
     openingIsImage: Boolean = false,
     openingIsVideo: Boolean = false,
 ) {
-    val gallery = model.previewVisit?.takeIf { it.initialLink == selectedId }
+    // Back clears the shared selection before the outgoing preview finishes drawing.
+    val interactive = LocalDestinationInteractive.current
+    val gallery =
+        retainLivePageContent(interactive, model.previewVisit)?.takeIf {
+            it.initialLink == selectedId
+        }
     if (gallery != null) {
         key(gallery) {
             ArtifactPreviewSequence(
@@ -249,7 +283,10 @@ internal fun ArtifactSelectionPreview(
     key(selectedId) {
         val id = selectedId
         val restoreSourceFocus = page.restoreSourceArtifactId == id
-        val preview = state.preview?.takeIf { it.id == id }
+        val preview =
+            retainLivePageContent(interactive || state.preview?.id == id, state.preview)?.takeIf {
+                it.id == id
+            }
         val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
         val imagePreview = preview ?: ArtifactPreviewState(id, null)
         val export =
@@ -400,12 +437,18 @@ internal class ArtifactPreviewBackFocus {
     @Composable
     fun Modifier.restoreOnMount(): Modifier {
         // Capture the outgoing button's focus before its Compose node detaches.
-        val restore = remember { isFocused }
+        var restore by remember { mutableStateOf(isFocused) }
+        val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
         val requester = remember { FocusRequester() }
-        LaunchedEffect(requester) {
-            if (restore) requester.requestFocus()
+        LaunchedWhenInteractive(requester) {
+            if (restore) {
+                restore = false
+                requester.requestFocus()
+            }
         }
-        return focusRequester(requester).onFocusChanged { isFocused = it.isFocused }
+        return focusRequester(requester).onFocusChanged {
+            if (latestInteractive) isFocused = it.isFocused
+        }
     }
 }
 

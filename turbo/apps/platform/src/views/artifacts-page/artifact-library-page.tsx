@@ -100,7 +100,7 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ChatThreadSidebarShell } from "../okou-page/chat-thread-sidebar-shell.tsx";
+import { PageLayout } from "../okou-page/sidebar-layout.tsx";
 import {
   ArtifactCatalogCover,
   artifactGalleryKind,
@@ -1548,13 +1548,15 @@ export function ArtifactLibraryPage({
   const view = useLastResolved(artifactLibraryView$) ?? "grid";
   const closePreview = useSet(closeArtifactCatalogPreview$);
   return (
-    <ChatThreadSidebarShell
+    <PageLayout
       // The preview takes its width in one step: animating the width would
       // reflow the whole grid on every frame of the transition.
-      animateEntry={false}
-      open={open}
-      widthKey="artifacts"
-      sidebar={<ArtifactCatalogSidebar />}
+      rightSidebar={{
+        animateEntry: false,
+        open,
+        widthKey: "artifacts",
+        content: <ArtifactCatalogSidebar />,
+      }}
     >
       <main
         className="@container flex min-h-0 flex-1 flex-col"
@@ -1581,6 +1583,6 @@ export function ArtifactLibraryPage({
         </ArtifactLibraryTabs>
         <ArtifactCatalogRowDeleteDialog />
       </main>
-    </ChatThreadSidebarShell>
+    </PageLayout>
   );
 }

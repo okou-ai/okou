@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ContentReadFailure
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
@@ -14,6 +16,7 @@ import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.state.rememberArtifactImageViewerState
+import ai.okou.android.updateFocusOutline
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
@@ -30,6 +33,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -63,6 +67,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
@@ -203,7 +208,12 @@ internal fun ImageViewerSurface(
             content(Modifier.weight(1f))
         }
     }
+    val interactive = LocalDestinationInteractive.current
     if (overlayStart != null || fullWindow) {
+        if (!interactive) {
+            if (overlayStart == null) pane()
+            return
+        }
         Dialog(
             onDismissRequest = { if (fullWindow) setExpanded(false) else onBack() },
             properties =
@@ -298,25 +308,14 @@ internal fun ImageViewerPage(
                     useOpeningThumbnail && preview.access != null
                 }
         } else null
-    val readThumbnail =
-        thumbnailUrl
-            ?.takeIf { model != null }
-            ?.let { url ->
-                key(
-                    model,
-                    url,
-                    model?.thumbnailRevision,
-                    preview?.access?.version,
-                    preview?.info?.item?.catalogImageIdentity,
-                ) {
-                    val cacheOnly = independentThumbnail == null
-                    val result by
-                        produceState<Bitmap?>(null, cacheOnly) {
-                            value = model?.thumbnail(url, cacheOnly, preview?.info?.item)
-                        }
-                    result
-                }
-            }
+    val readThumbnail = thumbnailUrl?.let { url ->
+        model?.rememberThumbnail(
+            url,
+            preview?.info?.item,
+            preview?.access?.version,
+            cacheOnly = independentThumbnail == null,
+        )
+    }
     val fallback =
         (bitmap ?: thumbnail.takeIf { useOpeningThumbnail } ?: readThumbnail).takeUnless {
             unavailable || originalUnavailable && bitmap == null
@@ -356,13 +355,18 @@ internal fun ImageViewerPage(
                 else description
             // Let a pending source return reach the image once it replaces the loading state.
             val onFailureFocusRestored = onViewportFocusRestored.takeIf { problem != null }
-            val restoreFocus = unavailable || onFailureFocusRestored != null
-            if (focusOnEntry != null || restoreFocus) {
-                LaunchedEffect(focus) {
-                    if ((restoreFocus || focusOnEntry?.invoke() == true) && focus.requestFocus()) {
-                        onFailureFocusRestored?.invoke()
-                    }
+            if (focusOnEntry != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focusOnEntry()) focus.requestFocus()
                 }
+            }
+            if (onFailureFocusRestored != null) {
+                LaunchedWhenInteractive(focus) {
+                    if (focus.requestFocus()) onFailureFocusRestored()
+                }
+            }
+            if (unavailable) {
+                LaunchedWhenInteractive(focus) { focus.requestFocus() }
             }
             Modifier.focusRequester(focus).focusable().semantics {
                 if (label != null) contentDescription = label
@@ -474,7 +478,7 @@ internal fun ImageViewerToolbar(
     val hasActions = onSave != null || onSource != null || links != null
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
-    LaunchedEffect(restoreSourceFocus, hasActions) {
+    LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
         if (restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
             onSourceFocusRestored()
         }
@@ -585,7 +589,10 @@ private fun ImageViewerButton(
     modifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    IconButton(onClick = onClick, modifier = modifier) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.updateFocusOutline(CircleShape, tint, keyboardOnly = true),
+    ) {
         Icon(
             painterResource(icon),
             stringResource(label),
@@ -759,21 +766,30 @@ internal fun BoxWithConstraintsScope.ViewerLoadingSkeleton(
             }
             Modifier.graphicsLayer { alpha = opacity }
         }
-    val accessibility =
-        if (announce) {
-            val label = stringResource(loadingLabel)
-            Modifier.semantics {
-                contentDescription = label
-                liveRegion = LiveRegionMode.Polite
-            }
-        } else Modifier
-    Spacer(
-        Modifier.size(width, width / ratio)
+    val label = if (announce) stringResource(loadingLabel) else null
+    Box(
+        Modifier.sizeIn(minWidth = width, minHeight = width / ratio, maxWidth = 260.dp)
             .then(fade)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-            .then(accessibility)
-            .testTag(tag),
-    )
+            .testTag(tag)
+            .clearAndSetSemantics {
+                if (label != null) {
+                    contentDescription = label
+                    liveRegion = LiveRegionMode.Polite
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (animationScale == 0f && label != null) {
+            Text(
+                label,
+                Modifier.padding(8.dp),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
 }
 
 @Composable
@@ -844,14 +860,14 @@ private fun BoxScope.ZoomableArtifactImage(
         scope.launch { zoomable.offsetBy(offset, animated = !reducedMotion) }
         return true
     }
-    if (focusOnEntry != null || onViewportFocusRestored != null) {
-        LaunchedEffect(focus) {
-            if (
-                (onViewportFocusRestored != null || focusOnEntry?.invoke() == true) &&
-                    focus.requestFocus()
-            ) {
-                onViewportFocusRestored?.invoke()
-            }
+    if (focusOnEntry != null) {
+        LaunchedWhenInteractive(focus) {
+            if (focusOnEntry()) focus.requestFocus()
+        }
+    }
+    if (onViewportFocusRestored != null) {
+        LaunchedWhenInteractive(focus) {
+            if (focus.requestFocus()) onViewportFocusRestored()
         }
     }
     // ZoomImage resets its transform when the painter size changes. Draw the incoming image

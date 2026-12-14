@@ -363,7 +363,9 @@ def _request_classification_for_flow(
     )
 
 
-def _admit_platform_api_request(flow: http.HTTPFlow) -> bool:
+def _admit_platform_api_request(
+    flow: http.HTTPFlow, classification: request_classification.ApiAllow
+) -> bool:
     if not upstream_admission.ensure_bound_destination(
         flow,
         kind="api_allow",
@@ -371,6 +373,8 @@ def _admit_platform_api_request(flow: http.HTTPFlow) -> bool:
     ):
         return False
     platform_api.add_vercel_bypass_header(flow.request.headers)
+    if upstream_admission.is_exact_https_api_origin(flow, get_api_url()):
+        platform_api.inject_agent_authorization(flow.request.headers, classification.sandbox_info)
     return True
 
 
@@ -400,7 +404,7 @@ def _prebind_requestheaders_upstream_destination(
 ) -> None:
     """Bind privileged upstreams while requestheaders can still retarget."""
     if classification.kind == "api_allow":
-        _admit_platform_api_request(flow)
+        upstream_admission.ensure_bound_destination(flow, kind="api_allow", api_url=get_api_url())
         return
     if classification.kind != "firewall_allow":
         return
@@ -1150,7 +1154,9 @@ def _requestheaders_after_authority(
         | request_classification.FirewallPolicyAllow
         | request_classification.Allow,
     ) and request_classification.should_stream_request(classification):
-        if classification.kind == "api_allow" and not _admit_platform_api_request(flow):
+        if classification.kind == "api_allow" and not _admit_platform_api_request(
+            flow, classification
+        ):
             _restore_request_headers_probe_metadata(flow, metadata_snapshot)
             return None
         if classification.kind == "allow":
@@ -1916,7 +1922,7 @@ async def request(flow: http.HTTPFlow) -> None:
         if classification.kind == "pass_through":
             return
         if classification.kind == "api_allow":
-            if not _admit_platform_api_request(flow):
+            if not _admit_platform_api_request(flow, classification):
                 _block_upstream_destination_unbound(flow, reason="api_allow")
                 return
             flow_metadata.set_firewall_decision(flow.metadata, "ALLOW")

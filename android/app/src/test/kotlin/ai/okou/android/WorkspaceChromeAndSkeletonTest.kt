@@ -2,10 +2,14 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.ComposerWorkflows
 import ai.okou.android.api.generated.ComposerWorkflowsItem
+import ai.okou.android.api.generated.LabFeatureSwitches
+import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
+import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactCatalogBody
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactCatalogState
+import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
@@ -13,12 +17,15 @@ import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ConfirmedArtifactCatalog
+import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
+import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryCheckpoint
 import ai.okou.android.chat.HistoryCursor
@@ -30,28 +37,35 @@ import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.settings.FeatureSwitchContent
+import ai.okou.android.settings.FeatureSwitchSettings
+import ai.okou.android.settings.FeatureSwitchState
+import ai.okou.android.settings.FeatureSwitchToolbar
 import ai.okou.android.settings.ProactiveSettingsPage
+import ai.okou.android.settings.SettingsRead
+import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
-import ai.okou.android.state.rememberChatSearchState
+import ai.okou.android.state.rememberChatSearchHost
+import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import ai.okou.android.workflows.WorkflowPaneLayout
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -65,9 +79,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -96,7 +111,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -137,7 +151,7 @@ class WorkspaceChromeAndSkeletonTest {
             OkouTheme(false) {
                 WorkspaceDetailTopBar(
                     title = "Release notes",
-                    subtitle = "Project Alpha",
+                    subtitle = { ChatModelSubtitle(model = null, project = "Project Alpha") },
                     modifier = Modifier.testTag("detail_top_bar"),
                     onBack = {},
                     horizontalInset = if (wideInset) 28.dp else 12.dp,
@@ -196,49 +210,6 @@ class WorkspaceChromeAndSkeletonTest {
             colors.outlineVariant.toArgb(),
             noDividerPixels[noDividerPixels.width / 2, noDividerPixels.height - 1].toArgb(),
         )
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w900dp-h800dp")
-    fun detailTopBarWrapsActionAlignedToCatalogWidthAtLargeFontScale() {
-        compose.setContent {
-            val density = Density(LocalDensity.current.density, fontScale = 2f)
-            CompositionLocalProvider(LocalDensity provides density) {
-                OkouTheme(false) {
-                    WorkspaceDetailTopBar(
-                        title = "Workspace workflows and scheduled automations",
-                        onBack = {},
-                        showDivider = false,
-                        trailingActionMaxWidth = 720.dp,
-                        actions = {
-                            TextButton(
-                                onClick = {},
-                                modifier = Modifier.padding(end = 4.dp).testTag("trailing_action"),
-                            ) {
-                                Text("New")
-                            }
-                        },
-                    )
-                }
-            }
-        }
-
-        val titleNode =
-            compose
-                .onNodeWithText("Workspace workflows and scheduled automations")
-                .assertIsDisplayed()
-                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        val layouts = mutableListOf<TextLayoutResult>()
-        titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        assertEquals(1, layouts.single().lineCount)
-
-        val titleBounds = titleNode.getUnclippedBoundsInRoot()
-        val actionBounds = compose.onNodeWithTag("trailing_action").getUnclippedBoundsInRoot()
-        assertTrue(actionBounds.top >= titleBounds.bottom)
-        val catalogRight = (900.dp + 720.dp) / 2
-        assertEquals(catalogRight - 4.dp, actionBounds.right)
     }
 
     @Test
@@ -309,7 +280,7 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h800dp")
-    fun toolDetailsAndArtifactCatalogShareThe720DpContentCap() {
+    fun toolDetailsShareThe720DpContentCapAndArtifactCatalogFillsParent() {
         compose.setContent {
             OkouTheme(false) {
                 Column(Modifier.fillMaxSize()) {
@@ -369,8 +340,8 @@ class WorkspaceChromeAndSkeletonTest {
         assertEquals(columnLeft + 20.dp, connectorBounds.left)
 
         val artifactBounds = compose.onNodeWithTag("artifact_cap").getUnclippedBoundsInRoot()
-        assertEquals(720.dp - 32.dp, artifactBounds.right - artifactBounds.left)
-        assertEquals(columnLeft + 16.dp, artifactBounds.left)
+        assertEquals(900.dp - 32.dp, artifactBounds.right - artifactBounds.left)
+        assertEquals(16.dp, artifactBounds.left)
 
         val workflowBounds = compose.onNodeWithTag("workflow_cap").getUnclippedBoundsInRoot()
         val actionBounds = compose.onNodeWithTag("workflow_actions").getUnclippedBoundsInRoot()
@@ -411,7 +382,7 @@ class WorkspaceChromeAndSkeletonTest {
     }
 
     @Test
-    fun composerWorkflowPickerFreezesDuringCompositionAndAllowsCommittedRegionRefresh() {
+    fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
         val alpha = ComposerWorkflowsItem("alpha", "deploy-alpha", "Alpha workflow", null)
         val beta = ComposerWorkflowsItem("beta", "deploy-beta", "Beta workflow", null)
         val unrelated = ComposerWorkflowsItem("other", "aaa-triage", "Other workflow", null)
@@ -508,8 +479,12 @@ class WorkspaceChromeAndSkeletonTest {
                 catalog.refresh()
             }
             awaitCatalogIdle {
-                compose.onAllNodes(hasText("/deploy-gamma")).fetchSemanticsNodes().size == 1
+                catalog.state.value.snapshot?.workflows == listOf(unrelated, gamma)
             }
+            compose.onNodeWithText("/deploy-beta").assertIsDisplayed()
+            compose.onNodeWithText("/deploy-gamma").assertDoesNotExist()
+            compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
+            compose.waitUntilExactlyOneExists(hasText("/deploy-gamma"), 5_000)
         } finally {
             scope.cancel()
         }
@@ -553,7 +528,7 @@ class WorkspaceChromeAndSkeletonTest {
             OkouTheme(false) {
                 InterceptPlatformTextInput(ime.interceptor) {
                     if (!showFind) {
-                        search = rememberChatSearchState()
+                        search = rememberChatSearchHost().visit
                         WorkspaceSearchScreen(
                             state = ChatListUiState(confirmedAt = 1),
                             search = search,
@@ -917,6 +892,320 @@ class WorkspaceChromeAndSkeletonTest {
                 compose.runOnIdle { store.clear() }
             }
         }
+    }
+
+    @Test
+    fun workflowDirectorySkeletonStartsAtZeroTopOffsetAndUsesSharedSkeletonTokens() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
+                    WorkspaceToolDirectoryRowSkeleton(
+                        Modifier.testTag("shared_row_skeleton"),
+                        segmented = SegmentedRowPosition(0, 1),
+                    ) {
+                        Text("Row")
+                    }
+                    Box(Modifier.fillMaxWidth().height(120.dp)) {
+                        WorkspaceDetailEmptyPlaceholder(R.string.artifact_select_prompt)
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val workflowPixels =
+            compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
+        val cardCenterX = workflowPixels.width / 2
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            workflowPixels[cardCenterX, 1].toArgb(),
+        )
+
+        val sharedRow = compose.onNodeWithTag("shared_row_skeleton").assertIsDisplayed()
+        val rowPixels = sharedRow.captureToImage().toPixelMap()
+        val leadingBox =
+            colorBoundingBox(
+                rowPixels,
+                0 until minOf(with(compose.density) { 64.dp.roundToPx() }, rowPixels.width),
+                0 until rowPixels.height,
+                colors.surfaceContainerHigh.toArgb(),
+            )
+        assertEquals(40, with(compose.density) { leadingBox.width.toDp().value.toInt() })
+        assertEquals(40, with(compose.density) { leadingBox.height.toDp().value.toInt() })
+
+        compose
+            .onNodeWithText(compose.activity.getString(R.string.artifact_select_prompt))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun compactPanelBackAndConversationOverflowDrawKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(false) {
+                    Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                        Box(Modifier.testTag("compact_bar_host")) {
+                            CompactPanelTopAppBar("Settings", back = {})
+                        }
+                        Box(Modifier.testTag("conversation_overflow_host")) {
+                            ConversationToolbarActions(
+                                listState = remember { mutableStateOf(ChatListUiState()) },
+                                thread = null,
+                                onRowAction = { _, _ -> },
+                                onMove = {},
+                                onRename = { _, _ -> },
+                                renameFocus = null,
+                                onRenameFocusFinished = {},
+                                onFind = {},
+                            )
+                        }
+                        Box(Modifier.testTag("image_viewer_toolbar_host")) {
+                            ImageViewerToolbar(
+                                backLabel = R.string.artifact_return_list,
+                                onBack = {},
+                                wide = false,
+                                expanded = false,
+                                onExpand = null,
+                                saveEnabled = false,
+                                onSave = null,
+                                onShare = null,
+                                onSource = null,
+                                links = null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val barHost = compose.onNodeWithTag("compact_bar_host")
+        val barUnfocused = barHost.captureToImage().toPixelMap()
+        val back = compose.onNodeWithContentDescription("Back")
+        back.performSemanticsAction(SemanticsActions.RequestFocus)
+        back.assertIsFocused()
+        val barFocused = barHost.captureToImage().toPixelMap()
+        assertTrue(
+            "CompactPanelTopAppBar back button should draw a keyboard focus outline",
+            hasAddedColorPixels(barUnfocused, barFocused, colors.onSurface.toArgb()),
+        )
+
+        val overflowHost = compose.onNodeWithTag("conversation_overflow_host")
+        val overflowUnfocused = overflowHost.captureToImage().toPixelMap()
+        val overflow =
+            compose.onNodeWithContentDescription(compose.activity.getString(R.string.chat_actions))
+        overflow.performSemanticsAction(SemanticsActions.RequestFocus)
+        overflow.assertIsFocused()
+        val overflowFocused = overflowHost.captureToImage().toPixelMap()
+        assertTrue(
+            "ConversationToolbarActions overflow button should draw a keyboard focus outline",
+            hasAddedColorPixels(overflowUnfocused, overflowFocused, colors.onSurface.toArgb()),
+        )
+
+        val viewerHost = compose.onNodeWithTag("image_viewer_toolbar_host")
+        val viewerUnfocused = viewerHost.captureToImage().toPixelMap()
+        val viewerBack =
+            compose.onNodeWithContentDescription(
+                compose.activity.getString(R.string.artifact_return_list),
+            )
+        viewerBack.performSemanticsAction(SemanticsActions.RequestFocus)
+        viewerBack.assertIsFocused()
+        val viewerFocused = viewerHost.captureToImage().toPixelMap()
+        assertTrue(
+            "ImageViewerButton should draw a keyboard focus outline",
+            hasAddedColorPixels(viewerUnfocused, viewerFocused, colors.onSurface.toArgb()),
+        )
+    }
+
+    @Test
+    fun featureSwitchControlsDrawKeyboardFocusOutline() {
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        val catalog =
+            LabFeatureSwitches(
+                listOf(
+                    LabFeatureSwitchesItemsItem(
+                        key = "futureFeature",
+                        enabled = false,
+                        maintainer = "owner@example.test",
+                        description = "A test feature",
+                        rolloutStage = LabFeatureSwitchesItemsItemRolloutStage.BETA,
+                    ),
+                ),
+            )
+        ChatListApiFixture().use { api ->
+            val scope = CoroutineScope(Dispatchers.Main)
+            try {
+                val model = FeatureSwitchSettings(scope, api.service, { true }, {}, {}, {})
+                compose.setContent {
+                    CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                        OkouTheme(false) {
+                            Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                                Box(Modifier.testTag("feature_toolbar_host")) {
+                                    FeatureSwitchToolbar(
+                                        model,
+                                        workspace = "Personal",
+                                        enabled = true,
+                                    )
+                                }
+                                Column(Modifier.testTag("feature_content_host")) {
+                                    FeatureSwitchContent(
+                                        state = FeatureSwitchState(SettingsRead(catalog)),
+                                        actionsEnabled = true,
+                                        viewportHeight = 400.dp,
+                                        toggle = { _, _ -> },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+                val toolbarHost = compose.onNodeWithTag("feature_toolbar_host")
+                val toolbarUnfocused = toolbarHost.captureToImage().toPixelMap()
+                val more =
+                    compose.onNodeWithContentDescription(
+                        compose.activity.getString(R.string.chat_more_actions),
+                    )
+                more.performSemanticsAction(SemanticsActions.RequestFocus)
+                more.assertIsFocused()
+                val toolbarFocused = toolbarHost.captureToImage().toPixelMap()
+                assertTrue(
+                    "FeatureSwitchToolbar overflow button should draw a keyboard focus outline",
+                    hasAddedColorPixels(
+                        toolbarUnfocused,
+                        toolbarFocused,
+                        colors.onSurface.toArgb(),
+                    ),
+                )
+
+                val contentHost = compose.onNodeWithTag("feature_content_host")
+                val chipUnfocused = contentHost.captureToImage().toPixelMap()
+                val chip = compose.onNodeWithText("Maintainer: All maintainers")
+                chip.performSemanticsAction(SemanticsActions.RequestFocus)
+                chip.assertIsFocused()
+                val chipFocused = contentHost.captureToImage().toPixelMap()
+                assertTrue(
+                    "FeatureSwitchContent FilterChip should draw a keyboard focus outline",
+                    hasAddedColorPixels(chipUnfocused, chipFocused, colors.onSurface.toArgb()),
+                )
+            } finally {
+                scope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun fullScreenMediaStartupFallbackUsesSurfaceAndNonMediaStaysTransparent() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    Box(Modifier.fillMaxWidth().height(120.dp).testTag("image_startup_host")) {
+                        ArtifactDetailPane(
+                            model = null,
+                            state = ArtifactCatalogState(),
+                            page = remember { ArtifactPageState() },
+                            selectedId = "img-1",
+                            fromAllSearch = false,
+                            openingIsImage = true,
+                            openingIsVideo = false,
+                            wide = false,
+                            saveLauncher = null,
+                            threads = emptyList(),
+                            onBack = {},
+                            onSource = {},
+                            startupRecovery = {},
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(120.dp).testTag("video_startup_host")) {
+                        ArtifactDetailPane(
+                            model = null,
+                            state = ArtifactCatalogState(),
+                            page = remember { ArtifactPageState() },
+                            selectedId = "vid-1",
+                            fromAllSearch = false,
+                            openingIsImage = false,
+                            openingIsVideo = true,
+                            wide = false,
+                            saveLauncher = null,
+                            threads = emptyList(),
+                            onBack = {},
+                            onSource = {},
+                            startupRecovery = {},
+                        )
+                    }
+                    Box(Modifier.fillMaxWidth().height(120.dp).testTag("doc_startup_host")) {
+                        ArtifactDetailPane(
+                            model = null,
+                            state = ArtifactCatalogState(),
+                            page = remember { ArtifactPageState() },
+                            selectedId = "doc-1",
+                            fromAllSearch = false,
+                            openingIsImage = false,
+                            openingIsVideo = false,
+                            wide = false,
+                            saveLauncher = null,
+                            threads = emptyList(),
+                            onBack = {},
+                            onSource = {},
+                            startupRecovery = {},
+                        )
+                    }
+                }
+            }
+        }
+
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        assertNotEquals(colors.surface.toArgb(), colors.surfaceContainerLow.toArgb())
+
+        val imagePixels = compose.onNodeWithTag("image_startup_host").captureToImage().toPixelMap()
+        assertEquals(
+            colors.surface.toArgb(),
+            imagePixels[imagePixels.width - 4, 4].toArgb(),
+        )
+        assertEquals(
+            colors.surface.toArgb(),
+            imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
+        )
+
+        val videoPixels = compose.onNodeWithTag("video_startup_host").captureToImage().toPixelMap()
+        assertEquals(
+            colors.surface.toArgb(),
+            videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
+        )
+
+        val docPixels = compose.onNodeWithTag("doc_startup_host").captureToImage().toPixelMap()
+        assertEquals(
+            colors.surfaceContainerLow.toArgb(),
+            docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
+        )
+    }
+
+    private fun hasAddedColorPixels(
+        before: androidx.compose.ui.graphics.PixelMap,
+        after: androidx.compose.ui.graphics.PixelMap,
+        targetArgb: Int,
+    ): Boolean {
+        for (x in 0 until minOf(before.width, after.width)) {
+            for (y in 0 until minOf(before.height, after.height)) {
+                if (after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private data class PixelBox(val left: Int, val top: Int, val width: Int, val height: Int)

@@ -123,10 +123,6 @@
     "crates/runner-rpc-proto": {
       "release-type": "rust"
     },
-    "crates/rfb-client": {
-      "release-type": "rust",
-      "skip-changelog": true
-    },
     "crates/guest-telemetry": {
       "release-type": "rust"
     },
@@ -199,14 +195,6 @@
       "release-type": "rust",
       "skip-changelog": true
     },
-    "crates/kerberos-credentials": {
-      "release-type": "rust",
-      "skip-changelog": true
-    },
-    "crates/kerberos-worker": {
-      "release-type": "rust",
-      "skip-changelog": true
-    },
     "crates/linux-mountinfo": {
       "release-type": "rust",
       "skip-changelog": true
@@ -231,7 +219,7 @@
     "crates/guest-control-tests": {
       "release-type": "rust"
     },
-    "crates/okou-gateway": {
+    "crates/okou-node": {
       "release-type": "rust"
     }
   },
@@ -250,6 +238,11 @@
         {
           "source": "turbo/apps/cli",
           "dependent": "crates/runner",
+          "minimumBump": "patch"
+        },
+        {
+          "source": "crates/okou-node",
+          "dependent": "desktop",
           "minimumBump": "patch"
         }
       ]

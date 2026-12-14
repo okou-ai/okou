@@ -69,6 +69,7 @@ import {
   billingStatusContract,
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
+import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
@@ -763,6 +764,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: billingUsagePackCreditsContract.get,
   },
   {
+    name: "subscriptionTokenUsage",
+    response: "UsageSubscriptionTokens",
+    route: usageSubscriptionTokensContract.get,
+  },
+  {
     name: "activateModelAccount",
     request: "ActivateModelAccountRequest",
     response: "ActivatedModelAccount",
@@ -837,6 +843,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "ApproveRemoteDeviceRequest",
     response: "RemoteDevice",
     route: remoteDevicesContract.approve,
+  },
+  {
+    name: "approveRemoteConnection",
+    request: "ApproveRemoteConnectionRequest",
+    response: "RemoteDevice",
+    route: remoteDevicesContract.approveConnection,
+  },
+  {
+    name: "setRemoteDeviceServiceAccess",
+    request: "SetRemoteDeviceServiceAccessRequest",
+    response: "Unit",
+    route: remoteDevicesContract.setServiceAccess,
   },
   {
     name: "onboardingStatus",
@@ -1484,7 +1502,10 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
           updatedAt: true,
         })
         // Image catalog changes must remain decodable by the chat-model picker.
-        .extend({ selectedImageModel: string().nullish() }),
+        .extend({
+          selectedImageModel: string().nullish(),
+          selectedExpandedImageModel: string().nullish(),
+        }),
     }),
     direction: "output",
   },
@@ -1494,7 +1515,10 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     readSchema: userModelPreferenceContract.update.responses[200]
       .pick({ selectedModel: true, serviceTier: true, modelSettings: true })
       // Image catalog changes must remain decodable by the chat-model picker.
-      .extend({ selectedImageModel: string().nullish() }),
+      .extend({
+        selectedImageModel: string().nullish(),
+        selectedExpandedImageModel: string().nullish(),
+      }),
     direction: "output",
   },
   {
@@ -1722,6 +1746,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "UsageSubscriptionTokens",
+    schema: usageSubscriptionTokensContract.get.responses[200],
+    direction: "output",
+  },
+  {
     name: "ActivateModelAccountRequest",
     schema: personalModelProviderAccountsByIdContract.activate.body,
     direction: "input",
@@ -1852,8 +1881,18 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    name: "ApproveRemoteConnectionRequest",
+    schema: remoteDevicesContract.approveConnection.body,
+    direction: "input",
+  },
+  {
+    name: "SetRemoteDeviceServiceAccessRequest",
+    schema: remoteDevicesContract.setServiceAccess.body,
+    direction: "input",
+  },
+  {
     name: "RemoteDevice",
-    schema: remoteDevicesContract.approve.responses[200],
+    schema: remoteDevicesContract.approveConnection.responses[200],
     direction: "output",
   },
   {

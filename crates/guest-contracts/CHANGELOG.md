@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.42.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.41.0...guest-contracts-v0.42.0) (2026-12-13)
+
+
+### Features
+
+* **guest-agent:** add shared subscription usage helper for codex ([#56082](https://github.com/okou-ai/okou/issues/56082)) ([97e6e6c](https://github.com/okou-ai/okou/commit/97e6e6cb3e77624c566232de2b837767cfd62e2d))
+
+## [0.41.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.40.2...guest-contracts-v0.41.0) (2026-12-13)
+
+
+### Features
+
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+## [0.40.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.40.1...guest-contracts-v0.40.2) (2026-12-13)
+
+## [0.40.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.40.0...guest-contracts-v0.40.1) (2026-12-13)
+
+
+### Performance Improvements
+
+* **runner:** reuse unchanged skills across framework switches ([#55975](https://github.com/okou-ai/okou/issues/55975)) ([87432f1](https://github.com/okou-ai/okou/commit/87432f1f49591f7dcd540a794e711f2302a1220b))
+
+## [0.40.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.39.3...guest-contracts-v0.40.0) (2026-12-13)
+
+
+### Features
+
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
+## [0.39.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.39.2...guest-contracts-v0.39.3) (2026-12-12)
+
+## [0.39.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.39.1...guest-contracts-v0.39.2) (2026-12-11)
+
+## [0.39.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.39.0...guest-contracts-v0.39.1) (2026-12-11)
+
 ## [0.39.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.38.0...guest-contracts-v0.39.0) (2026-12-11)
 
 

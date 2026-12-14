@@ -16,8 +16,8 @@ public actor ChatCommands {
   private var writingReadState = false
   private var readStateWaiters: [CheckedContinuation<Void, Never>] = []
 
-  public init(client: APIClient, sync: ChatSync, voiceInput: VoiceInputClient? = nil) {
-    self.voiceInput = voiceInput ?? VoiceInputClient(client: client)
+  public init(client: APIClient, sync: ChatSync) {
+    voiceInput = VoiceInputClient(client: client)
     artifacts = ChatArtifacts(client: client)
     permissions = ChatPermissions(client: client)
     batchPermissions = ChatBatchPermissions(client: client)
@@ -45,7 +45,7 @@ public actor ChatCommands {
       clientThreadId: clientThreadID,
       eventId: UUID().uuidString, model: selection.model,
       serviceTier: selection.serviceTier,
-      reasoningEffort: selection.reasoningEffort, composerOptions: composerOptions,
+      reasoningEffort: selection.reasoningEffort,
       projectId: projectID)
     let created: CreatedThread = try await client.request(
       "/api/chat-threads", method: "POST", body: JSONEncoder().encode(body))
@@ -330,12 +330,10 @@ public actor ChatCommands {
     let model: String?
     let serviceTier: String?
     let reasoningEffort: String?
-    let composerOptions: ChatComposerOptions?
     let projectId: String?
 
     enum CodingKeys: String, CodingKey {
       case clientThreadId, eventId, model, serviceTier, reasoningEffort, projectId
-      case initialRemoteAccessOverrides
     }
 
     func encode(to encoder: Encoder) throws {
@@ -346,8 +344,6 @@ public actor ChatCommands {
       try container.encodeIfPresent(serviceTier, forKey: .serviceTier)
       try container.encodeIfPresent(reasoningEffort, forKey: .reasoningEffort)
       try container.encodeIfPresent(projectId, forKey: .projectId)
-      try container.encodeIfPresent(
-        composerOptions?.initialRemoteAccessOverrides, forKey: .initialRemoteAccessOverrides)
     }
   }
   private struct SendBody: Encodable {

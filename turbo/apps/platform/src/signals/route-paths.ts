@@ -37,10 +37,6 @@ export const ROUTES = {
   connectorPermissions: CONNECTOR_PERMISSION_PATHS.single,
   connectorPermissionsBatch: CONNECTOR_PERMISSION_PATHS.batch,
   me: "/me",
-  computerUseAuthorize: "/computer-use/authorize/:requestToken",
-  vncAuthorize: "/vnc/authorize/:vncAuthorizationId",
-  sshAuthorize: "/ssh/authorize/:sshAuthorizationId",
-  desktopShellAuthorize: "/computer-use/shell/authorize/:shellAuthorizationId",
   bankingAccess: "/banking/access",
   elicitation: `${MCP_ELICITATION_PATH_PREFIX}/:elicitationRequestId`,
   connectorAccountMemberApproval:

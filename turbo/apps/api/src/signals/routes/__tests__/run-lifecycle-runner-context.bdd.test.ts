@@ -814,7 +814,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou generate -h",
         "okou connector permission-request",
         "okou instructions view",
-        "okou workflow create|edit <name>",
+        "Create and edit durable content with `--instruction` or `--instruction-file`",
         "# Current User Info",
         "Name: Ava Lin",
         `Email: ${actor.email}`,
@@ -822,7 +822,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "# Current Integration",
         "You are currently running inside: Web",
         "# Integration Note",
-        "okou web download-file -h",
+        "okou web upload-file -h",
       ];
       let cursor = -1;
       for (const snippet of orderedSnippets) {
@@ -1186,25 +1186,18 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
   );
 
   it(
-    "run-lifecycle-runner-context.bdd-010 advertises SSH guidance and grants Run scopes for an ordinary organization",
+    "run-lifecycle-runner-context.bdd-010 advertises Node guidance and grants Run scopes for an ordinary organization",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
 
       const launched = await setup.launchChatRun(setup.actor, {
-        prompt: "Inspect SSH and VNC host guidance",
+        prompt: "Inspect Node guidance",
         model: CLAUDE_MODEL,
       });
       const prompt = launched.execution.appendSystemPrompt ?? "";
 
       for (const expectedSnippet of [
-        "okou ssh host list --json",
-        "okou ssh check",
-        "okou ssh session",
-        "okou ssh --help",
-        "the relevant subcommand's `--help` before use",
-        "okou ssh diagnose",
-        "okou vnc diagnose",
         "okou remote list --json",
         "okou remote request-access",
         "okou remote exec",
@@ -1218,8 +1211,8 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       const capabilities = readOkouTokenCapabilities(
         launched.execution.platformEnvironment.OKOU_TOKEN,
       );
-      expect(capabilities).toContain("ssh:read");
-      expect(capabilities).toContain("ssh:write");
+      expect(capabilities).toContain("connector:read");
+      expect(capabilities).toContain("computer-use:write");
     },
   );
 

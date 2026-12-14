@@ -35,6 +35,7 @@ mod codex_event_delivery;
 mod codex_runtime_config;
 mod codex_setup;
 mod codex_startup;
+mod codex_voice;
 mod command;
 mod debug_events;
 mod diagnostics;
@@ -44,7 +45,8 @@ mod event_delivery_budget_tests;
 mod exec_boundary;
 mod heartbeat_monitor;
 mod jsonl_result;
-mod line_reader;
+pub(crate) mod line_reader;
+mod live_context;
 mod message_event_delivery;
 mod native_child;
 mod native_execution;
@@ -305,6 +307,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     framework: env::Framework,
     run_id: Cow<'a, str>,
     prompt: Cow<'a, str>,
+    voice: Option<&'a guest_contracts::env::VoiceInput>,
     resume_session_id: Cow<'a, str>,
     append_system_prompt: Cow<'a, str>,
     native_continuation: Option<&'a guest_contracts::env::NativeContinuation>,
@@ -400,6 +403,7 @@ impl<'a> CliRuntimeConfig<'a> {
             framework: config.framework,
             run_id: Cow::Borrowed(&config.run_id),
             prompt: Cow::Borrowed(&config.prompt),
+            voice: config.voice.as_ref(),
             resume_session_id: Cow::Borrowed(&config.resume_session_id),
             append_system_prompt: Cow::Borrowed(&config.append_system_prompt),
             native_continuation: config.native_continuation.as_ref(),
@@ -977,7 +981,19 @@ pub async fn execute_cli_with_controls_for_config_started_at(
             runtime.enable_native_recovery();
         }
     }
-    execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await
+    let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
+    let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
+    if let Some(child) = node.as_mut() {
+        // Close the control pipe even when the CLI failed or was cancelled.
+        drop(child.stdin.take());
+        if tokio::time::timeout(Duration::from_secs(2), child.wait())
+            .await
+            .is_err()
+        {
+            let _ = child.kill().await;
+        }
+    }
+    result
 }
 
 async fn execute_cli_inner(
@@ -1023,14 +1039,14 @@ async fn execute_cli_inner(
         runtime.framework.agent_type()
     );
 
-    if matches!(runtime.framework, env::Framework::ClaudeCode) {
-        write_claude_append_system_prompt_file(runtime)?;
-    }
-
-    let cmd = if matches!(runtime.framework, env::Framework::Pi) {
-        build_pi_command_for_runtime(runtime)?
+    // Keep the discovery directory alive until Claude exits, including resumed sessions.
+    let (cmd, _claude_skills) = if matches!(runtime.framework, env::Framework::Pi) {
+        (build_pi_command_for_runtime(runtime)?, None)
     } else {
-        command::build_claude_command_for_runtime(runtime)
+        write_claude_append_system_prompt_file(runtime)?;
+        let mut cmd = command::build_claude_command_for_runtime(runtime);
+        let skills = claude::attach_skills(&mut cmd, Path::new(runtime.home_dir.as_ref()))?;
+        (cmd, skills)
     };
     let (bin, args) = cmd
         .split_first()
@@ -1122,6 +1138,7 @@ async fn execute_cli_inner(
         timing.before_spawn();
     }
     let mut child = cmd.spawn()?;
+    let mut claude_publisher = None;
     if let Some(timing) = pi_startup {
         timing.after_spawn();
     }
@@ -1523,6 +1540,20 @@ async fn execute_cli_inner(
                                         continue;
                                     }
                                 }
+                            }
+                            if runtime.framework == env::Framework::ClaudeCode
+                                && claude_publisher.is_none()
+                                && event.get("type").and_then(serde_json::Value::as_str) == Some("system")
+                                && event.get("subtype").and_then(serde_json::Value::as_str) == Some("init")
+                                && let Some(id) = event.get("session_id").and_then(serde_json::Value::as_str)
+                                && guest_contracts::cli_agent_session_id::is_valid_cli_agent_session_id(id)
+                            {
+                                claude_publisher = live_context::start(
+                                    runtime,
+                                    workload_containment,
+                                    &["publish-context", runtime.claude_config_dir.as_ref(), id, "--claude"],
+                                    Stdio::null(),
+                                );
                             }
                             if replay_user_messages {
                                 match active_input_controller.replay_user_event_action(&event) {

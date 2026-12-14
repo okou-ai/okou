@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.126.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.0...guest-agent-v0.126.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify antigravity stream error notices ([#56116](https://github.com/okou-ai/okou/issues/56116)) ([6558ae5](https://github.com/okou-ai/okou/commit/6558ae555eaebfbf6f9d9a21d8cd812cceec4556))
+
+## [0.126.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.125.0...guest-agent-v0.126.0) (2026-12-13)
+
+
+### Features
+
+* **guest-agent:** add shared subscription usage helper for codex ([#56082](https://github.com/okou-ai/okou/issues/56082)) ([97e6e6c](https://github.com/okou-ai/okou/commit/97e6e6cb3e77624c566232de2b837767cfd62e2d))
+
+## [0.125.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.124.2...guest-agent-v0.125.0) (2026-12-13)
+
+
+### Features
+
+* share remote nodes with scoped relay access and run-owned sandbox nodes ([#56055](https://github.com/okou-ai/okou/issues/56055)) ([ba2669a](https://github.com/okou-ai/okou/commit/ba2669a9b1089778fa76cb57c244370e584d07f2))
+
+## [0.124.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.124.1...guest-agent-v0.124.2) (2026-12-13)
+
+## [0.124.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.124.0...guest-agent-v0.124.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **api:** trim injected prompts and fix stale agent guidance ([#55981](https://github.com/okou-ai/okou/issues/55981)) ([5bc1fb2](https://github.com/okou-ai/okou/commit/5bc1fb204a2af84ea686ab4eb3a7de4052ebf5f8))
+
+
+### Performance Improvements
+
+* **runner:** reuse unchanged skills across framework switches ([#55975](https://github.com/okou-ai/okou/issues/55975)) ([87432f1](https://github.com/okou-ai/okou/commit/87432f1f49591f7dcd540a794e711f2302a1220b))
+
+## [0.124.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.123.0...guest-agent-v0.124.0) (2026-12-13)
+
+
+### Features
+
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
+
+### Bug Fixes
+
+* **guest-agent:** use the standard runner rpc client for final diagnostics ([#55954](https://github.com/okou-ai/okou/issues/55954)) ([d25a44b](https://github.com/okou-ai/okou/commit/d25a44bea104bc1dd681b011149288ca72394611))
+
+## [0.123.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.122.0...guest-agent-v0.123.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+## [0.122.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.4...guest-agent-v0.122.0) (2026-12-12)
+
+
+### Features
+
+* show live agent context in the chat sidebar ([#55886](https://github.com/okou-ai/okou/issues/55886)) ([ece73dc](https://github.com/okou-ai/okou/commit/ece73dc2a9966621a189d2638b0f6c5e357d180d))
+
+## [0.121.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.3...guest-agent-v0.121.4) (2026-12-11)
+
+
+### Refactoring
+
+* **antigravity:** retire the guest auth environment handoff ([#55737](https://github.com/okou-ai/okou/issues/55737)) ([04061b8](https://github.com/okou-ai/okou/commit/04061b8eabe4aa6746e65ce65d7fa6faebaaa532))
+
+## [0.121.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.2...guest-agent-v0.121.3) (2026-12-11)
+
+## [0.121.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.1...guest-agent-v0.121.2) (2026-12-11)
+
+
+### Refactoring
+
+* **guest-agent:** synthesize antigravity placeholder auth locally ([#55690](https://github.com/okou-ai/okou/issues/55690)) ([76dd57f](https://github.com/okou-ai/okou/commit/76dd57f4db4b3f89cb54c4d3d7db21e3e7842def))
+
 ## [0.121.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.121.0...guest-agent-v0.121.1) (2026-12-11)
 
 

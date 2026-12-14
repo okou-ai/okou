@@ -58,7 +58,7 @@ impl GuestRpcAcceptor for FailedOwner {
 #[tokio::test]
 async fn shutdown_reports_failed_owner_without_returning_its_panic_payload() {
     let entered = CancellationToken::new();
-    let runtime = Runtime::new(None, None, None);
+    let runtime = Runtime::new(None);
     let run = runtime.start(
         Arc::new(FailedOwner(entered.clone())),
         "assigned-sandbox".into(),
@@ -106,7 +106,7 @@ impl Harness {
         let (incoming, receiver) = mpsc::channel(16);
         let cancelled = CancellationToken::new();
         let run_id = runner_types::ids::RunId::new_v4();
-        let runtime = Runtime::new(None, None, None);
+        let runtime = Runtime::new(None);
         let run = runtime.start_with_usage(
             Arc::new(Acceptor(Mutex::new(receiver))),
             "assigned-sandbox".into(),
@@ -179,18 +179,6 @@ async fn closed(mut guest: DuplexStream) {
 async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_methods() {
     let h = Harness::new();
     for (method, code) in [
-        ("ssh.exec", "unavailable"),
-        ("ssh.session.list", "unavailable"),
-        ("ssh.file.upload", "unavailable"),
-        ("ssh.file.download", "unavailable"),
-        ("vnc.session.start", "unavailable"),
-        ("vnc.session.list", "unavailable"),
-        ("vnc.session.status", "unavailable"),
-        ("vnc.session.close", "unavailable"),
-        ("vnc.capture", "unavailable"),
-        ("vnc.input", "unavailable"),
-        ("vnc.session.reconnect", "unknown_method"),
-        ("vnc.capture.extra", "unknown_method"),
         ("run.usage", "unavailable"),
         (runner_rpc_proto::debug_events::METHOD, "unavailable"),
         ("connector.account.sync", "unavailable"),
@@ -211,7 +199,7 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
 }
 
 #[tokio::test]
-async fn usage_dispatches_without_ssh_and_rejects_guest_selected_params() {
+async fn usage_dispatches_and_rejects_guest_selected_params() {
     let h = Harness::with_usage();
     let mut guest = h.open("assigned-sandbox").await;
     send(
@@ -270,13 +258,8 @@ async fn usage_rejects_missing_or_insufficient_remaining_budget() {
 async fn malformed_requests_are_rejected_before_consumer_availability() {
     let h = Harness::new();
     for request in [
-        br#"{"version":1,"method":"ssh.exec","params":null}"#.as_slice(),
-        br#"{"version":1,"method":"ssh.exec","params":{},"runId":"guest-authority"}"#,
-        br#"{"version":1,"method":"ssh.exec","params":{}}{}"#,
-        br#"{"version":1,"method":"vnc.session.start","params":null}"#,
-        br#"{"version":1,"method":"vnc.capture","params":{},"runId":"guest-authority"}"#,
-        br#"{"version":1,"method":"vnc.input","params":{}}{}"#,
-        br#"{"version":1,"method":"run.usage","params":null}"#,
+        br#"{"version":1,"method":"run.usage","params":null}"#.as_slice(),
+        br#"{"version":1,"method":"run.usage","params":{}}{}"#,
         br#"{"version":1,"method":"run.usage","params":{},"runId":"guest-authority"}"#,
     ] {
         let mut guest = h.open("assigned-sandbox").await;
@@ -311,7 +294,7 @@ async fn missing_consumer_still_bounds_admission_and_releases_completed_requests
     let mut guest = pending.pop().unwrap();
     send(
         &mut guest,
-        br#"{"version":1,"method":"ssh.exec","params":{}}"#,
+        br#"{"version":1,"method":"browser.use","params":{}}"#,
     )
     .await;
     assert_eq!(frames(guest).await, error("unavailable"));
@@ -363,7 +346,7 @@ async fn run_shutdown_drop_and_lifecycle_cancel_close_admitted_partial_requests(
 }
 
 #[tokio::test]
-async fn incomplete_requests_expire_and_release_admission_without_ssh() {
+async fn incomplete_requests_expire_and_release_admission() {
     let h = Harness::new();
     let mut pending = Vec::new();
     for _ in 0..8 {

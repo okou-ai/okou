@@ -39,6 +39,7 @@ async fn cancellation_fallback_posts_full_payload_when_metadata_present() {
         TEST_RUN_ID,
         TEST_SANDBOX_ID,
         Some(7),
+        false,
     )
     .await;
 
@@ -63,8 +64,14 @@ async fn cancellation_fallback_omits_metadata_when_env_absent() {
         then.status(200).json_body(json!({"success": true}));
     });
 
-    guest_agent::complete::report_user_cancellation_for_run(&http_client!(), TEST_RUN_ID, "", None)
-        .await;
+    guest_agent::complete::report_user_cancellation_for_run(
+        &http_client!(),
+        TEST_RUN_ID,
+        "",
+        None,
+        false,
+    )
+    .await;
 
     mock.assert_calls_async(1).await;
 }
@@ -86,6 +93,7 @@ async fn cancellation_fallback_swallows_server_error() {
         TEST_RUN_ID,
         TEST_SANDBOX_ID,
         None,
+        false,
     )
     .await;
 
@@ -114,6 +122,7 @@ async fn cancellation_fallback_swallows_4xx_auth_error() {
         TEST_RUN_ID,
         TEST_SANDBOX_ID,
         None,
+        false,
     )
     .await;
 

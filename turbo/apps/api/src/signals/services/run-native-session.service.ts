@@ -1,7 +1,6 @@
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { nativeThreadBindingSql } from "@okouai/db/operations/native-thread-binding";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { command } from "ccstate";
 import { nativeContinuationSchema } from "@okouai/api-contracts/contracts/runners";
 import type { RunEventBatch } from "../../lib/run-events";
@@ -14,7 +13,6 @@ function resolveNativeSessionIdentity(
   run: {
     readonly id: string;
     readonly chatThreadId: string | null;
-    readonly frameworkSessionId: string | null;
     readonly triggerSource: string | null;
     readonly launchSnapshot: {
       readonly framework: string;
@@ -42,8 +40,7 @@ function resolveNativeSessionIdentity(
     return undefined;
   }
   const piSessionId =
-    run.frameworkSessionId ??
-    (run.triggerSource === "proactive" ? run.id : (run.chatThreadId ?? run.id));
+    run.triggerSource === "proactive" ? run.id : (run.chatThreadId ?? run.id);
   if (
     run.launchSnapshot?.schemaVersion === 5 &&
     framework === "pi" &&
@@ -77,18 +74,17 @@ export const captureRunNativeSession$ = command(
     const db = set(writeDb$);
     const [run] = await db
       .select({
-        id: agentRuns.id,
-        chatThreadId: agentRuns.chatThreadId,
-        frameworkSessionId: agentRuns.frameworkSessionId,
-        triggerSource: agentRuns.triggerSource,
-        launchSnapshot: agentRuns.launchSnapshot,
+        id: activeAgentRuns.runId,
+        chatThreadId: activeAgentRuns.chatThreadId,
+        triggerSource: activeAgentRuns.triggerSource,
+        launchSnapshot: activeAgentRuns.launchSnapshot,
       })
-      .from(agentRuns)
+      .from(activeAgentRuns)
       .where(
         and(
-          eq(agentRuns.id, payload.runId),
-          eq(agentRuns.userId, payload.owner.userId),
-          eq(agentRuns.orgId, payload.owner.orgId),
+          eq(activeAgentRuns.runId, payload.runId),
+          eq(activeAgentRuns.userId, payload.owner.userId),
+          eq(activeAgentRuns.orgId, payload.owner.orgId),
         ),
       )
       .limit(1);
@@ -99,62 +95,10 @@ export const captureRunNativeSession$ = command(
     if (!resolved) {
       return;
     }
-    const { framework, sessionId } = resolved;
-    const capturedRun = db.$with("native_session_captured_run").as(
-      db
-        .update(agentRuns)
-        .set({
-          framework,
-          frameworkSessionId: sessionId,
-        })
-        .where(
-          and(
-            eq(agentRuns.id, run.id),
-            eq(agentRuns.userId, payload.owner.userId),
-            eq(agentRuns.orgId, payload.owner.orgId),
-            or(isNull(agentRuns.framework), eq(agentRuns.framework, framework)),
-            or(
-              isNull(agentRuns.frameworkSessionId),
-              eq(agentRuns.frameworkSessionId, sessionId),
-            ),
-          ),
-        )
-        .returning({
-          id: agentRuns.id,
-          userId: agentRuns.userId,
-          orgId: agentRuns.orgId,
-        }),
-    );
-    const capturedActive = db.$with("native_session_captured_active").as(
-      db
-        .update(activeAgentRuns)
-        .set({
-          framework,
-          frameworkSessionId: sessionId,
-        })
-        .from(capturedRun)
-        .where(
-          and(
-            eq(activeAgentRuns.runId, capturedRun.id),
-            eq(activeAgentRuns.userId, capturedRun.userId),
-            eq(activeAgentRuns.orgId, capturedRun.orgId),
-          ),
-        )
-        .returning({ runId: activeAgentRuns.runId }),
-    );
-    const [captured] = await db
-      .with(capturedRun, capturedActive)
-      .select({ id: capturedRun.id })
-      .from(capturedRun)
-      .leftJoin(capturedActive, eq(capturedActive.runId, capturedRun.id));
-    if (!captured) {
-      throw new Error("Run native session identity changed");
-    }
     const binding = nativeThreadBindingSql({
       run,
       owner: payload.owner,
-      framework,
-      sessionId,
+      ...resolved,
     });
     if (binding) {
       await db.execute(binding);

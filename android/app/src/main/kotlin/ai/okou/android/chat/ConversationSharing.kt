@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
@@ -70,6 +71,7 @@ internal enum class ConversationSharePanel {
 internal data class ConversationShareLink(
     val id: String,
     val audience: ConversationShareVisibilityAudience,
+    val accessConfirmed: Boolean = true,
 )
 
 internal data class ConversationShareState(
@@ -91,12 +93,73 @@ internal data class ConversationShareState(
                 progress == null &&
                 !outcomeUnconfirmed
 
+    val canSaveAccess: Boolean
+        get() =
+            panel == ConversationSharePanel.Access &&
+                progress == null &&
+                link != null &&
+                (!link.accessConfirmed || audience != link.audience)
+
     val canCreate: Boolean
         get() =
             panel == ConversationSharePanel.Review &&
                 progress == null &&
                 selected.isNotEmpty() &&
                 problem != ConversationShareProblem.TooLarge
+}
+
+private val HistoryBlock.sharedFileId: String?
+    get() = annotatedFileId ?: attachment?.id
+
+internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? {
+    val id = sharedFileId
+    if (id != null)
+        names[id]?.let {
+            return it
+        }
+    val name = title ?: return null
+    if (annotatedFileId == null) return name
+    // Match annotatedImageFilename, including extensionless files and leading dots.
+    val stem = name.substringBeforeLast('.').ifEmpty { name }
+    return "$stem.annotated.png"
+}
+
+// The server reuses the first selected copy of each file in event order, even across turns.
+internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
+    val first = mutableMapOf<String, Long>()
+    val names = mutableMapOf<String, String>()
+    for ((message) in this) {
+        val seq = message.sourceSeqId ?: continue
+        for (block in message.blocks) {
+            val id = block.sharedFileId ?: continue
+            val previous = first[id]
+            if (previous != null && previous <= seq) continue
+            names[id] = block.sharedFilename() ?: continue
+            first[id] = seq
+        }
+    }
+    return names
+}
+
+internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
+
+private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = indices.any { index ->
+    val block = this[index]
+    when (block.kind) {
+        HistoryBlockKind.Unsupported -> true
+        HistoryBlockKind.Attachment -> block.title.isNullOrBlank()
+        HistoryBlockKind.Feedback -> block.feedback?.note?.needsPreviewWarning() == true
+        HistoryBlockKind.Reference -> {
+            val title = block.title ?: return@any true
+            // The publisher skips workspace labels and brackets each other title separately.
+            when (block.inlineReference) {
+                null -> true
+                HistoryInlineReference.Workspace -> false
+                HistoryInlineReference.Title -> hasSnapshotLinkInTitle(index, title)
+            }
+        }
+        else -> false
+    }
 }
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
@@ -132,7 +195,7 @@ internal fun conversationShareRows(
     }
     if (replyId == null) return eligible
     val target = messages.firstNotNullOfOrNull {
-        it.replyTarget?.takeIf { target -> target.message.id == replyId }
+        it.turnActions?.reply?.takeIf { target -> target.message.id == replyId }
     }
     if (target == null || eligible.none { it.message.id == replyId }) return emptyList()
     return eligible.filter { it.message.id == replyId || it.message.id == target.promptId }
@@ -315,7 +378,7 @@ internal class ConversationShareVisit(
         mutable.value =
             current.copy(
                 panel = ConversationSharePanel.Access,
-                audience = link.audience,
+                audience = if (link.accessConfirmed) link.audience else current.audience,
                 problem = null,
             )
     }
@@ -323,11 +386,10 @@ internal class ConversationShareVisit(
     fun saveAccess() {
         val current = mutable.value
         val link = current.link ?: return
-        if (current.panel != ConversationSharePanel.Access) return
-        if (current.audience == link.audience) return
+        if (!current.canSaveAccess) return
         launch(ConversationShareProgress.Saving) {
             val before = readLink(link.id)
-            if (before.audience != link.audience) {
+            if (before.audience != link.audience || before.audience == current.audience) {
                 adoptAccess(before, current.audience)
                 return@launch
             }
@@ -431,7 +493,14 @@ internal class ConversationShareVisit(
                         else -> ConversationShareProblem.CreateFailed
                     }
                 if (problem == ConversationShareProblem.Unavailable) unavailable(editingAccess)
-                else fail(problem)
+                else if (editingAccess && !error.definitivelyRejectedWrite()) {
+                    val state = mutable.value
+                    mutable.value =
+                        state.copy(
+                            link = state.link?.copy(accessConfirmed = false),
+                            problem = problem,
+                        )
+                } else fail(problem)
             } finally {
                 if (active()) mutable.value = mutable.value.copy(progress = null)
             }

@@ -279,3 +279,42 @@ async fn preparation_panic_and_abandoned_frozen_home_do_not_publish() {
     prepared.abandon("termination-unconfirmed").await;
     assert!(cache.held_home_states().await.is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn active_sandbox_preparation_keeps_reclamation_active_until_publication_releases() {
+    use crate::home_image_cache::{HomeCacheCheckoutResult, HomeImagePreparePolicy};
+
+    let fixture = HomePromotionFixture::new("thread:active-reclamation-wait").await;
+    let producer = fixture.promotion.run_id();
+    let cache = fixture.cache.clone();
+    let reuse_key = fixture.reuse_key.clone();
+    let sandbox = super::test_support::mock_sandbox_ready_for_cache_preparation(
+        fixture.sandbox_id.to_string(),
+    );
+    let prepared =
+        prepare_home_image_from_active_sandbox(&sandbox, Some(fixture.promotion), "test")
+            .await
+            .unwrap();
+
+    let request = HomePromotionFixture::checkout_request(&reuse_key);
+    let mut checkout = Box::pin(cache.prepare_with_policy(
+        request.clone(),
+        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation,
+        Some(producer),
+    ));
+    cache
+        .wait_for_reclamation_checkout(&request, checkout.as_mut(), 1)
+        .await;
+    tokio::time::advance(Duration::from_millis(80)).await;
+    assert!(futures_util::poll!(checkout.as_mut()).is_pending());
+
+    let published_at = tokio::time::Instant::now();
+    let (published, lease) = tokio::join!(prepared.publish(), checkout);
+    assert!(published);
+    assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+    assert_eq!(
+        lease.source_identity().unwrap().image_generation,
+        producer.to_string()
+    );
+    assert_eq!(published_at.elapsed(), Duration::ZERO);
+}

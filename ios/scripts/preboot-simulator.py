@@ -104,11 +104,14 @@ def main():
         f"Prebooting {device['name']} ({destination['OS']}): {device['udid']}",
         flush=True,
     )
+    # Ask the same simctl process to start and monitor a cold device. Starting
+    # a second process while the simulator is booting can delay readiness.
+    command = ["xcrun", "simctl", "bootstatus", device["udid"]]
     if device["state"] == "Shutdown":
-        subprocess.run(["xcrun", "simctl", "boot", device["udid"]], check=True)
+        command.append("-b")
     elif device["state"] != "Booted":
         raise ValueError(f"Simulator cannot start from state {device['state']}")
-    subprocess.run(["xcrun", "simctl", "bootstatus", device["udid"]], check=True)
+    subprocess.run(command, check=True)
 
 
 if __name__ == "__main__":

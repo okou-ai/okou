@@ -2,6 +2,8 @@ package ai.okou.android
 
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
@@ -20,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,6 +39,7 @@ import org.robolectric.shadows.ShadowDialog
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp-420dpi")
     fun aColdUsageReadReservesItsSlotAndUsesTheSettledBreakdown() {
         val usage = ConversationUsageApiFixture(app.fixture)
         val release = CountDownLatch(1)
@@ -48,7 +52,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 compose.onNodeWithText("Personal chat").performClick()
                 awaitText(USAGE_REPLY)
                 waitUntilMainIdle(8_000) { usage.reads.isNotEmpty() }
-                compose.waitUntilExactlyOneExists(hasTestTag("conversation_usage_loading"), 8_000)
+                compose.mainClock.advanceTimeBy(300)
+                compose.onNodeWithContentDescription("Credit usage").assertDoesNotExist()
+                compose.onNodeWithContentDescription("Share reply").assertIsDisplayed()
                 actions.getUnclippedBoundsInRoot()
             } finally {
                 release.countDown()
@@ -118,12 +124,14 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @OptIn(ExperimentalTestApi::class)
     fun extraSmallReplyActionsUseCompactPitchCenterGlyphsAndTrimFinishSpacing() {
         ConversationUsageApiFixture(app.fixture)
         app.responseGate.countDown()
         awaitText("Personal chat")
         compose.onNodeWithText("Personal chat").performClick()
         awaitText("148")
+        compose.waitUntilExactlyOneExists(hasContentDescription("Fork from here"), 10_000)
 
         val reply = compose.onNodeWithText(USAGE_REPLY).getUnclippedBoundsInRoot()
         val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
@@ -134,6 +142,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 useUnmergedTree = true,
             )
         val shareButton = compose.onNode(hasContentDescription("Share reply") and hasClickAction())
+        val forkButton =
+            compose.onNode(hasContentDescription("Fork from here") and hasClickAction())
         val usageButton = compose.onNodeWithContentDescription("Credit usage")
         val usageText = compose.onNodeWithText("148", useUnmergedTree = true)
         val finishMark =
@@ -143,11 +153,13 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(32.dp, actions.bottom - actions.top)
         copyButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         shareButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        forkButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         usageButton.assertTouchHeightIsEqualTo(48.dp)
 
         val copyButtonBounds = copyButton.getUnclippedBoundsInRoot()
         val copyGlyphBounds = copyGlyph.getUnclippedBoundsInRoot()
         val shareButtonBounds = shareButton.getUnclippedBoundsInRoot()
+        val forkButtonBounds = forkButton.getUnclippedBoundsInRoot()
         val usageButtonBounds = usageButton.getUnclippedBoundsInRoot()
         val usageTextBounds = usageText.getUnclippedBoundsInRoot()
 
@@ -167,7 +179,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             1f,
         )
         assertEquals(32f, (shareButtonBounds.left - copyButtonBounds.left).value, 1f)
-        assertEquals(0f, (usageButtonBounds.left - shareButtonBounds.right).value, 1f)
+        assertEquals(32f, (forkButtonBounds.left - shareButtonBounds.left).value, 1f)
+        assertEquals(0f, (usageButtonBounds.left - forkButtonBounds.right).value, 1f)
         assertEquals(32f, (usageButtonBounds.bottom - usageButtonBounds.top).value, 1f)
         assertEquals(
             (actions.top + actions.bottom).value / 2f,
@@ -246,5 +259,172 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         // Failure cards use ConversationTaskEndSpace (20dp) + 4dp composer inset = 24dp visible
         // clearance without extra frame padding when no reply actions follow.
         assertEquals(20f, (viewport.bottom - card.bottom).value, 1f)
+    }
+
+    @Test
+    fun textlessCompletedTurnShowsCreditUsageAboveFinishMark() {
+        ConversationUsageApiFixture(app.fixture)
+        val promptId = "51385000-0000-4000-8000-000000000021"
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    promptId,
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Complete without reply"}]}}""",
+                ),
+                historyEventWire(HISTORY_LAST_EVENT, 2, type = "run.completed", payload = "null"),
+            ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("148")
+
+        val prompt = compose.onNodeWithTag("message_$promptId").getUnclippedBoundsInRoot()
+        val header = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
+        val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        val finishMark =
+            compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
+        assertEquals(20f, (header.top - prompt.bottom).value, 1f)
+        assertEquals(4f, (actions.top - header.bottom).value, 1f)
+        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+        compose.onNodeWithContentDescription("Copy reply").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Credit usage").performClick()
+        awaitText("Total credits")
+    }
+
+    @Test
+    fun textlessCompletedTurnHidesActionBarWhenUsageResolvesEmpty() {
+        ConversationUsageApiFixture(app.fixture, emptyRuns = true)
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000031",
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Silent run with no usage"}]}}""",
+                ),
+                historyEventWire(HISTORY_LAST_EVENT, 2, type = "run.completed", payload = "null"),
+            ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("Silent run with no usage")
+        compose.waitUntilDoesNotExist(hasTestTag("conversation_reply_actions"), 8_000)
+        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_reply_header").assertDoesNotExist()
+    }
+
+    @Test
+    fun steeredRunEndingWithTextlessCompletionAnchorsCreditUsageOnFinalTurn() {
+        ConversationUsageApiFixture(app.fixture)
+        val finalPromptId = "51385000-0000-4000-8000-000000000043"
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000041",
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"First prompt"}]}}""",
+                ),
+                historyEventWire(
+                    "51385000-0000-4000-8000-000000000042",
+                    2,
+                    payload = """{"content":"First steered reply"}""",
+                ),
+                historyEventWire(
+                    finalPromptId,
+                    3,
+                    type = "input.prompt",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Final silent steer"}]}}""",
+                ),
+                historyEventWire(HISTORY_LAST_EVENT, 4, type = "run.completed", payload = "null"),
+            ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("148")
+
+        compose.onAllNodes(hasTestTag("conversation_reply_header")).assertCountEquals(2)
+        compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(2)
+        val finalPrompt = compose.onNodeWithTag("message_$finalPromptId").getUnclippedBoundsInRoot()
+        val finalHeader =
+            compose
+                .onAllNodes(hasTestTag("conversation_reply_header"))[0]
+                .getUnclippedBoundsInRoot()
+        val usageBounds =
+            compose.onNodeWithContentDescription("Credit usage").getUnclippedBoundsInRoot()
+        val copyBounds =
+            compose
+                .onNode(hasContentDescription("Copy reply") and hasClickAction())
+                .getUnclippedBoundsInRoot()
+        assertEquals(20f, (finalHeader.top - finalPrompt.bottom).value, 1f)
+        assertTrue(
+            "Expected Credit usage ($usageBounds) below final steer header ($finalHeader)",
+            usageBounds.top >= finalHeader.bottom,
+        )
+        assertTrue(
+            "Expected earlier reply Copy ($copyBounds) above final steer prompt ($finalPrompt)",
+            copyBounds.bottom <= finalPrompt.top,
+        )
+    }
+
+    @Test
+    fun promptlessCompletedTurnShowsCreditUsageAboveFinishMark() {
+        ConversationUsageApiFixture(app.fixture)
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(HISTORY_LAST_EVENT, 1, type = "run.completed", payload = "null"),
+            ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText("148")
+
+        val header = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
+        val actions = compose.onNodeWithTag("conversation_reply_actions").getUnclippedBoundsInRoot()
+        val finishMark =
+            compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
+        assertEquals(4f, (actions.top - header.bottom).value, 1f)
+        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+        compose.onNodeWithContentDescription("Credit usage").performClick()
+        awaitText("Total credits")
+    }
+
+    @Test
+    fun promptlessCompletedTurnHidesActionBarWhenUsageResolvesEmpty() {
+        ConversationUsageApiFixture(app.fixture, emptyRuns = true)
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                historyEventWire(HISTORY_LAST_EVENT, 1, type = "run.completed", payload = "null"),
+            ),
+        )
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        compose.waitUntil("Promptless finish mark appears", 8_000) {
+            compose
+                .onAllNodes(hasTestTag("conversation_finish_mark"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        compose.waitUntilDoesNotExist(hasTestTag("conversation_reply_actions"), 8_000)
+        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_reply_header").assertDoesNotExist()
     }
 }

@@ -193,7 +193,335 @@ class StructuredUserMessageTest {
     }
 
     @Test
-    fun feedbackNoteProjectsAllSupportedPartsAndSkipsUnknownDiscriminants() {
+    fun workspaceLabelsMatchPublicTextForReferencesOnlyAndMixedFeedback() {
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/计划 [v1].md","entryKind":"file"}"""
+        val directory =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Docs/","entryKind":"directory"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"\ufeff review ","scope":"personal"}"""
+        for ((part, label) in
+            listOf(file to "@Docs/计划 [v1].md", directory to "@Docs/", skill to "/review")) {
+            val prompt = message(eventParts(part))
+            assertEquals(label, prompt.blocks.userSummaryText())
+            assertNull(prompt.blocks.single().attachment)
+            assertTrue(prompt.visibleInConversation())
+            assertTrue(
+                prompt.eligibleForConversationShare(
+                    HistoryTranscript(listOf(prompt), HistoryExecution.Completed, 0),
+                ),
+            )
+        }
+        val inline =
+            """{"type":"text","text":"Read "},$file,{"type":"text","text":" in "},$directory,{"type":"text","text":" with "},$skill,{"type":"text","text":"."}"""
+        val fork =
+            """{"type":"chat_fork","threadId":"$CHAT_IN_PROJECT","runId":"$originRunId","titleSnapshot":"Private source","eventId":"$projectId"}"""
+        val event =
+            eventParts(
+                fork,
+                """{"type":"additional_info","text":"Hidden context"}""",
+                """{"type":"model","selectedModel":"hidden"}""",
+                inline,
+                """{"type":"feedback","quote":"Quote","note":[$inline]}""",
+                """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}""",
+            )
+        val mixed = message(event)
+        val expected = "Read @Docs/计划 [v1].md in @Docs/ with /review."
+        assertEquals(
+            ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor(projectId, false)),
+            mixed.trigger?.origin?.destination(),
+        )
+        assertEquals("$expected\nQuote\n$expected\nbrief.pdf", mixed.blocks.userSummaryText())
+        assertFalse(mixed.hasIncompleteSharePreview())
+        assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
+
+        val invalid = message(eventParts(fork.replace(projectId, "invalid"), inline))
+        assertNull(invalid.trigger)
+        assertEquals(expected, invalid.blocks.userSummaryText())
+        assertTrue(invalid.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun workspaceAndSuggestionLimitsCountSupplementaryCharactersOnce() {
+        val path = "x".repeat(4095) + "🚀"
+        val skillPath = "s".repeat(2047) + "🚀"
+        val name = "a".repeat(119) + "🚀"
+        val rationale = "b".repeat(199) + "🚀"
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"$path","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"$skillPath","name":" $name ","scope":"personal"}"""
+        val feedback = """{"type":"feedback","quote":"Original","note":[$skill]}"""
+        val context = suggestionContextPart(title = name, rationale = rationale)
+        val valid = message(eventParts(file, context, feedback))
+        assertEquals("@$path\n$name\n$rationale\n/$name", valid.blocks.userSummaryText())
+        assertFalse(valid.hasIncompleteSharePreview())
+
+        for (part in
+            listOf(
+                file.replace(path, "${path}x"),
+                feedback.replace(skillPath, "${skillPath}x"),
+                feedback.replace(name, "${name}x"),
+            )) {
+            assertTrue(message(eventParts(part)).hasIncompleteSharePreview())
+        }
+        for (invalid in
+            listOf(
+                suggestionContextPart(title = "${name}x"),
+                suggestionContextPart(rationale = "${rationale}x"),
+            )) {
+            val quote = message(eventParts(invalid, feedback))
+            assertEquals("Original\n/$name", quote.blocks.userSummaryText())
+        }
+    }
+
+    @Test
+    fun shareKeepsWorkspaceLabelsLiteralAcrossPartsAndInNotes() {
+        val path = "Reports/artifacts/ab12cd34ef.pdf"
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"$path","entryKind":"file"}"""
+        val directory =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts","entryKind":"directory"}"""
+        val suffix = """{"type":"text","text":"/ab12cd34ef.pdf"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"ab12cd34ef.pdf","scope":"workspace"}"""
+        for (parts in
+            listOf(
+                file,
+                "$directory,$suffix",
+                """{"type":"text","text":"@Reports/artifacts"},$skill""",
+            )) {
+            val prompt = message(eventParts(parts))
+            assertEquals("@$path", prompt.blocks.userSummaryText())
+            assertFalse(parts, prompt.hasIncompleteSharePreview())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$parts]}"""))
+            assertEquals("Quote\n@$path", note.blocks.userSummaryText())
+            assertFalse(parts, note.hasIncompleteSharePreview())
+        }
+
+        val attachment =
+            """{"type":"file","fileId":"f1","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        val prompt = message(eventParts(directory, attachment, suffix))
+        assertEquals("@$path\nbrief.pdf", prompt.blocks.userSummaryText())
+        assertFalse(prompt.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun shareKeepsSkillsNextToLinksVisibleInPromptsAndNotes() {
+        val upload = "https://api.example.test/api/web/file-url?file_id=$artifactId"
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"personal"}"""
+        for (prefix in listOf("$upload#", "$upload&filename=", "/artifacts/ab12cd34ef.pdf ")) {
+            val text = """{"type":"text","text":"$prefix"}"""
+            val prompt = message(eventParts(text, skill))
+            assertEquals("$prefix/review", prompt.blocks.userSummaryText())
+            assertFalse(prefix, prompt.hasIncompleteSharePreview())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$text,$skill]}"""))
+            assertEquals("Quote\n$prefix/review", note.blocks.userSummaryText())
+            assertFalse(prefix, note.hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
+    fun shareChecksManagedLinksInsideEachBracketedTitleIndependently() {
+        val storage = "https://account.r2.cloudflarestorage.com"
+        val path = "/bucket/private-artifacts/$artifactId/brief.pdf"
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"Reports/artifacts/ab12cd34ef.pdf","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"private/SKILL.md","name":"review","scope":"workspace"}"""
+        for ((title, warning) in
+            listOf(
+                "Reports/artifacts/ab12cd34ef.pdf" to true,
+                "https://api.example.test/api/web/./file-url?file_id=$artifactId" to true,
+                "$storage$path" to true,
+                "$storage:443$path" to true,
+                "$storage:0$path" to true,
+                "https:///account.R2.cloudflarestorage.com:000$path" to true,
+                "$storage:65536$path" to false,
+                "https://example.org:0/?next=$storage:0" to false,
+                "https://example.org:0/api/web/file-url?file_id=$artifactId" to false,
+                "https://example.org/docs" to false,
+                "https://example.org/browse?next=/artifacts/info#" to false,
+                "Reports/artifacts" to false,
+            )) {
+            val project = """{"type":"project","projectId":"$projectId","nameSnapshot":"$title"}"""
+            val parts = "$file,$project,$skill"
+            assertEquals(title, warning, message(eventParts(parts)).hasIncompleteSharePreview())
+            val note = """{"type":"feedback","quote":"Quote","note":[$parts]}"""
+            assertEquals(title, warning, message(eventParts(note)).hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
+    fun shareChecksWholeUrlsAndAdjacentLinksInPublicTitles() {
+        val uploadPath = "/api/web/file-url?file_id=$artifactId"
+        val upload = "HTTPS://api.okou.ai$uploadPath"
+        val path = "/artifacts/ab12cd34ef.pdf"
+        val external = "https://example.org/docs(v2)$path"
+        for ((title, warning) in
+            listOf(
+                upload to true,
+                "HTTPS://example.org/browse?next=/artifacts/info#" to false,
+                external to false,
+                "hTtP://example.org$path" to false,
+                "hTtPs://app.okou.ai$path" to true,
+                "https://example.org/files[1](v2)-draft$path" to false,
+                // Only the Markdown target check folds long s (U+017F) to s.
+                "https://example.org/docs[report](http\u017F://example.org)v1$path" to true,
+                "https://example.org/docs[report](v2)v1$path" to false,
+                "http\u017F://example.org$path" to true,
+                "https://example.org/O'Reilly$path" to false,
+                "https://example.org/docs)二$path" to false,
+                "https://example.org/docs)𠀀$path" to false,
+                "https://example.org/docs]𠀀$path" to false,
+                "https://example.org/docs)𝟚$path" to false,
+                "https://example.org/docs]𝟚$path" to false,
+                "https://api.okou.ai/docs)𠀀/..$uploadPath" to true,
+                "https://api.okou.ai/docs]𠀀/..$uploadPath" to true,
+                "https://api.okou.ai/docs)𝟚/..$uploadPath" to true,
+                "https://api.okou.ai/docs]𝟚/..$uploadPath" to true,
+                "https://example.org/docs)𠀀$path[report]($path)" to true,
+                "https://example.org/docs]𠀀$path[report]($path)" to true,
+                "https://example.org/docs)𝟚/info[report]($path)" to true,
+                "https://example.org/docs]𝟚/info[report]($path)" to true,
+                // Letters added in Unicode 15.1 and 16 can be unassigned on the device.
+                "https://api.okou.ai/docs]\uD87A\uDFF0/..$uploadPath" to true,
+                "https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
+                "'https://api.okou.ai/docs'\u1C89/..$uploadPath" to true,
+                "https://api.okou.ai/files[1](v2)\u1C89/..$uploadPath" to true,
+                // The new symbol ends the first URL. The new letter continues the second.
+                "https://example.org/)\u2427https://api.okou.ai/docs)\u1C89/..$uploadPath" to true,
+                "https://example.org/)\u2427https://example.org/docs)\u1C89/info" to false,
+                "https://example.org/docs)\u1C89/info" to false,
+                "https://api.okou.ai/docs)😀/..$uploadPath" to false,
+                "https://example.org/docs]𝟚/info" to false,
+                "[docs](https://example.org/files(v2(draft))$path)" to false,
+                "[docs](https://example.org/v2\\)$path)" to false,
+                "$external[report]($path)" to true,
+                "https://example.org[View file]($upload)" to true,
+                "['https://example.org/?q=','$path']" to true,
+            )) {
+            val project =
+                """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
+            val prompt = message(eventParts(project))
+            assertEquals(title, prompt.blocks.userSummaryText())
+            assertEquals(title, warning, prompt.hasIncompleteSharePreview())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$project]}"""))
+            assertEquals("Quote\n$title", note.blocks.userSummaryText())
+            assertEquals(title, warning, note.hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
+    fun shareFollowsLinksFromTitleIntoAdjacentTextOnly() {
+        val path = "/artifacts/ab12cd34ef.pdf"
+        val app = "https://app.okou.ai/docs"
+        val label = "https://example.org/docs(v2)[$path"
+        val file =
+            """{"type":"file","fileId":"$artifactId","filenameSnapshot":"brief.pdf","contentType":"application/pdf"}"""
+        for ((title, suffix, warning) in
+            listOf(
+                Triple(app, "/..$path", true),
+                Triple(app, " /..$path", false),
+                Triple(app, "($path)", false),
+                Triple(label, "(notes)", true),
+                Triple(label, " (notes)", false),
+            )) {
+            val project =
+                """{"type":"project","projectId":"$projectId","nameSnapshot":${JsonPrimitive(title)}}"""
+            val text = """{"type":"text","text":${JsonPrimitive(suffix)}}"""
+            val note = """{"type":"feedback","quote":"Quote","note":[$project,$text]}"""
+            assertEquals(
+                suffix,
+                warning,
+                message(eventParts(project, text)).hasIncompleteSharePreview(),
+            )
+            assertEquals(
+                suffix,
+                warning,
+                message(eventParts(project, file, text)).hasIncompleteSharePreview(),
+            )
+            assertEquals(suffix, warning, message(eventParts(note)).hasIncompleteSharePreview())
+        }
+    }
+
+    @Test
+    fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
+        val original =
+            """{"type":"file","fileId":"original","filenameSnapshot":".photo","contentType":"image/jpeg","annotatedFileId":"marked"}"""
+        val later =
+            """{"type":"file","fileId":"marked","filenameSnapshot":"updated.png","contentType":"image/png"}"""
+        val first = message(eventParts(original, id = "first", seq = 1))
+        val second = message(eventParts(later, id = "second", seq = 2))
+        assertEquals(".photo", first.blocks.userSummaryText())
+        val rows = listOf(ConversationMessage(second), ConversationMessage(first))
+        val both = rows.sharedAttachmentNames()
+        assertEquals(".photo.annotated.png", second.blocks.single().sharedFilename(both))
+        val single = rows.take(1).sharedAttachmentNames()
+        assertEquals("updated.png", second.blocks.single().sharedFilename(single))
+        val malformed = message(eventParts(original.replace("\"marked\"", "123")))
+        assertTrue(malformed.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun partialPreviewsFlagUnsupportedBodyAndNotePartsWithoutExposingTheirFields() {
+        val file =
+            """{"type":"workspace_file","workspaceId":"$projectId","path":"hidden","entryKind":"file"}"""
+        val skill =
+            """{"type":"workspace_skill","workspaceId":"$projectId","path":"hidden","name":"review","scope":"workspace"}"""
+        val text = """{"type":"text","text":"Visible"}"""
+        for (part in
+            listOf(
+                file.replace(projectId, "bad-id"),
+                file.replace(projectId, "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),
+                file.replace("hidden", ""),
+                file.replace("\"file\"", "\"link\""),
+                skill.replace("\"review\"", "42"),
+                skill.replace("review", "  "),
+                skill.replace("review", "\uFEFF"),
+                skill.replace("\"workspace\"", "\"unknown\""),
+                """{"type":"future","secret":"hidden"}""",
+            )) {
+            val prompt = message(eventParts(text, part))
+            assertTrue(part, prompt.hasIncompleteSharePreview())
+            assertEquals("Visible", prompt.blocks.userSummaryText())
+            val note =
+                message(eventParts("""{"type":"feedback","quote":"Quote","note":[$part,$text]}"""))
+            assertTrue(part, note.hasIncompleteSharePreview())
+            assertEquals("Quote\nVisible", note.blocks.userSummaryText())
+        }
+        val automation = """{"type":"automation","workflowName":"Review"}"""
+        assertTrue(
+            message(
+                    eventParts(
+                        automation,
+                        text,
+                        """{"type":"future"}""",
+                        type = "input.automation",
+                    ),
+                )
+                .hasIncompleteSharePreview(),
+        )
+        val trigger =
+            message(
+                eventParts(
+                    automation,
+                    file,
+                    """{"type":"text","text":" "}""",
+                    skill,
+                    type = "input.automation",
+                ),
+            )
+        assertEquals("@hidden /review", trigger.blocks.userSummaryText())
+        assertFalse(trigger.hasIncompleteSharePreview())
+    }
+
+    @Test
+    fun feedbackNoteProjectsSupportedPartsAndFlagsUnknownContent() {
         val feedback =
             """
             {
@@ -236,11 +564,16 @@ class StructuredUserMessageTest {
                 HistoryBlockKind.Reference,
                 HistoryBlockKind.Text,
                 HistoryBlockKind.Reference,
+                HistoryBlockKind.Unsupported,
             ),
             fb.note.map { it.kind },
         )
         assertTrue(
-            fb.note.filter { it.kind == HistoryBlockKind.Reference }.all { it.inlineReference },
+            fb.note
+                .filter { it.kind == HistoryBlockKind.Reference }
+                .all {
+                    it.inlineReference == HistoryInlineReference.Title
+                },
         )
         assertEquals(
             "Original line\nUpdate Report for Launch using Notes and Brief",
@@ -447,6 +780,7 @@ class StructuredUserMessageTest {
         val feedback = checkNotNull(message(malformedNotes).blocks.single().feedback)
         assertEquals(
             listOf(
+                HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,
                 HistoryBlockKind.Unsupported,

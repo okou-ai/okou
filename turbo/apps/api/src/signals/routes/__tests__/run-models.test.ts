@@ -13,6 +13,7 @@ import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runModelsRoutes } from "../run-models";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
+import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -90,6 +91,28 @@ describe("available run models", () => {
         return model.model;
       }),
     ).toStrictEqual(["auto"]);
+  });
+
+  it("keeps a connected subscription readable while Clerk provisions the workspace", async () => {
+    const orgId = `org_${randomUUID()}`;
+    const userId = `user_${randomUUID()}`;
+    createRouteMocks(context).clerk.session(userId, orgId, "org:admin");
+    const { providerId } = await connectClaudeSubscription();
+
+    async function availability() {
+      const models = await listRunModels();
+      return models.find((model) => {
+        return model.modelProviderId === providerId;
+      })?.memberEffective.availability;
+    }
+
+    await expect(availability()).resolves.toBe("plan_restricted");
+    const [, during] = await Promise.all([
+      deliverOrganizationCreated(context, { userId, orgId }),
+      availability(),
+    ]);
+    expect(["plan_restricted", "available"]).toContain(during);
+    await expect(availability()).resolves.toBe("available");
   });
 
   it("run-models-004 returns a selected subscription model to Auto after disconnection", async () => {

@@ -18,6 +18,15 @@ interface OkouClerkBootstrap {
   readonly resolveClerkUI: (ui: ClerkUIConstructor) => void;
 }
 
+/**
+ * Google SDKs started by `index.html` on the first read of each promise. A
+ * promise resolves false when its SDK cannot load.
+ */
+interface OkouGoogleSdkBootstrap {
+  readonly picker: Promise<boolean>;
+  readonly identity: Promise<boolean>;
+}
+
 type OkouClerkRouter = NonNullable<ClerkOptions["routerPush"]>;
 
 interface OkouClerkRouterHandlers {
@@ -44,6 +53,7 @@ declare global {
     /** Route-owned handlers used by the callbacks captured during Clerk load. */
     __okouClerkRouter?: OkouClerkRouterHandlers;
     __okouClerkUI?: typeof ui;
+    __okouGoogleSdk?: OkouGoogleSdkBootstrap;
     /**
      * Set inline in `index.html` at the start of `<head>` parsing. Used by
      * `captureFirstSkeletonHide` to measure total time from page entry to

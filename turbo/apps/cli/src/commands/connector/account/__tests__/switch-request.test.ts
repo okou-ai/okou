@@ -55,27 +55,19 @@ function stubCatalog(): ReturnType<typeof http.get> {
 }
 
 function stubSwitchInventory(target: ConnectorAccountTarget) {
-  return stubRunConnectorAccountInventory(
-    {
-      chatThreadId: THREAD_ID,
-      accounts: [
-        {
-          target,
-          connectionId: CONNECTION_ID,
-          displayName: "Work",
-          enabled: false,
-          isCurrent: false,
-          isDefault: false,
-        },
-      ],
-    },
-    undefined,
-    (request) => {
-      expect(
-        new URL(request.url).searchParams.get("includeApprovalScope"),
-      ).toBeNull();
-    },
-  );
+  return stubRunConnectorAccountInventory({
+    chatThreadId: THREAD_ID,
+    accounts: [
+      {
+        target,
+        connectionId: CONNECTION_ID,
+        displayName: "Work",
+        enabled: false,
+        isCurrent: false,
+        isDefault: false,
+      },
+    ],
+  });
 }
 
 function stubInspection(

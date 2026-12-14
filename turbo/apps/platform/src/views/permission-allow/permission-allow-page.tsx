@@ -562,7 +562,7 @@ function PermissionAllowDoctorPage({
   }
   const { metadata, focusedPermission } = permissionResult;
 
-  if (grantLoadable.state === "hasData") {
+  if (grantLoadable.state === "hasData" && grantLoadable.data) {
     return (
       <ResultCard
         action={action}

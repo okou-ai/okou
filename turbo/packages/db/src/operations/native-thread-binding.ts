@@ -1,12 +1,11 @@
 import { and, eq, exists, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { agentRuns } from "../runtime/agent-run";
 import { chatThreads } from "../runtime/chat-thread";
 import { activeAgentRuns } from "../schema/active-agent-run";
 
 /** Publish only while this Run still owns the Thread's active slot. */
 export function nativeThreadBindingSql(args: {
-  readonly run: Pick<typeof agentRuns.$inferSelect, "id" | "chatThreadId">;
+  readonly run: { readonly id: string; readonly chatThreadId: string | null };
   readonly owner: { readonly userId: string; readonly orgId: string };
   readonly framework: string;
   readonly sessionId: string;
@@ -43,19 +42,12 @@ export function nativeThreadBindingSql(args: {
         chatThreads.frameworkSessionRunId,
       ),
     },
-    from: agentRuns,
     joins: [],
     where: and(
       exists(sql`(SELECT 1 FROM native_session_owner)`),
       eq(chatThreads.id, run.chatThreadId),
       eq(chatThreads.userId, owner.userId),
       eq(chatThreads.orgId, owner.orgId),
-      eq(agentRuns.id, run.id),
-      eq(agentRuns.chatThreadId, chatThreads.id),
-      eq(agentRuns.userId, owner.userId),
-      eq(agentRuns.orgId, owner.orgId),
-      eq(agentRuns.framework, framework),
-      eq(agentRuns.frameworkSessionId, sessionId),
     ),
   });
   return sql`WITH native_session_owner AS (${ownership}) ${publication}`;

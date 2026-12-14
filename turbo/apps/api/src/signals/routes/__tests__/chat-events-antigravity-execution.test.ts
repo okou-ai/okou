@@ -23,7 +23,6 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { array, object, string, unknown as zUnknown } from "zod";
-import { ANTIGRAVITY_FIREWALL_PLACEHOLDER } from "../../../lib/model-provider-firewalls";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -37,7 +36,7 @@ import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise } from "../../utils";
-import { antigravityDeviceAuthRoutes } from "../antigravity-device-auth";
+import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { runnersRoutes } from "../runners";
@@ -300,18 +299,6 @@ describe("Antigravity execution", () => {
           OKOU_ANTIGRAVITY_MODEL: "gemini-4-neon",
           OKOU_REASONING_EFFORT: "high",
         });
-        const token = {
-          access_token: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
-          refresh_token: "okou-antigravity-local-refresh-placeholder",
-          token_type: "Bearer",
-        };
-        expect(
-          JSON.parse(environment.OKOU_ANTIGRAVITY_OAUTH_TOKEN ?? "null"),
-        ).toMatchObject({
-          ...token,
-          token,
-          auth_method: "consumer",
-        });
         expect(refreshes).toHaveLength(0);
         expect(JSON.stringify(execution)).not.toContain("test-google-refresh");
         expect(execution.secretConnectorMetadataMap ?? {}).toStrictEqual({});
@@ -487,6 +474,8 @@ describe("Antigravity execution", () => {
 
         expect(execution.cliAgentType).toBe("antigravity");
 
+        expect(execution.voice?.fileIds).toStrictEqual([initialClipId]);
+        expect(execution.prompt).toContain(execution.voice?.transcribePrompt);
         expect(execution.prompt).toContain(
           "[Voice message] The user spoke this part of their message to you. Run the command below before sending any visible reply or progress update to get their message in recording order.",
         );
@@ -611,6 +600,8 @@ describe("Antigravity execution", () => {
         expect(input.prompt.match(/\[Voice message\]/gu)).toHaveLength(1);
         expect(input.prompt).toMatch(/^\[Voice message\]/u);
         const command = `okou transcribe ${VOICE_TRANSCRIPTION_MODEL} --file-id ${first} --file-id ${second}`;
+        expect(input.voice?.fileIds).toStrictEqual([first, second]);
+        expect(input.voice?.transcribePrompt).toContain(command);
         expect(input.prompt).toContain(command);
         expect(input.prompt.indexOf(command)).toBeLessThan(
           input.prompt.indexOf("Add the morning brief"),
@@ -2044,36 +2035,4 @@ describe("Antigravity execution", () => {
       });
     },
   );
-
-  it("restores extended Antigravity firewall permissions when strictModelProviderFirewall is disabled", async () => {
-    const { actor, orgId, owner, provision } = prepareAntigravityMember();
-
-    await owner.run(async () => {
-      await provision();
-      await updateFeatureSwitchesForUser(
-        context,
-        { ...actor, orgId },
-        { [FeatureSwitchKey.StrictModelProviderFirewall]: false },
-      );
-
-      const launched = await fixture.sendChatRun(actor, {
-        prompt: "Check non-strict Antigravity firewall policy",
-        model: "gemini-4-neon",
-      });
-      const execution = await owner.executionInput(launched.runId);
-      expect(
-        execution.networkPolicies?.["model-provider:antigravity"],
-      ).toStrictEqual({
-        allow: [
-          "antigravity:cloud-code",
-          "antigravity:cloud-code-extended",
-          "antigravity:userinfo",
-          "antigravity:aicode-shadow",
-        ],
-        deny: [],
-        ask: [],
-        unknownPolicy: "deny",
-      });
-    });
-  });
 });

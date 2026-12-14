@@ -160,7 +160,7 @@ private fun safeCharSequenceListExtra(intent: Intent, name: String): String? =
         null
     }
 
-private fun ownProviderAuthorities(context: Context): Set<String> =
+internal fun ownProviderAuthorities(context: Context): Set<String> =
     try {
         val packageInfo =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

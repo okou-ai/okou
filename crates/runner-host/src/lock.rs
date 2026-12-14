@@ -379,7 +379,13 @@ pub fn try_acquire_or_busy_blocking(path: &Path) -> HostResult<TryLock> {
 /// and task failures are returned as `HostError` values. On success, the
 /// `TryLock::Acquired` guard holds the shared lock until dropped.
 pub async fn try_acquire_shared_or_busy(path: PathBuf) -> HostResult<TryLock> {
-    match acquire_result_with(path, LockMode::TryShared).await? {
+    tokio::task::spawn_blocking(move || try_acquire_shared_or_busy_blocking(&path))
+        .await
+        .map_err(|e| HostError::Internal(format!("lock task: {e}")))?
+}
+
+pub fn try_acquire_shared_or_busy_blocking(path: &Path) -> HostResult<TryLock> {
+    match acquire_result_blocking(path, LockMode::TryShared)? {
         LockAcquire::Acquired(lock) => Ok(TryLock::Acquired(lock)),
         LockAcquire::Busy => Ok(TryLock::Busy),
     }

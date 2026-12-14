@@ -2,17 +2,14 @@ import {
   automationWorkflowJoinCondition,
   dispatchableWorkflowCondition,
 } from "./workflow-visibility";
-import {
-  githubPullRequestActionSchema,
-  type GithubDeploymentState,
-  type GithubDeploymentStatusCreatedEventConfig,
-  type GithubIssueCommentCreatedEventConfig,
-  type GithubPullRequestAction,
-  type GithubPullRequestEventConfig,
-  type GithubPullRequestReviewState,
-  type GithubPullRequestReviewSubmittedEventConfig,
-  type GithubWorkflowJobCompletedEventConfig,
-  type GithubWorkflowRunConclusion,
+import type {
+  GithubAutomationEventConfig,
+  GithubDeploymentStatusCreatedEventConfig,
+  GithubIssueCommentCreatedEventConfig,
+  GithubPullRequestEventConfig,
+  GithubPullRequestReviewSubmittedEventConfig,
+  GithubWorkflowJobCompletedEventConfig,
+  GithubWorkflowRunCompletedEventConfig,
 } from "@okouai/api-contracts/contracts/workflows";
 import { githubInstallations } from "@okouai/db/schema/github-installation";
 import {
@@ -39,152 +36,27 @@ import type { AutomationRow } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
 import {
-  type GithubWebhookAutomationEventType,
-  type GithubWebhookAutomationEventConfig,
+  type GithubAutomationEventType,
   parseGithubWebhookAutomationConfig,
 } from "./github-webhook-automation-config";
+import type {
+  GithubDeploymentStatusEventPayload,
+  GithubIssueCommentEventPayload,
+  GithubPullRequestEventPayload,
+  GithubPullRequestReviewEventPayload,
+  GithubWorkflowJobEventPayload,
+  GithubWorkflowRunEventPayload,
+} from "./webhooks-github.service";
 
 const log = logger("api:github-webhook-automation-event");
+const workflowRunLog = logger("api:github-workflow-run-event");
 
-export interface GithubWebhookUser {
-  readonly id: number;
-  readonly login: string;
-  readonly type: string;
-}
-
-interface GithubWebhookRepository {
-  readonly id?: number;
-  readonly full_name: string;
-}
-
-interface GithubWebhookInstallation {
-  readonly id: number;
-}
-
-export interface GithubWorkflowJobEventPayload {
-  readonly action: "completed";
-  readonly workflow_job: {
-    readonly id: number;
-    readonly run_id: number;
-    readonly workflow_name: string | null;
-    readonly head_branch: string | null;
-    readonly head_sha: string;
-    readonly run_url: string;
-    readonly run_attempt: number;
-    readonly name: string;
-    readonly status: string;
-    readonly conclusion: GithubWorkflowRunConclusion | null;
-    readonly html_url: string;
-    readonly labels: readonly string[];
-    readonly runner_id: number | null;
-    readonly runner_name: string | null;
-    readonly runner_group_id: number | null;
-    readonly runner_group_name: string | null;
-  };
-  readonly repository: GithubWebhookRepository;
-  readonly installation: GithubWebhookInstallation;
-  readonly sender: GithubWebhookUser;
-}
-
-export interface GithubPullRequestReviewEventPayload {
-  readonly action: "submitted";
-  readonly review: {
-    readonly id: number;
-    readonly user: GithubWebhookUser;
-    readonly state: GithubPullRequestReviewState;
-    readonly html_url: string;
-    readonly commit_id: string;
-    readonly submitted_at: string | null;
-    readonly author_association: string;
-  };
-  readonly pull_request: {
-    readonly number: number;
-    readonly title: string;
-    readonly html_url: string;
-    readonly draft: boolean;
-    readonly base: { readonly ref: string };
-    readonly head: { readonly ref: string };
-  };
-  readonly repository: GithubWebhookRepository;
-  readonly installation: GithubWebhookInstallation;
-  readonly sender: GithubWebhookUser;
-}
-
-interface GithubAppReference {
-  readonly id: number;
-  readonly slug: string | null;
-  readonly name: string | null;
-}
-
-export interface GithubDeploymentStatusEventPayload {
-  readonly action: string;
-  readonly deployment_status: {
-    readonly id: number;
-    readonly state: GithubDeploymentState;
-    readonly environment: string | null;
-    readonly environment_url: string | null;
-    readonly log_url: string | null;
-    readonly creator: GithubWebhookUser | null;
-  };
-  readonly deployment: {
-    readonly id: number;
-    readonly ref: string;
-    readonly sha: string;
-    readonly task: string;
-    readonly environment: string;
-    readonly production_environment: boolean;
-    readonly transient_environment: boolean;
-    readonly creator: GithubWebhookUser | null;
-    readonly performed_via_github_app: GithubAppReference | null;
-  };
-  readonly repository: GithubWebhookRepository;
-  readonly installation: GithubWebhookInstallation;
-  readonly sender: GithubWebhookUser;
-}
-
-export interface GithubPullRequestEventPayload {
-  readonly action: string;
-  readonly pull_request: {
-    readonly number: number;
-    readonly title: string;
-    readonly html_url: string;
-    readonly draft: boolean;
-    readonly merged: boolean | null;
-    readonly merged_at: string | null;
-    readonly merge_commit_sha: string | null;
-    readonly merged_by: GithubWebhookUser | null;
-    readonly user: GithubWebhookUser;
-    readonly base: { readonly ref: string };
-    readonly head: { readonly ref: string; readonly sha: string };
-    readonly labels: readonly { readonly name: string }[];
-  };
-  readonly label?: { readonly name: string };
-  readonly repository: GithubWebhookRepository;
-  readonly installation: GithubWebhookInstallation;
-  readonly sender: GithubWebhookUser;
-}
-
-export interface GithubIssueCommentEventPayload {
-  readonly action: string;
-  readonly issue: {
-    readonly number: number;
-    readonly title: string;
-    readonly html_url?: string;
-    readonly pull_request?: Readonly<Record<string, unknown>>;
-  };
-  readonly comment: {
-    readonly id: number;
-    readonly body: string;
-    readonly html_url?: string;
-    readonly user: GithubWebhookUser;
-    readonly author_association?: string;
-  };
-  readonly repository: GithubWebhookRepository;
-  readonly installation: GithubWebhookInstallation;
-  readonly sender: GithubWebhookUser;
-}
-
-type GithubWebhookAutomationEvent =
+export type GithubWebhookAutomationEvent =
+  | {
+      readonly eventType: "github-workflow-run-completed";
+      readonly webhookEvent: "workflow_run";
+      readonly payload: GithubWorkflowRunEventPayload;
+    }
   | {
       readonly eventType: "github-workflow-job-completed";
       readonly webhookEvent: "workflow_job";
@@ -216,14 +88,13 @@ interface GithubWebhookAutomationCandidate {
   readonly workflowName: string;
   readonly workflowDisplayName: string | null;
   readonly chatThreadId: string | null;
-  readonly config: GithubWebhookAutomationEventConfig;
+  readonly config: GithubAutomationEventConfig;
 }
 
 interface GithubWebhookAutomationRow {
   readonly automation: AutomationRow;
   readonly workflowName: string;
   readonly chatThreadId: string;
-  readonly config: GithubWebhookAutomationEventConfig;
 }
 
 function normalized(value: string): string {
@@ -258,6 +129,29 @@ function matchesExactFilter(
   return !values || (actualValue !== null && values.includes(actualValue));
 }
 
+function workflowRunMatchesConfig(
+  config: GithubWorkflowRunCompletedEventConfig,
+  payload: GithubWorkflowRunEventPayload,
+): boolean {
+  const { filters } = config;
+  const run = payload.workflow_run;
+  return (
+    matchesNormalizedFilter(filters.repositories, [
+      payload.repository.full_name,
+      payload.repository.id,
+    ]) &&
+    matchesNormalizedFilter(filters.workflows, [
+      run.workflow_id,
+      run.name,
+      run.path,
+    ]) &&
+    matchesExactFilter(filters.conclusions, run.conclusion) &&
+    matchesExactFilter(filters.branches, run.head_branch) &&
+    matchesExactFilter(filters.events, run.event) &&
+    matchesNormalizedFilter(filters.actors, [run.actor?.login, run.actor?.id])
+  );
+}
+
 function workflowJobMatchesConfig(
   config: GithubWorkflowJobCompletedEventConfig,
   payload: GithubWorkflowJobEventPayload,
@@ -265,14 +159,13 @@ function workflowJobMatchesConfig(
   const { filters } = config;
   const job = payload.workflow_job;
   return (
-    job.conclusion !== null &&
     matchesNormalizedFilter(filters.repositories, [
       payload.repository.full_name,
       payload.repository.id,
     ]) &&
     matchesNormalizedFilter(filters.workflows, [job.workflow_name]) &&
     matchesNormalizedFilter(filters.jobs, [job.name, job.id]) &&
-    (!filters.conclusions || filters.conclusions.includes(job.conclusion)) &&
+    matchesExactFilter(filters.conclusions, job.conclusion) &&
     matchesExactFilter(filters.branches, job.head_branch) &&
     matchesNormalizedFilter(filters.runnerLabels, job.labels) &&
     matchesNormalizedFilter(filters.runnerGroups, [
@@ -395,32 +288,17 @@ function issueCommentMatchesConfig(
   );
 }
 
-function eventCanDispatch(event: GithubWebhookAutomationEvent): boolean {
-  switch (event.eventType) {
-    case "github-workflow-job-completed": {
-      return event.payload.workflow_job.conclusion !== null;
-    }
-    case "github-pull-request": {
-      return githubPullRequestActionSchema.safeParse(event.payload.action)
-        .success;
-    }
-    case "github-pull-request-review-submitted": {
-      return event.payload.action === "submitted";
-    }
-    case "github-deployment-status-created": {
-      return event.payload.action === "created";
-    }
-    case "github-issue-comment-created": {
-      return event.payload.action === "created";
-    }
-  }
-}
-
 function eventMatchesAutomation(
   event: GithubWebhookAutomationEvent,
-  config: GithubWebhookAutomationEventConfig,
+  config: GithubAutomationEventConfig,
 ): boolean {
   switch (event.eventType) {
+    case "github-workflow-run-completed": {
+      return (
+        config.event === "workflow_run_completed" &&
+        workflowRunMatchesConfig(config, event.payload)
+      );
+    }
     case "github-workflow-job-completed": {
       return (
         config.event === "workflow_job_completed" &&
@@ -459,7 +337,7 @@ const loadGithubWebhookAutomations$ = command(
     { set },
     args: {
       readonly orgId: string;
-      readonly eventType: GithubWebhookAutomationEventType;
+      readonly eventType: GithubAutomationEventType;
     },
     signal: AbortSignal,
   ): Promise<readonly GithubWebhookAutomationCandidate[]> => {
@@ -522,18 +400,6 @@ const loadGithubWebhookAutomations$ = command(
   },
 );
 
-function eventRepository(event: GithubWebhookAutomationEvent) {
-  return event.payload.repository;
-}
-
-function eventInstallation(event: GithubWebhookAutomationEvent) {
-  return event.payload.installation;
-}
-
-function eventAction(event: GithubWebhookAutomationEvent): string {
-  return event.payload.action;
-}
-
 function eventSubject(event: GithubWebhookAutomationEvent): {
   readonly type: "issue" | "pull_request" | null;
   readonly number: number | null;
@@ -556,6 +422,7 @@ function eventSubject(event: GithubWebhookAutomationEvent): {
       };
     }
     case "github-deployment-status-created":
+    case "github-workflow-run-completed":
     case "github-workflow-job-completed": {
       return { type: null, number: null };
     }
@@ -573,78 +440,12 @@ function processedDeliveryValues(
   return {
     automationId: automation.automation.id,
     githubDeliveryId: args.deliveryId,
-    repo: eventRepository(args.event).full_name,
+    repo: args.event.payload.repository.full_name,
     subjectType: subject.type,
     subjectNumber: subject.number,
-    action: eventAction(args.event),
+    action: args.event.payload.action,
     labelNameNormalized: null,
   };
-}
-
-function pullRequestPromptSummary(
-  payload: GithubPullRequestEventPayload,
-): string {
-  const subject = `pull request #${payload.pull_request.number}`;
-  const action: GithubPullRequestAction = githubPullRequestActionSchema.parse(
-    payload.action,
-  );
-  switch (action) {
-    case "opened": {
-      return `GitHub user "${payload.pull_request.user.login}" opened ${subject}`;
-    }
-    case "reopened": {
-      return `GitHub user "${payload.pull_request.user.login}" reopened ${subject}`;
-    }
-    case "closed": {
-      return payload.pull_request.merged
-        ? `GitHub ${subject} was merged into "${payload.pull_request.base.ref}"`
-        : `GitHub ${subject} was closed without merging`;
-    }
-    case "ready_for_review": {
-      return `GitHub ${subject} was marked ready for review`;
-    }
-    case "converted_to_draft": {
-      return `GitHub ${subject} was converted to a draft`;
-    }
-    case "synchronize": {
-      return `GitHub ${subject} was updated with new commits`;
-    }
-    case "enqueued": {
-      return `GitHub ${subject} was added to the merge queue`;
-    }
-    case "dequeued": {
-      return `GitHub ${subject} was removed from the merge queue`;
-    }
-    case "labeled": {
-      return `GitHub label "${payload.label?.name}" was applied to ${subject}`;
-    }
-    case "unlabeled": {
-      return `GitHub label "${payload.label?.name}" was removed from ${subject}`;
-    }
-  }
-}
-
-function eventPromptSummary(event: GithubWebhookAutomationEvent): string {
-  switch (event.eventType) {
-    case "github-workflow-job-completed": {
-      const job = event.payload.workflow_job;
-      return `the GitHub Actions job "${job.name}" completed with conclusion "${job.conclusion}"`;
-    }
-    case "github-pull-request": {
-      return pullRequestPromptSummary(event.payload);
-    }
-    case "github-pull-request-review-submitted": {
-      const review = event.payload.review;
-      return `GitHub user "${review.user.login}" submitted a pull request review with state "${review.state}"`;
-    }
-    case "github-deployment-status-created": {
-      const status = event.payload.deployment_status;
-      return `a GitHub deployment status changed to "${status.state}"`;
-    }
-    case "github-issue-comment-created": {
-      return `GitHub user "${event.payload.comment.user.login}" created a comment`;
-    }
-  }
 }
 
 function pullRequestPromptMetadata(
@@ -673,13 +474,42 @@ function pullRequestPromptMetadata(
   };
 }
 
+function workflowRunPromptMetadata(
+  payload: GithubWorkflowRunEventPayload,
+): Readonly<Record<string, unknown>> {
+  const run = payload.workflow_run;
+  return {
+    workflow: {
+      id: run.workflow_id,
+      name: run.name,
+      path: run.path,
+    },
+    run: {
+      id: run.id,
+      number: run.run_number,
+      attempt: run.run_attempt,
+      status: run.status,
+      conclusion: run.conclusion,
+      url: run.html_url,
+    },
+    branch: run.head_branch,
+    commitSha: run.head_sha,
+    triggeringEvent: run.event,
+    actor: run.actor,
+    triggeringActor: run.triggering_actor,
+    pullRequests: run.pull_requests.map((pullRequest) => {
+      return { number: pullRequest.number };
+    }),
+  };
+}
+
 function eventPromptMetadata(
   event: GithubWebhookAutomationEvent,
 ): Readonly<Record<string, unknown>> {
-  const repository = eventRepository(event);
+  const repository = event.payload.repository;
   const common = {
     event: event.webhookEvent,
-    action: eventAction(event),
+    action: event.payload.action,
     repository: { id: repository.id, fullName: repository.full_name },
   };
   switch (event.eventType) {
@@ -687,6 +517,12 @@ function eventPromptMetadata(
       return {
         ...common,
         ...pullRequestPromptMetadata(event.payload),
+      };
+    }
+    case "github-workflow-run-completed": {
+      return {
+        ...common,
+        ...workflowRunPromptMetadata(event.payload),
       };
     }
     case "github-workflow-job-completed": {
@@ -798,15 +634,6 @@ function githubWebhookTriggerContext(args: {
   return {
     workflowName: args.automation.workflowName,
     eventType: args.event.eventType,
-    trigger: `${eventPromptSummary(args.event)} (GitHub webhook delivery ${args.deliveryId}).`,
-    notes:
-      args.event.eventType === "github-pull-request"
-        ? [
-            "Not included below: the pull request body, comments, files, and diffs. Connected GitHub tools and the GitHub API return them.",
-          ]
-        : [
-            "Not included below: user-authored review and comment bodies, logs, and artifacts. Connected GitHub tools and the GitHub API return them.",
-          ],
     event: {
       automationId: args.automation.automation.id,
       deliveryId: args.deliveryId,
@@ -814,35 +641,6 @@ function githubWebhookTriggerContext(args: {
     },
   };
 }
-
-const startGithubWebhookAutomation$ = command(
-  async (
-    { set },
-    args: {
-      readonly automation: GithubWebhookAutomationRow;
-      readonly deliveryId: string;
-      readonly event: GithubWebhookAutomationEvent;
-      readonly apiStartTime: number;
-      readonly timing: AutomationEventRunTiming;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const context = githubWebhookTriggerContext(args);
-    await set(
-      runWorkflowAutomationNow$,
-      {
-        automation: args.automation.automation,
-        chatThreadId: args.automation.chatThreadId,
-        automationContext: context,
-        apiStartTime: args.apiStartTime,
-        triggerSource: "automation-event",
-        timing: args.timing.collectorForRunStart(),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-  },
-);
 
 const recordGithubWebhookReceipt$ = command(
   async (
@@ -918,7 +716,6 @@ const resolveMatchedGithubWebhookAutomation$ = command(
       automation: candidate.automation,
       workflowName: candidate.workflowName,
       chatThreadId,
-      config: candidate.config,
     };
   },
 );
@@ -930,25 +727,17 @@ export const dispatchGithubWebhookAutomations$ = command(
       readonly deliveryId: string;
       readonly event: GithubWebhookAutomationEvent;
       readonly apiStartTime: number;
-      readonly backgroundScheduledAt?: number;
+      readonly backgroundScheduledAt: number;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly kind: "ok";
-    readonly dispatched: number;
-    readonly duplicates: number;
-  }> => {
-    if (!eventCanDispatch(args.event)) {
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
-    }
-
+  ): Promise<void> => {
     const sourceTiming = createAutomationEventSourceTiming("github", args);
 
     const db = set(writeDb$);
     const installation = await (async () => {
       const startedAt = now();
       const result = await (async () => {
-        const ghInstallationId = String(eventInstallation(args.event).id);
+        const ghInstallationId = String(args.event.payload.installation.id);
         const [installation] = await db
           .select({ orgId: githubInstallations.orgId })
           .from(githubInstallations)
@@ -969,12 +758,25 @@ export const dispatchGithubWebhookAutomations$ = command(
     })();
     signal.throwIfAborted();
     if (!installation) {
-      log.debug("Ignoring GitHub webhook for unbound installation", {
-        event: args.event.webhookEvent,
-        installationId: String(eventInstallation(args.event).id),
-        repository: eventRepository(args.event).full_name,
-      });
-      return { kind: "ok", dispatched: 0, duplicates: 0 };
+      const source = {
+        installationId: String(args.event.payload.installation.id),
+        repository: args.event.payload.repository.full_name,
+      };
+      if (args.event.webhookEvent === "workflow_run") {
+        workflowRunLog.debug(
+          "Ignoring GitHub workflow run for unbound installation",
+          {
+            ...source,
+            workflowRunId: args.event.payload.workflow_run.id,
+          },
+        );
+      } else {
+        log.debug("Ignoring GitHub webhook for unbound installation", {
+          event: args.event.webhookEvent,
+          ...source,
+        });
+      }
+      return;
     }
 
     const automations = await (async () => {
@@ -997,8 +799,6 @@ export const dispatchGithubWebhookAutomations$ = command(
     })();
     signal.throwIfAborted();
 
-    let dispatched = 0;
-    let duplicates = 0;
     for (const candidate of automations) {
       const runTiming = sourceTiming.createRunTiming();
       const matches = await runTiming.measure(
@@ -1027,25 +827,26 @@ export const dispatchGithubWebhookAutomations$ = command(
         signal,
       );
       if (!processedId) {
-        duplicates += 1;
         continue;
       }
 
       await set(
-        startGithubWebhookAutomation$,
+        runWorkflowAutomationNow$,
         {
-          automation,
-          deliveryId: args.deliveryId,
-          event: args.event,
+          automation: automation.automation,
+          chatThreadId: automation.chatThreadId,
+          automationContext: githubWebhookTriggerContext({
+            automation,
+            deliveryId: args.deliveryId,
+            event: args.event,
+          }),
           apiStartTime: args.apiStartTime,
-          timing: runTiming,
+          triggerSource: "automation-event",
+          timing: runTiming.collectorForRunStart(),
         },
         signal,
       );
       signal.throwIfAborted();
-      dispatched += 1;
     }
-
-    return { kind: "ok", dispatched, duplicates };
   },
 );

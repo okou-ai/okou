@@ -24,15 +24,63 @@ from tests.upstream_connection_helpers import (
 )
 
 
-async def test_matching_sni_and_host_blocks_connected_platform_api_edge_when_unbound(
-    registry_file, real_flow, mitm_ctx, headers
+@pytest.mark.parametrize(
+    ("host", "bearers", "expected"),
+    [
+        ("api.okou.ai", ["header.run.proxy"], ["header.run.signed"]),
+        ("api.okou.ai", ["header.other.proxy"], ["header.other.proxy"]),
+        ("api.okou.ai", ["other"], ["other"]),
+        ("api.okou.ai", ["header.run.proxy", "other"], ["header.run.proxy", "other"]),
+        ("sub.api.okou.ai", ["header.run.proxy"], ["header.run.proxy"]),
+        ("example.com", ["header.run.proxy"], ["header.run.proxy"]),
+    ],
+)
+async def test_platform_agent_authorization_is_run_and_origin_bound(
+    tmp_path, real_flow, mitm_ctx, headers, host, bearers, expected
 ):
+    registry_path = _write_registry(
+        tmp_path,
+        sandbox_info=_sandbox_without_firewalls(
+            tmp_path, sandbox_fields={"okouToken": "vm0_sandbox_header.run.signed"}
+        ),
+    )
+    flow = real_flow(
+        with_response=False,
+        client_ip="10.200.0.5",
+        host=host,
+        path="/api/cli/whoami",
+        request_headers=headers(
+            ("Host", host),
+            *(("Authorization", f"Bearer vm0_sandbox_{value}") for value in bearers),
+        ),
+    )
+    with mitm_ctx(registry_path=str(registry_path), api_url="https://api.okou.ai"):
+        await mitm_addon.request(flow)
+
+    assert flow.response is None
+    assert flow.request.headers.get_all("Authorization") == [
+        f"Bearer vm0_sandbox_{value}" for value in expected
+    ]
+
+
+async def test_matching_sni_and_host_blocks_connected_platform_api_edge_when_unbound(
+    tmp_path, real_flow, mitm_ctx, headers
+):
+    registry_file = _write_registry(
+        tmp_path,
+        client_ip="10.200.0.1",
+        sandbox_info=_sandbox_without_firewalls(
+            tmp_path, sandbox_fields={"okouToken": "vm0_sandbox_header.run.signed"}
+        ),
+    )
     flow = real_flow(
         with_response=False,
         host="203.0.113.10",
         sni="api.okou.ai",
         path="/api/webhooks/run/heartbeat",
-        request_headers=headers(("Host", "api.okou.ai")),
+        request_headers=headers(
+            ("Host", "api.okou.ai"), ("Authorization", "Bearer vm0_sandbox_header.run.proxy")
+        ),
     )
     flow.server_conn.state = connection.ConnectionState.OPEN
 
@@ -44,6 +92,7 @@ async def test_matching_sni_and_host_blocks_connected_platform_api_edge_when_unb
     body = json.loads(flow.response.content)
     assert body["error"] == "upstream_destination_unbound"
     assert body["reason"] == "api_allow"
+    assert flow.request.headers["Authorization"] == "Bearer vm0_sandbox_header.run.proxy"
     assert flow.metadata[metadata_keys.FIREWALL_ACTION] == "BLOCK"
 
 

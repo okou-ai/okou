@@ -20,6 +20,7 @@ import { billingConcurrencySubscriptionRoutes } from "../billing-concurrency-sub
 import { billingDowngradeRoutes } from "../billing-downgrade";
 import { billingStatusRoutes } from "../billing-status";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
+import { deliverOrganizationCreated } from "./helpers/api-bdd-webhooks";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -501,6 +502,33 @@ describe("POST /api/billing/concurrency-checkout", () => {
       },
     });
     expect(context.mocks.stripe.subscriptions.retrieve).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Team restriction on preview and purchase while Clerk provisions the workspace", async () => {
+    const actor = newActor();
+    signIn(actor);
+    const teamRequired = {
+      code: "BAD_REQUEST",
+      message: "Additional concurrency is only available for Team workspaces",
+    };
+
+    const preview = await accept(
+      concurrencyCheckout.preview({ headers, body: { quantity: 1 } }),
+      [400],
+    );
+    expect(preview.body.error).toStrictEqual(teamRequired);
+
+    const [, purchase] = await Promise.all([
+      deliverOrganizationCreated(context, actor),
+      accept(
+        concurrencyCheckout.create({
+          headers,
+          body: { quantity: 1, ...REDIRECTS },
+        }),
+        [400],
+      ),
+    ]);
+    expect(purchase.body.error).toStrictEqual(teamRequired);
   });
 
   it("billing-concurrency-checkout-035 rejects concurrency checkout for Pro workspaces", async () => {

@@ -7,90 +7,11 @@ import type { ClientDescriptor } from "./types";
 export const vncConnectionsContract: ClientDescriptor<
   typeof OriginalVncConnectionsContract
 > = {
-  observations: {
-    method: "GET",
-    path: "/api/vnc/connections/observations",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      500: true,
-    },
-  },
-  inspectRsaKey: {
-    method: "POST",
-    path: "/api/vnc/rsa-key-pin",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      500: true,
-    },
-  },
   list: {
     method: "GET",
     path: "/api/vnc/connections",
     statuses: {
       200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      500: true,
-    },
-  },
-  summary: {
-    method: "GET",
-    path: "/api/vnc/connections/summary",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      500: true,
-    },
-  },
-  create: {
-    method: "POST",
-    path: "/api/vnc/connections",
-    statuses: {
-      201: true,
-      204: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      500: true,
-    },
-  },
-  update: {
-    method: "PATCH",
-    path: "/api/vnc/connections/:connectionId",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      500: true,
-    },
-  },
-  delete: {
-    method: "DELETE",
-    path: "/api/vnc/connections/:connectionId",
-    statuses: {
-      204: true,
       400: true,
       401: true,
       403: true,

@@ -13,15 +13,48 @@ struct ArchiveFeedbackVisit: Equatable {
   let page: Page
 
   @MainActor init(_ workspace: WorkspaceStore) {
-    let sidebar = workspace.sidebarInteraction
+    self.init(
+      workspace.sidebarInteraction, filter: workspace.sidebar.filter,
+      selection: workspace.selectedThreadID)
+  }
+
+  @MainActor init(_ sidebar: SidebarInteraction, filter: ChatListFilter, selection: String?) {
     id = sidebar.visit
     if sidebar.isOpen {
-      page = .list(workspace.sidebar.filter)
+      page = .list(filter)
     } else if sidebar.showsChat {
-      page = .chat(workspace.selectedThreadID)
+      page = .chat(selection)
     } else {
       page = .forYou
     }
+  }
+}
+
+/// Graph inputs for deciding which operation is visible during a native sidebar visit.
+struct ChatActionNotices: Equatable {
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.feedback?.id == rhs.feedback?.id
+      && lhs.archiveFailures.map(\.id) == rhs.archiveFailures.map(\.id)
+      && lhs.filter == rhs.filter && lhs.selection == rhs.selection
+  }
+
+  let feedback: ChatThreadFeedback?
+  let archiveFailures: [ChatThreadFeedback]
+  let filter: ChatListFilter
+  let selection: String?
+
+  @MainActor func visible(in sidebar: SidebarInteraction) -> ChatThreadFeedback? {
+    if let feedback, feedback.archiveVisit == nil { return feedback }
+    guard feedback != nil || !archiveFailures.isEmpty else { return nil }
+    let current = ArchiveFeedbackVisit(sidebar, filter: filter, selection: selection)
+    if feedback?.archiveVisit == current { return feedback }
+    guard
+      var failure = archiveFailures.last(where: {
+        $0.archiveVisit?.page == current.page && $0.archiveVisit?.id != current.id
+      })
+    else { return nil }
+    failure.requiresNavigation = false
+    return failure
   }
 }
 

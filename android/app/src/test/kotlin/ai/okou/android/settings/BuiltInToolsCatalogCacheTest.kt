@@ -924,6 +924,8 @@ class BuiltInToolsCatalogCacheTest {
         override suspend fun imageModel(): String? = "gpt-image-2"
 
         override suspend fun selectImageModel(id: String): String = id
+
+        override suspend fun paidImageModelsAvailable() = true
     }
 
     private companion object {

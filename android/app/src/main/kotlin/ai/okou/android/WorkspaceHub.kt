@@ -62,20 +62,17 @@ internal fun WorkspaceHubPane(
     searchState: ChatSearchState,
     workspaceSearch: WorkspaceSearchModel?,
     artifacts: ArtifactCatalogModel?,
-    artifactState: ArtifactCatalogState,
     artifactPage: ArtifactPageState,
     artifactPosition: LazyListState,
     artifactReturnFocus: DirectoryReturnFocus,
     artifactRefreshAnnouncements: PaneReadAnnouncements,
     artifactSelectedId: String?,
     workflows: WorkflowModel?,
-    workflowState: WorkflowState?,
     workflowRoute: WorkflowsRoute,
     workflowPosition: LazyListState,
     workflowReturnFocus: DirectoryReturnFocus,
     workflowDirectoryAnnouncements: PaneReadAnnouncements,
     connectors: ConnectorModel?,
-    connectorState: ConnectorUiState,
     connectorDirectory: ConnectorDirectoryState,
     connectorFilter: ConnectorBrowseFilter?,
     connectorPosition: LazyListState,
@@ -114,6 +111,9 @@ internal fun WorkspaceHubPane(
         searchState.keyword.takeIf {
             searchState.type == WorkspaceSearchType.All && it.isNotEmpty()
         }
+    val workflowState = workflows?.state?.collectAsStateWithLifecycle()?.value
+    val connectorState =
+        connectors?.uiState?.collectAsStateWithLifecycle()?.value ?: remember { ConnectorUiState() }
     val workflowRead =
         remember(
             workflowState?.catalog,
@@ -228,7 +228,10 @@ internal fun WorkspaceHubPane(
         recentlyOpened = recents.orEmpty(),
         onOpenMessage = onOpenMessage,
         restoreResultFocus =
-            artifactSelectedId == null && workflowRoute.id == null && connectorSelectedSlug == null,
+            LocalDestinationInteractive.current &&
+                artifactSelectedId == null &&
+                workflowRoute.id == null &&
+                connectorSelectedSlug == null,
         onOpenWorkflow = if (!searchWorkflowsAvailable) null else onOpenSearchWorkflow,
         onOpenArtifact = if (!searchArtifactsAvailable) null else onOpenSearchArtifact,
         onOpenConnector = if (!searchConnectorsAvailable) null else onOpenSearchConnector,
@@ -242,6 +245,9 @@ internal fun WorkspaceHubPane(
         startupRecovery = startupRecovery,
         includeToolbar = false,
         artifactsTab = { clearQuery, fallbackFocus ->
+            val artifactState =
+                artifacts?.state?.collectAsStateWithLifecycle()?.value
+                    ?: remember { ArtifactCatalogState() }
             val refreshSnackbar =
                 rememberArtifactRefreshFeedback(
                     artifactQuery,

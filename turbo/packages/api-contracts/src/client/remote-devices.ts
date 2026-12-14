@@ -40,17 +40,6 @@ export const remoteDevicesContract: ClientDescriptor<
       404: true,
     },
   },
-  legacyListForRun: {
-    method: "GET",
-    path: "/api/run/remote-devices",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   create: {
     method: "POST",
     path: "/api/remote-devices",
@@ -108,9 +97,44 @@ export const remoteDevicesContract: ClientDescriptor<
       409: true,
     },
   },
+  setSharing: {
+    method: "PUT",
+    path: "/api/remote-devices/:deviceId/sharing",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      503: true,
+    },
+  },
+  setServiceAccess: {
+    method: "PUT",
+    path: "/api/remote-devices/:deviceId/service-access",
+    statuses: {
+      204: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      503: true,
+    },
+  },
   setAccess: {
     method: "PUT",
     path: "/api/remote-devices/:deviceId/access",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
+  approveConnection: {
+    method: "POST",
+    path: "/api/chat-threads/:threadId/remote-connection-approval",
     statuses: {
       200: true,
       400: true,

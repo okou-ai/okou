@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
@@ -42,8 +43,7 @@ internal fun triggerFocusMessage(key: String?): String? =
 internal fun HistoryTriggerOrigin.destination(): ConversationLink? =
     when (this) {
         is HistoryTriggerOrigin.Workflow -> workflowId?.let { ConversationLink.Workflow(it) }
-        is HistoryTriggerOrigin.Chat ->
-            ConversationLink.Chat(source.threadId, MessageLinkAnchor(source.runId, isRun = true))
+        is HistoryTriggerOrigin.Chat -> source.link()
         is HistoryTriggerOrigin.Integration -> source.sourceLink()
     }
 
@@ -80,12 +80,17 @@ internal fun ConversationTriggerSource(
                     }
                 namedTrigger(stringResource(labelId), origin.name) to iconId
             }
-            is HistoryTriggerOrigin.Chat ->
-                namedTrigger(
-                    stringResource(R.string.conversation_trigger_chat),
+            is HistoryTriggerOrigin.Chat -> {
+                val title =
                     origin.title?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.chat_untitled),
-                ) to R.drawable.ic_chat_bubble
+                        ?: stringResource(R.string.chat_untitled)
+                if (origin.source.eventId != null)
+                    stringResource(R.string.conversation_fork_from, title) to
+                        R.drawable.ic_fork_right
+                else
+                    namedTrigger(stringResource(R.string.conversation_trigger_chat), title) to
+                        R.drawable.ic_chat_bubble
+            }
             is HistoryTriggerOrigin.Integration -> {
                 val source = origin.source
                 if (source.kind == "mcp") {
@@ -141,14 +146,15 @@ internal fun ConversationTriggerSource(
         )
     }
     if (restore) {
-        LaunchedEffect(key) {
+        LaunchedWhenInteractive(key) {
             if (focus.requestFocus()) links.restored()
         }
     }
     LaunchedEffect(key, navigable) {
-        if (navigable) {
-            heldNavigableFocus = false
-        } else if (heldNavigableFocus) {
+        if (navigable) heldNavigableFocus = false
+    }
+    LaunchedWhenInteractive(key, navigable, heldNavigableFocus) {
+        if (!navigable && heldNavigableFocus) {
             if (!restore) focus.requestFocus()
             heldNavigableFocus = false
         }
@@ -196,6 +202,7 @@ internal fun ConversationTriggerBody(
     template: HistoryTriggerTemplate?,
     style: TextStyle,
     color: Color,
+    wrap: Boolean,
 ) {
     val localized =
         when (template) {
@@ -213,7 +220,9 @@ internal fun ConversationTriggerBody(
                 R.string.conversation_trigger_body_chat_cancelled
             null -> null
         }
-    SingleLineTriggerText(localized?.let { stringResource(it) } ?: original, style, color)
+    val text = localized?.let { stringResource(it) } ?: original
+    if (wrap) Text(text, style = style, color = color)
+    else SingleLineTriggerText(text, style, color)
 }
 
 @Composable

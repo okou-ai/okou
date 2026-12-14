@@ -1,4 +1,11 @@
-import { integer, jsonb, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  integer,
+  jsonb,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 import type {
   ComputerUseHostPersonalSkills,
   ComputerUsePermissions,
@@ -13,10 +20,12 @@ export function computerUseHostColumns() {
     userId: text("user_id").notNull(),
     installationId: uuid("installation_id"),
     displayName: text("display_name").notNull(),
-    remoteDeviceId: uuid("remote_device_id").notNull(),
+    nameCustomized: boolean("name_customized").default(false).notNull(),
+    accessAllowed: boolean("access_allowed").default(false).notNull(),
+    accessExpiresAt: timestamp("access_expires_at"),
     sessionId: text("session_id"),
     sessionValidatedAt: timestamp("session_validated_at"),
-    gatewayCredentialHash: text("gateway_credential_hash"),
+    nodeCredentialHash: text("gateway_credential_hash"),
     connectionGeneration: integer("connection_generation").default(0).notNull(),
     appVersion: text("app_version").notNull(),
     osVersion: text("os_version").notNull(),

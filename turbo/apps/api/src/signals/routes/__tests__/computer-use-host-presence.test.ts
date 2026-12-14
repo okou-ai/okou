@@ -56,11 +56,11 @@ function desktopSession(actor: ApiTestUser, status = "active") {
 
 function runtimeBody(
   hostName = "BDD Desktop",
-  supportedCapabilities = ["pipe.direct", "directories.pipe"],
+  supportedCapabilities = ["node.tunnel.v2"],
 ) {
   return {
     hostName,
-    appVersion: "1.6.0",
+    appVersion: "1.9.1",
     osVersion: "macOS 15",
     supportedCapabilities,
     permissions: { accessibility: true, screenRecording: true },
@@ -183,6 +183,38 @@ test("computer-use-host-presence-001 keeps an idle present host online and follo
   await expect(listedHost(host)).resolves.toMatchObject({
     status: "offline",
   });
+});
+
+test("host listing reports only fresh Ably latency without changing availability", async () => {
+  const host = await presentAdminHost({ presenceOnly: true });
+  const timestamp = now();
+  const data = { ablyLatencyMs: 37 };
+  context.mocks.ably.presenceGet.mockResolvedValue({
+    items: [{ clientId: "desktop", timestamp, data }],
+  });
+  await expect(listedHost(host)).resolves.toMatchObject({
+    status: "online",
+    ablyLatencyMs: 37,
+  });
+
+  mockNow(timestamp + 60_000);
+  const stale = await listedHost(host);
+  expect(stale.status).toBe("online");
+  expect(stale.ablyLatencyMs).toBeUndefined();
+
+  context.mocks.ably.presenceGet.mockResolvedValue({
+    items: [
+      { clientId: "desktop", timestamp: now(), data: { ablyLatencyMs: -1 } },
+    ],
+  });
+  const invalid = await listedHost(host);
+  expect(invalid.status).toBe("online");
+  expect(invalid.ablyLatencyMs).toBeUndefined();
+
+  setPresence(false);
+  const offline = await listedHost(host);
+  expect(offline.status).toBe("offline");
+  expect(offline.ablyLatencyMs).toBeUndefined();
 });
 
 test("computer-use-host-presence-008 syncs changed capabilities and keeps stop authoritative over presence", async () => {

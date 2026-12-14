@@ -357,8 +357,13 @@ async function antigravityRecoveryPage(failureEvent: MockChatEventInput) {
         selectedImageModel: null,
       },
       models: [
-        { id: "auto", name: "Okou", provider: "built-in" },
-        { id: model, name: "Gemini 4 Neon", provider: "antigravity" },
+        { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
+        {
+          id: model,
+          name: "Gemini 4 Neon",
+          shortName: "Gemini 4 Neon",
+          provider: "antigravity",
+        },
       ],
     });
   });

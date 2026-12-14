@@ -7,20 +7,6 @@ import type { ClientDescriptor } from "./types";
 export const vncAuthorizationContract: ClientDescriptor<
   typeof OriginalVncAuthorizationContract
 > = {
-  create: {
-    method: "POST",
-    path: "/api/vnc/authorizations",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      410: true,
-      503: true,
-    },
-  },
   get: {
     method: "GET",
     path: "/api/vnc/authorizations/:id",
@@ -38,20 +24,6 @@ export const vncAuthorizationContract: ClientDescriptor<
   approve: {
     method: "POST",
     path: "/api/vnc/authorizations/:id/approve",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      410: true,
-      503: true,
-    },
-  },
-  deny: {
-    method: "POST",
-    path: "/api/vnc/authorizations/:id/deny",
     statuses: {
       200: true,
       400: true,

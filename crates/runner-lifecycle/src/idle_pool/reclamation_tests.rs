@@ -7,7 +7,7 @@ use sandbox_mock::{MockLifecycleGate, MockSandboxOverrides};
 use super::destroy_tests::{make_idle_destroy_job_for, make_idle_destroy_payload_for};
 use super::entry::HomePromotionPolicy;
 use super::*;
-use crate::home_image_cache::HomeCacheCheckoutResult;
+use crate::home_image_cache::{HomeCacheCheckoutResult, HomeImagePreparePolicy};
 use crate::home_promotion::prepare_home_image_from_active_sandbox;
 use crate::home_promotion::test_support::{
     HomePromotionFixture, mock_sandbox_ready_for_cache_preparation as cache_sandbox,
@@ -37,7 +37,7 @@ async fn sibling_fixture(first: &HomePromotionFixture, key: &str) -> HomePromoti
         .await
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn idle_reclamation_holds_from_terminal_unpark_through_kill_but_not_host_destroy() {
     let history = br#"{"type":"message","content":"bounded reclamation"}"#;
     let identity = test_restored_session_identity("sess-reclamation", history);
@@ -55,6 +55,7 @@ async fn idle_reclamation_holds_from_terminal_unpark_through_kill_but_not_host_d
     overrides.set_destroy_lifecycle_gate(destroy.clone());
     let budget = Arc::new(ResourceBudget::new(2, 4096, 1.0, 0));
     let lease = ResourceBudget::try_reserve_lease(&budget, 2, 4096).unwrap();
+    let producer = first.promotion.run_id();
     let job = make_idle_destroy_job_for(
         first.sandbox_id,
         overrides.clone(),
@@ -76,6 +77,15 @@ async fn idle_reclamation_holds_from_terminal_unpark_through_kill_but_not_host_d
     tokio::pin!(queued);
     assert!(matches!(futures_util::poll!(&mut queued), Poll::Pending));
     assert_eq!(second_overrides.unpark_call_count(), 0);
+    let unadmitted = second.cache.prepare_with_policy(
+        HomePromotionFixture::checkout_request(&second.reuse_key),
+        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation,
+        None,
+    );
+    let checked_at = tokio::time::Instant::now();
+    let unadmitted = unadmitted.await;
+    assert_eq!(unadmitted.result(), HomeCacheCheckoutResult::LockBusy);
+    assert_eq!(checked_at.elapsed(), Duration::ZERO);
 
     unpark.release_one();
     exec.wait_entered(1, WAIT).await.unwrap();
@@ -98,8 +108,25 @@ async fn idle_reclamation_holds_from_terminal_unpark_through_kill_but_not_host_d
     assert_eq!(overrides.terminal_unpark_call_count(), 1);
     assert_eq!(overrides.stop_call_count(), 0);
     assert_eq!(overrides.kill_call_count(), 1);
+    let request = HomePromotionFixture::checkout_request(&first.reuse_key);
+    let mut checkout = Box::pin(first.cache.prepare_with_policy(
+        request.clone(),
+        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation,
+        Some(producer),
+    ));
+    first
+        .cache
+        .wait_for_reclamation_checkout(&request, checkout.as_mut(), 1)
+        .await;
     kill.release_one();
-    destroy.wait_entered(1, WAIT).await.unwrap();
+    let (checkout, destroying) = tokio::join!(checkout, destroy.wait_entered(1, WAIT));
+    destroying.unwrap();
+    assert_eq!(checkout.result(), HomeCacheCheckoutResult::Hit);
+    assert_eq!(
+        checkout.source_identity().unwrap().image_generation,
+        producer.to_string()
+    );
+    drop(checkout);
 
     let second_result = tokio::time::timeout(WAIT, queued).await.unwrap();
     assert!(second_result.home_cache_promoted);
@@ -112,10 +139,6 @@ async fn idle_reclamation_holds_from_terminal_unpark_through_kill_but_not_host_d
     destroy.release_one();
     assert!(tokio::time::timeout(WAIT, task).await.unwrap().unwrap());
     assert_eq!(budget.allocated(), (0, 0, 0));
-    assert_eq!(
-        HomePromotionFixture::checkout_result(&first.cache, &first.reuse_key).await,
-        HomeCacheCheckoutResult::Hit
-    );
 }
 
 #[tokio::test]

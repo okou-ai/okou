@@ -196,7 +196,7 @@ impl Harness {
             upstream: provider.clone(),
             runs: std::sync::Mutex::default(),
         });
-        let runtime = guest_rpc::Runtime::new(None, None, None).with_browser(owner.clone());
+        let runtime = guest_rpc::Runtime::new(None).with_browser(owner.clone());
         let mut sandbox = MockSandbox::new(SANDBOX)
             .with_guest_rpc(rpc.clone())
             .with_browser_cdp(endpoint.clone());
@@ -373,7 +373,7 @@ fn credentials_and_provider_error_detail_stay_out_of_runner_diagnostics() {
     let captured = tracing_test_support::CapturedEvents::default();
     let subscriber = tracing_subscriber::registry()
         .with(tracing_subscriber::filter::filter_fn(
-            crate::ssh::safe_log_metadata,
+            crate::safe_log_metadata,
         ))
         .with(captured.clone());
     tracing::subscriber::with_default(subscriber, || {

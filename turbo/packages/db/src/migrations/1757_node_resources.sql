@@ -1,0 +1,2 @@
+ALTER TABLE "remote_service_grants" DROP CONSTRAINT "remote_service_grants_service";--> statement-breakpoint
+ALTER TABLE "remote_service_grants" ADD CONSTRAINT "remote_service_grants_service" CHECK ("remote_service_grants"."service" IN ('exec','fs','forward','desktop','resources'));

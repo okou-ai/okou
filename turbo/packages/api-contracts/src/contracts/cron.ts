@@ -1,7 +1,6 @@
 import {
   array,
   boolean,
-  coerce,
   iso,
   literal,
   number,
@@ -47,7 +46,6 @@ const cleanupResponseSchema = object({
     discovered: number().int().nonnegative(),
     cancelled: number().int().nonnegative(),
     waiting: number().int().nonnegative(),
-    deleted: number().int().nonnegative(),
     failed: number().int().nonnegative(),
     errors: array(
       object({
@@ -166,6 +164,7 @@ const cronCompactUsageEventsResponseSchema = object({
   selectedGrains: number().int().nonnegative(),
   probedRawRows: number().int().nonnegative(),
   billingErrorHeldRows: number().int().nonnegative(),
+  billingErrorRowsDeleted: number().int().nonnegative(),
   rawRowsDeleted: number().int().nonnegative(),
   hourlyRowsDeleted: number().int().nonnegative(),
   hourlyRowsInserted: number().int().nonnegative(),
@@ -205,8 +204,8 @@ const cronCleanupSuggestionsResponseSchema = object({
   deleted: number().int().nonnegative(),
 });
 
-const cronComputerUseScreenshotCleanupResponseSchema = object({
-  cleaned: number(),
+const cronPhoneUseCleanupResponseSchema = object({
+  cleaned: number().int().nonnegative(),
 });
 
 const cronPruneMemoryVersionsResponseSchema = object({
@@ -450,16 +449,16 @@ export const cronCleanupSuggestionsContract = c.router({
   },
 });
 
-export const cronComputerUseScreenshotCleanupContract = c.router({
+export const cronPhoneUseCleanupContract = c.router({
   cleanup: {
     method: "GET",
-    path: "/api/cron/computer-use-screenshot-cleanup",
+    path: "/api/cron/phone-use-cleanup",
     headers: authHeadersSchema,
     responses: {
-      200: cronComputerUseScreenshotCleanupResponseSchema,
+      200: cronPhoneUseCleanupResponseSchema,
       401: apiErrorSchema,
     },
-    summary: "Delete expired desktop computer-use commands and screenshots",
+    summary: "Delete expired phone-use operations and screenshots",
   },
 });
 
@@ -626,8 +625,7 @@ export type CronPruneStoragePresignedUrlsContract =
 export type CronTelegramCleanupContract = typeof cronTelegramCleanupContract;
 export type CronConnectorOauthStateCleanupContract =
   typeof cronConnectorOauthStateCleanupContract;
-export type CronComputerUseScreenshotCleanupContract =
-  typeof cronComputerUseScreenshotCleanupContract;
+export type CronPhoneUseCleanupContract = typeof cronPhoneUseCleanupContract;
 export type CronPruneMemoryVersionsContract =
   typeof cronPruneMemoryVersionsContract;
 export type CronBrowserReconcileContract = typeof cronBrowserReconcileContract;
@@ -650,7 +648,7 @@ export {
   cronReconcileBillingEntitlementsResponseSchema,
   cronTelegramCleanupResponseSchema,
   cronConnectorOauthStateCleanupResponseSchema,
-  cronComputerUseScreenshotCleanupResponseSchema,
+  cronPhoneUseCleanupResponseSchema,
   cronPruneMemoryVersionsResponseSchema,
   cronBrowserReconcileResponseSchema,
   cronSyncSkillsResponseSchema,
@@ -681,16 +679,11 @@ export const cronProcessBackgroundJobsContract = c.router({
     method: "GET",
     path: "/api/cron/process-background-jobs",
     headers: authHeadersSchema,
-    query: object({
-      marketingRewardsOnly: zEnum(["true", "false"]).optional(),
-      maxRewardEvents: coerce.number().int().min(1).max(100).optional(),
-    }),
+    query: object({}).strict(),
     responses: {
       200: object({
         processed: number(),
         cleaned: number(),
-        sourcePending: number().int().nonnegative().optional(),
-        unobservedInvitations: number().int().nonnegative().optional(),
       }),
       401: apiErrorSchema,
       503: apiErrorSchema,

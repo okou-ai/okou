@@ -14,6 +14,7 @@ import { isStandalonePwa } from "./keyboard-dismiss-gesture.ts";
 import { resolvePlatformRuntimeConfig } from "./platform-host.ts";
 import { redactProofUrl } from "./redact-proof-url.ts";
 import type { ArtifactDownloadType } from "./artifact-download-type.ts";
+import type { PresentationDeliveryAction } from "@okouai/api-contracts/contracts/presentation-delivery";
 
 const RUNTIME_CONFIG = resolvePlatformRuntimeConfig();
 const POSTHOG_HOST = RUNTIME_CONFIG.postHogHost;
@@ -583,6 +584,7 @@ export function captureRecommendedFollowupsShown(args: {
   readonly messageId: string;
   readonly layout: RecommendedFollowupLayout;
   readonly followups: readonly RecommendedFollowupTelemetryItem[];
+  readonly presentationActions?: readonly PresentationDeliveryAction[];
 }): void {
   runPostHog(() => {
     posthog.capture("chat_recommended_followups_shown", {
@@ -600,6 +602,9 @@ export function captureRecommendedFollowupsShown(args: {
         return followup.kind;
       }),
       generation_types: recommendedFollowupGenerationTypes(args.followups),
+      ...(args.presentationActions
+        ? { presentation_actions: args.presentationActions }
+        : {}),
     });
   });
 }
@@ -612,6 +617,7 @@ export function captureRecommendedFollowupSelected(args: {
   readonly followupCount: number;
   readonly followup: RecommendedFollowupTelemetryItem;
   readonly acceptMethod?: "button" | "tab";
+  readonly presentationAction?: PresentationDeliveryAction;
 }): void {
   runPostHog(() => {
     posthog.capture("chat_recommended_followup_selected", {
@@ -623,6 +629,9 @@ export function captureRecommendedFollowupSelected(args: {
       followup_kind: args.followup.kind,
       generation_type: args.followup.generationType,
       ...(args.acceptMethod ? { accept_method: args.acceptMethod } : {}),
+      ...(args.presentationAction
+        ? { presentation_action: args.presentationAction }
+        : {}),
     });
   });
 }

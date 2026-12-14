@@ -1,4 +1,5 @@
 import { command, computed } from "ccstate";
+import { pageLayout$ } from "../react-router.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { ROUTES, type RouteKey } from "../route-paths.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
@@ -34,13 +35,16 @@ export const navigateToNewChat$ = command(
   },
 );
 
-// The workspace remembers a folded chat list across reloads.
-export const sidebarOff$ = computed((get) => {
-  return get(storedChatListHidden$);
+export const desktopChatList$ = computed((get) => {
+  return get(pageLayout$) === "chat" && !get(mobileChatViewport$);
+});
+
+export const showChatListToggle$ = computed((get) => {
+  return get(desktopChatList$) && get(storedChatListHidden$);
 });
 
 export const toggleSidebarOff$ = command(({ get, set }) => {
-  set(setStoredChatListHidden$, !get(sidebarOff$));
+  set(setStoredChatListHidden$, !get(storedChatListHidden$));
 });
 
 export function shouldHandleShortcutPress(event: KeyboardEvent): boolean {
@@ -48,11 +52,14 @@ export function shouldHandleShortcutPress(event: KeyboardEvent): boolean {
 }
 
 export const setupGlobalKeyboardShortcuts$ = command(
-  ({ set }, signal: AbortSignal) => {
+  ({ get, set }, signal: AbortSignal) => {
     return setupGlobalShortcut(
       {
         [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding]: {
           allowInEditableTarget: true,
+          shouldHandle: () => {
+            return get(desktopChatList$);
+          },
           run: () => {
             set(toggleSidebarOff$);
           },

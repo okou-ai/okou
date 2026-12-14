@@ -50,21 +50,25 @@ function responsesStreamError(
 }
 
 /** Inspect the actual response before SDKs can turn a nested message into prose. */
-function opaqueBadRequestReason(
+function observedRejectionReason(
   errorBody: string,
   httpStatus: number,
+  provider: string,
 ): KnownRunFailureReason | undefined {
-  if (httpStatus !== 400) return undefined;
+  if (httpStatus !== 400 && httpStatus !== 401) return undefined;
   try {
-    const body: unknown = JSON.parse(errorBody);
-    if (
-      typeof body === "object" &&
-      body !== null &&
-      !Array.isArray(body) &&
-      Object.keys(body).length === 1 &&
-      "detail" in body &&
-      body.detail === "Bad Request"
-    ) {
+    const body = record(JSON.parse(errorBody) as unknown);
+    if (!body) return undefined;
+    if (httpStatus === 401) {
+      // OpenRouter returns a numeric code for this authentication error.
+      const error = record(body.error);
+      return provider === "openrouter" &&
+        error?.code === 401 &&
+        error.message === "User not found."
+        ? "invalid_credentials"
+        : undefined;
+    }
+    if (Object.keys(body).length === 1 && body.detail === "Bad Request") {
       return "provider_bad_request";
     }
   } catch {
@@ -139,6 +143,7 @@ export function streamWithModelRequestDiagnostics(
   ) => AssistantMessageEventStream,
   fetchImpl: NonNullable<SimpleStreamOptions["fetch"]>,
   signal: AbortSignal | undefined,
+  provider: string,
 ): AssistantMessageEventStream {
   const observation: ModelRequestObservation = { transportAttempts: 0 };
   const observedFetch: NonNullable<SimpleStreamOptions["fetch"]> = async (
@@ -193,7 +198,7 @@ export function streamWithModelRequestDiagnostics(
         observation.failureReason = observation.firewallAuthFailure
           ? "firewall_auth_failed"
           : (classifyProviderFailure(body, status) ??
-            opaqueBadRequestReason(body, status));
+            observedRejectionReason(body, status, provider));
       },
     ),
     observeResponsesEvent,

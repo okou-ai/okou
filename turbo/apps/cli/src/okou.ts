@@ -49,13 +49,9 @@ const COMMAND_CAPABILITY_MAP: Record<
   remote: [
     "connector:read",
     "computer-use:shell:write",
-    "ssh:write",
-    "ssh:read",
+    "sandbox-node:publish",
   ],
-  "remote-control": ["connector:read", "connector:write"],
   mcp: "connector:read",
-  ssh: ["ssh:read", "ssh:write", "connector:read", "connector:write"],
-  vnc: ["vnc:read", "vnc:write", "connector:read", "connector:write"],
   run: null,
   mail: "connector:read",
   email: "email:write",
@@ -155,20 +151,6 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     },
   },
   {
-    name: "ssh",
-    description: "List authorized SSH hosts and execute remote commands",
-    load: async () => {
-      return (await import("./commands/ssh")).sshCommand;
-    },
-  },
-  {
-    name: "vnc",
-    description: "Access authorized VNC hosts, capture desktops and send input",
-    load: async () => {
-      return (await import("./commands/vnc")).vncCommand;
-    },
-  },
-  {
     name: "run",
     description: "Inspect observed usage for the current assigned Run",
     load: async () => {
@@ -225,14 +207,6 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "Check third-party service connections (GitHub, Slack, etc.)",
     load: async () => {
       return (await import("./commands/connector")).connectorCommand;
-    },
-  },
-  {
-    name: "remote-control",
-    description:
-      "Manage Cloudflare Access and Tailscale private-network configurations",
-    load: async () => {
-      return (await import("./commands/remote-control")).remoteControlCommand;
     },
   },
   {

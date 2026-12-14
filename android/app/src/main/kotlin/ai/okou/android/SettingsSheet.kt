@@ -85,6 +85,8 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+internal val SettingsSheetSidePadding = 16.dp
+
 internal enum class SettingsSheetScroll {
     Panel,
     Body,
@@ -161,6 +163,7 @@ internal fun SettingsSheet(
     navigationDepth: Int? = null,
     secure: Boolean = false,
     backPreview: SettingsSheetBackPreview? = null,
+    contentHandlesHorizontalPadding: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val window = currentWindowSizeDp()
@@ -180,11 +183,19 @@ internal fun SettingsSheet(
         it.placement == SettingsSheetFeedbackPlacement.BodyOverlay
     }
     val bodyFeedback = panelFeedback.takeIf { bodyOverlay == null }
+    val sidePadding = if (contentHandlesHorizontalPadding) 0.dp else SettingsSheetSidePadding
+    val panelSidePadding = if (fullScreen) 0.dp else sidePadding
     val panelPadding =
-        if (fullScreen) PaddingValues(bottom = 12.dp)
-        else settingsPanelContentPadding(compactHeight)
-    val sidePadding = 16.dp
+        PaddingValues(
+            start = panelSidePadding,
+            end = panelSidePadding,
+            bottom = if (fullScreen || compactHeight) 12.dp else 22.dp,
+        )
     val bodySidePadding = if (fullScreen) Modifier.padding(horizontal = sidePadding) else Modifier
+    val headerSidePadding =
+        if (!fullScreen && contentHandlesHorizontalPadding)
+            Modifier.padding(horizontal = SettingsSheetSidePadding)
+        else Modifier
     val titleStyle = MaterialTheme.typography.titleLarge
     val backPageKey =
         if (separateBody && backPreview != null && navigationDepth != null)
@@ -223,7 +234,7 @@ internal fun SettingsSheet(
                 backGesture: WorkspacePredictiveBackState?,
             ) -> Unit =
             { compactBottomPadding, pageFrame, backGesture ->
-                Box(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().then(headerSidePadding)) {
                     if (fullScreen) {
                         Box(Modifier.padding(bottom = compactBottomPadding)) {
                             CompactPanelTopAppBar(

@@ -5,7 +5,6 @@ import type {
   UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ChatEvent } from "./chat-event-types.ts";
-import type { RunIndicatorState } from "@okouai/api-contracts/contracts/chat-run-state";
 import {
   createChatEventProjectionSignals,
   type ChatEventProjectionSignals,
@@ -43,7 +42,6 @@ export interface SendInputChatEvent {
   readonly selectedModel?: string | null;
   readonly runOptions?: ChatRunOptionsRequest;
   readonly realAgentInPreview?: boolean;
-  readonly revokesEventId?: string;
   readonly source?: ChatRunSource;
   readonly onOptimisticSend?: () => void;
 }
@@ -105,9 +103,6 @@ function createSendInputChatEvent({
             eventType: "input.prompt",
             content: null,
             userMessage,
-            ...(input.revokesEventId === undefined
-              ? {}
-              : { revokesEventId: input.revokesEventId }),
             createdAt,
           },
         },
@@ -131,9 +126,6 @@ function createSendInputChatEvent({
               : {}),
             userMessage,
             ...(input.source ? { sourceRunId: input.source.runId } : {}),
-            ...(input.revokesEventId === undefined
-              ? {}
-              : { revokesEventId: input.revokesEventId }),
           },
           signal,
           input.suggestionDirection,
@@ -299,7 +291,7 @@ export interface ChatEventSignals extends ChatEventProjectionSignals {
   readonly newResponseRunIds$: Computed<ReadonlySet<string>>;
   readonly terminatedRunIds$: Computed<ReadonlySet<string>>;
   readonly hasOptimisticUserMessage$: Computed<boolean>;
-  readonly serverRunState$: Computed<RunIndicatorState>;
+  readonly persistedIds$: Computed<ReadonlySet<string>>;
   readonly setup$: Command<Promise<void>, [AbortSignal]>;
   readonly catchUp$: Command<Promise<void>, [AbortSignal]>;
   readonly sendEvent$: Command<
@@ -324,9 +316,12 @@ export function createChatEventSignals(threadId: string): ChatEventSignals {
     chatEvents$: events.chatEvents$,
     newResponseRunIds$: events.newResponseRunIds$,
     terminatedRunIds$: events.terminatedRunIds$,
-    ...createChatEventProjectionSignals(events.chatEvents$),
+    ...createChatEventProjectionSignals(
+      events.chatEvents$,
+      events.persistentChatEvents$,
+    ),
     hasOptimisticUserMessage$: events.hasOptimisticUserMessage$,
-    serverRunState$: events.serverRunState$,
+    persistedIds$: events.persistedIds$,
     ...setup,
     sendEvent$,
   };

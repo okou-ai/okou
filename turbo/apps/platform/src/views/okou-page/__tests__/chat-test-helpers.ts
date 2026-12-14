@@ -405,6 +405,7 @@ export function mockChatLifecycle(
         cloudBrowserEnabled?: boolean;
         revokesEventId?: string;
         sourceRunId?: string;
+        sourceEventId?: string;
       },
       runId: string,
     ) => void;
@@ -420,6 +421,7 @@ export function mockChatLifecycle(
       computerUseHostId?: string | null;
       cloudBrowserEnabled?: boolean;
       sourceRunId?: string;
+      sourceEventId?: string;
     }) => void;
     onThreadCreate?: (body: {
       clientThreadId?: string;
@@ -429,11 +431,6 @@ export function mockChatLifecycle(
       modelSelection: ModelSelectionRequest | null;
       serviceTier?: ChatThreadServiceTier | null;
       reasoningEffort?: ReasoningEffort;
-      initialRemoteAccessOverrides?: readonly {
-        protocol: "ssh" | "vnc";
-        connectionId: string;
-        enabled: boolean;
-      }[];
     }) => void;
     onModelSelectionUpdate?: (body: {
       model?: string | null;
@@ -735,6 +732,7 @@ export function mockChatLifecycle(
     cloudBrowserEnabled?: boolean;
     revokesEventId?: string;
     sourceRunId?: string;
+    sourceEventId?: string;
   }) => {
     if (typeof options?.sendGate === "function") {
       await options.sendGate(body);
@@ -928,7 +926,6 @@ export function mockChatLifecycle(
       modelSelection,
       serviceTier: body.serviceTier,
       reasoningEffort: body.reasoningEffort,
-      initialRemoteAccessOverrides: body.initialRemoteAccessOverrides,
     });
     return respond(201, {
       id: threadId,
@@ -964,6 +961,7 @@ export function mockChatLifecycle(
       computerUseHostId: body.computerUseHostId,
       cloudBrowserEnabled: body.cloudBrowserEnabled,
       sourceRunId: body.sourceRunId,
+      sourceEventId: body.sourceEventId,
     });
     threadId = body.clientThreadId ?? body.threadId ?? threadId;
     const responseBody = hasActiveRun()

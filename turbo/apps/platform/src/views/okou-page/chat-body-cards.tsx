@@ -1,7 +1,6 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { Computed } from "ccstate";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
+import { useCardReceipt } from "./use-card-receipt.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
 import { now } from "../../lib/time.ts";
@@ -19,10 +18,6 @@ import { contentTypeForBodyPreviewKind } from "../../signals/chat-page/parse-bod
 import type { PermissionSignals } from "../../signals/chat-page/permission-card-signals.ts";
 import { PermissionBatchContent } from "../permission-allow/permission-batch-content.tsx";
 import type { PlanUpgradeSignals } from "../../signals/chat-page/plan-upgrade-block.ts";
-import type {
-  PlatformConnectorPermissionMetadata,
-  PlatformUserPermissionGrant,
-} from "../../signals/connector-domain.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   applyPermissionAndResumeChat$,
@@ -46,11 +41,7 @@ import { CustomConnectorIcon } from "./components/settings/custom-connector-icon
 import { ArtifactThumbnailImage } from "./artifact-thumbnail.tsx";
 import { AttachmentPreview } from "./attachment-preview.tsx";
 import { publicAttachmentUrl } from "./attachment-url";
-import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
-import {
-  UNKNOWN_PERMISSION_GRANT,
-  type FirewallPolicyValue,
-} from "@okouai/connectors/firewall-contracts";
+import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts";
 import { Button, Skeleton, cn } from "@okouai/ui";
 import {
   useGet,
@@ -66,21 +57,17 @@ import type {
   ReactElement,
   ReactNode,
 } from "react";
-
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { BrowserSessionCard } from "./browser-session-card.tsx";
 import { BrowserUserActionCard } from "./browser-user-action-card.tsx";
 import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { BrowserAuthorizationCard } from "./browser-authorization-card.tsx";
-import { ComputerUseAuthorizationCard } from "./computer-use-authorization-card.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
   CHAT_NOTICE_CARD_HEIGHT_CLASS,
   ChatNoticeCard,
 } from "./components/chat-notice-card.tsx";
-import { HostAuthorizationCard } from "./host-authorization-card.tsx";
-import { DesktopShellAuthorizationCard } from "./desktop-shell-authorization-card.tsx";
 import { BankingActionCard } from "./banking-action-card.tsx";
 import { WalletActionCard } from "./wallet-action-card.tsx";
 import { ConnectorAccountActionCard } from "./connector-account-action-card.tsx";
@@ -115,21 +102,21 @@ const CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS = cn(
   "aspect-[10/9] w-[50px] max-w-full rounded-lg",
   CHAT_INLINE_MEDIA_PREVIEW_CHROME_CLASS,
 );
-export const CHAT_INLINE_IMAGE_PREVIEW_CLASS = cn(
+const CHAT_INLINE_IMAGE_PREVIEW_CLASS = cn(
   CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS,
   "bg-muted/30",
 );
-export const CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS = cn(
+const CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS = cn(
   CHAT_INLINE_MEDIA_THUMBNAIL_PREVIEW_CLASS,
   "bg-black",
 );
-export const CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS = cn(
+const CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS = cn(
   "aspect-[16/10] w-[min(100%,400px)] max-w-full rounded-lg",
   CHAT_INLINE_MEDIA_PREVIEW_CHROME_CLASS,
   "bg-black",
 );
 
-export function ChatImagePreviewLink({
+function ChatImagePreviewLink({
   alt,
   ariaLabel,
   imageClassName,
@@ -212,20 +199,6 @@ export function ChatImagePreviewLink({
   );
 }
 
-type ChatVideoPreviewButtonProps = {
-  resourceUrl$: ArtifactSignals["resourceUrl$"];
-  ariaLabel: string;
-  buttonClassName: string;
-  filename: string;
-  onPreview: () => void;
-  posterClassName: string;
-  posterLoad: ImageLoadSignals;
-  previewImageUrl$: ArtifactSignals["previewImageUrl$"];
-  videoClassName: string;
-  testId?: string;
-  unavailableLabel?: string;
-};
-
 function videoPosterFrameUrl(url: string): string {
   const hashIndex = url.indexOf("#");
   const urlWithoutHash = hashIndex === -1 ? url : url.slice(0, hashIndex);
@@ -233,25 +206,29 @@ function videoPosterFrameUrl(url: string): string {
 }
 
 export function ChatVideoPreviewButton({
-  resourceUrl$,
+  signals,
   ariaLabel,
-  buttonClassName,
   filename,
+  compact,
   onPreview,
-  posterClassName,
-  posterLoad,
-  previewImageUrl$,
-  videoClassName,
   testId,
   unavailableLabel,
-}: ChatVideoPreviewButtonProps) {
-  const previewImageLoadable = useLastLoadable(previewImageUrl$);
+}: {
+  signals: ArtifactSignals;
+  ariaLabel: string;
+  filename: string;
+  compact: boolean;
+  onPreview: () => void;
+  testId?: string;
+  unavailableLabel?: string;
+}) {
+  const previewImageLoadable = useLastLoadable(signals.previewImageUrl$);
   const previewImagePending = previewImageLoadable.state === "loading";
   const previewImageUrl =
     previewImageLoadable.state === "hasData"
       ? previewImageLoadable.data
       : undefined;
-  const videoUrl = useLastResolved(resourceUrl$) ?? null;
+  const videoUrl = useLastResolved(signals.resourceUrl$) ?? null;
   const posterVideoUrl =
     videoUrl === null ? undefined : videoPosterFrameUrl(videoUrl);
   const videoFallback = (
@@ -261,7 +238,7 @@ export function ChatVideoPreviewButton({
       muted
       playsInline
       aria-hidden="true"
-      className={cn("absolute inset-0", videoClassName)}
+      className="absolute inset-0 h-full w-full object-contain"
       data-testid="chat-video-preview-fallback"
     />
   );
@@ -276,12 +253,14 @@ export function ChatVideoPreviewButton({
       aria-description={filename}
       className={cn(
         "group/video-preview relative inline-flex items-center justify-center overflow-hidden",
-        buttonClassName,
+        compact
+          ? CHAT_INLINE_VIDEO_ATTACHMENT_PREVIEW_CLASS
+          : CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS,
       )}
     >
       <span
         data-testid="chat-video-preview-poster"
-        className={cn("block bg-black", posterClassName)}
+        className="block bg-black h-full w-full"
       />
       {unavailableLabel ? (
         <span
@@ -293,9 +272,9 @@ export function ChatVideoPreviewButton({
       ) : previewImageUrl ? (
         <ArtifactThumbnailImage
           src={previewImageUrl}
-          load={posterLoad}
+          load={signals.previewImageLoad}
           testId="chat-video-preview-thumbnail"
-          className={cn("absolute inset-0", videoClassName)}
+          className="absolute inset-0 h-full w-full object-contain"
           fallback={videoFallback}
         />
       ) : previewImagePending ? null : (
@@ -343,38 +322,6 @@ export function MarkdownCardView({
     );
   }
   return renderMarkdownActionCard(card);
-}
-
-type AuthorizationActionCardRef = Extract<
-  MarkdownCardRef,
-  {
-    kind:
-      | "computer-use-authorization"
-      | "browser-authorization"
-      | "vnc-authorization"
-      | "ssh-authorization"
-      | "desktop-shell-authorization";
-  }
->;
-
-function renderAuthorizationActionCard(
-  card: AuthorizationActionCardRef,
-): ReactElement {
-  switch (card.kind) {
-    case "computer-use-authorization": {
-      return <ComputerUseAuthorizationCard signals={card.signals} />;
-    }
-    case "browser-authorization": {
-      return <BrowserAuthorizationCard signals={card.signals} />;
-    }
-    case "vnc-authorization":
-    case "ssh-authorization": {
-      return <HostAuthorizationCard signals={card.signals} />;
-    }
-    case "desktop-shell-authorization": {
-      return <DesktopShellAuthorizationCard signals={card.signals} />;
-    }
-  }
 }
 
 function renderMarkdownActionCard(
@@ -433,10 +380,58 @@ function renderMarkdownActionCard(
     case "elicitation-action": {
       return <ElicitationActionCard signals={card.signals} />;
     }
-    default: {
-      return renderAuthorizationActionCard(card);
+    case "browser-authorization": {
+      return <BrowserAuthorizationCard signals={card.signals} />;
     }
   }
+}
+
+/** The image/video card owns loading and presentation. Its caller owns the click. */
+export function MessageMediaPreview({
+  kind,
+  signals,
+  filename,
+  attachment = false,
+  onPreview,
+}: {
+  kind: "image" | "video";
+  signals: ArtifactSignals;
+  filename: string;
+  attachment?: boolean;
+  onPreview: () => void;
+}) {
+  const { t } = useTranslation();
+  const ariaLabel = t(
+    ($) => {
+      return $.chat.attachments.previewFile;
+    },
+    { filename },
+  );
+  if (kind === "image") {
+    return (
+      <ChatImagePreviewLink
+        alt={filename}
+        ariaLabel={ariaLabel}
+        imageClassName="block h-full w-full object-contain"
+        linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
+        onPreview={onPreview}
+        load={signals.previewImageLoad}
+        placeholderClassName="h-full w-full"
+        resourceUrl$={signals.linkUrl$}
+        thumbnailSource$={signals.thumbnailSource$}
+        url={signals.url}
+      />
+    );
+  }
+  return (
+    <ChatVideoPreviewButton
+      signals={signals}
+      ariaLabel={ariaLabel}
+      compact={attachment}
+      filename={filename}
+      onPreview={onPreview}
+    />
+  );
 }
 
 function ArtifactCardView({
@@ -451,7 +446,6 @@ function ArtifactCardView({
   label?: string;
 }) {
   const pageSignal = useGet(pageSignal$);
-  const { t } = useTranslation();
   const openArtifact = useSet(openMarkdownArtifact$);
   const openPreview = () => {
     detach(
@@ -463,62 +457,15 @@ function ArtifactCardView({
     );
   };
   const display = useLastResolved(signals.descriptor$) ?? signals;
-  const directDownloadEnabled =
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles
-    ] === true;
-  const resolvedPreviewSupported =
+  const previewSupported =
     useLastResolved(signals.previewSupported$) ?? signals.previewSupported;
-  const previewSupported = !directDownloadEnabled || resolvedPreviewSupported;
-  const previewImageLoadable = useLastLoadable(signals.previewImageUrl$);
-  const previewImagePending = previewImageLoadable.state === "loading";
-  const previewImageUrl =
-    previewImageLoadable.state === "hasData"
-      ? previewImageLoadable.data
-      : undefined;
-
-  if (display.kind === "image") {
+  if (display.kind === "image" || display.kind === "video") {
     return (
-      <ChatImagePreviewLink
-        alt={display.filename}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: display.filename,
-          },
-        )}
-        imageClassName="block h-full w-full object-contain"
-        linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
-        onPreview={openPreview}
-        load={signals.previewImageLoad}
-        placeholderClassName="h-full w-full"
-        resourceUrl$={signals.linkUrl$}
-        thumbnailSource$={signals.thumbnailSource$}
-        url={signals.url}
-      />
-    );
-  }
-  if (display.kind === "video") {
-    return (
-      <ChatVideoPreviewButton
-        resourceUrl$={signals.resourceUrl$}
-        ariaLabel={t(
-          ($) => {
-            return $.chat.attachments.previewFile;
-          },
-          {
-            filename: display.filename,
-          },
-        )}
-        buttonClassName={CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS}
+      <MessageMediaPreview
+        kind={display.kind}
+        signals={signals}
         filename={display.filename}
         onPreview={openPreview}
-        posterClassName="h-full w-full"
-        posterLoad={signals.previewImageLoad}
-        previewImageUrl$={signals.previewImageUrl$}
-        videoClassName="h-full w-full object-contain"
       />
     );
   }
@@ -531,12 +478,9 @@ function ArtifactCardView({
         url: signals.url,
         contentType:
           display.contentType ?? contentTypeForBodyPreviewKind(display.kind),
-        ...(previewImagePending ? { previewImagePending: true } : {}),
-        ...(previewImageUrl ? { previewImageUrl } : {}),
       }}
       onPreviewFile={openPreview}
       previewSupported={previewSupported}
-      previewImageLoad={signals.previewImageLoad}
       text$={isTextPreviewKind(display.kind) ? signals.text$ : undefined}
     />
   );
@@ -589,11 +533,13 @@ function CatalogConnectorActionCard({
 }) {
   const pageSignal = useGet(pageSignal$);
   const catalogItemLoadable = useLastLoadable(signals.catalogItem$);
-  const catalogItem = useLastResolved(signals.catalogItem$);
+  const catalogItem =
+    catalogItemLoadable.state === "hasData" ? catalogItemLoadable.data : null;
   const connected = useLastResolved(signals.connected$) ?? false;
   const completeLoadable = useLoadable(signals.complete$);
   const complete =
     completeLoadable.state === "hasData" && completeLoadable.data;
+  const receipt = useCardReceipt(signals, complete);
   const [activateLoadable, activate] = useLoadableSet(signals.activate$);
   const loading =
     completeLoadable.state === "loading" ||
@@ -613,6 +559,7 @@ function CatalogConnectorActionCard({
       )}
       icon={<ConnectorIcon icon={catalogItem.icon} size={22} />}
       label={catalogItem.label}
+      receipt={receipt}
       description={catalogItem.description}
       connected={connected}
       complete={complete}
@@ -633,6 +580,7 @@ function ExactReconnectConnectorActionCard({
 }: {
   signals: ExactReconnectConnectorSignals | CustomReconnectConnectorSignals;
 }) {
+  const receipt = useCardReceipt(signals);
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const status$: Computed<Promise<ReconnectConnectorStatus>> = signals.status$;
@@ -699,6 +647,7 @@ function ExactReconnectConnectorActionCard({
           ? `${connectionState} · ${connector.description}`
           : connectionState
       }
+      receipt={receipt}
       connected={status.account.connectionStatus === "connected"}
       complete={false}
       reconnectRequired
@@ -717,7 +666,8 @@ function CustomConnectorActionCard({
 }) {
   const pageSignal = useGet(pageSignal$);
   const connectorLoadable = useLastLoadable(signals.connector$);
-  const connector = useLastResolved(signals.connector$);
+  const connector =
+    connectorLoadable.state === "hasData" ? connectorLoadable.data : null;
   const connected = useLastResolved(signals.connected$) ?? false;
   const completeLoadable = useLoadable(signals.complete$);
   const complete =
@@ -848,27 +798,13 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
 
 type PermissionAction = "allow" | "deny";
 
-type PermissionActionUserGrant = PlatformUserPermissionGrant;
-
 type PermissionActionCardStatus =
   | { kind: "loading" }
-  | { kind: "load-error" }
-  | { kind: "save-error" }
+  | { kind: "error"; label: string }
+  | { kind: "save-error"; label: string }
   | { kind: "ready" }
   | { kind: "saving" }
-  | { kind: "saved" }
-  | { kind: "already-applied" }
-  | { kind: "missing-target" }
-  | { kind: "missing-permission" };
-
-interface LoadableLike<T> {
-  state: string;
-  data?: T;
-}
-
-function loadableData<T>(loadable: LoadableLike<T>): T | undefined {
-  return loadable.state === "hasData" ? loadable.data : undefined;
-}
+  | { kind: "applied"; label: string };
 
 function permissionActionVerb(action: PermissionAction): string {
   return action === "allow"
@@ -880,409 +816,13 @@ function permissionActionVerb(action: PermissionAction): string {
       });
 }
 
-function permissionActionPermissionLabel(
-  permission: { name: string } | undefined,
-  fallback: string,
-): string {
-  const permissionName = permission?.name ?? fallback;
+function permissionActionPermissionLabel(permissionName: string): string {
   if (permissionName === UNKNOWN_PERMISSION_GRANT) {
     return i18n.t(($) => {
       return $.chat.permissions.otherEndpoints;
     });
   }
   return permissionName;
-}
-
-function permissionActionStatusText(
-  status: PermissionActionCardStatus,
-  action: "allow" | "deny",
-): { label: string; className: string } | null {
-  if (status.kind === "saved") {
-    return action === "allow"
-      ? {
-          label: i18n.t(($) => {
-            return $.chat.permissions.updated;
-          }),
-          className: "text-green-600",
-        }
-      : {
-          label: i18n.t(($) => {
-            return $.chat.permissions.denied;
-          }),
-          className: "text-destructive",
-        };
-  }
-  if (status.kind === "already-applied") {
-    return action === "allow"
-      ? {
-          label: i18n.t(($) => {
-            return $.chat.permissions.alreadyAllowed;
-          }),
-          className: "text-green-600",
-        }
-      : {
-          label: i18n.t(($) => {
-            return $.chat.permissions.alreadyDenied;
-          }),
-          className: "text-destructive",
-        };
-  }
-  return null;
-}
-
-function PermissionActionButton({
-  status,
-  onClick,
-}: {
-  status: PermissionActionCardStatus;
-  onClick: () => void;
-}) {
-  const { t } = useTranslation();
-  if (status.kind !== "ready" && status.kind !== "saving") {
-    return null;
-  }
-
-  const saving = status.kind === "saving";
-  return (
-    <button
-      type="button"
-      disabled={saving}
-      onClick={onClick}
-      className="inline-flex h-9 w-full min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover @[640px]:w-auto @[640px]:flex-none"
-    >
-      {saving && <Loader2 size={15} className="animate-spin" />}
-      {saving
-        ? t(($) => {
-            return $.chat.actions.saving;
-          })
-        : t(($) => {
-            return $.chat.actions.confirm;
-          })}
-    </button>
-  );
-}
-
-function PermissionActionTerminalStatus({
-  status,
-  action,
-}: {
-  status: PermissionActionCardStatus;
-  action: "allow" | "deny";
-}) {
-  const text = permissionActionStatusText(status, action);
-  if (!text) {
-    return null;
-  }
-  return (
-    <span className={`shrink-0 text-[0.9375rem] font-medium ${text.className}`}>
-      {text.label}
-    </span>
-  );
-}
-
-function PermissionActionInlineStatus({
-  status,
-  compact = false,
-}: {
-  status: PermissionActionCardStatus;
-  compact?: boolean;
-}) {
-  const { t } = useTranslation();
-  const errorClassName = cn(
-    "flex min-w-0 items-center gap-1.5 text-xs font-medium text-destructive",
-    !compact && "mt-1",
-  );
-  const textClassName = compact ? "truncate" : undefined;
-  switch (status.kind) {
-    case "loading": {
-      return (
-        <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-          <Loader2 size={13} className="animate-spin" />
-          <span>
-            {t(($) => {
-              return $.chat.permissions.checking;
-            })}
-          </span>
-        </div>
-      );
-    }
-    case "load-error": {
-      return (
-        <div className={errorClassName}>
-          <AlertCircle size={13} className="shrink-0" />
-          <span className={textClassName}>
-            {t(($) => {
-              return $.chat.permissions.loadFailed;
-            })}
-          </span>
-        </div>
-      );
-    }
-    case "save-error": {
-      return (
-        <div className={errorClassName}>
-          <AlertCircle size={13} className="shrink-0" />
-          <span className={textClassName}>
-            {t(($) => {
-              return $.chat.permissions.updateFailed;
-            })}
-          </span>
-        </div>
-      );
-    }
-    case "missing-target": {
-      return (
-        <div className={errorClassName}>
-          <AlertCircle size={13} className="shrink-0" />
-          <span className={textClassName}>
-            {t(($) => {
-              return $.chat.permissions.memberNotFound;
-            })}
-          </span>
-        </div>
-      );
-    }
-    case "missing-permission": {
-      return (
-        <div className={errorClassName}>
-          <AlertCircle size={13} className="shrink-0" />
-          <span className={textClassName}>
-            {t(($) => {
-              return $.chat.permissions.unknown;
-            })}
-          </span>
-        </div>
-      );
-    }
-    case "ready":
-    case "saving":
-    case "saved":
-    case "already-applied": {
-      return null;
-    }
-  }
-}
-
-function permissionActionHasControls(
-  status: PermissionActionCardStatus,
-): boolean {
-  switch (status.kind) {
-    case "loading":
-    case "ready":
-    case "saving":
-    case "saved":
-    case "already-applied": {
-      return true;
-    }
-    case "load-error":
-    case "save-error":
-    case "missing-target":
-    case "missing-permission": {
-      return false;
-    }
-  }
-}
-
-function isPermissionActionLoading(params: {
-  targetLoading: boolean;
-  permissionMetadataLoading: boolean;
-  userGrantsLoading: boolean;
-}): boolean {
-  return (
-    params.targetLoading ||
-    params.permissionMetadataLoading ||
-    params.userGrantsLoading
-  );
-}
-
-function isPermissionActionSaving(params: { grantLoading: boolean }): boolean {
-  return params.grantLoading;
-}
-
-function isPermissionActionLoadError(params: {
-  targetError: boolean;
-  permissionMetadataError: boolean;
-  userGrantsError: boolean;
-}): boolean {
-  return (
-    params.targetError ||
-    params.permissionMetadataError ||
-    params.userGrantsError
-  );
-}
-
-function isPermissionActionAlreadyApplied(params: {
-  hasTarget: boolean;
-  userGrantPolicy: FirewallPolicyValue | undefined;
-  action: "allow" | "deny";
-}): boolean {
-  if (!params.hasTarget) {
-    return false;
-  }
-  return params.userGrantPolicy === params.action;
-}
-
-function findPermissionActionPermission(
-  block: PermissionSignals,
-  metadata: PlatformConnectorPermissionMetadata | undefined,
-) {
-  return metadata
-    ? (findPermissionInMetadata(metadata, block.permission) ?? undefined)
-    : undefined;
-}
-
-function permissionActionUserGrantPolicy(
-  loadable: LoadableLike<readonly PermissionActionUserGrant[]>,
-  block: PermissionSignals,
-  metadata: PlatformConnectorPermissionMetadata | undefined,
-): FirewallPolicyValue | undefined {
-  const grants = loadableData(loadable);
-  if (!grants || !metadata) {
-    return undefined;
-  }
-  return resolveUserPermissionGrantPolicy(grants, metadata, block.permission);
-}
-
-function permissionActionUserGrant(
-  loadable: LoadableLike<readonly PermissionActionUserGrant[]>,
-  block: PermissionSignals,
-): PermissionActionUserGrant | undefined {
-  const grants = loadableData(loadable);
-  if (!grants) {
-    return undefined;
-  }
-  return grants.find((grant) => {
-    return (
-      grant.connectorSlug === block.connectorSlug &&
-      grant.permission === block.permission &&
-      grant.action === block.action
-    );
-  });
-}
-
-function permissionActionGrantExpiresAt({
-  savedGrant,
-  savedGrantActive,
-  existingGrant,
-  existingGrantActive,
-  status,
-}: {
-  savedGrant: PermissionActionUserGrant | null;
-  savedGrantActive: boolean;
-  existingGrant: PermissionActionUserGrant | undefined;
-  existingGrantActive: boolean;
-  status: PermissionActionCardStatus;
-}): string | null {
-  if (savedGrantActive) {
-    return savedGrant?.expiresAt ?? null;
-  }
-  if (existingGrantActive) {
-    return existingGrant?.expiresAt ?? null;
-  }
-  if (status.kind !== "ready") {
-    return null;
-  }
-  return savedGrant?.expiresAt ?? existingGrant?.expiresAt ?? null;
-}
-
-function createPermissionActionCardStatus(params: {
-  hasTarget: boolean;
-  hasPermission: boolean;
-  loading: boolean;
-  loadError: boolean;
-  saving: boolean;
-  saveDone: boolean;
-  saveError: boolean;
-  alreadyApplied: boolean;
-}): PermissionActionCardStatus {
-  if (params.saving) {
-    return { kind: "saving" };
-  }
-  if (params.saveDone) {
-    return { kind: "saved" };
-  }
-  if (params.loading) {
-    return { kind: "loading" };
-  }
-  if (params.loadError) {
-    return { kind: "load-error" };
-  }
-  if (!params.hasTarget) {
-    return { kind: "missing-target" };
-  }
-  if (!params.hasPermission) {
-    return { kind: "missing-permission" };
-  }
-  if (params.saveError) {
-    return { kind: "save-error" };
-  }
-  if (params.alreadyApplied) {
-    return { kind: "already-applied" };
-  }
-  return { kind: "ready" };
-}
-
-function createPermissionActionCardViewState(params: {
-  block: PermissionSignals;
-  hasTarget: boolean;
-  targetLoadableState: string;
-  permissionMetadataLoadable: LoadableLike<PlatformConnectorPermissionMetadata | null>;
-  userGrantsLoadable: LoadableLike<readonly PermissionActionUserGrant[]>;
-  grantLoadableState: string;
-  savedGrantActive: boolean;
-}) {
-  const permissionMetadata =
-    params.permissionMetadataLoadable.state === "hasData"
-      ? (params.permissionMetadataLoadable.data ?? undefined)
-      : undefined;
-  const focusedPermission = findPermissionActionPermission(
-    params.block,
-    permissionMetadata,
-  );
-  const actionLabel = permissionActionVerb(params.block.action);
-  const loading = isPermissionActionLoading({
-    targetLoading: params.targetLoadableState === "loading",
-    permissionMetadataLoading:
-      params.permissionMetadataLoadable.state === "loading",
-    userGrantsLoading: params.userGrantsLoadable.state === "loading",
-  });
-  const loadError = isPermissionActionLoadError({
-    targetError: params.targetLoadableState === "hasError",
-    permissionMetadataError:
-      params.permissionMetadataLoadable.state === "hasError",
-    userGrantsError: params.userGrantsLoadable.state === "hasError",
-  });
-  const saving = isPermissionActionSaving({
-    grantLoading: params.grantLoadableState === "loading",
-  });
-  const saveError = params.grantLoadableState === "hasError";
-  const userGrantPolicy = permissionActionUserGrantPolicy(
-    params.userGrantsLoadable,
-    params.block,
-    permissionMetadata,
-  );
-  const alreadyApplied = isPermissionActionAlreadyApplied({
-    hasTarget: params.hasTarget,
-    userGrantPolicy,
-    action: params.block.action,
-  });
-  const saveDone =
-    params.grantLoadableState === "hasData" && params.savedGrantActive;
-  const status = createPermissionActionCardStatus({
-    hasTarget: params.hasTarget,
-    hasPermission: Boolean(focusedPermission),
-    loading,
-    loadError,
-    saving,
-    saveDone,
-    saveError,
-    alreadyApplied,
-  });
-  return {
-    actionLabel,
-    status,
-    focusedPermission,
-  };
 }
 
 function permissionActionExpiryText(
@@ -1318,53 +858,220 @@ function permissionActionExpiryText(
             );
 }
 
-function PermissionActionCardContent({
+function usePermissionActionState(signals: PermissionSignals) {
+  const target = useLoadable(signals.target$);
+  // useLastLoadable retains the settled result during refresh and publishes errors.
+  const grantsRead = useLastLoadable(signals.grants$);
+  const metadataRead = useLastLoadable(signals.metadata$);
+  const [save, applyGrant] = useLoadableSet(applyPermissionAndResumeChat$);
+
+  const readStates = new Set([
+    target.state,
+    grantsRead.state,
+    metadataRead.state,
+  ]);
+  const grants = grantsRead.state === "hasData" ? grantsRead.data : undefined;
+  const metadata = metadataRead.state === "hasData" ? metadataRead.data : null;
+  const saved = save.state === "hasData" ? save.data : null;
+  const existing = grants?.find((grant) => {
+    return (
+      grant.connectorSlug === signals.connectorSlug &&
+      grant.permission === signals.permission &&
+      grant.action === signals.action
+    );
+  });
+  const savedActive = saved && isActiveUserPermissionGrant(saved);
+  const existingActive = existing && isActiveUserPermissionGrant(existing);
+
+  function getStatus(): PermissionActionCardStatus {
+    if (save.state === "loading") {
+      return { kind: "saving" };
+    }
+    if (savedActive) {
+      return {
+        kind: "applied",
+        label: i18n.t(($) => {
+          return signals.action === "allow"
+            ? $.chat.permissions.updated
+            : $.chat.permissions.denied;
+        }),
+      };
+    }
+    if (readStates.has("loading")) {
+      return { kind: "loading" };
+    }
+    if (readStates.has("hasError")) {
+      return {
+        kind: "error",
+        label: i18n.t(($) => {
+          return $.chat.permissions.loadFailed;
+        }),
+      };
+    }
+    if (target.state !== "hasData" || !target.data) {
+      return {
+        kind: "error",
+        label: i18n.t(($) => {
+          return $.chat.permissions.memberNotFound;
+        }),
+      };
+    }
+    if (!metadata || !findPermissionInMetadata(metadata, signals.permission)) {
+      return {
+        kind: "error",
+        label: i18n.t(($) => {
+          return $.chat.permissions.unknown;
+        }),
+      };
+    }
+    if (save.state === "hasError") {
+      return {
+        kind: "save-error",
+        label: i18n.t(($) => {
+          return $.chat.permissions.updateFailed;
+        }),
+      };
+    }
+    if (
+      grants &&
+      resolveUserPermissionGrantPolicy(grants, metadata, signals.permission) ===
+        signals.action
+    ) {
+      return {
+        kind: "applied",
+        label: i18n.t(($) => {
+          return signals.action === "allow"
+            ? $.chat.permissions.alreadyAllowed
+            : $.chat.permissions.alreadyDenied;
+        }),
+      };
+    }
+    return { kind: "ready" };
+  }
+
+  const status = getStatus();
+  function grantExpiry() {
+    if (savedActive) {
+      return saved.expiresAt;
+    }
+    if (existingActive) {
+      return existing.expiresAt;
+    }
+    return status.kind === "ready"
+      ? (saved?.expiresAt ?? existing?.expiresAt ?? null)
+      : null;
+  }
+
+  return { status, expiresAt: grantExpiry(), metadata, applyGrant };
+}
+
+function PermissionActionEditor({
   signals,
-  icon,
-  connectorLabel,
-  actionLabel,
-  permissionName,
-  status,
-  expirationAvailable,
-  expiresIn,
-  onExpiresInChange,
-  expiresAt,
-  onClick,
+  saving,
+  applyGrant,
 }: {
   signals: PermissionSignals;
-  icon: PlatformConnectorPermissionMetadata["icon"] | undefined;
-  connectorLabel: string;
-  actionLabel: string;
-  permissionName: string;
-  status: PermissionActionCardStatus;
-  expirationAvailable: boolean;
-  expiresIn: UserPermissionGrantExpiresIn;
-  onExpiresInChange: (value: UserPermissionGrantExpiresIn) => void;
-  expiresAt: string | null;
-  onClick: () => void;
+  saving: boolean;
+  applyGrant: ReturnType<typeof usePermissionActionState>["applyGrant"];
 }) {
   const { t } = useTranslation();
-  const expiryText = permissionActionExpiryText(expiresAt, expirationAvailable);
+  const pageSignal = useGet(pageSignal$);
+  const expirationAvailable = signals.action === "allow";
+  const durationScope =
+    signals.callbackIds?.clientEventId ??
+    `${signals.href}\u0000${signals.expiresIn ?? ""}`;
+  const expiresInByScope = useGet(permissionGrantExpiresInByScope$);
+  const setExpiresInForScope = useSet(setPermissionGrantExpiresIn$);
+  const expiresIn =
+    expiresInByScope[durationScope] ??
+    signals.expiresIn ??
+    DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
+
+  const onClick = () => {
+    if (saving) {
+      return;
+    }
+    detach(
+      applyGrant(
+        {
+          owner: signals.owner,
+          connectorSlug: signals.connectorSlug,
+          permission: signals.permission,
+          action: signals.action,
+          ...(expirationAvailable ? { expiresIn } : {}),
+        },
+        signals,
+        pageSignal,
+      ),
+      Reason.DomCallback,
+    );
+  };
+  return (
+    <>
+      {expirationAvailable && (
+        <PermissionGrantDurationSelect
+          value={expiresIn}
+          onValueChange={(value) => {
+            setExpiresInForScope(durationScope, value);
+          }}
+          disabled={saving}
+          ariaLabel={t(($) => {
+            return $.chat.permissions.duration;
+          })}
+        />
+      )}
+      <button
+        type="button"
+        disabled={saving}
+        onClick={onClick}
+        className="inline-flex h-9 w-full min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover @[640px]:w-auto @[640px]:flex-none"
+      >
+        {saving && <Loader2 size={15} className="animate-spin" />}
+        {saving
+          ? t(($) => {
+              return $.chat.actions.saving;
+            })
+          : t(($) => {
+              return $.chat.actions.confirm;
+            })}
+      </button>
+    </>
+  );
+}
+
+function PermissionActionCardContent({
+  signals,
+}: {
+  signals: PermissionSignals;
+}) {
+  const { t } = useTranslation();
+  const { status, expiresAt, metadata, applyGrant } =
+    usePermissionActionState(signals);
+  const receipt = useCardReceipt(signals, status.kind === "applied");
+  const error =
+    status.kind === "error" || (status.kind === "save-error" && !receipt)
+      ? status
+      : null;
+  const expiryText = error
+    ? null
+    : permissionActionExpiryText(expiresAt, signals.action === "allow");
   const connectorTitle = t(
     ($) => {
       return $.chat.permissions.connectorTitle;
     },
-    { connectorName: connectorLabel },
+    {
+      connectorName: metadata?.label ?? signals.connectorSlug,
+    },
   );
   const actionDescription = t(
     ($) => {
       return $.chat.permissions.actionDescription;
     },
-    { action: actionLabel, permissionName },
+    {
+      action: permissionActionVerb(signals.action),
+      permissionName: permissionActionPermissionLabel(signals.permission),
+    },
   );
-  const showDurationSelect =
-    expirationAvailable &&
-    (status.kind === "ready" || status.kind === "saving");
-  const showInlineStatus =
-    status.kind === "load-error" ||
-    status.kind === "save-error" ||
-    status.kind === "missing-target" ||
-    status.kind === "missing-permission";
   return (
     <div
       data-testid="permission-action-card"
@@ -1373,7 +1080,7 @@ function PermissionActionCardContent({
     >
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-          <ConnectorIcon icon={icon} size={22} />
+          <ConnectorIcon icon={metadata?.icon} size={22} />
         </div>
         <div className="min-w-0">
           <div className="truncate text-[0.9375rem] font-medium text-foreground">
@@ -1382,8 +1089,11 @@ function PermissionActionCardContent({
           <div className="mt-0.5 truncate text-sm leading-5 text-muted-foreground">
             {actionDescription}
           </div>
-          {showInlineStatus ? (
-            <PermissionActionInlineStatus status={status} compact />
+          {error ? (
+            <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-destructive">
+              <AlertCircle size={13} className="shrink-0" />
+              <span className="truncate">{error.label}</span>
+            </div>
           ) : (
             expiryText && (
               <div className="truncate text-xs font-medium text-amber-700 dark:text-amber-400">
@@ -1393,134 +1103,47 @@ function PermissionActionCardContent({
           )}
         </div>
       </div>
-      {permissionActionHasControls(status) && (
-        <div
-          data-testid="permission-action-card-controls"
-          className="flex min-h-9 w-full shrink-0 flex-row items-center gap-2 @[640px]:w-auto"
-        >
-          {status.kind === "loading" && (
-            <PermissionActionInlineStatus status={status} />
-          )}
-          {showDurationSelect && (
-            <PermissionGrantDurationSelect
-              value={expiresIn}
-              onValueChange={onExpiresInChange}
-              disabled={status.kind === "saving"}
-              ariaLabel={t(($) => {
-                return $.chat.permissions.duration;
-              })}
-            />
-          )}
-          <PermissionActionTerminalStatus
-            status={status}
-            action={signals.action}
-          />
-          <PermissionActionButton status={status} onClick={onClick} />
-        </div>
+      {receipt ? (
+        <span role="status" className="shrink-0 text-sm text-muted-foreground">
+          {receipt}
+        </span>
+      ) : (
+        !error && (
+          <div
+            data-testid="permission-action-card-controls"
+            className="flex min-h-9 w-full shrink-0 flex-row items-center gap-2 @[640px]:w-auto"
+          >
+            {status.kind === "loading" ? (
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                <Loader2 size={13} className="animate-spin" />
+                <span>
+                  {t(($) => {
+                    return $.chat.permissions.checking;
+                  })}
+                </span>
+              </div>
+            ) : status.kind === "applied" ? (
+              <span
+                className={cn(
+                  "shrink-0 text-[0.9375rem] font-medium",
+                  signals.action === "allow"
+                    ? "text-green-600"
+                    : "text-destructive",
+                )}
+              >
+                {status.label}
+              </span>
+            ) : (
+              <PermissionActionEditor
+                signals={signals}
+                saving={status.kind === "saving"}
+                applyGrant={applyGrant}
+              />
+            )}
+          </div>
+        )
       )}
     </div>
-  );
-}
-
-function PermissionActionCardForTarget({
-  signals,
-}: {
-  signals: PermissionSignals;
-}) {
-  const targetLoadable = useLoadable(signals.target$);
-  const lastUserGrants = useLastLoadable(signals.grants$);
-  const currentUserGrants = useLoadable(signals.grants$);
-  const userGrantsLoadable =
-    currentUserGrants.state === "hasError" ? currentUserGrants : lastUserGrants;
-  const hasTarget =
-    targetLoadable.state === "hasData" && Boolean(targetLoadable.data);
-  const targetLoadableState = targetLoadable.state;
-  const pageSignal = useGet(pageSignal$);
-  const expirationAvailable = signals.action === "allow";
-  const durationScope = `${signals.href}\u0000${signals.expiresIn ?? ""}`;
-  const expiresInByScope = useGet(permissionGrantExpiresInByScope$);
-  const setExpiresInForScope = useSet(setPermissionGrantExpiresIn$);
-  const expiresIn =
-    expiresInByScope[durationScope] ??
-    signals.expiresIn ??
-    DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
-  const lastPermissionMetadata = useLastLoadable(signals.metadata$);
-  const currentPermissionMetadata = useLoadable(signals.metadata$);
-  const permissionMetadataLoadable =
-    currentPermissionMetadata.state === "hasError"
-      ? currentPermissionMetadata
-      : lastPermissionMetadata;
-  const [grantLoadable, applyGrant] = useLoadableSet(
-    applyPermissionAndResumeChat$,
-  );
-  const savedGrant =
-    grantLoadable.state === "hasData" ? grantLoadable.data : null;
-  const savedGrantActive = savedGrant
-    ? isActiveUserPermissionGrant(savedGrant)
-    : false;
-  const existingGrant = permissionActionUserGrant(userGrantsLoadable, signals);
-  const existingGrantActive = existingGrant
-    ? isActiveUserPermissionGrant(existingGrant)
-    : false;
-  const actionState = createPermissionActionCardViewState({
-    block: signals,
-    hasTarget,
-    targetLoadableState,
-    permissionMetadataLoadable,
-    userGrantsLoadable,
-    grantLoadableState: grantLoadable.state,
-    savedGrantActive,
-  });
-  const permissionMetadata =
-    permissionMetadataLoadable.state === "hasData"
-      ? permissionMetadataLoadable.data
-      : null;
-  const grantExpiresAt = permissionActionGrantExpiresAt({
-    savedGrant,
-    savedGrantActive,
-    existingGrant,
-    existingGrantActive,
-    status: actionState.status,
-  });
-
-  return (
-    <PermissionActionCardContent
-      signals={signals}
-      icon={permissionMetadata?.icon}
-      connectorLabel={permissionMetadata?.label ?? signals.connectorSlug}
-      actionLabel={actionState.actionLabel}
-      permissionName={permissionActionPermissionLabel(
-        actionState.focusedPermission,
-        signals.permission,
-      )}
-      status={actionState.status}
-      expirationAvailable={expirationAvailable}
-      expiresIn={expiresIn}
-      onExpiresInChange={(value) => {
-        setExpiresInForScope(durationScope, value);
-      }}
-      expiresAt={grantExpiresAt}
-      onClick={() => {
-        if (actionState.status.kind !== "ready") {
-          return;
-        }
-        detach(
-          applyGrant(
-            {
-              owner: signals.owner,
-              connectorSlug: signals.connectorSlug,
-              permission:
-                actionState.focusedPermission?.name ?? signals.permission,
-              action: signals.action,
-              ...(expirationAvailable ? { expiresIn } : {}),
-            },
-            signals,
-            pageSignal,
-          ),
-          Reason.DomCallback,
-        );
-      }}
-    />
   );
 }
 
@@ -1530,7 +1153,7 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
       data-testid="permission-action-card-shell"
       className={cn("w-full", CHAT_ACTION_CARD_HEIGHT_CLASS)}
     >
-      <PermissionActionCardForTarget signals={signals} />
+      <PermissionActionCardContent signals={signals} />
     </ChatCard>
   );
 }

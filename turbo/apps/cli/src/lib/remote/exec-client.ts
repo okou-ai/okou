@@ -1,20 +1,15 @@
-import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import {
   DEFAULT_DISPLAY_MAX_BYTES,
   DEFAULT_EXEC_WAIT_SECONDS,
   DEFAULT_TRANSFER_MAX_BYTES,
   type RemoteJobStatus,
-} from "../pipe/remote-protocol";
-import { executeSsh } from "../../commands/ssh/rpc";
-import { printSshDiagnostics } from "../ssh-diagnostics";
+} from "./job";
 import {
   ensureRemoteDaemon,
   type DaemonExecEvent,
   type DaemonRequest,
 } from "./daemon";
-import { ensurePrivateDir, jobFilePaths, writeJobStatus } from "./paths";
 
 export interface RemoteExecOptions {
   readonly connectionId: string;
@@ -300,116 +295,4 @@ export async function runDesktopRemoteExec(
       }
     });
   });
-}
-
-function posixSingleQuote(value: string): string {
-  return `'${value.replaceAll("'", "'\\''")}'`;
-}
-
-/** Runs a one-shot command on an SSH connection with matching raw output & file truncation UX. */
-export async function runSshRemoteExec(
-  options: RemoteExecOptions,
-): Promise<RemoteExecOutcome> {
-  const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_DISPLAY_MAX_BYTES;
-  const effectiveCommand = options.cwd
-    ? `cd ${posixSingleQuote(options.cwd)} && ${options.command}`
-    : options.command;
-  const jobId = randomUUID();
-  const paths = jobFilePaths(options.connectionId, jobId);
-  ensurePrivateDir(paths.dir);
-
-  const startedAt = new Date().toISOString();
-  const result = await executeSsh(options.connectionId, effectiveCommand, true);
-
-  if (result.type !== "finished") {
-    printSshDiagnostics(result);
-    const errorMessage =
-      result.type === "failed"
-        ? `SSH failed: ${result.failure_reason}; effects=${result.effects}`
-        : `SSH helper failed: ${result.code}; delivery=${result.delivery}`;
-    writeJobStatus(paths.status, {
-      jobId,
-      connectionId: options.connectionId,
-      pid: null,
-      state: "failed",
-      exitCode: null,
-      signal: null,
-      stdoutBytes: 0,
-      stderrBytes: 0,
-      stdoutTruncatedRemote: false,
-      stderrTruncatedRemote: false,
-      remoteStdoutPath: null,
-      remoteStderrPath: null,
-      startedAt,
-      finishedAt: new Date().toISOString(),
-      error: errorMessage,
-    });
-    console.error(errorMessage);
-    return {
-      exitCode: 1,
-      detached: false,
-      jobId,
-      stdoutPath: paths.stdout,
-      stderrPath: paths.stderr,
-      statusPath: paths.status,
-    };
-  }
-
-  const stdoutBuf = Buffer.from(result.stdout_base64 ?? "", "base64");
-  const stderrBuf = Buffer.from(result.stderr_base64 ?? "", "base64");
-  writeFileSync(paths.stdout, stdoutBuf, { mode: 0o600 });
-  writeFileSync(paths.stderr, stderrBuf, { mode: 0o600 });
-  if (options.outFile) {
-    writeFileSync(options.outFile, stdoutBuf, { mode: 0o600 });
-  }
-
-  const exitCode =
-    result.exit.type === "status" ? normalizeExitCode(result.exit.code) : 1;
-  const status: RemoteJobStatus = {
-    jobId,
-    connectionId: options.connectionId,
-    pid: null,
-    state: "exited",
-    exitCode: result.exit.type === "status" ? result.exit.code : null,
-    signal: result.exit.type === "signal" ? result.exit.signal : null,
-    stdoutBytes: stdoutBuf.byteLength,
-    stderrBytes: stderrBuf.byteLength,
-    stdoutTruncatedRemote: result.stdout_truncated,
-    stderrTruncatedRemote: result.stderr_truncated,
-    remoteStdoutPath: null,
-    remoteStderrPath: null,
-    startedAt,
-    finishedAt: new Date().toISOString(),
-    error: null,
-  };
-  writeJobStatus(paths.status, status);
-
-  const totalBytes = stdoutBuf.byteLength + stderrBuf.byteLength;
-  if (totalBytes <= maxOutputBytes) {
-    writePreviewBuffers(stdoutBuf, stderrBuf, false);
-  } else {
-    const stdoutHead = stdoutBuf.subarray(0, maxOutputBytes);
-    const remaining = Math.max(0, maxOutputBytes - stdoutHead.byteLength);
-    const stderrHead = stderrBuf.subarray(0, remaining);
-    writePreviewBuffers(stdoutHead, stderrHead, true);
-    console.error(
-      `[okou remote exec: output exceeded ${maxOutputBytes}B (code=${status.exitCode ?? "null"}, stdout=${stdoutBuf.byteLength}B, stderr=${stderrBuf.byteLength}B); full output saved to ${paths.stdout}, ${paths.stderr} and status at ${paths.status}]`,
-    );
-  }
-
-  if (result.stdout_truncated || result.stderr_truncated) {
-    console.error(
-      "[okou remote exec: SSH stream reached helper per-stream limit; inspect remotely or fetch via `okou remote download`]",
-    );
-  }
-
-  return {
-    exitCode,
-    detached: false,
-    jobId,
-    stdoutPath: paths.stdout,
-    stderrPath: paths.stderr,
-    statusPath: paths.status,
-    status,
-  };
 }

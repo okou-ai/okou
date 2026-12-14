@@ -13,23 +13,17 @@ final class FloatingPreviewController {
 
   private let preferences: Preferences
   private let agentDesktopURL: URL
-  var onStopComputerUse: (() -> Void)?
+  var onStopAllTasks: (() -> Void)?
   private var tracker = AgentDesktopActivityTracker()
   private let panel: FloatingPreviewPanel
   private let capture = FloatingPreviewCapture()
   private var pollTask: Task<Void, Never>?
   private var activeCaptureTarget: AgentDesktopWindowTarget?
-  private var enabled: Bool
   private var stopped = false
 
-  init(
-    preferences: Preferences,
-    agentDesktopURL: URL,
-    enabled: Bool
-  ) {
+  init(preferences: Preferences, agentDesktopURL: URL) {
     self.preferences = preferences
     self.agentDesktopURL = agentDesktopURL
-    self.enabled = enabled
 
     let savedCorner =
       preferences.string(Self.cornerPrefKey).flatMap(FloatingPreviewCorner.init(rawValue:))
@@ -40,15 +34,6 @@ final class FloatingPreviewController {
 
     self.panel = FloatingPreviewPanel(corner: savedCorner, width: savedWidth)
     wireCallbacks()
-  }
-
-  func setEnabled(_ nextEnabled: Bool) {
-    enabled = nextEnabled
-    if !enabled {
-      stopCaptureAndHide()
-    } else {
-      syncUI()
-    }
   }
 
   func handleShellLifecycle(_ event: ShellSessionLifecycleEvent) {
@@ -115,8 +100,8 @@ final class FloatingPreviewController {
       self.tracker.dismissAll()
       self.syncUI()
     }
-    panel.onStopComputerUse = { [weak self] in
-      self?.onStopComputerUse?()
+    panel.onStopAllTasks = { [weak self] in
+      self?.onStopAllTasks?()
     }
     panel.onCornerCommitted = { [weak self] corner in
       try? self?.preferences.set(Self.cornerPrefKey, .string(corner.rawValue))
@@ -149,10 +134,6 @@ final class FloatingPreviewController {
   }
 
   private func syncUI() {
-    guard enabled else {
-      stopCaptureAndHide()
-      return
-    }
     let visible = tracker.visiblePresentations()
     panel.update(presentations: visible)
 

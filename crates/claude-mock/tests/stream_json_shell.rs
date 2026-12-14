@@ -626,7 +626,7 @@ fn orphan_pipe_does_not_block_output_wait() -> Result<(), Box<dyn std::error::Er
     let events = parse_jsonl(&output.stdout)?;
     assert_eq!(
         events.iter().map(event_kind).collect::<Vec<_>>(),
-        ["system/init", "result/success"]
+        ["system/init", "assistant/text", "result/success"]
     );
     Ok(())
 }

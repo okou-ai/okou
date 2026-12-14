@@ -1,3 +1,4 @@
+import { removeMemberRemoteAccess$ } from "./remote-sharing";
 import { deleteFeishuOwnerAccounts$ } from "./feishu-account-cleanup.service";
 import { departedMemberProactiveAutomations } from "./proactive-workflow-owner";
 import { deleteOnboardingDraft$ } from "./onboarding-draft.service";
@@ -22,8 +23,6 @@ import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { memberRunRevocationSql } from "./org-member-run-revocation";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { object, string } from "zod";
-import { eraseVncOwnerData$ } from "./vnc-owner-lifecycle.service";
-import { eraseRemoteOwnerData$ } from "./remote-owner-erasure.service";
 import { deleteDiscordOrgMemberData$ } from "./discord-owner-cleanup.service";
 import { eraseMailNotifications$ } from "./mail-notification.service";
 import { publishBrowserInvalidationsForRuns } from "./remote-runtime-wakeup.service";
@@ -148,21 +147,9 @@ export const cleanupOrgMemberResources$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const db = set(writeDb$);
-    await set(
-      eraseVncOwnerData$,
-      { kind: "owner", orgId: args.orgId, userId: args.userId },
-      signal,
-    );
-    signal.throwIfAborted();
     const revoked = await set(commitOrgMemberRunRevocation$, args, signal);
     await notifyRevokedOrgMemberRuns(revoked, onSlotsReleased, signal);
-    // Keep the earlier VNC invalidation before Run revocation. Recheck both
-    // protocols here before removing the member's independent configurations.
-    await set(
-      eraseRemoteOwnerData$,
-      { kind: "owner", orgId: args.orgId, userId: args.userId },
-      signal,
-    );
+    const remoteConfirmed = await set(removeMemberRemoteAccess$, args, signal);
     await set(cleanupMemberMessageIntegrations$, args, signal);
     const currentTime = nowDate();
     // Ordinary event and schedule automations stop immediately on departure.
@@ -256,6 +243,9 @@ export const cleanupOrgMemberResources$ = command(
         ),
       );
     signal.throwIfAborted();
+    if (!remoteConfirmed) {
+      throw new Error("Pending remote access revocation for departing member");
+    }
   },
 );
 

@@ -51,21 +51,6 @@ func searchResponse(content: String) -> ChatHTTPResponse {
       """)
 }
 
-final class SearchResponseGate: Sendable {
-  private let stream: AsyncStream<Void>
-  private let continuation: AsyncStream<Void>.Continuation
-  init() {
-    let pair = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    stream = pair.stream
-    continuation = pair.continuation
-  }
-  func wait() async { for await _ in stream { break } }
-  func open() {
-    continuation.yield()
-    continuation.finish()
-  }
-}
-
 final class SearchUnreadFixture: Sendable {
   static let timestamp = "2026-10-19T12:00:00Z"
   struct State {
@@ -73,18 +58,17 @@ final class SearchUnreadFixture: Sendable {
     var marker = SearchUnreadFixture.timestamp
     var failWrites = false
     var failNextRead = false
-    var omitThreadIndicators = false
     var dropUnreadResponse = false
     var writes: [String] = []
-    var bulkReadGate: SearchResponseGate?
+    var bulkReadGate: HTTPResponseGate?
     var bulkReadStarted: (@Sendable () -> Void)?
-    var readGate: SearchResponseGate?
+    var readGate: HTTPResponseGate?
     var readStarted: (@Sendable () -> Void)?
     var readCancelled: (@Sendable () -> Void)?
     var readFinished: (@Sendable () -> Void)?
-    var indicatorsGate: SearchResponseGate?
+    var indicatorsGate: HTTPResponseGate?
     var indicatorsStarted: (@Sendable () -> Void)?
-    var historyGate: SearchResponseGate?
+    var historyGate: HTTPResponseGate?
     var historyStarted: (@Sendable () -> Void)?
   }
   final class LockedState: Sendable { let value = Mutex(State()) }
@@ -112,7 +96,7 @@ final class SearchUnreadFixture: Sendable {
       case ("GET", "/api/chat-threads/events"):
         return ChatHTTPResponse(body: "{\"events\":[],\"hasMore\":false}")
       case ("GET", "/api/indicators"):
-        let gate = state.value.withLock { value -> SearchResponseGate? in
+        let gate = state.value.withLock { value -> HTTPResponseGate? in
           let gate = value.indicatorsGate
           value.indicatorsGate = nil
           value.indicatorsStarted?()
@@ -126,9 +110,6 @@ final class SearchUnreadFixture: Sendable {
           }
           let timestamps = value.unread.sorted().map { "\"\(Self.id($0))\":\"\(value.marker)\"" }
             .joined(separator: ",")
-          if value.omitThreadIndicators {
-            return ChatHTTPResponse(body: "{\"threads\":{},\"unreadAt\":{}}")
-          }
           return ChatHTTPResponse(
             body:
               "{\"threads\":{\((["\"\(Self.id(1))\":\"active\""] + indicators).joined(separator: ","))},\"unreadAt\":{\(timestamps)}}"
@@ -137,7 +118,7 @@ final class SearchUnreadFixture: Sendable {
       case ("POST", "/api/chat-thread-unreads/mark-read"):
         guard (try? JSONSerialization.jsonObject(with: chatRequestBody(request))) is [String: Any]
         else { throw URLError(.unsupportedURL) }
-        let gate = state.value.withLock { value -> SearchResponseGate? in
+        let gate = state.value.withLock { value -> HTTPResponseGate? in
           let gate = value.bulkReadGate
           value.bulkReadGate = nil
           value.bulkReadStarted?()
@@ -207,16 +188,12 @@ final class SearchUnreadFixture: Sendable {
       }
       return response
     case ("GET", threadPath + "/event-snapshot"):
-      return ChatHTTPResponse(
-        status: 404,
-        body:
-          "{\"error\":{\"code\":\"CHAT_EVENT_SNAPSHOT_NOT_FOUND\",\"message\":\"No snapshot\"}}"
-      )
+      return missingHistorySnapshot()
     case ("GET", threadPath + "/event-rows"):
       let (after, limit) = try requireChatEventRowsRequest(request, threadID: id) { sequence in
         (1...161).contains(sequence) ? Self.rowID(sequence) : nil
       }
-      let gate = state.value.withLock { value -> SearchResponseGate? in
+      let gate = state.value.withLock { value -> HTTPResponseGate? in
         let gate = value.historyGate
         value.historyGate = nil
         value.historyStarted?()
@@ -244,7 +221,7 @@ final class SearchUnreadFixture: Sendable {
   }
 
   @MainActor func workspace() -> WorkspaceStore {
-    WorkspaceStore(client: http.client, webURL: http.baseURL)
+    http.workspace()
   }
   static func id(_ index: Int) -> String { String(format: "62000000-0000-4000-8000-%012d", index) }
   static func rowID(_ index: Int) -> String {

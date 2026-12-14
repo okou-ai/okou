@@ -1,10 +1,9 @@
 import { isPersonalSubscriptionProviderType } from "@okouai/api-contracts/contracts/model-provider-types";
 
 export type SandboxOperationAttribution =
-  | { readonly runnerAuthType: "user" | "official-runner" }
+  | { readonly runnerAuthType: "official-runner" }
   | {
       readonly launchFramework: string | null;
-      readonly framework: string | null;
       readonly modelProvider: string | null;
     };
 
@@ -14,7 +13,7 @@ export function sandboxOperationSourceDimensions(
   if ("runnerAuthType" in attribution) {
     return { source: "runner", runner_auth_type: attribution.runnerAuthType };
   }
-  const framework = attribution.launchFramework ?? attribution.framework;
+  const framework = attribution.launchFramework;
   return {
     source: "sandbox",
     ...(framework !== null ? { framework } : {}),

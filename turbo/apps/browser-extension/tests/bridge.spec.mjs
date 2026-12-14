@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { OkouBrowserClient } from "@okouai/browser-extension-client";
 import { openWire, tabTargetForPage } from "./cdp.mjs";
+import { ownedChromiumArgs } from "./chromium.mjs";
 
 let server;
 let origin;
@@ -37,17 +38,7 @@ async function fixture() {
   const extension = resolve("dist");
   const owner = spawn(
     process.env.CHROMIUM_EXECUTABLE ?? chromium.executablePath(),
-    [
-      "--headless=new",
-      "--no-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-component-extensions-with-background-pages",
-      "--enable-unsafe-extension-debugging",
-      "--disable-popup-blocking",
-      "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`,
-      "about:blank",
-    ],
+    ownedChromiumArgs(profile),
     { stdio: ["ignore", "ignore", "pipe"] },
   );
   const closed = new Promise((resolve) => {

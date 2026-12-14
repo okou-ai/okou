@@ -23,12 +23,21 @@ class InferenceHandler(BaseHTTPRequestHandler):
             .get("thinkingConfig", {})
             .get("thinkingLevel")
         )
+        instruction_parts = body.get("systemInstruction", {}).get("parts", [])
         finish_reason = "STOP"
-        if (path, effort) == (
-            "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent",
-            None,
+        # agy 1.5.29 switched independent ACP titles from preview to stable Flash-Lite.
+        if (
+            path in (
+                "/v1beta/models/gemini-3.1-flash-lite-preview:streamGenerateContent",
+                "/v1beta/models/gemini-3.1-flash-lite:streamGenerateContent",
+            )
+            and effort is None
+            and not body.get("tools")
+            and any(
+                part.get("text", "").startswith("You are a conversation title generator.")
+                for part in instruction_parts
+            )
         ):
-            # ACP can generate a title independently of the prompt.
             parts = [{"text": "Fixture conversation"}]
         else:
             self.server.requests.append((path, effort))
@@ -44,8 +53,7 @@ class InferenceHandler(BaseHTTPRequestHandler):
                 finish_reason = failure
             elif self.server.tool_script is not None or self.server.subagent_tool_script is not None:
                 sys_instruction = "\n".join(
-                    part.get("text", "")
-                    for part in body.get("systemInstruction", {}).get("parts", [])
+                    part.get("text", "") for part in instruction_parts
                 )
                 if not body.get("tools"):
                     # The real CLI can request a secondary safety assessment.
@@ -408,6 +416,11 @@ async def check_executor_failures(server, endpoint):
             200,
             "SAFETY",
             "A response attempt was blocked by content safety filters",
+        ),
+        (
+            200,
+            "OTHER",
+            "A response attempt was discarded due to an unspecified provider stop reason",
         ),
         (400, context_error, "Error 400, Message: The input token count"),
         (529, overloaded_error, "Error 529, Message: The service is overloaded."),
@@ -822,7 +835,14 @@ async def check_skills(server, endpoint):
         home = Path(root, "home")
         workspace = Path(root, "workspace")
         workspace.mkdir()
-        skill = home / ".gemini/skills/okou-fixture"
+        runtime = Path(root, "runtime")
+        agents = runtime / ".agents"
+        agents.mkdir(parents=True)
+        skills = home / ".agents/skills"
+        (agents / "skills.json").write_text(
+            json.dumps({"entries": [{"path": str(skills)}]})
+        )
+        skill = skills / "okou-fixture"
         skill.mkdir(parents=True)
         instruction = skill / "SKILL.md"
         resource = skill / "reference.md"
@@ -845,6 +865,9 @@ async def check_skills(server, endpoint):
             home,
             endpoint,
             "--dangerously-skip-permissions",
+            "--include-default-customizations=false",
+            "--add-dir",
+            str(runtime),
             workspace=workspace,
             settings={
                 "toolPermission": "always-proceed",

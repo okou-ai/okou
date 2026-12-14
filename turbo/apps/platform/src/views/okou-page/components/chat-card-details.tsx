@@ -6,44 +6,34 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@okouai/ui";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 /** Keep variable-length details and forms outside the transcript's fixed frame. */
 export function ChatCardDetails({
   title,
   children,
-  trigger,
-  triggerLabel,
-  onOpenChange,
 }: {
   readonly title: string;
   readonly children: ReactNode;
-  readonly trigger?: ReactElement;
-  readonly triggerLabel?: string;
-  readonly onOpenChange?: (open: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const label =
-    triggerLabel ??
-    t(($) => {
-      return $.chat.cards.viewDetails;
-    });
+  const label = t(($) => {
+    return $.chat.cards.viewDetails;
+  });
   return (
-    <Dialog onOpenChange={onOpenChange}>
+    <Dialog>
       <DialogTrigger
         render={
-          trigger ?? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              aria-label={label}
-            >
-              {label}
-            </Button>
-          )
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            aria-label={label}
+          >
+            {label}
+          </Button>
         }
       />
       <DialogContent

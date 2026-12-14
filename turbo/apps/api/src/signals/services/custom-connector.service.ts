@@ -32,14 +32,6 @@ import { connectors } from "@okouai/db/runtime/connector";
 import { customConnectorAccountOauthBindings } from "@okouai/db/schema/custom-connector-account-oauth-binding";
 import { chatThreadConnectorSelections } from "@okouai/db/schema/chat-thread-connector-selection";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { isForeignKeyViolation } from "../../lib/pg-errors";
-import { orgCustomConnectorCloudflareBindings } from "@okouai/db/schema/org-custom-connector-cloudflare-binding";
-import {
-  prepareCustomConnectorNetworkBinding$,
-  customConnectorNetworkBindingUpdateCte,
-  publishedCustomConnectorNetworkBinding,
-  type PreparedCustomConnectorNetworkBinding,
-} from "./custom-connector-network-publication";
 import { orgCustomConnectorDcrRegistrations } from "@okouai/db/schema/org-custom-connector-dcr-registration";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import {
@@ -269,7 +261,6 @@ interface CustomConnectorSharedRow<
   OAuthConfig extends CustomConnectorOAuthAdapter =
     CustomConnectorOAuthConfigRow,
 > {
-  readonly networkBinding?: CustomConnectorResponse["networkBinding"];
   readonly id: string;
   readonly orgId: string;
   readonly slug: string;
@@ -604,7 +595,6 @@ export function normaliseCustomConnectorConnectionDefinition<
     throw new Error("Invalid persisted Custom OAuth app configuration");
   }
   const shared = {
-    ...(row.networkBinding ? { networkBinding: row.networkBinding } : {}),
     id: row.id,
     orgId: row.orgId,
     slug: row.slug,
@@ -963,9 +953,6 @@ export function serialiseCustomConnector(args: {
     throw new Error("Invalid normalized Custom Connector OAuth setup");
   })();
   const common = {
-    ...(args.row.networkBinding
-      ? { networkBinding: args.row.networkBinding }
-      : {}),
     id: args.row.id,
     slug: args.row.slug,
     displayName: args.row.displayName,
@@ -1895,7 +1882,6 @@ function randomShortId(): string {
 }
 
 type PersistCustomConnectorCreateArgs = {
-  readonly networkBindingChange: PreparedCustomConnectorNetworkBinding;
   readonly connectorId: string;
   readonly orgId: string;
   readonly userId: string;
@@ -2084,8 +2070,7 @@ const persistCustomConnectorCreate$ = command(
     }
     const source = sql`(VALUES (1)) AS connector_create_source`;
     const values = db.select(customConnectorCreateSource(args)).from(source);
-    const { networkBinding: _networkBinding, ...definitionColumns } =
-      customConnectorDefinitionSelection();
+    const definitionColumns = customConnectorDefinitionSelection();
     const created = db.$with("created_connector").as(
       db
         .insert(orgCustomConnectors)
@@ -2099,34 +2084,6 @@ const persistCustomConnectorCreate$ = command(
         }),
     );
     const createdCtes: WithSubquery[] = [created];
-    if (args.networkBindingChange.kind === "bind") {
-      const change = args.networkBindingChange;
-      createdCtes.push(
-        db.$with("created_connector_network_binding").as(
-          db
-            .insert(orgCustomConnectorCloudflareBindings)
-            .select(
-              db
-                .select({
-                  connectorId: created.id,
-                  orgId: sql`${args.orgId}`
-                    .mapWith(orgCustomConnectorCloudflareBindings.orgId)
-                    .as("org_id"),
-                  configId: sql`${change.configId}`
-                    .mapWith(orgCustomConnectorCloudflareBindings.configId)
-                    .as("config_id"),
-                  configScope: sql`'organization'`
-                    .mapWith(orgCustomConnectorCloudflareBindings.configScope)
-                    .as("config_scope"),
-                })
-                .from(created),
-            )
-            .returning({
-              id: orgCustomConnectorCloudflareBindings.connectorId,
-            }),
-        ),
-      );
-    }
     signal.throwIfAborted();
     if (oauth) {
       const config = db.$with("created_oauth_config").as(
@@ -2158,13 +2115,7 @@ const persistCustomConnectorCreate$ = command(
         throw new Error("Expected insert to return a row");
       }
       return {
-        row: {
-          ...result.created_connector,
-          networkBinding: publishedCustomConnectorNetworkBinding(
-            args.networkBindingChange,
-            undefined,
-          ),
-        },
+        row: result.created_connector,
         oauthConfig: result.created_oauth_config,
       };
     }
@@ -2177,13 +2128,7 @@ const persistCustomConnectorCreate$ = command(
       throw new Error("Expected insert to return a row");
     }
     return {
-      row: {
-        ...row,
-        networkBinding: publishedCustomConnectorNetworkBinding(
-          args.networkBindingChange,
-          undefined,
-        ),
-      },
+      row,
       oauthConfig: null,
     };
   },
@@ -2202,20 +2147,6 @@ export const createCustomConnector$ = command(
     const v = validateDefinition(definitionFromCreateInput(args.input));
     if (isBadRequest(v)) {
       return v;
-    }
-    const networkBindingChange = await set(
-      prepareCustomConnectorNetworkBinding$,
-      {
-        orgId: args.orgId,
-        requested: args.input.networkBinding,
-        headers: v.headerInjections,
-        targets: v.kind === "http" ? v.prefixTemplates : [v.endpoint],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (isBadRequest(networkBindingChange)) {
-      return networkBindingChange;
     }
     const invalidPermissionBundle = await set(
       validatePermissionBundleRef$,
@@ -2280,7 +2211,6 @@ export const createCustomConnector$ = command(
           userId: args.userId,
           slug,
           definition: v,
-          networkBindingChange,
           storageVersion: args.input.storageVersion ?? 1,
           oauthConfigUpdate,
           encryptedClientSecret,
@@ -2294,16 +2224,6 @@ export const createCustomConnector$ = command(
     }
     if (!creation.ok) {
       signal.throwIfAborted();
-      if (
-        isForeignKeyViolation(
-          creation.error,
-          "fk_custom_connector_cloudflare_config",
-        )
-      ) {
-        return badRequestMessage(
-          "Cloudflare Access changed while the connector was being saved; choose an available organization configuration",
-        );
-      }
       throw creation.error;
     }
     const created = creation.value;
@@ -2387,7 +2307,6 @@ function nextOAuthConfigForUpdate(args: {
 }
 
 interface PersistCustomConnectorUpdateArgs {
-  readonly networkBindingChange: PreparedCustomConnectorNetworkBinding;
   readonly orgId: string;
   readonly id: string;
   readonly definition: ValidatedDefinition;
@@ -2549,7 +2468,6 @@ const failedCustomConnectorUpdate$ = command(
 function publishedCustomConnectorUpdate(
   row: CustomConnectorDefinitionRow | null,
   oauthConfig: CustomConnectorOAuthConfigRow | null,
-  networkBindingChange: PreparedCustomConnectorNetworkBinding,
 ) {
   if (!row) {
     throw new Error("Expected locked custom connector to be updated");
@@ -2558,10 +2476,6 @@ function publishedCustomConnectorUpdate(
   return {
     row: {
       ...row,
-      networkBinding: publishedCustomConnectorNetworkBinding(
-        networkBindingChange,
-        row.networkBinding,
-      ),
     },
     oauthConfig,
   };
@@ -2677,16 +2591,6 @@ const persistCustomConnectorUpdate$ = command(
         }),
     );
     ctes.push(updated);
-    const networkBinding = customConnectorNetworkBindingUpdateCte({
-      orgId: args.orgId,
-      connectorId: args.id,
-      change: args.networkBindingChange,
-      updatedConnector: updated,
-      updatedConnectorId: updated.id,
-    });
-    if (networkBinding) {
-      ctes.push(networkBinding);
-    }
     const config =
       oauth.kind === "upsert" && args.encryptedClientSecret
         ? db.$with("custom_connector_oauth_result").as(
@@ -2739,7 +2643,6 @@ const persistCustomConnectorUpdate$ = command(
       ? publishedCustomConnectorUpdate(
           result.updated_custom_connector,
           result.custom_connector_oauth_result,
-          args.networkBindingChange,
         )
       : await set(failedCustomConnectorUpdate$, args, signal);
   },
@@ -2765,18 +2668,6 @@ const persistCustomConnectorUpdateAndPublishRuntimeWakeup$ = command(
     }
     if (!publication.ok) {
       signal.throwIfAborted();
-      if (
-        isForeignKeyViolation(
-          publication.error,
-          "fk_custom_connector_cloudflare_config",
-        )
-      ) {
-        return {
-          result: badRequestMessage(
-            "Cloudflare Access changed while the connector was being saved; choose an available organization configuration",
-          ),
-        };
-      }
       throw publication.error;
     }
     const result = publication.value;
@@ -2794,7 +2685,6 @@ const persistCustomConnectorUpdateAndPublishRuntimeWakeup$ = command(
     );
     if (
       args.grantConfigurationChanged ||
-      args.networkBindingChange.kind !== "preserve" ||
       connector.storageVersion !== args.existing.storageVersion
     ) {
       // eslint-disable-next-line api/signal-check-await -- Preserve the committed wakeup outcome for the caller to propagate cancellation.
@@ -2928,24 +2818,6 @@ export const updateCustomConnectorDefinition$ = command(
     if (isBadRequest(prepared)) {
       return prepared;
     }
-    const networkBindingChange = await set(
-      prepareCustomConnectorNetworkBinding$,
-      {
-        orgId: args.orgId,
-        requested: args.input.networkBinding,
-        current: existingConnector.networkBinding,
-        headers: prepared.definition.headerInjections,
-        targets:
-          prepared.definition.kind === "http"
-            ? prepared.definition.prefixTemplates
-            : [prepared.definition.endpoint],
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (isBadRequest(networkBindingChange)) {
-      return networkBindingChange;
-    }
     const invalidPermissionBundle = await set(
       validatePermissionBundleRef$,
       prepared.definition.permissionBundleRef,
@@ -3005,7 +2877,6 @@ export const updateCustomConnectorDefinition$ = command(
         id: args.id,
         definition: prepared.definition,
         existing: existingConnector,
-        networkBindingChange,
         oauthConfigUpdate: prepared.oauthConfigUpdate,
         encryptedClientSecret,
         grantConfigurationChanged: resolved.grantConfigurationChanged,
@@ -4242,9 +4113,6 @@ function proposalUpdateInput(
   proposal: CustomConnectorProposal,
 ): UpdateCustomConnectorBody {
   return {
-    ...(proposal.networkBinding === undefined
-      ? {}
-      : { networkBinding: proposal.networkBinding }),
     displayName: proposal.displayName,
     prefixTemplates: proposal.prefixTemplates,
     fields: proposal.fields,

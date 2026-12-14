@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [28], qualifiers = "en-rUS", application = TestOkouApplication::class)
 class LegacyLanguageSettingsTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 

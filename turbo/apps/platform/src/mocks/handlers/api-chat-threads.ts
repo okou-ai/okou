@@ -1,3 +1,4 @@
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
@@ -20,10 +21,22 @@ import {
   chatThreadEventsContract,
   chatThreadUsageContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { workspacesContract } from "@okouai/api-contracts/contracts/workspaces";
 import { mockApi } from "../msw-contract.ts";
 
 export const chatThreadHandlers = [
+  mockApi(chatInputStatusContract.get, ({ params, respond }) => {
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: "unavailable",
+      input: null,
+      replacement: null,
+      runId: null,
+      terminal: null,
+    });
+  }),
   // GET /api/chat-drafts/composer
   mockApi(composerDraftContract.get, ({ respond }) => {
     return respond(200, {
@@ -200,11 +213,6 @@ export const chatThreadHandlers = [
     return respond(200, { workspaces: [] });
   }),
 
-  // GET /api/workspaces/local-connections
-  mockApi(workspacesContract.localConnections, ({ respond }) => {
-    return respond(200, { connections: [] });
-  }),
-
   // POST /api/workspaces
   mockApi(workspacesContract.upsert, ({ body, respond }) => {
     const now = "2026-12-09T00:00:00.000Z";
@@ -247,22 +255,13 @@ export const chatThreadHandlers = [
     return respond(200, { workspace: body.workspace });
   }),
 
-  // POST /api/chat-threads/workspaces/directories/pipe
-  mockApi(chatThreadWorkspaceContract.createDirectoryPipe, ({ respond }) => {
-    return respond(200, {
-      mode: "pipe",
-      pipeId: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-      sub: "org_mock:user_mock",
-      port: 1,
-      exp: 1_900_000_000,
-      clientSig: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
-      relayUrl: "wss://pipe.okou.site",
+  mockApi(nodeTunnelContract.createTicket, ({ respond }) => {
+    return respond(409, {
+      error: {
+        code: "HOST_OFFLINE",
+        message: "The computer is offline",
+      },
     });
-  }),
-
-  // POST /api/chat-threads/workspaces/directories/pipe/wake
-  mockApi(chatThreadWorkspaceContract.wakeDirectoryPipe, ({ respond }) => {
-    return respond(200, { ok: true });
   }),
 
   // POST /api/chat-thread-unreads/mark-read

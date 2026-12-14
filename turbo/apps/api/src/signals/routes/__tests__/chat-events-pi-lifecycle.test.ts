@@ -74,7 +74,7 @@ const CHAT_RECOVERY_COMMAND_SNIPPET =
 const AUTO_PRESET = "@preset/okou-1-0";
 
 const IMAGE_MODEL_OVERRIDE_SNIPPET =
-  "This model is fixed for the run. Do not pass `--model` to image generation commands.";
+  "This model is fixed for the run; built-in `okou generate image` has no model option.";
 
 const IMAGE_MODEL_CONNECTOR_SNIPPET =
   "Image generation through a connected third-party service chooses its model separately; this setting does not apply to that path.";
@@ -82,7 +82,7 @@ const IMAGE_MODEL_CONNECTOR_SNIPPET =
 const RESTRICTED_CONTENT_HEADING = "# Restricted Explicit Content";
 
 const BROWSER_ENABLED_PROMPT_SNIPPET =
-  "Okou Cloud Browser and Okou Computer Use are separate surfaces.";
+  "`okou browser use` creates, reuses, or resumes this chat's managed Browser";
 
 const BROWSER_DISABLED_PROMPT_SNIPPET =
   "Okou Browser is currently off for this chat thread.";
@@ -976,7 +976,7 @@ describe("chat-events-pi-lifecycle", () => {
         const chatActor = await createLimitedFreeChatActor();
         const { actor } = chatActor;
         await chatActor.run(() => {
-          return fixture.connectSubscriptionPiModel(actor);
+          return fixture.connectCodexSubscription(actor);
         });
 
         const run = await chatActor.sendChatRun(actor, {

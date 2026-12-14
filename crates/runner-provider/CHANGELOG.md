@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.28.7](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.6...runner-provider-v0.28.7) (2026-12-13)
+
+## [0.28.6](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.5...runner-provider-v0.28.6) (2026-12-13)
+
+## [0.28.5](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.4...runner-provider-v0.28.5) (2026-12-13)
+
+## [0.28.4](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.3...runner-provider-v0.28.4) (2026-12-13)
+
+## [0.28.3](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.2...runner-provider-v0.28.3) (2026-12-13)
+
+## [0.28.2](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.1...runner-provider-v0.28.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+## [0.28.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.28.0...runner-provider-v0.28.1) (2026-12-13)
+
+
+### Performance Improvements
+
+* **runner:** reuse unchanged skills across framework switches ([#55975](https://github.com/okou-ai/okou/issues/55975)) ([87432f1](https://github.com/okou-ai/okou/commit/87432f1f49591f7dcd540a794e711f2302a1220b))
+
+## [0.28.0](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.14...runner-provider-v0.28.0) (2026-12-13)
+
+
+### Features
+
+* send voice messages directly to gpt-6.3 astra in codex ([#55832](https://github.com/okou-ai/okou/issues/55832)) ([6e98602](https://github.com/okou-ai/okou/commit/6e98602e930eb9fa51ce8f0491afc8b3038fcc1a))
+
+## [0.27.14](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.13...runner-provider-v0.27.14) (2026-12-12)
+
+## [0.27.13](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.12...runner-provider-v0.27.13) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runner:** keep signed agent tokens outside the sandbox ([#55836](https://github.com/okou-ai/okou/issues/55836)) ([e876a36](https://github.com/okou-ai/okou/commit/e876a36ee7f68b4130f1ee1bc7d9b1c7a105ca7c))
+
+## [0.27.12](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.11...runner-provider-v0.27.12) (2026-12-11)
+
+## [0.27.11](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.10...runner-provider-v0.27.11) (2026-12-11)
+
+## [0.27.10](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.9...runner-provider-v0.27.10) (2026-12-11)
+
 ## [0.27.9](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.8...runner-provider-v0.27.9) (2026-12-11)
 
 ## [0.27.8](https://github.com/okou-ai/okou/compare/runner-provider-v0.27.7...runner-provider-v0.27.8) (2026-12-11)

@@ -1,5 +1,4 @@
 import { chatThreadFollowupContract } from "@okouai/api-contracts/contracts/chat-thread-followup";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { listImageStyles } from "@okouai/core/resource-registry";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -17,7 +16,6 @@ import { chatThreadFollowupRoutes } from "../chat-threads-followup";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import {
   mockGoogleText,
   VERTEX_TEXT_URL,
@@ -36,7 +34,7 @@ function assistantTextEvent(sequenceNumber: number, text: string) {
   };
 }
 
-describe("chat thread follow-up v2, negative cache, and single-flight", () => {
+describe("chat thread follow-up, negative cache, and single-flight", () => {
   const context = testContext();
   const webhooks = createWebhookCallbackApi(context);
   const fixture = createChatEventsFixture(context);
@@ -130,7 +128,7 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
   }
 
   it(
-    "defaults to v2 tail-preserving extraction, structured signals, and JSON schema and falls back to v1 when opted out",
+    "preserves the reply tail and sends structured turn signals with a JSON schema",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const style = listImageStyles()[0];
@@ -147,19 +145,9 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
       });
 
       const { actor } = await fixture.entitledNativeChatActor();
-      if (!actor.orgId) {
-        throw new Error("Expected entitled chat actor to have an orgId");
-      }
-      const featureSwitchActor = {
-        userId: actor.userId,
-        orgId: actor.orgId,
-        orgRole: actor.orgRole,
-      };
       const longMiddle = "Detailed analysis section. ".repeat(110);
-      const longReply = `OPENING_SUMMARY_HEAD\n${longMiddle}\nTAIL_NEXT_STEP_QUESTION: Should I deploy this to staging?`;
 
-      // 1. Default for external org: switch is ON -> v2 path with JSON schema, tail-preserving reply, and clean user text.
-      const v2Turn = await completeTurnWithReply({
+      const turn = await completeTurnWithReply({
         actor,
         prompt: "Draft the launch illustration",
         userMessage: {
@@ -178,23 +166,25 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
         },
         assistantReplies: [
           "Opening draft overview.",
-          `OPENING_V2_HEAD\n${longMiddle}\nTAIL_V2_CUE: Want me to export the 2x PNG?`,
+          `OPENING_HEAD\n${longMiddle}\nTAIL_CUE: Want me to export the 2x PNG?`,
         ],
       });
-      const v2Res = await suggestFollowup(
+      const result = await suggestFollowup(
         actor,
-        v2Turn.threadId,
-        v2Turn.userEventId,
+        turn.threadId,
+        turn.userEventId,
       );
-      expect(v2Res.body).toStrictEqual({
-        userEventId: v2Turn.userEventId,
+      expect(result.body).toStrictEqual({
+        userEventId: turn.userEventId,
         status: "available",
         followup: { kind: "talk", prompt: "Deploy to staging now" },
       });
       expect(requests).toHaveLength(1);
-      const v2Req = requests[0];
-      expect(v2Req?.generationConfig.responseMimeType).toBe("application/json");
-      expect(v2Req?.generationConfig.responseJsonSchema).toMatchObject({
+      const request = requests[0];
+      expect(request?.generationConfig.responseMimeType).toBe(
+        "application/json",
+      );
+      expect(request?.generationConfig.responseJsonSchema).toMatchObject({
         type: "object",
         required: ["kind"],
         properties: {
@@ -203,13 +193,13 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
           },
         },
       });
-      const v2UserText =
-        v2Req?.messages.find((m) => {
+      const userText =
+        request?.messages.find((m) => {
           return m.role === "user";
         })?.content ?? "";
-      expect(v2UserText).toMatch(/^Completed turn context \(JSON\):\n/u);
+      expect(userText).toMatch(/^Completed turn context \(JSON\):\n/u);
       const parsedPayload = JSON.parse(
-        v2UserText.replace("Completed turn context (JSON):\n", ""),
+        userText.replace("Completed turn context (JSON):\n", ""),
       ) as {
         latestUserMessage: string;
         latestAssistantReply: string;
@@ -222,45 +212,16 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
         "Opening draft overview.",
       );
       expect(parsedPayload.latestAssistantReply).toContain(
-        "TAIL_V2_CUE: Want me to export the 2x PNG?",
+        "TAIL_CUE: Want me to export the 2x PNG?",
       );
       expect(parsedPayload.turnSignals).toMatchObject({
         userUsedTemplate: true,
       });
-
-      // 2. Opt out via Lab override -> falls back to v1 path (no responseJsonSchema, head-only slice).
-      await updateFeatureSwitchesForUser(context, featureSwitchActor, {
-        [FeatureSwitchKey.ChatFollowupV2]: false,
-      });
-      const v1Turn = await completeTurnWithReply({
-        actor,
-        threadId: v2Turn.threadId,
-        prompt: "Review the release readiness",
-        assistantReplies: [longReply],
-      });
-      const v1Res = await suggestFollowup(
-        actor,
-        v1Turn.threadId,
-        v1Turn.userEventId,
-      );
-      expect(v1Res.body).toStrictEqual({
-        userEventId: v1Turn.userEventId,
-        status: "available",
-        followup: { kind: "talk", prompt: "Deploy to staging now" },
-      });
-      expect(requests).toHaveLength(2);
-      expect(requests[1]?.generationConfig.responseJsonSchema).toBeUndefined();
-      const v1UserText =
-        requests[1]?.messages.find((m) => {
-          return m.role === "user";
-        })?.content ?? "";
-      expect(v1UserText).toContain("OPENING_SUMMARY_HEAD");
-      expect(v1UserText).not.toContain("TAIL_NEXT_STEP_QUESTION");
     },
   );
 
   it(
-    "negatively caches explicit none responses in v2 while allowing retries after transient provider failures",
+    "negatively caches explicit none responses while allowing retries after transient provider failures",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       let callCount = 0;
@@ -280,7 +241,6 @@ describe("chat thread follow-up v2, negative cache, and single-flight", () => {
         );
       });
 
-      // ChatFollowupV2 is enabled by default for all workspaces (released stage).
       const { actor } = await fixture.entitledNativeChatActor();
 
       // Turn 1: model returns explicit {"kind":"none"} -> persisted to omissions table.

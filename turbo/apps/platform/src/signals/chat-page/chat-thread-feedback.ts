@@ -122,10 +122,13 @@ export interface ChatThreadFeedbackSignals {
   readonly start$: Command<void, []>;
   readonly close$: Command<void, []>;
   readonly copy$: Command<Promise<void>, [AbortSignal]>;
-  readonly forwardSelection$: Computed<ChatForwardSelection | null>;
+  readonly forwardSelection$: Computed<ChatForwardContext | null>;
   readonly forwardTarget$: Computed<ChatForwardTarget | null>;
   readonly forwardComposer$: Computed<Promise<ChatForwardComposerState> | null>;
-  readonly startForward$: Command<Promise<boolean>, [AbortSignal]>;
+  readonly startForward$: Command<
+    Promise<boolean>,
+    [ChatForwardSelection | null, AbortSignal]
+  >;
   readonly closeForward$: Command<void, []>;
   readonly setListenersRef$: Command<
     (() => void) | undefined,
@@ -573,7 +576,6 @@ function createForwardState(
   closeSelection$: Command<void, []>,
   createComposer: ChatForwardComposerFactory,
 ) {
-  const internalForwardSelection$ = state<ChatForwardSelection | null>(null);
   const preparationResult$ = state<Promise<ChatForwardComposerState> | null>(
     null,
   );
@@ -597,7 +599,7 @@ function createForwardState(
   });
   const resetTarget$ = resetSignal();
   const forwardSelection$ = computed((get) => {
-    return get(internalForwardSelection$);
+    return get(request$)?.forward ?? null;
   });
   const forwardTarget$ = computed((get) => {
     return get(request$)?.target ?? null;
@@ -605,21 +607,10 @@ function createForwardState(
   const forwardComposer$ = computed((get) => {
     return get(preparationResult$);
   });
-  const resetForwardTarget$ = command(({ set }) => {
+  const closeForward$ = command(({ set }) => {
     set(resetTarget$);
     set(request$, null);
     set(preparationResult$, null);
-  });
-  const openForward$ = command(
-    ({ set }, selection: ChatForwardSelection): void => {
-      set(internalForwardSelection$, selection);
-      set(resetForwardTarget$);
-      set(closeSelection$);
-    },
-  );
-  const closeForward$ = command(({ set }): void => {
-    set(internalForwardSelection$, null);
-    set(resetForwardTarget$);
   });
   // An accepted forward ends the dialog; the member stays on the source thread.
   const finishForward$ = command(({ set }): void => {
@@ -633,6 +624,7 @@ function createForwardState(
       parentSignal: AbortSignal,
     ) => {
       parentSignal.throwIfAborted();
+      set(closeSelection$);
       const signal = set(resetTarget$, parentSignal);
       set(request$, {
         ...request,
@@ -654,7 +646,6 @@ function createForwardState(
     forwardTarget$,
     forwardComposer$,
     prepareRequest$,
-    openForward$,
     closeForward$,
   };
 }
@@ -664,27 +655,34 @@ function createStartForward(
   forward: ReturnType<typeof createForwardState>,
 ) {
   return command(
-    async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+    async (
+      { get, set },
+      response: ChatForwardSelection | null,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
       const selection = get(selection$);
-      if (!selection?.threadId || !selection.runId) {
+      const captured: ChatForwardSelection | null =
+        response ??
+        (selection?.threadId && selection.runId
+          ? {
+              quote: selection.quote,
+              threadId: selection.threadId,
+              runId: selection.runId,
+              ...(selection.eventId !== undefined &&
+              selection.range !== undefined
+                ? { eventId: selection.eventId, range: selection.range }
+                : {}),
+              ...(selection.source ? { source: selection.source } : {}),
+            }
+          : null);
+      if (!captured) {
         return false;
       }
-      const captured: ChatForwardSelection = {
-        quote: selection.quote,
-        threadId: selection.threadId,
-        runId: selection.runId,
-        ...(selection.eventId !== undefined && selection.range !== undefined
-          ? { eventId: selection.eventId, range: selection.range }
-          : {}),
-        ...(selection.source ? { source: selection.source } : {}),
-      };
-
       signal.throwIfAborted();
       const source = get(chatThreadMetaMap$).get(captured.threadId);
       if (!source) {
         throw new Error("Fork source is unavailable");
       }
-      set(forward.openForward$, captured);
       await set(
         forward.prepareRequest$,
         {

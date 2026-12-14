@@ -178,7 +178,7 @@ function ExploreLink() {
       className={buttonVariants({
         variant: "quiet",
         size: "sm",
-        className: "gap-1.5 px-2.5 text-[13px]",
+        className: "gap-1.5 px-2.5",
       })}
     >
       <Compass aria-hidden />

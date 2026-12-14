@@ -3,11 +3,12 @@ import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature
 import {
   CLIENT_TYPE_APP,
   CLIENT_TYPE_HEADER,
+  CLIENT_TYPE_IOS,
   CLIENT_VERSION_HEADER,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import webClientCompatibility from "../../../lib/web-client-compatibility.json";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
@@ -115,12 +116,38 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(enabled.body.enabled).toContain(realAgent);
+    expect(enabled.body.enabled).not.toContain("nodeTunnel");
+    expect(enabled.body.enabled).not.toContain("remoteDevices");
+    const iosEnabled = await accept(
+      api().enabled({
+        headers,
+        extraHeaders: { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_IOS },
+      }),
+      [200],
+    );
+    expect(iosEnabled.body.enabled).toContain("remoteDevices");
+    expect(iosEnabled.body.enabled).not.toContain("nodeTunnel");
+    const rawRequest = setupRawAppRequest({
+      context,
+      routes: featureSwitchesRoutes,
+    });
+    const beforeCutover = await rawRequest("/api/feature-switches/enabled", {
+      method: "GET",
+      headers: {
+        ...headers,
+        ...app,
+        [CLIENT_VERSION_HEADER]: "0.1266.0",
+      },
+    });
+    expect(beforeCutover.status).toBe(426);
+    expect(beforeCutover.body).toStrictEqual({
+      error: "Client update required",
+    });
 
     const updated = await update(
       {
         [realAgent]: false,
         unregisteredSwitch: true,
-        batchConnectorPermissions: false,
         agentSuggestion: false,
       },
       app,
@@ -133,15 +160,10 @@ describe("/api/feature-switches", () => {
     expect(updated.effectiveSwitches).toMatchObject({
       [realAgent]: false,
       [dummy]: false,
-      batchConnectorPermissions: true,
-      memberConnectorAccountAccess: true,
+      remoteDevices: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
-      [
-        ...Object.values(FeatureSwitchKey),
-        "batchConnectorPermissions",
-        "memberConnectorAccountAccess",
-      ].sort(),
+      [...Object.values(FeatureSwitchKey), "remoteDevices"].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
   });

@@ -65,8 +65,8 @@ function billableRunnerEventsFromJwt(
 }
 
 /**
- * Records runner usage directly from sandbox JWT billing claims without
- * touching `agent_runs`.
+ * Records runner usage directly from sandbox JWT billing claims without a Run
+ * lookup.
  */
 export const recordRunnerUsageBatch$ = command(
   async ({ set }, args: RunnerUsageBatch, signal: AbortSignal) => {

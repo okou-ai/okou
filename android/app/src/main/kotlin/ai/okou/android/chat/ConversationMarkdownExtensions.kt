@@ -47,6 +47,7 @@ internal class CachedCjkMarkdownParsers(
     private val extensions: List<Extension>,
     private val includeSourceSpans: IncludeSourceSpans,
     private val normalizeInlineHtml: Boolean = false,
+    private val supportMath: Boolean = false,
 ) {
     private val standard: Parser by lazy { builder().build() }
 
@@ -64,14 +65,29 @@ internal class CachedCjkMarkdownParsers(
             .build()
     }
 
-    private fun builder(): Parser.Builder =
-        Parser.builder().extensions(extensions).includeSourceSpans(includeSourceSpans).also {
+    private fun builder(sourceSpans: IncludeSourceSpans = includeSourceSpans): Parser.Builder =
+        Parser.builder().extensions(extensions).includeSourceSpans(sourceSpans).also {
             if (normalizeInlineHtml) it.customBlockParserFactory(ConversationLineBreakBlockFactory)
         }
 
     fun parse(source: String): Node {
+        val repairCjk = mayNeedCjkEmphasisRepair(source)
+        val parseMath = supportMath && source.mayContainMarkdownMath()
+        val mathTableEscapes = parseMath && "\\|" in source
         val parser =
-            if (mayNeedCjkEmphasisRepair(source)) {
+            if (parseMath) {
+                builder(
+                        when {
+                            mathTableEscapes -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                            includeSourceSpans == IncludeSourceSpans.NONE ->
+                                IncludeSourceSpans.BLOCKS
+                            else -> includeSourceSpans
+                        },
+                    )
+                    .supportMath(source)
+                    .apply { if (repairCjk) repairCjkDelimiters(source) }
+                    .build()
+            } else if (repairCjk) {
                 if ("~~" in source) cjkEmphasisAndStrike else cjkEmphasis
             } else {
                 standard
@@ -80,6 +96,7 @@ internal class CachedCjkMarkdownParsers(
         if (includeSourceSpans == IncludeSourceSpans.BLOCKS_AND_INLINES) {
             fixTaskListSourceSpans(document, source)
         }
+        if (mathTableEscapes) restoreMathTableSource(document, source)
         if (normalizeInlineHtml && '<' in source) normalizeSafeInlineHtml(document)
         return document
     }
@@ -90,6 +107,7 @@ private val historyMarkdownParsers =
         conversationMarkdownExtensions,
         IncludeSourceSpans.NONE,
         normalizeInlineHtml = true,
+        supportMath = true,
     )
 
 private val codeMarkdownParsers =
@@ -97,6 +115,7 @@ private val codeMarkdownParsers =
         conversationMarkdownExtensions,
         IncludeSourceSpans.BLOCKS,
         normalizeInlineHtml = true,
+        supportMath = true,
     )
 
 private val workspaceSearchMarkdownParsers =
@@ -104,6 +123,7 @@ private val workspaceSearchMarkdownParsers =
         conversationMarkdownExtensions,
         IncludeSourceSpans.BLOCKS_AND_INLINES,
         normalizeInlineHtml = true,
+        supportMath = true,
     )
 
 internal fun parseHistoryMarkdownDocument(source: String): Node =
@@ -116,28 +136,35 @@ internal fun parseWorkspaceSearchMarkdownDocument(source: String): Node =
 
 internal fun parseConversationMarkdownDocumentWithLinks(source: String): Node {
     val cjkRepair = mayNeedCjkEmphasisRepair(source)
+    val parseMath = source.mayContainMarkdownMath()
     val builder =
         Parser.builder()
             .extensions(conversationMarkdownExtensions)
             .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
             .customBlockParserFactory(ConversationLineBreakBlockFactory)
+            .apply { if (parseMath) supportMath(source) }
             .customInlineContentParserFactory(
                 ConversationMarkdownLinks(source) {
                     parseWorkspaceSearchMarkdownDocument(source)
                 },
             )
-    if (cjkRepair) {
-        builder
-            .customInlineContentParserFactory(
-                if ("~~" in source) cjkEmphasisAndStrikeInlineParserFactory
-                else cjkEmphasisInlineParserFactory,
-            )
-            .postProcessor(CjkDelimiterPostProcessor)
-    }
+    if (cjkRepair) builder.repairCjkDelimiters(source)
     val document = fixTaskListSourceSpans(builder.build().parse(source), source)
+    if (parseMath && "\\|" in source) restoreMathTableSource(document, source)
     if ('<' in source) normalizeSafeInlineHtml(document)
     return document
 }
+
+private fun Parser.Builder.supportMath(source: String): Parser.Builder =
+    customBlockParserFactory(MarkdownMathBlockParserFactory(source))
+        .customInlineContentParserFactory(MarkdownMathInlineParserFactory)
+
+private fun Parser.Builder.repairCjkDelimiters(source: String): Parser.Builder =
+    customInlineContentParserFactory(
+            if ("~~" in source) cjkEmphasisAndStrikeInlineParserFactory
+            else cjkEmphasisInlineParserFactory,
+        )
+        .postProcessor(CjkDelimiterPostProcessor)
 
 internal fun Node.listItemContentBlocks(): Sequence<Node> =
     generateSequence(firstChild) { it.next }.filterNot { it is TaskListItemMarker }

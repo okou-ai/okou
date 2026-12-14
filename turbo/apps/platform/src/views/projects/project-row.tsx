@@ -35,8 +35,6 @@ import {
   cn,
 } from "@okouai/ui";
 import type { Project } from "@okouai/api-contracts/validators/projects";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   projects$,
   setProjectArchived$,
@@ -182,9 +180,6 @@ function ProjectMenu({
 }) {
   const { t } = useTranslation();
   const editor = useSet(openProjectEditor$);
-  const archiveEnabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ProjectArchive] ===
-    true;
   const setArchived = useSet(setProjectArchived$);
   const { rename, toggleArchive } = GLOBAL_KEYBOARD_SHORTCUTS;
   const signal = useGet(pageSignal$);
@@ -248,31 +243,29 @@ function ProjectMenu({
           })}
           <ChatThreadMenuShortcut shortcut={rename.binding} />
         </DropdownMenuItem>
-        {archiveEnabled && (
-          <DropdownMenuItem
-            aria-keyshortcuts={toggleArchive.ariaKeyShortcuts}
-            onClick={() => {
-              detach(
-                setArchived(project.id, !project.archived, signal),
-                Reason.DomCallback,
-              );
-            }}
-          >
-            {project.archived ? (
-              <ArchiveRestore size={16} />
-            ) : (
-              <Archive size={16} />
-            )}
-            {project.archived
-              ? t(($) => {
-                  return $.projects.restoreProject;
-                })
-              : t(($) => {
-                  return $.projects.archiveProject;
-                })}
-            <ChatThreadMenuShortcut shortcut={toggleArchive.binding} />
-          </DropdownMenuItem>
-        )}
+        <DropdownMenuItem
+          aria-keyshortcuts={toggleArchive.ariaKeyShortcuts}
+          onClick={() => {
+            detach(
+              setArchived(project.id, !project.archived, signal),
+              Reason.DomCallback,
+            );
+          }}
+        >
+          {project.archived ? (
+            <ArchiveRestore size={16} />
+          ) : (
+            <Archive size={16} />
+          )}
+          {project.archived
+            ? t(($) => {
+                return $.chat.sidebar.unarchive;
+              })
+            : t(($) => {
+                return $.chat.sidebar.archive;
+              })}
+          <ChatThreadMenuShortcut shortcut={toggleArchive.binding} />
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           className="text-destructive focus:text-destructive"
@@ -502,7 +495,7 @@ export function ProjectStatusRow({
   readonly layout: ProjectRowLayout;
 }) {
   const { t } = useTranslation();
-  const { showWithArchived } = useChatListFilterOptions();
+  const { showAll } = useChatListFilterOptions();
   const selectFilter = useSet(selectChatThreadFilter$);
   const signal = useGet(pageSignal$);
   if (row.kind === "project-empty") {
@@ -528,13 +521,10 @@ export function ProjectStatusRow({
         layout === "list" ? "h-14 px-3" : "h-8 px-2",
       )}
       onClick={() => {
-        detach(
-          selectFilter(showWithArchived.filter, signal),
-          Reason.DomCallback,
-        );
+        detach(selectFilter(showAll.filter, signal), Reason.DomCallback);
       }}
     >
-      {showWithArchived.label}
+      {showAll.label}
     </Button>
   );
 }

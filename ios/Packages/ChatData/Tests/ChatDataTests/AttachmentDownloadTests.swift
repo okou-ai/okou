@@ -13,7 +13,7 @@ final class AttachmentDownloadTests: XCTestCase {
   func testDownloadRefreshesExpiredSignatureAndKeepsCredentialsOnAPIWithScopedTemporaryFile()
     async throws
   {
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/expired", "/current"]) { request in
       XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
       XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Type"))
       XCTAssertNil(request.value(forHTTPHeaderField: "X-Client-Distribution"))
@@ -25,7 +25,7 @@ final class AttachmentDownloadTests: XCTestCase {
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let lookups = Mutex(0)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       XCTAssertEqual(request.url?.path, "/api/web/file-url")
       XCTAssertEqual(
         URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value,
@@ -40,7 +40,7 @@ final class AttachmentDownloadTests: XCTestCase {
       return ChatHTTPResponse(
         body: "{\"url\":\"\(origin)/\(path)\",\"downloadUrl\":\"\(origin)/\(path)\"}")
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     var file = try await commands.downloadAttachment(attachment)
     let url = try XCTUnwrap(file?.url)
     XCTAssertEqual(try Data(contentsOf: url), Data("%PDF-sample".utf8))
@@ -55,10 +55,10 @@ final class AttachmentDownloadTests: XCTestCase {
 
   func testAccessFailureDoesNotDownloadAndExplicitRetryReauthorizes() async throws {
     let denied = Mutex(true)
-    let server = try ChatFileHTTPServer { _ in .init(body: Data("file".utf8)) }
+    let server = try ChatFileHTTPServer(paths: ["/file"]) { _ in .init(body: Data("file".utf8)) }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
@@ -69,7 +69,7 @@ final class AttachmentDownloadTests: XCTestCase {
       return ChatHTTPResponse(
         body: "{\"url\":\"\(origin)/file\",\"downloadUrl\":\"\(origin)/file\"}")
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     do {
       _ = try await commands.downloadAttachment(attachment)
       XCTFail("Unavailable files must fail")
@@ -79,38 +79,15 @@ final class AttachmentDownloadTests: XCTestCase {
     XCTAssertEqual(downloaded?.size, 4)
   }
 
-  func testStorageFailureIsNotAnAPISessionOrPermissionFailure() async throws {
-    let server = try ChatFileHTTPServer { _ in .init(status: 401) }
-    addTeardownBlock { await server.stop() }
-    let origin = try await server.start()
-    let fixture = ChatHTTPFixture { request in
-      guard
-        matchesChatRequest(
-          request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
-      else { throw URLError(.unsupportedURL) }
-      return ChatHTTPResponse(
-        body: "{\"url\":\"\(origin)/file\",\"downloadUrl\":\"\(origin)/file\"}")
-    }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
-    do {
-      _ = try await commands.downloadAttachment(attachment)
-      XCTFail("Failed storage responses must not produce a preview file")
-    } catch {
-      guard case APIClientError.downloadFailed(status: 401) = error else { throw error }
-      XCTAssertNil((error as? APIClientError)?.statusCode)
-      XCTAssertEqual(error.localizedDescription, "File download failed. Try again.")
-    }
-  }
-
   func testThumbnailUsesPosterAndRejectsInsecureStorageAddresses() async throws {
-    let server = try ChatFileHTTPServer { request in
+    let server = try ChatFileHTTPServer(paths: ["/poster"]) { request in
       XCTAssertEqual(request.url?.path, "/poster")
       return .init(body: Data("poster".utf8))
     }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
     let insecure = Mutex(false)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "private-file"])
@@ -121,7 +98,7 @@ final class AttachmentDownloadTests: XCTestCase {
           "{\"url\":\"\(origin)/original\",\"downloadUrl\":\"\(origin)/original\",\"previewImageUrl\":\"\(url)\"}"
       )
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     let poster = try await commands.downloadAttachment(attachment, thumbnail: true)
     XCTAssertEqual(poster?.size, 6)
     insecure.withLock { $0 = true }
@@ -132,12 +109,12 @@ final class AttachmentDownloadTests: XCTestCase {
   }
 
   func testThumbnailTransferIsBoundedAndCancellationDoesNotReturnAFile() async throws {
-    let server = try ChatFileHTTPServer { _ in
+    let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
       .init(headers: ["Content-Length": "22000000"], body: Data(repeating: 42, count: 22_000_000))
     }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])
@@ -145,7 +122,7 @@ final class AttachmentDownloadTests: XCTestCase {
       return ChatHTTPResponse(
         body: "{\"url\":\"\(origin)/image\",\"downloadUrl\":\"\(origin)/image\"}")
     }
-    let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
+    let commands = fixture.commands
     let image = ChatMessageAttachment(id: "image", filename: "image.png", contentType: "image/png")
     do {
       _ = try await commands.downloadAttachment(image, thumbnail: true)

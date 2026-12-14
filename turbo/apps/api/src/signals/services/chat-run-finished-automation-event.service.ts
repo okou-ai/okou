@@ -26,10 +26,7 @@ import { chatEventInsertSql } from "./chat-event.service";
 import type { ChatRunFinishedEvent } from "./chat-run-finished-event";
 import { waitUntil } from "../context/wait-until";
 import { chatRunSourceTitleSnapshot } from "./chat-user-message.service";
-import {
-  EVENT_NOTES,
-  type WorkflowAutomationContext,
-} from "./workflow-automation-context.service";
+import type { WorkflowAutomationContext } from "./workflow-automation-context.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 import { ChatRunFinishedAutomationBindingChangedError } from "./workflow-input-queue.service";
 import { ensureWorkflowUserAutomationThread$ } from "./workflow-user-automation-thread.service";
@@ -164,8 +161,6 @@ function chatRunFinishedTriggerContext(args: {
   return {
     workflowName: args.workflowName,
     eventType: "chat-run-finished",
-    trigger: `run ${args.event.runId} in watched chat thread ${args.event.chatThreadId} finished with status "${args.event.runStatus}".`,
-    notes: EVENT_NOTES["chat-run-finished"],
     event: {
       automationId: args.automationId,
       eventType: CHAT_RUN_FINISHED_EVENT_TYPE,

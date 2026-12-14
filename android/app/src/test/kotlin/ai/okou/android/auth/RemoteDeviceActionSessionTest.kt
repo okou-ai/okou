@@ -4,6 +4,7 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RemoteDeviceDirectory
@@ -12,7 +13,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.InputObservation
-import ai.okou.android.chat.RemoteDeviceActionModel.Phase
+import ai.okou.android.chat.RemoteDeviceActionModel.Status
 import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.RemoteDeviceRequest
 import ai.okou.android.chat.TextDisposition
@@ -73,7 +74,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             actions.activate(request)
             runCurrent()
 
-            assertEquals(Phase.Continued, actions.state.value.phase(request))
+            assertEquals(Status.Continued, actions.currentState(request).status)
             assertEquals(listOf(request.deviceId), backend.grants)
             assertEquals(listOf(request.actionId, request.actionId), backend.sends)
         }
@@ -100,7 +101,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             runCurrent()
             actions.allow(request)
             runCurrent()
-            assertEquals(Phase.Approving, actions.state.value.phase(request))
+            assertEquals(Status.Approving, actions.currentState(request).status)
 
             original.preferences.selectColorTheme(UserPreferencesColorTheme.BLUE_HORIZON)
             runCurrent()
@@ -116,7 +117,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             recovered.activate(request)
             recovered.allow(request)
             runCurrent()
-            assertEquals(Phase.ApprovalUnconfirmed, recovered.state.value.phase(request))
+            assertEquals(Status.ApprovalUnconfirmed, recovered.currentState(request).status)
             assertEquals(listOf(request.deviceId), backend.grants)
             assertTrue(backend.sends.isEmpty())
         }
@@ -144,7 +145,7 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
             actions.activate(request)
             runCurrent()
 
-            assertEquals(Phase.Ready, actions.state.value.phase(request))
+            assertEquals(Status.Ready, actions.currentState(request).status)
             assertEquals(listOf(request.actionId), backend.sends)
         }
     }
@@ -184,11 +185,22 @@ class RemoteDeviceActionSessionTest : SessionModelTestFixture() {
                 ),
             )
 
-        override suspend fun approveRemoteDevice(threadId: String, deviceId: String): RemoteDevice {
+        override suspend fun approveRemoteConnection(
+            threadId: String,
+            deviceId: String,
+        ): RemoteDevice {
             grants += deviceId
             beforeGrantResponse()
             accessAllowed = true
             return RemoteDevice(deviceId, "Desktop", true, null)
+        }
+
+        override suspend fun approveRemoteDeviceService(
+            deviceId: String,
+            target: RemoteDeviceAccessTarget,
+            threadId: String,
+        ) {
+            error("Unexpected service grant")
         }
 
         override suspend fun observeInput(threadId: String, eventId: String): InputObservation {

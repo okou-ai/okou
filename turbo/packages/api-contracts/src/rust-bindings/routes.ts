@@ -1,9 +1,6 @@
 import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnerBrowserContract } from "../contracts/runner-browser";
-import { runnerSshContract } from "../contracts/runner-ssh";
-import { runnerRemoteAuditContract } from "../contracts/runner-remote-audit";
-import { runnerVncContract } from "../contracts/runner-vnc";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
   runnersCancellationContract,
@@ -31,11 +28,6 @@ export interface RustRouteBinding {
 
 export const rustRouteBindings = [
   {
-    route: runnerRemoteAuditContract.record,
-    rustModulePath: ["runners", "runs", "by_run_id", "remote_audit"],
-    rustConstName: "RECORD",
-  },
-  {
     route: runnersRunStartupContract.setStartup,
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],
     rustConstName: "SET_STARTUP",
@@ -53,42 +45,10 @@ export const rustRouteBindings = [
       rustConstName: action.toUpperCase(),
     };
   }),
-  ...(["resolve", "check"] as const).map((action) => {
-    return {
-      route: runnerVncContract[action],
-      rustModulePath: ["runners", "runs", "by_run_id", "vnc", action],
-      rustConstName: action.toUpperCase(),
-    };
-  }),
-  {
-    route: runnerVncContract.observe,
-    rustModulePath: ["runners", "runs", "by_run_id", "vnc", "observations"],
-    rustConstName: "OBSERVE",
-  },
   {
     route: runnersCancellationContract.get,
     rustModulePath: ["runners", "runs", "by_run_id", "cancellation"],
     rustConstName: "GET",
-  },
-  {
-    route: runnerSshContract.observe,
-    rustModulePath: ["runners", "runs", "by_run_id", "ssh", "observations"],
-    rustConstName: "OBSERVE",
-  },
-  {
-    route: runnerSshContract.resolve,
-    rustModulePath: ["runners", "runs", "by_run_id", "ssh", "resolve"],
-    rustConstName: "RESOLVE",
-  },
-  {
-    route: runnerSshContract.pin,
-    rustModulePath: ["runners", "runs", "by_run_id", "ssh", "pin"],
-    rustConstName: "PIN",
-  },
-  {
-    route: runnerSshContract.check,
-    rustModulePath: ["runners", "runs", "by_run_id", "ssh", "check"],
-    rustConstName: "CHECK",
   },
   {
     route: runnersSteerContract.next,

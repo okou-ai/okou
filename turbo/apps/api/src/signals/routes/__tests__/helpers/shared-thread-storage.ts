@@ -170,6 +170,7 @@ export function installSharedThreadStorage(context: TestContext) {
     }
     const bucket = command.input.Bucket;
     if (
+      bucket !== "test-user-storages" &&
       bucket !== "test-user-artifacts" &&
       bucket !== "test-private-artifacts" &&
       bucket !== "test-hosted-sites"

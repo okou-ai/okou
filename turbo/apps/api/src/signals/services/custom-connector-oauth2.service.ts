@@ -35,11 +35,7 @@ import {
   mcpOAuthScopeTokenSchema,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
-import {
-  prepareCustomConnectorNetworkFetch$,
-  customConnectorNetworkSnapshotSchema,
-  type CustomConnectorNetworkSnapshot,
-} from "./custom-connector-network-authority.service";
+import { prepareCustomConnectorNetworkFetch$ } from "./custom-connector-network-authority.service";
 import { customConnectorNetworkPublicationCondition } from "./custom-connector-network-publication";
 import type {
   FetchLike,
@@ -165,7 +161,6 @@ const customConnectorCustomOAuthStateContextSchema = object({
   connectorId: uuid(),
   storageVersion: number().int().positive(),
   providerContext: customConnectorCustomOAuthProviderContextSchema.optional(),
-  networkSnapshot: customConnectorNetworkSnapshotSchema.optional(),
 }).strict();
 
 export type CustomConnectorCustomOAuthStateContext = zInfer<
@@ -173,7 +168,6 @@ export type CustomConnectorCustomOAuthStateContext = zInfer<
 >;
 
 const customConnectorAutomaticOAuthStateContextCoreSchema = object({
-  networkSnapshot: customConnectorNetworkSnapshotSchema.optional(),
   connectorId: uuid(),
   storageVersion: number().int().positive(),
   issuer: oauthHttpsUrlSchema,
@@ -827,7 +821,6 @@ const prepareAutomaticOAuthStart$ = command(
       readonly client: AutomaticOAuthClientPresentation;
       readonly network: {
         readonly fetch: FetchLike;
-        readonly snapshot: CustomConnectorNetworkSnapshot | undefined;
       };
     },
     signal: AbortSignal,
@@ -867,7 +860,6 @@ const prepareAutomaticOAuthStart$ = command(
           hasOAuthAccount: preflight.hasOAuthAccount,
           definitionUpdatedAt: connector.updatedAt,
           fetchFn: context.network.fetch,
-          networkSnapshot: context.network.snapshot,
           featureContext,
         },
         signal,
@@ -953,7 +945,6 @@ const persistCustomConnectorOAuthStart$ = command(
       connectorId: connector.id,
       storageVersion: connector.storageVersion,
       definitionUpdatedAt: connector.updatedAt,
-      networkSnapshot: prepared.context.networkSnapshot,
       authMode: prepared.authMode,
       allowSiblings,
       account: args.account,
@@ -1007,7 +998,6 @@ interface AutomaticNoAuthPersistenceContext {
   readonly connector: AutomaticNoAuthConnector;
   readonly args: StartCustomConnectorOAuth2Args;
   readonly preserveOAuth: boolean;
-  readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
 }
 
 function automaticNoAuthCredentialContractRef(
@@ -1120,7 +1110,6 @@ const commitAutomaticNoAuthConnection$ = command(
         context.preserveOAuth,
         {
           definitionUpdatedAt: connector.updatedAt,
-          networkSnapshot: context.networkSnapshot,
         },
       );
       signal.throwIfAborted();
@@ -1240,7 +1229,7 @@ export const startCustomConnectorOAuth2$ = command(
         "Automatic OAuth client identity is unavailable",
       );
     }
-    const network = await set(
+    const network = set(
       prepareCustomConnectorNetworkFetch$,
       { connector },
       signal,
@@ -1252,7 +1241,6 @@ export const startCustomConnectorOAuth2$ = command(
         ...base,
         context: {
           ...base.context,
-          ...(network.snapshot ? { networkSnapshot: network.snapshot } : {}),
         },
       };
     } else if (automaticOAuth && args.automaticOAuthClient) {
@@ -1281,7 +1269,6 @@ export const startCustomConnectorOAuth2$ = command(
             connector,
             args,
             preserveOAuth: automatic.result.discoveryUnavailable,
-            networkSnapshot: network.snapshot,
           },
           signal,
         );
@@ -1509,7 +1496,7 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
     }
     const { clientMetadata, redirectUri } = automaticReauthorizationClient();
     const state = generateConnectorOAuthState();
-    const network = await set(
+    const network = set(
       prepareCustomConnectorNetworkFetch$,
       { connector },
       signal,
@@ -1525,7 +1512,6 @@ export const startCustomConnectorAutomaticOAuthReauthorization$ = command(
           cimdClientId: clientMetadata.client_id,
           requestedScope: scopes.join(" "),
           fetchFn: network.fetch,
-          networkSnapshot: network.snapshot,
           state,
           featureContext,
         },
@@ -1691,7 +1677,6 @@ const replaceConnectionTokens$ = command(
       readonly userId: string;
       readonly storedIdentity: StoredConnection;
       readonly definitionUpdatedAt: Date;
-      readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
       readonly token: CustomConnectorOAuthTokenResult;
       readonly fallbackRefreshToken?: string;
       readonly fallbackEncryptedIdToken?: string;
@@ -1874,7 +1859,6 @@ interface StoreCustomConnectorOAuth2ConnectionArgs {
   readonly connectorId: string;
   readonly storageVersion: number;
   readonly definitionUpdatedAt: Date;
-  readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
   readonly token: CustomConnectorOAuthTokenResult;
   readonly featureContext: FeatureSwitchContext;
   readonly account: ConnectorAccountMutationIntent;
@@ -2030,7 +2014,6 @@ export const storeCustomConnectorOAuth2Connection$ = command(
       ...contractRef,
       userId: args.userId,
       definitionUpdatedAt: args.definitionUpdatedAt,
-      networkSnapshot: args.networkSnapshot,
       providerAdapter: contract.providerAdapter,
       account: metadata === null ? null : { metadata, accountRevision },
       // The statement replaces this descriptor's ID with its actual winning account.
@@ -2205,7 +2188,6 @@ const storeRefreshedConnectionTokens$ = command(
       readonly userId: string;
       readonly connection: StoredConnection;
       readonly definitionUpdatedAt: Date;
-      readonly networkSnapshot?: CustomConnectorNetworkSnapshot;
       readonly token: CustomConnectorOAuthTokenResult;
       readonly fallbackRefreshToken: string;
       readonly featureContext: FeatureSwitchContext;
@@ -2222,7 +2204,6 @@ const storeRefreshedConnectionTokens$ = command(
         userId: args.userId,
         storedIdentity: args.connection,
         definitionUpdatedAt: args.definitionUpdatedAt,
-        networkSnapshot: args.networkSnapshot,
         token: args.token,
         fallbackRefreshToken: args.fallbackRefreshToken,
         fallbackEncryptedIdToken: args.connection.encryptedIdToken ?? undefined,
@@ -2405,7 +2386,7 @@ const resolveCustomConnectorOAuth2AccessToken$ = command(
     if (!credentials) {
       return { kind: "unavailable" };
     }
-    const network = await set(
+    const network = set(
       prepareCustomConnectorNetworkFetch$,
       { connector: args.connector },
       signal,
@@ -2441,7 +2422,6 @@ const resolveCustomConnectorOAuth2AccessToken$ = command(
         userId: args.userId,
         connection,
         definitionUpdatedAt: args.connector.updatedAt,
-        networkSnapshot: network.snapshot,
         token: refreshResult.value,
         fallbackRefreshToken: refreshToken,
         featureContext: args.featureContext,
@@ -2586,7 +2566,7 @@ const refreshAutomaticOAuthAccessToken$ = command(
     if (!okouRedirectUri) {
       throw new Error("Okou MCP OAuth callback is unavailable");
     }
-    const network = await set(
+    const network = set(
       prepareCustomConnectorNetworkFetch$,
       { connector },
       signal,
@@ -2622,7 +2602,6 @@ const refreshAutomaticOAuthAccessToken$ = command(
         userId: args.userId,
         connection,
         definitionUpdatedAt: args.connector.updatedAt,
-        networkSnapshot: network.snapshot,
         token: refreshResult.value,
         fallbackRefreshToken: refreshToken,
         featureContext: args.featureContext,

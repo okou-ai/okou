@@ -34,7 +34,7 @@ async function startFork(actions: boolean) {
 
 async function openForwardSuggestions(actions = false) {
   const { original } = await startFork(actions);
-  click(await findFastControl("button", /^Fork/i));
+  click(await findFastControl("button", /^Fork(?! from here)/i));
   const dialog = await screen.findByRole("dialog");
   const editor = await within(dialog).findByRole("textbox", {
     name: "Message",

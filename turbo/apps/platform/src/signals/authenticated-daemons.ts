@@ -3,8 +3,6 @@ import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
 import { setupChatDatabaseRealtime$ } from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
-import { subscribeCloudflareAccessChanged$ } from "./cloudflare-access.ts";
-import { subscribeTailscaleChanged$ } from "./tailscale.ts";
 import { setupUserModelsRealtime$ } from "./external/user-models.ts";
 import { setupBillingRealtime$ } from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
@@ -14,10 +12,10 @@ import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
 import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
 import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-signals.ts";
+import { closeNodeTunnelsOnExit$ } from "./node-tunnel-transport.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupRealtime$ } from "./realtime.ts";
-import { subscribeVncObservations$ } from "./vnc.ts";
 import { detach, Reason } from "./utils.ts";
 
 const runAppRealtimeDaemons$ = command(
@@ -38,10 +36,8 @@ const runAppRealtimeDaemons$ = command(
     set(setupBillingRealtime$, signal);
     set(setupUserModelsRealtime$, signal);
     set(subscribeCustomTemplatesChanged$, signal);
-    set(subscribeVncObservations$, signal);
-    set(subscribeCloudflareAccessChanged$, signal);
-    set(subscribeTailscaleChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
+    set(closeNodeTunnelsOnExit$, signal);
   },
 );
 

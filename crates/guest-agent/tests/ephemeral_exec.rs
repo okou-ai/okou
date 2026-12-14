@@ -7,12 +7,15 @@ use std::os::unix::fs::{PermissionsExt, chown, symlink};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use guest_contracts::ephemeral_exec::{
     EPHEMERAL_EXEC_COMMAND, EPHEMERAL_EXEC_MAX_CAPTURE_FILE_BYTES, EphemeralExecCapture,
     EphemeralExecInputFile, EphemeralExecRequest, EphemeralExecResponse,
 };
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::process::{Pid, PidfdFlags, pidfd_open};
 use uuid::Uuid;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -173,6 +176,18 @@ printf extra > later
     Ok(())
 }
 
+fn wait_for_descendant_exit(pid: Pid) -> TestResult<bool> {
+    let pidfd = match pidfd_open(pid, PidfdFlags::empty()) {
+        Ok(fd) => fd,
+        Err(rustix::io::Errno::SRCH) => return Ok(true), // Already reaped.
+        Err(error) => return Err(error.into()),
+    };
+    let mut events = [PollFd::new(&pidfd, PollFlags::IN)];
+    let timeout = Timespec::try_from(Duration::from_secs(1))?;
+    poll(&mut events, Some(&timeout))?;
+    Ok(events[0].revents().contains(PollFlags::IN))
+}
+
 #[test]
 fn deadline_and_natural_exit_both_terminate_descendants_before_return() -> TestResult {
     for timeout in [false, true] {
@@ -189,16 +204,18 @@ fn deadline_and_natural_exit_both_terminate_descendants_before_return() -> TestR
         let response = successful_response(exec(&request)?)?;
         assert_eq!(response.timed_out, timeout);
         assert_eq!(response.exit_code, if timeout { None } else { Some(0) });
-        assert!(!response.stdout_truncated);
-        let pid = response.stdout.parse::<u32>().unwrap();
-        if let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) {
-            assert!(
-                stat.rsplit_once(") ")
-                    .is_some_and(|(_, fields)| fields.starts_with('Z')),
-                "workload descendant survived: {stat}"
-            );
-        }
-        assert!(!task_directory(&request).exists());
+        // The sleeper holds both writers until exit. Require EOF at return,
+        // even though Linux can close the pipes before publishing zombie state.
+        assert!(
+            !response.stdout_truncated && !response.stderr_truncated,
+            "incomplete pipe drain (timeout={timeout})"
+        );
+        assert!(!task_directory(&request).exists(), "timeout={timeout}");
+        let pid = Pid::from_raw(response.stdout.parse()?).ok_or("invalid descendant PID")?;
+        assert!(
+            wait_for_descendant_exit(pid)?,
+            "workload descendant {pid} survived (timeout={timeout})"
+        );
     }
     Ok(())
 }

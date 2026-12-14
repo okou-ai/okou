@@ -1,598 +1,323 @@
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CURRENT_CHAT_EVENT_SCHEMA_VERSION } from "@okouai/api-contracts/contracts/chat-event-schema-version";
+import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import {
   CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
   CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
   CANONICAL_CODEX_MEMORY_MOUNT_PATH,
   CANONICAL_PI_MEMORY_MOUNT_PATH,
 } from "@okouai/api-contracts/contracts/runners";
-import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
-import { HttpResponse, http } from "msw";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it, vi } from "vitest";
+import { testContext } from "../../../test/cli-context";
 
-import { server } from "../../../mocks/server";
-import { chatCommand } from "../index";
+const cli = testContext();
 
-const THREAD_ID = "00000000-0000-4000-8000-000000000001";
-const SNAPSHOT_URL = `http://localhost:3000/api/chat-threads/${THREAD_ID}/event-snapshot`;
-const ROWS_URL = `http://localhost:3000/api/chat-threads/${THREAD_ID}/event-rows`;
-const SNAPSHOT_DOWNLOAD_URL =
-  "https://r2.example.test/chat-events/snapshot.ndjson.gz";
-const CACHE_SCHEMA_VERSION_FILE = ".okou-chat-event-schema-version";
-const CACHE_SCHEMA_VERSION_BODY = `${CURRENT_CHAT_EVENT_SCHEMA_VERSION.toString()}\n`;
+async function thread() {
+  const id = randomUUID();
+  const root = await cli.directory();
+  const folder = join(root, id);
+  const origin = "https://api.okou.ai/api/chat-threads/" + id;
+  const download = "https://history.example.test/" + id;
+  const queries: unknown[] = [];
+  const authorizations: (string | null)[] = [];
+  vi.stubEnv("OKOU_CHAT_THREAD_ID", id);
 
-function rawEventRow(seqId: number) {
+  function event(seqId: number) {
+    return {
+      id: randomUUID(),
+      seqId,
+      chatThreadId: id,
+      eventType: "output.message",
+      payload: { content: "Entry " + seqId },
+      createdAt: "2026-06-11T02:00:00Z",
+      runId: null,
+      contextId: null,
+      contextType: null,
+      runEventId: null,
+      runEventSequenceNumber: null,
+      revokesEventId: null,
+    } satisfies ChatEventRow;
+  }
+  function snapshot(...rows: ChatEventRow[]) {
+    const last = rows.at(-1);
+    const text = rows
+      .map((row) => {
+        return JSON.stringify(row) + "\n";
+      })
+      .join("");
+    cli.use(
+      http.get(origin + "/event-snapshot", ({ request }) => {
+        authorizations.push(request.headers.get("authorization"));
+        return HttpResponse.json({
+          url: download,
+          expiresInSeconds: 120,
+          lastEventId: last?.id ?? null,
+          lastSeqId: last?.seqId ?? 0,
+        });
+      }),
+      http.get(download, () => {
+        return new HttpResponse(text);
+      }),
+    );
+    return text;
+  }
+  function page(first: ChatEventRow, ...rest: ChatEventRow[]) {
+    const rows = [first, ...rest];
+    const last = rest.at(-1) ?? first;
+    cli.use(
+      http.get(origin + "/event-rows", ({ request }) => {
+        queries.push(Object.fromEntries(new URL(request.url).searchParams));
+        return HttpResponse.json({
+          rows,
+          hasMore: false,
+          cursor: { lastEventId: last.id, lastSeqId: last.seqId },
+        });
+      }),
+    );
+  }
+  function sync(...args: string[]) {
+    return cli.runCli(["chat", "messages", "--output-dir", root, ...args]);
+  }
   return {
-    id: `00000000-0000-4000-8000-${String(seqId).padStart(12, "0")}`,
-    chatThreadId: THREAD_ID,
-    runId: null,
-    revokesEventId: null,
-    eventType: "output.message",
-    payload: { content: `message ${seqId}` },
-    contextType: null,
-    contextId: null,
-    runEventSequenceNumber: null,
-    runEventId: null,
-    seqId,
-    createdAt: "2026-08-12T10:00:00.000Z",
-  } satisfies ChatEventRow;
-}
-
-function failedEventRow(seqId: number): ChatEventRow {
-  return {
-    id: `00000000-0000-4000-8000-${String(seqId).padStart(12, "0")}`,
-    chatThreadId: THREAD_ID,
-    runId: "00000000-0000-4000-8000-000000000099",
-    revokesEventId: null,
-    eventType: "run.failed",
-    payload: { error: `provider unavailable ${seqId}` },
-    failureReason: "future_reason",
-    contextType: null,
-    contextId: null,
-    runEventSequenceNumber: null,
-    runEventId: null,
-    seqId,
-    createdAt: "2026-08-12T10:00:00.000Z",
+    id,
+    folder,
+    event,
+    snapshot,
+    page,
+    sync,
+    queries,
+    authorizations,
+    origin,
   };
 }
 
-function discordEventRow(seqId: number): ChatEventRow {
-  return {
-    ...rawEventRow(seqId),
-    eventType: "input.prompt",
-    contextType: "discord",
-    contextId: "00000000-0000-4000-8000-000000000098",
-    payload: {
-      userMessage: {
-        version: 1,
-        parts: [
-          { type: "text", text: "Review this Discord message" },
-          {
-            type: "source",
-            kind: "discord",
-            href: "https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333",
-          },
-        ],
+describe("raw chat history", () => {
+  it("keeps source messages and unfamiliar failure reasons across the snapshot boundary", async () => {
+    const t = await thread();
+    const prompt: ChatEventRow = {
+      ...t.event(1),
+      eventType: "input.prompt",
+      contextType: "discord",
+      contextId: randomUUID(),
+      payload: {
+        userMessage: {
+          version: 1,
+          parts: [
+            { type: "text", text: "Summarize this thread" },
+            {
+              type: "source",
+              kind: "discord",
+              href: "https://discord.com/channels/1/2/3",
+            },
+          ],
+        },
       },
-    },
-  };
+    };
+    const failure: ChatEventRow = {
+      ...t.event(2),
+      eventType: "run.failed",
+      failureReason: "future_reason",
+      runId: randomUUID(),
+      payload: { error: "Outage" },
+    };
+    const body = t.snapshot(prompt, failure);
+    const newer = { ...failure, id: randomUUID(), seqId: 3 };
+    t.page(newer);
+    const result = await t.sync();
+    expect(result.code, result.stderr).toBe(0);
+    expect(t.authorizations).toEqual(["Bearer cli-fixture"]);
+    expect(t.queries).toEqual([
+      { sinceSeqId: "2", sinceEventId: failure.id, limit: "50" },
+    ]);
+    const snapshot = join(t.folder, "snapshot-to-2.ndjson");
+    const hot = join(t.folder, "event-SEQ_ID_3.json");
+    expect(result.stdout).toContain(snapshot);
+    expect(result.stdout).toContain(hot);
+    expect(await readFile(snapshot, "utf8")).toBe(body);
+    expect(JSON.parse(await readFile(hot, "utf8"))).toEqual(newer);
+  });
+
+  it("syncs the first visible row after an empty snapshot", async () => {
+    const t = await thread();
+    t.snapshot();
+    const first = t.event(4);
+    t.page(first);
+    expect((await t.sync()).code).toBe(0);
+    expect(t.queries).toEqual([{ sinceSeqId: "0", limit: "50" }]);
+    expect(await readFile(join(t.folder, "snapshot-to-0.ndjson"), "utf8")).toBe(
+      "",
+    );
+    expect(
+      JSON.parse(await readFile(join(t.folder, "event-SEQ_ID_4.json"), "utf8")),
+    ).toEqual(first);
+  });
+});
+
+// Populate the cache through the command, including its on-disk version marker.
+async function synced(seq: number) {
+  const t = await thread();
+  const snapshotEnd = t.event(2);
+  const latest = t.event(seq);
+  t.snapshot(t.event(1), snapshotEnd);
+  t.page(latest);
+  const initial = await t.sync();
+  expect(initial.code, initial.stderr).toBe(0);
+  return { ...t, latest };
 }
 
-function snapshotNdjson(rows: readonly ChatEventRow[]) {
-  return `${rows
-    .map((row) => {
-      return JSON.stringify(row);
-    })
-    .join("\n")}\n`;
-}
-
-async function createOutputDirectory(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), "okou-chat-messages-"));
-  onTestFinished(async () => {
-    await rm(directory, { recursive: true, force: true });
-  });
-  return directory;
-}
-
-async function markCurrentCache(threadDirectory: string): Promise<void> {
-  await writeFile(
-    join(threadDirectory, CACHE_SCHEMA_VERSION_FILE),
-    CACHE_SCHEMA_VERSION_BODY,
-    "utf8",
-  );
-}
-
-describe("okou chat messages command", () => {
-  const mockConsoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
-  const mockConsoleError = vi
-    .spyOn(console, "error")
-    .mockImplementation(() => {});
-  const mockExit = vi.spyOn(process, "exit").mockImplementation((() => {
-    throw new Error("process.exit called");
-  }) as never);
-
-  beforeEach(() => {
-    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", "test-token");
-    vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_ID);
-  });
-
-  afterEach(() => {
-    mockConsoleLog.mockClear();
-    mockConsoleError.mockClear();
-    mockExit.mockClear();
-    vi.unstubAllEnvs();
-  });
-
-  it("synchronizes a snapshot and hot event files", async () => {
-    const outputDirectory = await createOutputDirectory();
-    const snapshotLastRow = failedEventRow(2);
-    const snapshotRows = [discordEventRow(1), snapshotLastRow];
-    const hotRow = failedEventRow(3);
-    server.use(
-      http.get(SNAPSHOT_URL, ({ request }) => {
-        expect(request.headers.get("authorization")).toBe("Bearer test-token");
-        return HttpResponse.json({
-          url: SNAPSHOT_DOWNLOAD_URL,
-          expiresInSeconds: 900,
-          lastEventId: snapshotLastRow.id,
-          lastSeqId: 2,
-        });
-      }),
-      http.get(SNAPSHOT_DOWNLOAD_URL, () => {
-        return new HttpResponse(snapshotNdjson(snapshotRows));
-      }),
-      http.get(ROWS_URL, ({ request }) => {
-        const url = new URL(request.url);
-        expect(url.searchParams.get("sinceSeqId")).toBe("2");
-        expect(url.searchParams.get("sinceEventId")).toBe(snapshotLastRow.id);
-        expect(url.searchParams.get("limit")).toBe("50");
-        return HttpResponse.json({
-          rows: [hotRow],
-          cursor: {
-            lastEventId: hotRow.id,
-            lastSeqId: hotRow.seqId,
-          },
-          hasMore: false,
-        });
-      }),
-    );
-
-    await chatCommand.parseAsync([
-      "node",
-      "cli",
-      "messages",
-      "--output-dir",
-      outputDirectory,
-    ]);
-
-    const threadDirectory = join(outputDirectory, THREAD_ID);
-    expect((await readdir(threadDirectory)).sort()).toStrictEqual([
-      CACHE_SCHEMA_VERSION_FILE,
-      "event-SEQ_ID_3.json",
-      "snapshot-to-2.ndjson",
-    ]);
-    await expect(
-      readFile(join(threadDirectory, "snapshot-to-2.ndjson"), "utf8"),
-    ).resolves.toBe(snapshotNdjson(snapshotRows));
-    await expect(
-      readFile(join(threadDirectory, "event-SEQ_ID_3.json"), "utf8"),
-    ).resolves.toBe(`${JSON.stringify(hotRow)}\n`);
-    const output = mockConsoleLog.mock.calls.flat().join("\n");
-    expect(output).toContain(join(threadDirectory, "snapshot-to-2.ndjson"));
-    expect(output).toContain(join(threadDirectory, "event-SEQ_ID_3.json"));
-  });
-
-  it("persists an empty canonical snapshot and advances visible rows", async () => {
-    const outputDirectory = await createOutputDirectory();
-    const visibleRow = rawEventRow(4);
-    const cursors: {
-      readonly eventId: string | null;
-      readonly seqId: string | null;
-    }[] = [];
-    server.use(
-      http.get(SNAPSHOT_URL, () => {
-        return HttpResponse.json({
-          url: SNAPSHOT_DOWNLOAD_URL,
-          expiresInSeconds: 900,
-          lastEventId: null,
-          lastSeqId: 0,
-        });
-      }),
-      http.get(SNAPSHOT_DOWNLOAD_URL, () => {
-        return new HttpResponse("");
-      }),
-      http.get(ROWS_URL, ({ request }) => {
-        const url = new URL(request.url);
-        cursors.push({
-          eventId: url.searchParams.get("sinceEventId"),
-          seqId: url.searchParams.get("sinceSeqId"),
-        });
-        return HttpResponse.json({
-          rows: [visibleRow],
-          cursor: {
-            lastEventId: visibleRow.id,
-            lastSeqId: visibleRow.seqId,
-          },
-          hasMore: false,
-        });
-      }),
-    );
-
-    await chatCommand.parseAsync([
-      "node",
-      "cli",
-      "messages",
-      "--output-dir",
-      outputDirectory,
-    ]);
-
-    expect(cursors).toStrictEqual([
-      {
-        eventId: null,
-        seqId: "0",
-      },
-    ]);
-    const threadDirectory = join(outputDirectory, THREAD_ID);
-    expect((await readdir(threadDirectory)).sort()).toStrictEqual([
-      CACHE_SCHEMA_VERSION_FILE,
-      "event-SEQ_ID_4.json",
-      "snapshot-to-0.ndjson",
-    ]);
-    await expect(
-      readFile(join(threadDirectory, "snapshot-to-0.ndjson"), "utf8"),
-    ).resolves.toBe("");
-  });
-
-  it("uses the latest local event and sequence cursor for an incremental sync", async () => {
-    const outputDirectory = await createOutputDirectory();
-    const threadDirectory = join(outputDirectory, THREAD_ID);
-    await mkdir(threadDirectory, { recursive: true });
-    await markCurrentCache(threadDirectory);
-    await writeFile(
-      join(threadDirectory, "snapshot-to-2.ndjson"),
-      snapshotNdjson([rawEventRow(1), rawEventRow(2)]),
-      "utf8",
-    );
-    await writeFile(
-      join(threadDirectory, "event-SEQ_ID_3.json"),
-      `${JSON.stringify(rawEventRow(3))}\n`,
-      "utf8",
-    );
-    const cursors: { eventId: string | null; seqId: string | null }[] = [];
-    server.use(
-      http.get(SNAPSHOT_URL, () => {
-        throw new Error("Snapshot endpoint must not be called");
-      }),
-      http.get(ROWS_URL, ({ request }) => {
-        const url = new URL(request.url);
-        const seqId = url.searchParams.get("sinceSeqId");
-        if (seqId === null) {
-          throw new Error("Expected a rows cursor");
-        }
-        cursors.push({
-          eventId: url.searchParams.get("sinceEventId"),
-          seqId,
-        });
-        return HttpResponse.json({
-          rows: [rawEventRow(4)],
-          cursor: {
-            lastEventId: rawEventRow(4).id,
-            lastSeqId: 4,
-          },
-          hasMore: false,
-        });
-      }),
-    );
-
-    await chatCommand.parseAsync([
-      "node",
-      "cli",
-      "messages",
-      "--output-dir",
-      outputDirectory,
-      "--json",
-    ]);
-
-    expect(cursors).toStrictEqual([{ eventId: rawEventRow(3).id, seqId: "3" }]);
-    expect((await readdir(threadDirectory)).sort()).toStrictEqual([
-      CACHE_SCHEMA_VERSION_FILE,
-      "event-SEQ_ID_3.json",
-      "event-SEQ_ID_4.json",
-      "snapshot-to-2.ndjson",
-    ]);
-    expect(JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0]))).toStrictEqual(
-      {
-        threadId: THREAD_ID,
-        directory: threadDirectory,
-        files: [
-          join(threadDirectory, "snapshot-to-2.ndjson"),
-          join(threadDirectory, "event-SEQ_ID_3.json"),
-          join(threadDirectory, "event-SEQ_ID_4.json"),
-        ],
-      },
-    );
-  });
-
-  it("continues a monotonic local history across sequence gaps", async () => {
-    const outputDirectory = await createOutputDirectory();
-    const threadDirectory = join(outputDirectory, THREAD_ID);
-    await mkdir(threadDirectory, { recursive: true });
-    await markCurrentCache(threadDirectory);
-    await writeFile(
-      join(threadDirectory, "snapshot-to-2.ndjson"),
-      snapshotNdjson([rawEventRow(1), rawEventRow(2)]),
-      "utf8",
-    );
-    await writeFile(
-      join(threadDirectory, "event-SEQ_ID_4.json"),
-      `${JSON.stringify(rawEventRow(4))}\n`,
-      "utf8",
-    );
-    await writeFile(join(threadDirectory, "notes.txt"), "keep me", "utf8");
-    const cursors: string[] = [];
-    server.use(
-      http.get(SNAPSHOT_URL, () => {
-        throw new Error("Snapshot endpoint must not be called");
-      }),
-      http.get(ROWS_URL, ({ request }) => {
-        const cursor = new URL(request.url).searchParams.get("sinceSeqId");
-        if (cursor === null) {
-          throw new Error("Expected a rows cursor");
-        }
-        cursors.push(cursor);
-        expect(cursor).toBe("4");
-        return HttpResponse.json({
-          rows: [rawEventRow(7), rawEventRow(10)],
-          cursor: {
-            lastEventId: rawEventRow(10).id,
-            lastSeqId: 10,
-          },
-          hasMore: false,
-        });
-      }),
-    );
-
-    await chatCommand.parseAsync([
-      "node",
-      "cli",
-      "messages",
-      "--output-dir",
-      outputDirectory,
-    ]);
-
-    expect(cursors).toStrictEqual(["4"]);
-    expect((await readdir(threadDirectory)).sort()).toStrictEqual([
-      CACHE_SCHEMA_VERSION_FILE,
-      "event-SEQ_ID_10.json",
-      "event-SEQ_ID_4.json",
-      "event-SEQ_ID_7.json",
-      "notes.txt",
-      "snapshot-to-2.ndjson",
-    ]);
-  });
-
-  it("rejects event rows that do not strictly increase", async () => {
-    const outputDirectory = await createOutputDirectory();
-    const threadDirectory = join(outputDirectory, THREAD_ID);
-    await mkdir(threadDirectory, { recursive: true });
-    await markCurrentCache(threadDirectory);
-    await writeFile(
-      join(threadDirectory, "event-SEQ_ID_4.json"),
-      `${JSON.stringify(rawEventRow(4))}\n`,
-      "utf8",
-    );
-    server.use(
-      http.get(SNAPSHOT_URL, () => {
-        throw new Error("Snapshot endpoint must not be called");
-      }),
-      http.get(ROWS_URL, () => {
-        return HttpResponse.json({
-          rows: [rawEventRow(7), rawEventRow(6)],
-          cursor: {
-            lastEventId: rawEventRow(6).id,
-            lastSeqId: 6,
-          },
-          hasMore: false,
-        });
-      }),
-    );
-
-    await expect(async () => {
-      await chatCommand.parseAsync([
-        "node",
-        "cli",
-        "messages",
-        "--output-dir",
-        outputDirectory,
+describe("resuming a history download", () => {
+  it.each([
+    { last: 3, more: [4] },
+    { last: 4, more: [7, 10] },
+  ])(
+    "continues from event $last without refetching the snapshot",
+    async ({ last, more }) => {
+      const t = await synced(last);
+      const note = join(t.folder, "notes.txt");
+      await writeFile(note, "keep");
+      const [first, ...rest] = more;
+      if (first === undefined) throw new Error("Missing next page");
+      t.page(t.event(first), ...rest.map(t.event));
+      const result = await t.sync("--json");
+      expect(result.code, result.stderr).toBe(0);
+      expect(t.queries.slice(1)).toEqual([
+        { sinceSeqId: String(last), sinceEventId: t.latest.id, limit: "50" },
       ]);
-    }).rejects.toThrow("process.exit called");
+      expect(t.authorizations).toHaveLength(1);
+      const names = [
+        "snapshot-to-2.ndjson",
+        ...[last, ...more].map((seq) => {
+          return "event-SEQ_ID_" + seq + ".json";
+        }),
+      ];
+      expect(JSON.parse(result.stdout)).toEqual({
+        threadId: t.id,
+        directory: t.folder,
+        files: names.map((name) => {
+          return join(t.folder, name);
+        }),
+      });
+      expect(await readFile(note, "utf8")).toBe("keep");
+      expect((await readdir(t.folder)).sort()).toEqual(
+        [...names, ".okou-chat-event-schema-version", "notes.txt"].sort(),
+      );
+    },
+  );
 
-    const stderr = mockConsoleError.mock.calls.flat().join("\n");
-    expect(stderr).toContain(
-      "Chat event rows must have strictly increasing sequence IDs",
-    );
-    expect(mockExit).toHaveBeenCalledWith(1);
-    expect(await readdir(threadDirectory)).toStrictEqual([
-      CACHE_SCHEMA_VERSION_FILE,
-      "event-SEQ_ID_4.json",
-    ]);
+  it("commits none of an out-of-order page", async () => {
+    const t = await synced(4);
+    // Only hot events remain on disk. Their cursor must still be honored.
+    await unlink(join(t.folder, "snapshot-to-2.ndjson"));
+    const before = await readdir(t.folder);
+    t.page(t.event(8), t.event(7));
+    const result = await t.sync();
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("strictly increasing sequence IDs");
+    expect(t.authorizations).toHaveLength(1);
+    expect(t.queries.at(-1)).toEqual({
+      sinceSeqId: "4",
+      sinceEventId: t.latest.id,
+      limit: "50",
+    });
+    expect((await readdir(t.folder)).sort()).toEqual(before.sort());
   });
 
-  it("rebuilds an expired local generation and preserves unmanaged files", async () => {
-    const outputDirectory = await createOutputDirectory();
-    const threadDirectory = join(outputDirectory, THREAD_ID);
-    await mkdir(threadDirectory, { recursive: true });
-    await markCurrentCache(threadDirectory);
-    await writeFile(
-      join(threadDirectory, "snapshot-to-2.ndjson"),
-      snapshotNdjson([rawEventRow(1), rawEventRow(2)]),
-      "utf8",
-    );
-    await writeFile(
-      join(threadDirectory, "event-SEQ_ID_3.json"),
-      `${JSON.stringify(rawEventRow(3))}\n`,
-      "utf8",
-    );
-    await writeFile(join(threadDirectory, "notes.txt"), "keep me", "utf8");
-    const freshSnapshotRow = rawEventRow(10);
-    const freshSnapshot = snapshotNdjson([freshSnapshotRow]);
-    const cursors: { eventId: string | null; seqId: string | null }[] = [];
-    server.use(
-      http.get(SNAPSHOT_URL, () => {
-        return HttpResponse.json({
-          url: SNAPSHOT_DOWNLOAD_URL,
-          expiresInSeconds: 900,
-          lastEventId: freshSnapshotRow.id,
-          lastSeqId: 10,
-        });
-      }),
-      http.get(SNAPSHOT_DOWNLOAD_URL, () => {
-        return new HttpResponse(freshSnapshot);
-      }),
-      http.get(ROWS_URL, ({ request }) => {
-        const url = new URL(request.url);
-        const seqId = url.searchParams.get("sinceSeqId");
-        if (seqId === null) {
-          throw new Error("Expected a rows cursor");
-        }
-        cursors.push({
-          eventId: url.searchParams.get("sinceEventId"),
-          seqId,
-        });
-        if (seqId === "3") {
+  it("replaces an expired generation while retaining the user's files", async () => {
+    const t = await synced(3);
+    const note = join(t.folder, "todo.txt");
+    await writeFile(note, "review");
+    const boundary = t.event(10);
+    const body = t.snapshot(boundary);
+    t.page(t.event(11));
+    const expired: unknown[] = [];
+    cli.use(
+      http.get(
+        t.origin + "/event-rows",
+        ({ request }) => {
+          expired.push(Object.fromEntries(new URL(request.url).searchParams));
           return HttpResponse.json(
             {
-              error: {
-                code: "CHAT_EVENTS_EXPIRED",
-                message: "Chat events cursor has expired",
-              },
+              error: { code: "CHAT_EVENTS_EXPIRED", message: "Expired cursor" },
             },
             { status: 410 },
           );
-        }
-        expect(seqId).toBe("10");
-        const row = rawEventRow(11);
-        return HttpResponse.json({
-          rows: [row],
-          cursor: {
-            lastEventId: row.id,
-            lastSeqId: row.seqId,
-          },
-          hasMore: false,
-        });
-      }),
+        },
+        { once: true },
+      ),
     );
-
-    await chatCommand.parseAsync([
-      "node",
-      "cli",
-      "messages",
-      "--output-dir",
-      outputDirectory,
+    const result = await t.sync();
+    expect(result.code, result.stderr).toBe(0);
+    expect(expired).toEqual([
+      { sinceSeqId: "3", sinceEventId: t.latest.id, limit: "50" },
     ]);
-
-    expect(cursors).toStrictEqual([
-      { eventId: rawEventRow(3).id, seqId: "3" },
-      { eventId: freshSnapshotRow.id, seqId: "10" },
+    expect(t.queries.slice(1)).toEqual([
+      { sinceSeqId: "10", sinceEventId: boundary.id, limit: "50" },
     ]);
-    expect((await readdir(threadDirectory)).sort()).toStrictEqual([
-      CACHE_SCHEMA_VERSION_FILE,
+    expect((await readdir(t.folder)).sort()).toEqual([
+      ".okou-chat-event-schema-version",
       "event-SEQ_ID_11.json",
-      "notes.txt",
       "snapshot-to-10.ndjson",
+      "todo.txt",
     ]);
-    await expect(
-      readFile(join(threadDirectory, "notes.txt"), "utf8"),
-    ).resolves.toBe("keep me");
+    expect(
+      await readFile(join(t.folder, "snapshot-to-10.ndjson"), "utf8"),
+    ).toBe(body);
+    expect(await readFile(note, "utf8")).toBe("review");
   });
+});
 
+describe("history destination safeguards", () => {
   it.each([
-    CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
     CANONICAL_CLAUDE_MEMORY_MOUNT_PATH,
     CANONICAL_CODEX_MEMORY_MOUNT_PATH,
     CANONICAL_PI_MEMORY_MOUNT_PATH,
-  ])(
-    "rejects an output directory resolved inside the memory root %s",
-    async (memoryRoot) => {
-      const cwd = vi.spyOn(process, "cwd").mockReturnValue(memoryRoot);
-      onTestFinished(() => {
-        cwd.mockRestore();
-      });
-      server.use(
-        http.get(SNAPSHOT_URL, () => {
-          throw new Error("Snapshot endpoint must not be called");
-        }),
-        http.get(ROWS_URL, () => {
-          throw new Error("Rows endpoint must not be called");
-        }),
-      );
-
-      await expect(async () => {
-        await chatCommand.parseAsync([
-          "node",
-          "cli",
-          "messages",
-          "--output-dir",
-          "threads",
-        ]);
-      }).rejects.toThrow("process.exit called");
-
-      const stderr = mockConsoleError.mock.calls.flat().join("\n");
-      expect(stderr).toContain(
-        `is inside the personal Memory directory ${memoryRoot}`,
-      );
-      expect(stderr).toContain(
-        "okou chat messages --output-dir /tmp/okou-chat-history",
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    },
-  );
-
-  it("rejects the memory root itself as the output directory", async () => {
-    await expect(async () => {
-      await chatCommand.parseAsync([
-        "node",
-        "cli",
-        "messages",
-        "--output-dir",
-        `${CANONICAL_CLAUDE_MEMORY_MOUNT_PATH}/`,
-      ]);
-    }).rejects.toThrow("process.exit called");
-
-    const stderr = mockConsoleError.mock.calls.flat().join("\n");
-    expect(stderr).toContain(
-      `is inside the personal Memory directory ${CANONICAL_CLAUDE_MEMORY_MOUNT_PATH}`,
+    CANONICAL_ANTIGRAVITY_MEMORY_MOUNT_PATH,
+  ])("rejects a relative output under %s", async (root) => {
+    using _cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    const result = await cli.runCli([
+      "chat",
+      "messages",
+      "--thread-id",
+      randomUUID(),
+      "--output-dir",
+      "./logs/../threads",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(
+      "inside the personal Memory directory " + root,
     );
-    expect(mockExit).toHaveBeenCalledWith(1);
+    expect(result.stderr).toContain(
+      "okou chat messages --output-dir /tmp/okou-chat-history",
+    );
   });
 
-  it("requires a thread ID from the flag or the current web chat", async () => {
-    vi.stubEnv("OKOU_CHAT_THREAD_ID", undefined);
+  it("protects the memory root itself", async () => {
+    const result = await cli.runCli([
+      "chat",
+      "messages",
+      "--output-dir",
+      CANONICAL_CODEX_MEMORY_MOUNT_PATH,
+      "--thread-id",
+      randomUUID(),
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(
+      "inside the personal Memory directory " +
+        CANONICAL_CODEX_MEMORY_MOUNT_PATH,
+    );
+  });
 
-    await expect(async () => {
-      await chatCommand.parseAsync(["node", "cli", "messages"]);
-    }).rejects.toThrow("process.exit called");
-
-    const stderr = mockConsoleError.mock.calls.flat().join("\n");
-    expect(stderr).toContain("OKOU_CHAT_THREAD_ID is not set");
-    expect(mockExit).toHaveBeenCalledWith(1);
+  it("requires an explicit thread outside web chat", async () => {
+    const result = await cli.runCli([
+      "chat",
+      "messages",
+      "--output-dir",
+      await cli.directory(),
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("OKOU_CHAT_THREAD_ID is not set");
+    expect(result.stderr).toContain("--thread-id");
   });
 });

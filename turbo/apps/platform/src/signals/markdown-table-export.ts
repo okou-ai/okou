@@ -24,7 +24,7 @@ import { pageVersion$ } from "./page-signal.ts";
 import { uploadArtifactToGoogleDrive$ } from "./chat-page/artifact-google-drive-sync.ts";
 import {
   cancelBuiltinConnectorConnection$,
-  connectBuiltinConnectorOAuthAuthCodeAndSettle$,
+  connectBuiltinConnectorOAuthAuthCode$,
   getOnlyAvailableCatalogBrowserAuthMethodDetail,
 } from "./okou-page/settings/connectors.ts";
 
@@ -193,8 +193,8 @@ export const connectMarkdownTable$ = command(
     if (get(connection$) !== request) {
       return;
     }
-    await set(
-      connectBuiltinConnectorOAuthAuthCodeAndSettle$,
+    const result = await set(
+      connectBuiltinConnectorOAuthAuthCode$,
       {
         connectorSlug: "google-drive",
         method: request.method,
@@ -203,26 +203,29 @@ export const connectMarkdownTable$ = command(
           connectorIcon: request.connector.icon,
           connectorLabel: request.connector.label,
         },
-        onSuccess: async (connectedAccountId, ownerSignal) => {
-          ownerSignal.throwIfAborted();
-          if (get(connection$) !== request) {
-            return;
-          }
-          if (!request.retryManually) {
-            await set(
-              saveTableFile$,
-              { ...request.params, connectionId: connectedAccountId },
-              request,
-              ownerSignal,
-            );
-          }
-          if (get(connection$) === request) {
-            set(connection$, null);
-          }
-        },
       },
       signal,
     );
+    if (!result) {
+      return;
+    }
+    const { connectionId, attemptSignal } = result;
+    attemptSignal.throwIfAborted();
+    if (get(connection$) !== request) {
+      return;
+    }
+    if (!request.retryManually) {
+      await set(
+        saveTableFile$,
+        { ...request.params, connectionId },
+        request,
+        attemptSignal,
+      );
+    }
+    if (get(connection$) === request) {
+      set(connection$, null);
+    }
+    attemptSignal.throwIfAborted();
   },
 );
 

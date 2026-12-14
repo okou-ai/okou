@@ -306,7 +306,7 @@ describe("run-reads.bdd", () => {
   );
 
   it(
-    "run-reads.bdd-007 rejects cancellation after a run completes",
+    "run-reads.bdd-007 reports a completed run as missing to cancellation",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = bdd.user();
@@ -366,11 +366,10 @@ describe("run-reads.bdd", () => {
       const cancelled = await runs.requestCancelRun(
         actor,
         execution.runId,
-        [400],
+        [404],
       );
-      expect(cancelled.status).toBe(400);
       expectApiError(cancelled.body);
-      expect(cancelled.body.error.code).toBe("RUN_NOT_CANCELLABLE");
+      expect(cancelled.body.error.code).toBe("NOT_FOUND");
     },
   );
 

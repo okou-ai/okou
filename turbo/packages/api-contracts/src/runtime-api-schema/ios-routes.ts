@@ -607,6 +607,10 @@ export const iosClientContracts: readonly {
     id: "ios.remoteDevicesContract.approve",
     route: remoteDevicesContract.approve,
   },
+  {
+    id: "ios.remoteDevicesContract.approveConnection",
+    route: remoteDevicesContract.approveConnection,
+  },
   { id: "ios.remotesContract.overview", route: remotesContract.overview },
   { id: "ios.runModelsMainContract.list", route: runModelsMainContract.list },
   {

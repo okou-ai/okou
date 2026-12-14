@@ -589,6 +589,39 @@ async fn try_acquire_shared_or_busy_reports_busy_when_exclusive_lock_held() {
     assert!(matches!(result, TryLock::Busy));
 }
 
+#[test]
+fn try_acquire_shared_or_busy_blocking_creates_shared_lock_and_reports_exclusive_busy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nested").join("test.lock");
+
+    let first = match try_acquire_shared_or_busy_blocking(&path).unwrap() {
+        TryLock::Acquired(lock) => lock,
+        TryLock::Busy => panic!("missing lock should be created under a shared flock"),
+    };
+    assert!(path.exists());
+
+    let second = match try_acquire_shared_or_busy_blocking(&path).unwrap() {
+        TryLock::Acquired(lock) => lock,
+        TryLock::Busy => panic!("shared flocks should coexist"),
+    };
+    assert!(matches!(
+        try_acquire_or_busy_blocking(&path).unwrap(),
+        TryLock::Busy
+    ));
+
+    drop(second);
+    drop(first);
+
+    let _exclusive = match try_acquire_or_busy_blocking(&path).unwrap() {
+        TryLock::Acquired(lock) => lock,
+        TryLock::Busy => panic!("exclusive lock should succeed after shared locks drop"),
+    };
+    assert!(matches!(
+        try_acquire_shared_or_busy_blocking(&path).unwrap(),
+        TryLock::Busy
+    ));
+}
+
 #[tokio::test]
 async fn try_acquire_existing_or_missing_does_not_create_missing_lock() {
     let dir = tempfile::tempdir().unwrap();

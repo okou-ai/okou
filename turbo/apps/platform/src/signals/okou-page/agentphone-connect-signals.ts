@@ -23,12 +23,6 @@ export const isWhatsappConnectPage$ = computed((get) => {
   );
 });
 
-const connectionPath$ = computed((get) => {
-  return get(isWhatsappConnectPage$)
-    ? INTEGRATION_SETTINGS_PATHS.whatsapp
-    : INTEGRATION_SETTINGS_PATHS.agentphone;
-});
-
 export const phoneConnectionLinkStatus$ = computed(async (get) => {
   return get(isWhatsappConnectPage$)
     ? await get(whatsappLinkStatus$)
@@ -43,10 +37,7 @@ export const reloadAgentPhoneConnectStatus$ = command(({ set }) => {
 
 export const agentPhoneConnectStatus$ = computed(async (get) => {
   get(reload$);
-  const parsed = parseAgentPhoneConnectParams(
-    get(searchParams$),
-    get(connectionPath$),
-  );
+  const parsed = parseAgentPhoneConnectParams(get(searchParams$));
   if (
     !parsed.ok ||
     (get(isWhatsappConnectPage$) &&
@@ -77,10 +68,7 @@ export const connectAgentPhoneAccount$ = command(
     replacePhoneHandle: string | undefined,
     signal: AbortSignal,
   ) => {
-    const parsed = parseAgentPhoneConnectParams(
-      get(searchParams$),
-      get(connectionPath$),
-    );
+    const parsed = parseAgentPhoneConnectParams(get(searchParams$));
     if (!parsed.ok) {
       return null;
     }

@@ -4,14 +4,12 @@ import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threa
 import { joinAll, onRejection, settle } from "../utils";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
 import { artifacts } from "@okouai/db/schema/artifact";
-import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { sharedThreads } from "@okouai/db/schema/shared-thread";
 import type { SharedThreadMessageAttachments } from "@okouai/db/jsonb-contracts/shared-thread";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { command, state } from "ccstate";
 
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
 import { isUniqueViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import {
@@ -28,18 +26,19 @@ import {
   publishSharedThreadAttachments$,
   type SharedThreadAttachmentCopy,
 } from "./shared-thread-attachments.service";
-import { visibleChatEventPredicate } from "./chat-event-visibility.service";
 import { generateSharedThreadTitle } from "./chat-title.service";
-import { projectUserMessageForPublicShare } from "./chat-user-message.service";
 import {
-  canonicalArchivedChatEventContent,
-  canonicalArchivedChatEventError,
-  canonicalArchivedChatEventUserMessage,
-  canonicalChatEventContent,
-  canonicalChatEventUserMessage,
+  projectUserMessageForPublicShare,
+  type PublicShareSegment,
+} from "./chat-user-message.service";
+import {
+  canonicalChatEventRowContent,
+  canonicalChatEventRowError,
+  canonicalChatEventRowUserMessage,
 } from "./canonical-chat-event-read.service";
-import { readSharedThreadChatEventHistory$ } from "./chat-event-history.service";
+import { readSelectedThreadEvents$ } from "./chat-event-history.service";
 import {
+  type SharedThreadArtifactInput,
   type SharedThreadArtifactPlan,
   prepareSharedThreadArtifacts$,
   SHARED_THREAD_LINK_LAYOUT_SEGMENT,
@@ -78,9 +77,7 @@ type CreateSharedThreadResult =
 interface SharedThreadSourceRow {
   readonly eventType: ChatEventRow["eventType"];
   readonly content: string | null;
-  readonly userMessage: ReturnType<
-    typeof canonicalArchivedChatEventUserMessage
-  >;
+  readonly userMessage: ReturnType<typeof canonicalChatEventRowUserMessage>;
   readonly runId: string | null;
 }
 
@@ -92,53 +89,6 @@ function isShareableEventType(row: ChatEventRow): row is ChatEventRow & {
     row.eventType === "input.automation" ||
     row.eventType === "output.message"
   );
-}
-
-function archivedEventIsVisible(
-  row: ChatEventRow,
-  revokedEventIds: ReadonlySet<string>,
-): boolean {
-  if (revokedEventIds.has(row.id)) {
-    return false;
-  }
-  if (
-    (row.eventType === "input.prompt" ||
-      row.eventType === "input.automation") &&
-    row.runId === null &&
-    row.revokesEventId !== null &&
-    canonicalArchivedChatEventError(row) === null
-  ) {
-    return false;
-  }
-  return true;
-}
-
-function archivedSharedThreadRows(
-  history: readonly ChatEventRow[],
-  selectedEventIds: ReadonlySet<string>,
-): readonly SharedThreadSourceRow[] {
-  const revokedEventIds = new Set(
-    history.flatMap((row) => {
-      return row.revokesEventId === null ? [] : [row.revokesEventId];
-    }),
-  );
-  return history.flatMap((row) => {
-    if (
-      !selectedEventIds.has(row.id) ||
-      !isShareableEventType(row) ||
-      !archivedEventIsVisible(row, revokedEventIds)
-    ) {
-      return [];
-    }
-    return [
-      {
-        eventType: row.eventType,
-        content: canonicalArchivedChatEventContent(row),
-        userMessage: canonicalArchivedChatEventUserMessage(row),
-        runId: row.runId,
-      },
-    ];
-  });
 }
 
 function localIndex(
@@ -159,60 +109,32 @@ function localIndex(
 
 export const loadSelectedChatMessageRows$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly threadId: string;
       readonly selectedEventIds: readonly string[];
     },
     signal: AbortSignal,
   ): Promise<readonly SharedThreadSourceRow[]> => {
-    const database = get(db$);
-    const { threadId, selectedEventIds } = args;
-    const hotSelectedRows = await database
-      .select({
-        id: chatEvents.id,
-        eventType: chatEvents.eventType,
-        content: canonicalChatEventContent(),
-        userMessage: canonicalChatEventUserMessage(),
-        runId: chatEvents.runId,
-        isVisible: sql`COALESCE(
-        ${visibleChatEventPredicate()},
-        false
-      )`.mapWith(pgBooleanDecoder),
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, threadId),
-          inArray(chatEvents.id, [...selectedEventIds]),
-        ),
-      )
-      .orderBy(asc(chatEvents.seqId));
+    const rows = await set(readSelectedThreadEvents$, args, signal);
     signal.throwIfAborted();
-
-    if (hotSelectedRows.length !== selectedEventIds.length) {
-      const history = await set(
-        readSharedThreadChatEventHistory$,
-        threadId,
-        signal,
-      );
-      return archivedSharedThreadRows(history, new Set(selectedEventIds));
-    }
-
-    return hotSelectedRows.flatMap((row) => {
+    return rows.flatMap((row) => {
+      if (!isShareableEventType(row)) {
+        return [];
+      }
       if (
-        !row.isVisible ||
-        (row.eventType !== "input.prompt" &&
-          row.eventType !== "input.automation" &&
-          row.eventType !== "output.message")
+        row.eventType !== "output.message" &&
+        row.runId === null &&
+        row.revokesEventId !== null &&
+        canonicalChatEventRowError(row) === null
       ) {
         return [];
       }
       return [
         {
           eventType: row.eventType,
-          content: row.content,
-          userMessage: row.userMessage,
+          content: canonicalChatEventRowContent(row),
+          userMessage: canonicalChatEventRowUserMessage(row),
           runId: row.runId,
         },
       ];
@@ -269,14 +191,7 @@ function sharedThreadMessageColumns(messages: readonly SharedMessage[]) {
 
 type PreparedSharedThreadMessages =
   | { readonly kind: "attachments-forbidden" }
-  | {
-      readonly kind: "prepared";
-      readonly messages: readonly SharedMessage[];
-      readonly attachmentCopies: ReadonlyMap<
-        string,
-        SharedThreadAttachmentCopy
-      >;
-    };
+  | { readonly kind: "prepared"; readonly input: SharedThreadArtifactInput };
 
 const prepareSharedThreadMessages$ = command(
   async (
@@ -288,6 +203,7 @@ const prepareSharedThreadMessages$ = command(
   ): Promise<PreparedSharedThreadMessages> => {
     const runIndices = new Map<string, number>();
     const attachmentCopies = new Map<string, SharedThreadAttachmentCopy>();
+    const segmentsByMessage = new Map<number, readonly PublicShareSegment[]>();
     const messages: SharedMessage[] = [];
     for (const row of rows) {
       if (
@@ -298,19 +214,19 @@ const prepareSharedThreadMessages$ = command(
       ) {
         return { kind: "attachments-forbidden" };
       }
-      const content =
-        row.eventType === "output.message"
-          ? row.content
-          : row.userMessage
-            ? projectUserMessageForPublicShare(row.userMessage)
-            : row.content;
+      const document =
+        row.eventType === "output.message" ? null : row.userMessage;
+      const projection = document
+        ? projectUserMessageForPublicShare(document)
+        : null;
+      const content = projection?.content ?? row.content;
       const attachments = await set(
         prepareSharedThreadMessageAttachments$,
         {
           userId: args.userId,
           orgId: args.orgId,
           shareId,
-          document: row.eventType === "output.message" ? null : row.userMessage,
+          document,
           copies: attachmentCopies,
         },
         signal,
@@ -322,6 +238,9 @@ const prepareSharedThreadMessages$ = command(
         continue;
       }
       const runIndex = localIndex(row.runId, runIndices);
+      if (projection?.segments) {
+        segmentsByMessage.set(messages.length, projection.segments);
+      }
       messages.push({
         messageIndex: messages.length,
         role: row.eventType === "output.message" ? "assistant" : "user",
@@ -330,7 +249,10 @@ const prepareSharedThreadMessages$ = command(
         ...(runIndex === undefined ? {} : { runIndex }),
       });
     }
-    return { kind: "prepared", messages, attachmentCopies };
+    return {
+      kind: "prepared",
+      input: { messages, attachmentCopies, segmentsByMessage },
+    };
   },
 );
 
@@ -574,21 +496,17 @@ const prepareAndPersistSharedThread$ = command(
     args: CreateSharedThreadArgs,
     snapshot: {
       readonly id: string;
-      readonly messages: readonly SharedMessage[];
-      readonly attachmentCopies: ReadonlyMap<
-        string,
-        SharedThreadAttachmentCopy
-      >;
+      readonly input: SharedThreadArtifactInput;
       readonly title: Promise<string>;
     },
     signal: AbortSignal,
   ) => {
-    const { id, messages, attachmentCopies, title } = snapshot;
+    const { id, title, input } = snapshot;
     const preparationStartedAt = performance.now();
     const preparation = await settle(
       set(
         prepareSharedThreadArtifacts$,
-        { ...args, threadId: id, messages, attachmentCopies },
+        { ...args, threadId: id, ...input },
         signal,
       ),
       signal,
@@ -615,7 +533,7 @@ const prepareAndPersistSharedThread$ = command(
     if (args.audience === undefined) {
       await set(
         publishSharedThreadAttachments$,
-        attachmentCopies.values(),
+        input.attachmentCopies.values(),
         signal,
       );
     }
@@ -686,7 +604,7 @@ export const createSharedThread$ = command(
     if (prepared.kind === "attachments-forbidden") {
       return prepared;
     }
-    const { messages, attachmentCopies } = prepared;
+    const { messages } = prepared.input;
 
     if (messages.length === 0) {
       return { kind: "no-shareable-messages" };
@@ -712,7 +630,7 @@ export const createSharedThread$ = command(
         set(
           prepareAndPersistSharedThread$,
           args,
-          { id: shareId, messages, attachmentCopies, title },
+          { id: shareId, input: prepared.input, title },
           signal,
         ),
       ]),

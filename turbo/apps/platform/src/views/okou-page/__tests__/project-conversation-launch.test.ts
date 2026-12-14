@@ -106,7 +106,7 @@ test("projects-046 A message entered on Home waits for its new Campaign project 
   await chooseProject("New Project");
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
   await fill(within(dialog).getByRole("textbox"), "Campaign");
-  click(await findFastControl("button", "Save", dialog));
+  click(await findFastControl("button", "Create project", dialog));
   const id = await ws.creating;
   await waitFor(() => {
     return expect(location.pathname).toBe("/projects/" + id);
@@ -132,9 +132,11 @@ test("projects-029 Messages composed on the optimistic project home can be sent 
   click(await findFastControl("button", "Create Project"));
   const dialog = await screen.findByRole("dialog", { name: "Create Project" });
   await fill(within(dialog).getByRole("textbox"), "Campaign");
-  click(await findFastControl("button", "Save", dialog));
+  click(await findFastControl("button", "Create project", dialog));
   const id = await ws.creating;
-  click(await findFastControl("link", "New chat in Campaign"));
+  await waitFor(() => {
+    expect(location.pathname).toBe("/projects/" + id);
+  });
   await screen.findByLabelText("Remove Campaign");
   await fill(await findComposerEditor(), text);
   const send = await findFastControl("button", "Send");

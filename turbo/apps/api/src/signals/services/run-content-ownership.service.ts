@@ -7,10 +7,7 @@ import { db$ } from "../external/db";
 import { isAbortError, settleIncludingAbort } from "../utils";
 
 type RunOutputPhase =
-  | "preparation"
-  | "chat_event_append"
-  | "run_materialization"
-  | "first_assistant_metric";
+  "preparation" | "chat_event_append" | "first_assistant_metric";
 
 interface RunOutputFailureFields {
   readonly outputPhase: RunOutputPhase;

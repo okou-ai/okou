@@ -13,7 +13,9 @@
 use std::time::Duration;
 
 use api_contracts::generated::types::runners::runs::steerable_inputs::next::ResponseInput;
-use guest_contracts::active_input::{ACTIVE_INPUT_CLOSED_DIAGNOSTIC, encode_active_input};
+use guest_contracts::active_input::{
+    ACTIVE_INPUT_CLOSED_DIAGNOSTIC, encode_active_input_with_voice,
+};
 use sandbox::{
     GuestProcessControlHandle, ProcessControlFailureKind, ProcessControlGuestStatus,
     ProcessControlOutcome, ProcessControlWriteState,
@@ -121,7 +123,7 @@ async fn run_forwarder(
                 let disposition = forward(
                     run_id,
                     event_id,
-                    entry.text,
+                    (entry.text, None),
                     DeliveryMode::Local,
                     &control,
                     &job_cancel,
@@ -145,12 +147,22 @@ async fn run_forwarder(
             }
             Ok(ActiveInputBatch::Local(None)) => {}
             Ok(ActiveInputBatch::Api(response)) => match response.input {
-                Some(ResponseInput { event_id, prompt }) => {
+                Some(ResponseInput {
+                    event_id,
+                    prompt,
+                    voice,
+                }) => {
                     if forwarded_api_event_id.as_deref() != Some(&event_id) {
                         let disposition = forward(
                             run_id,
                             event_id.clone(),
-                            prompt,
+                            (
+                                prompt,
+                                voice.map(|input| guest_contracts::env::VoiceInput {
+                                    file_ids: input.file_ids,
+                                    transcribe_prompt: input.transcribe_prompt,
+                                }),
+                            ),
                             DeliveryMode::Api,
                             &control,
                             &job_cancel,
@@ -215,13 +227,13 @@ fn log_read_error(run_id: RunId, error: &ProviderError) {
 async fn forward(
     run_id: RunId,
     event_id: String,
-    text: String,
+    (text, voice): (String, Option<guest_contracts::env::VoiceInput>),
     mode: DeliveryMode,
     control: &GuestProcessControlHandle,
     job_cancel: &CancellationToken,
     stop: &CancellationToken,
 ) -> ForwardDisposition {
-    let payload = match encode_active_input(&event_id, &text) {
+    let payload = match encode_active_input_with_voice(&event_id, &text, voice.as_ref()) {
         Ok(payload) if payload.len() <= ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES => payload,
         Ok(_) => {
             warn!(

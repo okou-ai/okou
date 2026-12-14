@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [24, 35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [28, 35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 class SavedStateBudgetTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 

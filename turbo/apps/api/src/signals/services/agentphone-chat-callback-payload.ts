@@ -25,8 +25,3 @@ export const agentphoneDeliveryTargetSchema = object({
 export type AgentPhoneDeliveryTarget = zInfer<
   typeof agentphoneDeliveryTargetSchema
 >;
-
-export const agentphoneChatCallbackPayloadSchema =
-  agentphoneDeliveryTargetSchema.extend({
-    chatEventId: uuid(),
-  });

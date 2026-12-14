@@ -186,10 +186,6 @@ export const clientDescriptorManifest = [
     ],
   },
   {
-    module: "cloudflare-access",
-    contracts: ["cloudflareAccessContract"],
-  },
-  {
     module: "codex-device-auth",
     contracts: ["codexDeviceAuthContract"],
   },
@@ -257,11 +253,11 @@ export const clientDescriptorManifest = [
       "cronCleanupSuggestionsContract",
       "cronCompactChatThreadSnapshotsContract",
       "cronCompactUsageEventsContract",
-      "cronComputerUseScreenshotCleanupContract",
       "cronConnectorCatalogContract",
       "cronConnectorOauthStateCleanupContract",
       "cronExecuteWorkflowAutomationsContract",
       "cronMonitorChatEventQueueContract",
+      "cronPhoneUseCleanupContract",
       "cronProactiveContract",
       "cronProcessBackgroundJobsContract",
       "cronProcessGmailSendQueueContract",
@@ -302,10 +298,6 @@ export const clientDescriptorManifest = [
   {
     module: "desktop-shell-authorization",
     contracts: ["desktopShellAuthorizationContract"],
-  },
-  {
-    module: "desktop-shell",
-    contracts: ["desktopShellContract"],
   },
   {
     module: "desktop-updates",
@@ -573,6 +565,10 @@ export const clientDescriptorManifest = [
     contracts: ["morningBriefPreferenceContract"],
   },
   {
+    module: "node-tunnel",
+    contracts: ["nodeTunnelContract"],
+  },
+  {
     module: "notifications",
     contracts: ["notificationsContract"],
   },
@@ -692,20 +688,8 @@ export const clientDescriptorManifest = [
     contracts: ["runnerBrowserContract"],
   },
   {
-    module: "runner-remote-audit",
-    contracts: ["runnerRemoteAuditContract"],
-  },
-  {
-    module: "runner-ssh",
-    contracts: ["runnerSshContract"],
-  },
-  {
     module: "runner-startup",
     contracts: ["runnersRunStartupContract"],
-  },
-  {
-    module: "runner-vnc",
-    contracts: ["runnerVncContract"],
   },
   {
     module: "runners",
@@ -758,24 +742,8 @@ export const clientDescriptorManifest = [
     contracts: ["slackOauthContract"],
   },
   {
-    module: "ssh-access",
-    contracts: ["sshHostsContract"],
-  },
-  {
     module: "ssh-authorization",
     contracts: ["sshAuthorizationContract"],
-  },
-  {
-    module: "ssh-connections",
-    contracts: ["sshConnectionsContract"],
-  },
-  {
-    module: "ssh-credentials",
-    contracts: ["sshCredentialsContract"],
-  },
-  {
-    module: "tailscale",
-    contracts: ["tailscaleContract"],
   },
   {
     module: "teams-bot",
@@ -838,20 +806,12 @@ export const clientDescriptorManifest = [
     contracts: ["userTemplatesContract"],
   },
   {
-    module: "vnc-access",
-    contracts: ["vncHostsContract"],
-  },
-  {
     module: "vnc-authorization",
     contracts: ["vncAuthorizationContract"],
   },
   {
     module: "vnc-connections",
     contracts: ["vncConnectionsContract"],
-  },
-  {
-    module: "vnc-credentials",
-    contracts: ["vncCredentialsContract"],
   },
   {
     module: "voice-io-polish",

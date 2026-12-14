@@ -30,11 +30,27 @@ xcode_args=(
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= DEVELOPMENT_TEAM=
   MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION=1
   OKOU_STAGING_CLERK_PUBLISHABLE_KEY="$OKOU_STAGING_CLERK_PUBLISHABLE_KEY"
+  COMPILER_INDEX_STORE_ENABLE=NO
   COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES
 )
 xcodebuild -version
+phase=$SECONDS
+if [[ -n "${IOS_PACKAGE_SOURCES_DIR:-}" ]]; then
+  python3 ios/scripts/prepare-package-sources.py "$resolved" "$work" "$IOS_PACKAGE_SOURCES_DIR"
+elif [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  # The trusted main warmer and partial reruns fetch their own pinned revisions.
+  python3 ios/scripts/prepare-package-sources.py "$resolved" "$work"
+fi
+if [[ -f "$work/package-sources.gitconfig" ]]; then
+  xcode_args+=(-scmProvider system -disablePackageRepositoryCache)
+fi
 xcodebuild "${xcode_args[@]}" -resolvePackageDependencies
 cmp "$resolved" "$work/Package.resolved.before"
+echo "iOS Staging dependency preparation: $((SECONDS - phase)) seconds"
+phase=$SECONDS
 xcodebuild "${xcode_args[@]}" -archivePath "$work/Staging.xcarchive" -showBuildTimingSummary archive
 cmp "$resolved" "$work/Package.resolved.before"
+echo "iOS Staging compilation: $((SECONDS - phase)) seconds"
+phase=$SECONDS
 python3 ios/scripts/preview-artifact.py "$work/Staging.xcarchive" "$work/preview" --version "$version"
+echo "iOS Staging validation and packaging: $((SECONDS - phase)) seconds"

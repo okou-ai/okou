@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.api.RemoteDeviceService
 import ai.okou.android.api.generated.ApiHeaders
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -38,7 +39,10 @@ internal sealed interface ConversationActionBlock {
 
     val originalUrl: String
 
-    data class Unavailable(override val originalUrl: String) : ConversationActionBlock
+    data class Unavailable(
+        override val originalUrl: String,
+        val retiredRemoteAccess: Boolean = false,
+    ) : ConversationActionBlock
 
     data class Connector(
         override val originalUrl: String,
@@ -48,11 +52,6 @@ internal sealed interface ConversationActionBlock {
     data class RemoteDevice(
         override val originalUrl: String,
         val request: RemoteDeviceRequest,
-    ) : ConversationActionBlock
-
-    data class RemoteAuthorization(
-        override val originalUrl: String,
-        val kind: RemoteAuthorizationKind,
     ) : ConversationActionBlock
 
     data class WorkspaceAction(
@@ -86,12 +85,8 @@ internal sealed interface ConversationActionBlock {
     }
 }
 
-internal enum class RemoteAuthorizationKind(val pathPrefix: String) {
-    ComputerUse("/computer-use/authorize/"),
-    DesktopShell("/computer-use/shell/authorize/"),
-    Ssh("/ssh/authorize/"),
-    Vnc("/vnc/authorize/"),
-}
+private const val ComputerUseAuthorizationPath = "/computer-use/authorize/"
+private const val DesktopShellAuthorizationPath = "/computer-use/shell/authorize/"
 
 internal data class ParsedHttpUrl(val url: HttpUrl, val relative: Boolean, val rawPath: String) {
     val hasParentTraversal: Boolean
@@ -118,8 +113,6 @@ internal object TrustedPlatformUrls {
             "/browsers/",
             ElicitationPath,
             "/computer-use/",
-            "/ssh/authorize/",
-            "/vnc/authorize/",
             "/agents/",
             "/?settings=billing&billingView=",
             "/artifacts/",
@@ -462,11 +455,26 @@ internal fun HttpUrl.withFormQuerySpaces(): HttpUrl {
     return newBuilder().encodedQuery(rawQuery.replace("+", "%20")).build()
 }
 
+internal fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
+    url.encodedPath.startsWith(DesktopShellAuthorizationPath) ||
+        url.encodedPath.startsWith(ComputerUseAuthorizationPath)
+
 internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
     val path = url.encodedPath
-    return remoteDeviceApprovalPath.matches(path) &&
-        url.withFormQuerySpaces().queryParameterNames.contains("remoteDeviceApproval")
+    if (!remoteDeviceApprovalPath.matches(path)) return false
+    val params = url.withFormQuerySpaces().queryParameterNames
+    return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
 }
+
+private fun parseRemoteService(value: String?): RemoteDeviceService? =
+    when (value) {
+        "exec" -> RemoteDeviceService.EXEC
+        "fs" -> RemoteDeviceService.FS
+        "forward" -> RemoteDeviceService.FORWARD
+        "desktop" -> RemoteDeviceService.DESKTOP
+        "resources" -> RemoteDeviceService.RESOURCES
+        else -> null
+    }
 
 private val strictUuidPattern =
     Regex(
@@ -482,8 +490,6 @@ private val connectorActionPath =
 private val connectorAccountActionPath =
     Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
 private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)/?$")
-private val computerUseAuthorizationToken =
-    Regex("^vm0_computer_use_authorization_request_[A-Za-z0-9_-]{43}$")
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
 private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
 private val permissionExpiresInValues = setOf("1h", "24h", "7d", "always")
@@ -594,6 +600,9 @@ internal fun classifyConversationActionUrl(
     }
     val url =
         TrustedPlatformUrls.parseTrustedPlatformUrl(value, webOrigin, apiOrigin) ?: return null
+    if (isRetiredRemoteAuthorizationUrl(url)) {
+        return ConversationActionBlock.Unavailable(value, retiredRemoteAccess = true)
+    }
     val searchUrl = url.withFormQuerySpaces()
     val path = url.encodedPath
     if (path.startsWith("/browsers/")) {
@@ -725,10 +734,15 @@ internal fun classifyConversationActionUrl(
     }
 
     if (isRemoteDeviceApprovalUrl(url)) {
+        if ("remoteDeviceApproval" in searchUrl.queryParameterNames) return invalid
         val threadId = remoteDeviceApprovalPath.matchEntire(path)?.groupValues?.get(1)
-        val deviceId = searchUrl.queryParameter("remoteDeviceApproval") ?: return invalid
+        val deviceId = searchUrl.queryParameter("remoteConnectionApproval") ?: return invalid
         val actionId = searchUrl.queryParameter("actionId") ?: return invalid
         val reason = searchUrl.queryParameter("reason")?.trim().orEmpty()
+        val hasService = "remoteService" in searchUrl.queryParameterNames
+        val service =
+            if (!hasService) null
+            else parseRemoteService(searchUrl.queryParameter("remoteService")) ?: return invalid
         val valid =
             searchUrl.querySize == searchUrl.queryParameterNames.size &&
                 chatActionIdMatches(threadId, context.threadId) &&
@@ -745,26 +759,10 @@ internal fun classifyConversationActionUrl(
                 actionId.lowercase(Locale.ROOT),
                 reason,
                 searchUrl.queryParameter("callbackPrompt"),
+                service,
             ),
         )
     }
-
-    RemoteAuthorizationKind.entries
-        .firstOrNull { path.startsWith(it.pathPrefix) }
-        ?.let { kind ->
-            val id = path.removePrefix(kind.pathPrefix)
-            val validId =
-                if (kind == RemoteAuthorizationKind.ComputerUse)
-                    computerUseAuthorizationToken.matches(id)
-                else isStrictUuid(id)
-            return if (
-                validId &&
-                    searchUrl.querySize == searchUrl.queryParameterNames.size &&
-                    isValidOptionalCallback(searchUrl, context)
-            )
-                ConversationActionBlock.RemoteAuthorization(value, kind)
-            else invalid
-        }
 
     if (path == PermissionBatchPath) {
         if (!isValidPermissionBatchUrl(value, url, searchUrl, context)) return invalid

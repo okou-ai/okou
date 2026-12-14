@@ -260,19 +260,28 @@ class ConversationSharingTest {
         val failed = visit.settled()
         assertEquals(ConversationShareProblem.AccessFailed, failed.problem)
         assertEquals(ConversationShareVisibilityAudience.PRIVATE, failed.link?.audience)
+        assertFalse(checkNotNull(failed.link).accessConfirmed)
         assertEquals(ConversationShareVisibilityAudience.PUBLIC, failed.audience)
         assertEquals(listOf(id), service.reads)
 
+        visit.selectAudience(ConversationShareVisibilityAudience.PRIVATE)
+        assertTrue(visit.state.value.canSaveAccess)
+        visit.selectAudience(ConversationShareVisibilityAudience.PUBLIC)
+        visit.backFromPanel()
+        assertFalse(checkNotNull(visit.state.value.link).accessConfirmed)
+        visit.manageAccess()
+        assertEquals(ConversationShareVisibilityAudience.PUBLIC, visit.state.value.audience)
         visit.saveAccess()
         val confirmed = checkNotNull(visit.settled().link)
         assertEquals(id, confirmed.id)
         assertEquals(ConversationShareVisibilityAudience.PUBLIC, confirmed.audience)
+        assertTrue(confirmed.accessConfirmed)
         assertEquals(1, service.updates.size)
     }
 
     @Test
     fun rejectedAccessSaveKeepsTheOriginalAudienceAndTheDraft() = runTest {
-        val service = ShareService().apply { rejectAccessEdit = true }
+        val service = ShareService().apply { accessError = 400 }
         val history = transcript(message(1, HistoryRole.User))
         val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
         visit.prepare()
@@ -290,6 +299,13 @@ class ConversationSharingTest {
         assertEquals(ConversationShareProblem.AccessFailed, settled.problem)
         assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, settled.audience)
         assertEquals(1, service.updates.size)
+
+        service.accessError = 409
+        visit.saveAccess()
+        val conflict = visit.settled()
+        assertEquals(initial.copy(accessConfirmed = false), conflict.link)
+        assertEquals(ConversationShareProblem.AccessFailed, conflict.problem)
+        assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, conflict.audience)
     }
 
     private suspend fun ConversationShareVisit.settled() = state.first { it.progress == null }
@@ -314,7 +330,7 @@ class ConversationSharingTest {
         var failBeforeCreate = false
         var rejectSize = false
         var loseAccessResponse = false
-        var rejectAccessEdit = false
+        var accessError: Int? = null
         private var created: ConversationShareVisibility? = null
 
         override suspend fun createConversationShare(
@@ -346,7 +362,7 @@ class ConversationSharingTest {
             request: UpdateConversationShareVisibilityRequest,
         ): ConversationShareVisibility {
             updates += request
-            if (rejectAccessEdit) throw ApiFailure.Http(409, null, null, null)
+            accessError?.let { throw ApiFailure.Http(it, null, null, null) }
             val current = checkNotNull(created)
             assertEquals(current.id, id)
             val updated =

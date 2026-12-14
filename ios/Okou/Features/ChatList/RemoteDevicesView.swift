@@ -5,22 +5,13 @@ import SwiftUI
 struct SettingsRemoteDevicesSection: View {
   let resources: RemoteDeviceResources
   let webURL: URL
-  @ResolvedValue private var enabled: Bool?
-
-  init(resources: RemoteDeviceResources, webURL: URL) {
-    self.resources = resources
-    self.webURL = webURL
-    _enabled = ResolvedValue(resources.enabled)
-  }
 
   var body: some View {
-    if enabled == true {
-      Section {
-        NavigationLink {
-          RemoteDevicesView(resources: resources, webURL: webURL)
-        } label: {
-          OkouRowLabel("Remote devices", okouSymbol: "monitor")
-        }
+    Section {
+      NavigationLink {
+        RemoteDevicesView(resources: resources, webURL: webURL)
+      } label: {
+        OkouRowLabel("Remote devices", okouSymbol: "monitor")
       }
     }
   }
@@ -29,7 +20,6 @@ struct SettingsRemoteDevicesSection: View {
 struct RemoteDevicesView: View {
   let resources: RemoteDeviceResources
   let webURL: URL
-  @State private var showsCreate = false
   @Environment(\.scenePhase) private var scenePhase
 
   init(resources: RemoteDeviceResources, webURL: URL) {
@@ -40,10 +30,6 @@ struct RemoteDevicesView: View {
   var body: some View {
     List {
       RemoteDeviceRows(resources: resources, webURL: webURL)
-      Section {
-        Button("Create device", okouSymbol: "plus") { showsCreate = true }
-        Link("Set up a connection on Web", destination: setupURL())
-      }
     }
     .okouGroupedBackground()
     .navigationTitle("Remote devices").navigationBarTitleDisplayMode(.inline)
@@ -51,14 +37,6 @@ struct RemoteDevicesView: View {
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { resources.refresh() }
     }
-    .sheet(isPresented: $showsCreate) { CreateRemoteDeviceView(resources: resources) }
-  }
-
-  private func setupURL() -> URL {
-    webURL.appending(path: "connectors").appending(queryItems: [
-      URLQueryItem(name: "scope", value: "remote-control"),
-      URLQueryItem(name: "setup", value: "add")
-    ])
   }
 }
 
@@ -213,13 +191,6 @@ private struct RemoteDeviceDetailView: View {
         if device.connections.isEmpty {
           Text("No connections").foregroundStyle(OkouColor.mutedForeground)
         }
-        Link(
-          "Add connection on Web",
-          destination: webURL.appending(path: "connectors").appending(queryItems: [
-            URLQueryItem(name: "scope", value: "remote-control"),
-            URLQueryItem(name: "remoteDevice", value: device.id.uuidString.lowercased()),
-            URLQueryItem(name: "setup", value: "add")
-          ]))
       } header: {
         Text("Connections").okouSectionHeader()
       }
@@ -303,46 +274,6 @@ extension ChatRemoteDevice.Connection.Kind {
     switch self {
     case .desktop: "Okou Desktop"
     case .ios: "iOS"
-    case .ssh: "SSH"
-    case .vnc: "VNC"
     }
-  }
-}
-
-private struct CreateRemoteDeviceView: View {
-  let resources: RemoteDeviceResources
-  @ResolvedValue private var write: RemoteDeviceResources.WriteState?
-  @Environment(\.dismiss) private var dismiss
-  @State private var name = ""
-  @State private var deviceID = UUID()
-
-  init(resources: RemoteDeviceResources) {
-    self.resources = resources
-    _write = ResolvedValue(resources.writeState)
-  }
-
-  var body: some View {
-    NavigationStack {
-      Form {
-        TextField("Device name", text: $name)
-        if let error = write?.error { Text(error).foregroundStyle(OkouColor.destructive) }
-      }
-      .okouGroupedBackground()
-      .navigationTitle("Add device").navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        OkouCloseToolbarItem { dismiss() }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Create") {
-            Task {
-              if await resources.apply(.create(deviceID, name)) { dismiss() }
-            }
-          }
-          .disabled(
-            name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name.utf16.count > 120
-              || write?.saving == true)
-        }
-      }
-    }
-    .okouSheetBackground()
   }
 }

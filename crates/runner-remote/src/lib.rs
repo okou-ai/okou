@@ -1,22 +1,14 @@
-//! Assignment-bound guest RPC, Browser, remote usage, SSH, Tailscale, and VNC services.
+//! Assignment-bound guest RPC, browser and usage services.
 
-mod audit;
 mod authority_invalidation;
-mod authority_request;
 mod authority_response;
 pub mod browser;
-mod cloudflare;
 mod connector_accounts;
 pub mod debug_events;
 mod destination;
-mod diagnostics;
 pub mod guest_rpc;
-mod native;
 pub mod run_usage;
-pub mod ssh;
-pub mod tailscale;
 mod tls;
-pub mod vnc;
 
 /// Initialization failure confined to remote authority clients.
 #[derive(Debug, thiserror::Error)]
@@ -25,13 +17,20 @@ pub enum RemoteInitError {
     BrowserAuthority,
     #[error("Browser upstream TLS initialization failed")]
     BrowserTls,
-    #[error("SSH authority client initialization failed")]
-    SshAuthority,
-    #[error("SSH Access TLS initialization failed")]
-    SshAccessTls,
-    #[error("VNC authority client initialization failed")]
-    VncAuthority,
 }
 
 #[cfg(test)]
 mod test_fixtures;
+
+/// Keep transport logs out of the runner sinks, including browser URLs and handshake data.
+pub fn safe_log_metadata(metadata: &tracing::Metadata<'_>) -> bool {
+    !["tungstenite", "tokio_tungstenite", "rustls", "tokio_rustls"]
+        .iter()
+        .any(|prefix| {
+            metadata.target() == *prefix
+                || metadata
+                    .target()
+                    .strip_prefix(prefix)
+                    .is_some_and(|suffix| suffix.starts_with("::"))
+        })
+}

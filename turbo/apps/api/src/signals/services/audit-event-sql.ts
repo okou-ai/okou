@@ -1,6 +1,4 @@
 import { connectors } from "@okouai/db/runtime/connector";
-import { sshConnections } from "@okouai/db/runtime/ssh-connection";
-import { vncConnections } from "@okouai/db/schema/vnc-connection";
 import { sql, type SQLWrapper } from "drizzle-orm";
 import type {
   AuditAction,
@@ -152,18 +150,6 @@ export function auditEventSql(
   }
 }
 
-export function sshConnectionAuditSql(action: AuditAction) {
-  return remoteConnectionAuditSql(sshConnections, "ssh", action).as(
-    "audit_event_id",
-  );
-}
-
-export function vncConnectionAuditSql(action: AuditAction) {
-  return remoteConnectionAuditSql(vncConnections, "vnc", action).as(
-    "audit_event_id",
-  );
-}
-
 export function connectorAccountAuditSql(
   action: AuditAction | SQLWrapper,
   options?: {
@@ -199,7 +185,6 @@ export function remoteConnectionAuditSql(
     readonly id: SQLWrapper;
     readonly orgId: SQLWrapper;
     readonly userId: SQLWrapper;
-    readonly remoteDeviceId: SQLWrapper;
     readonly displayName: SQLWrapper;
     readonly createdAt?: SQLWrapper;
     readonly credentialId?: SQLWrapper;
@@ -212,42 +197,13 @@ export function remoteConnectionAuditSql(
     userId: table.userId,
     type: "remote_device",
     action,
-    deviceId: table.remoteDeviceId,
+    deviceId: table.id,
     connectionId: table.id,
     connectionKind: kind,
     details: auditDetailsSql({
       displayName: table.displayName,
       configurationCreatedAt: table.createdAt,
       credentialId: table.credentialId,
-    }),
-  });
-}
-
-export function threadRemoteAccessAuditSql(
-  owner: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly chatThreadId: string;
-    readonly connectionId: string;
-  },
-  kind: "ssh" | "vnc",
-  enabled: boolean | null,
-) {
-  const connection = kind === "ssh" ? sshConnections : vncConnections;
-  return auditEventSql({
-    orgId: owner.orgId,
-    userId: owner.userId,
-    type: "remote_device",
-    action: "connection.access_changed",
-    connectionId: owner.connectionId,
-    connectionKind: kind,
-    threadId: owner.chatThreadId,
-    deviceId: sql`(SELECT ${connection.remoteDeviceId} FROM ${connection} WHERE ${connection.id} = ${owner.connectionId}::uuid)`,
-    details: auditDetailsSql({
-      allowed: enabled,
-      operation:
-        enabled === null ? "thread_override.clear" : "thread_override.set",
-      displayName: sql`(SELECT ${connection.displayName} FROM ${connection} WHERE ${connection.id} = ${owner.connectionId}::uuid)`,
     }),
   });
 }

@@ -36,7 +36,9 @@ def read_usage(control, run_id="run-1"):
     return data
 
 
-def write_registration(tmp_path, *, run_id="run-1", billable=False, generation="generation-1"):
+def write_registration(
+    tmp_path, *, run_id="run-1", billable=False, generation="generation-1", diagnostics=False
+):
     # A synthetic, credential-free source exercises cumulative usage across
     # HTTP and WebSocket protocols independently of managed-preset admission.
     firewall_name = "model-provider:usage-test"
@@ -64,6 +66,7 @@ def write_registration(tmp_path, *, run_id="run-1", billable=False, generation="
             billable_firewalls=[firewall_name] if billable else [],
             sandbox_fields={
                 "usageGeneration": generation,
+                "runDiagnostics": diagnostics,
                 "cliAgentType": "codex",
                 "modelUsageProvider": "gpt-5.5",
             },

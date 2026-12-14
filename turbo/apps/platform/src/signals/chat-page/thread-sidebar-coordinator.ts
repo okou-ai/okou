@@ -283,6 +283,17 @@ export const openThreadArtifacts$ = command(
   },
 );
 
+export const chatConnectionsSidebarEnabled$ = computed(async (get) => {
+  const features = await get(featureSwitches$);
+  return features[FeatureSwitchKey.ChatConnectionsSidebar];
+});
+
+export const openThreadConnections$ = command(
+  ({ get, set }, thread: ChatPanelSignals) => {
+    set(openOnThread$, thread, { type: "connections" }, get(pageSignal$));
+  },
+);
+
 export const openThreadAutomations$ = command(
   ({ get, set }, thread: ChatPanelSignals) => {
     set(openOnThread$, thread, { type: "automations" }, get(pageSignal$));
@@ -464,6 +475,30 @@ export const openThreadMailDraft$ = command(
             ? { fromBatch: batch }
             : {}),
         },
+        get(pageSignal$),
+      );
+    }
+  },
+);
+
+export const openThreadRemote$ = command(
+  (
+    { get, set },
+    threadId: string,
+    connectionId: string,
+    name: string,
+    kind: "desktop" | "terminal",
+  ) => {
+    const thread = [get(currentLeftThread$), get(currentRightThread$)].find(
+      (candidate) => {
+        return candidate?.threadId === threadId;
+      },
+    );
+    if (thread) {
+      set(
+        openOnThread$,
+        thread,
+        { type: kind, connectionId, name },
         get(pageSignal$),
       );
     }

@@ -1133,6 +1133,9 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         orgRole: "org:member",
       });
       await addPersonalClaudeProvider(newMember);
+      await setFeatureSwitches(newMember, {
+        [FeatureSwitchKey.OkouDebug]: true,
+      });
 
       const first = await setup.launchChatRun(
         {
@@ -1715,13 +1718,13 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
               headers: SESSION_HEADERS,
               params: { id: launched.runId },
             }),
-            [400],
+            [404],
           ),
         ]);
 
       expect(completedDetail.status).toBe("completed");
       expect(drainedQueue.body.concurrency.active).toBe(0);
-      expect(cancelAfterComplete.status).toBe(400);
+      expect(cancelAfterComplete.status).toBe(404);
     },
   );
 

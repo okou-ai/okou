@@ -67,17 +67,6 @@ const action = {
 };
 
 export const desktopShellAuthorizationContract = c.router({
-  create: {
-    method: "POST",
-    path: "/api/computer-use/shell/authorizations",
-    headers: authHeadersSchema,
-    body: object({
-      reason: string().trim().min(1).max(500),
-      hostId: uuid().optional(),
-    }).strict(),
-    responses,
-    summary: "Request one-hour Shell access for the current chat and computer",
-  },
   get: {
     method: "GET",
     path: "/api/computer-use/shell/authorizations/:id",

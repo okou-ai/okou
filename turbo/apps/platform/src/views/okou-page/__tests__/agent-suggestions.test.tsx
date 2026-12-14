@@ -1364,6 +1364,7 @@ test("agent-suggestions-007 a member returning to For you sees only the selected
     within(await switchButton()).findByRole("img", { name: design.name }),
   ).resolves.toBeInTheDocument();
 
+  click(await findFastControl("link", "Okou"));
   click(await findFastControl("link", /For you/));
   await expect(activeCard(second)).resolves.toBeVisible();
   expect(
@@ -1553,7 +1554,9 @@ test("agent-suggestions-015 a member with only built-in Auto can send the first 
         modelSettings: {},
         selectedImageModel: null,
       },
-      models: [{ id: "auto", name: "Okou", provider: "built-in" }],
+      models: [
+        { id: "auto", name: "Okou", shortName: "Okou", provider: "built-in" },
+      ],
     });
   });
   await openDeck();

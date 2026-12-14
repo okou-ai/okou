@@ -85,6 +85,7 @@ internal class ConnectorApiFixture(
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
     @Volatile var firewallWriteStatus: Int? = null
+    @Volatile var loseFirewallReply = false
     @Volatile var firewallWriteRetryAfterSeconds: Long? = null
     @Volatile var firewallWriteStatusForSlug: ((String) -> Int?)? = null
     @Volatile var firewallWriteGate: CountDownLatch? = null
@@ -110,6 +111,7 @@ internal class ConnectorApiFixture(
     val memberApprovals = CopyOnWriteArrayList<String>()
     @Volatile var overviewReplyGate: CountDownLatch? = null
     @Volatile var overviewReplyStarted: CountDownLatch? = null
+    val overviewRequests = AtomicInteger()
     @Volatile var accountsReplyGate: CountDownLatch? = null
     @Volatile var onAccountListReply: (() -> Unit)? = null
     @Volatile var inspectionReplyGate: CountDownLatch? = null
@@ -137,6 +139,7 @@ internal class ConnectorApiFixture(
     @Volatile var renameReplyGate: CountDownLatch? = null
     @Volatile var disconnectReplyGate: CountDownLatch? = null
     private val memberPolicies = mutableMapOf<String, Pair<Boolean, String?>>()
+    val oauthStartRequests = AtomicInteger()
     @Volatile var failOauthCompletion = false
     val nextOauthCompletionRetryAfter = AtomicReference<Long?>()
     @Volatile var oauthCompletion: String? = null
@@ -352,6 +355,7 @@ internal class ConnectorApiFixture(
                     if (url.encodedPath == "/api/connector-accounts/connections")
                         onAccountListReply?.invoke()
                     if (url.encodedPath == "/api/connector-account-access") {
+                        overviewRequests.incrementAndGet()
                         val gate = overviewReplyGate
                         overviewReplyStarted?.countDown()
                         gate?.await()
@@ -525,6 +529,7 @@ internal class ConnectorApiFixture(
                         }
                     grants[name] = firewallRule(name, action, expiresAt)
                 }
+                if (loseFirewallReply) return rejected(503)
             }
             json(
                 buildJsonObject {
@@ -800,6 +805,7 @@ internal class ConnectorApiFixture(
             request.method == "POST" &&
                 (path == "/api/connectors/gmail/oauth/start" ||
                     path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start") -> {
+                oauthStartRequests.incrementAndGet()
                 val requestBody = body(request)
                 val account = requestBody["account"]?.jsonObject ?: return rejected(400)
                 val reconnect = path == "/api/connectors/$CONNECTOR_CALENDAR/oauth/start"

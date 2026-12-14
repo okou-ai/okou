@@ -6,6 +6,8 @@ import {
   formatActivityEventTime,
   type ActivityDurationFormats,
 } from "../../../../signals/activity-page/activity-time.ts";
+import { toStringList } from "../../../../signals/activity-page/log-detail-utils.ts";
+import { isNonArrayRecord } from "../../../../signals/utils.ts";
 import { useTranslation } from "react-i18next";
 import { useGet } from "ccstate-react";
 import {
@@ -13,15 +15,6 @@ import {
   numberFormat$,
   oneDecimalFormat$,
 } from "../../../../signals/locale-formatters.ts";
-
-type ModelUsage = Record<
-  string,
-  {
-    costUSD?: number | null;
-    inputTokens?: number | null;
-    outputTokens?: number | null;
-  }
->;
 
 // Exported for reuse
 export function formatEventTime(
@@ -93,19 +86,6 @@ function CategoryPopover({
   );
 }
 
-function toStringList(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-  return value.filter((item): item is string => {
-    return typeof item === "string";
-  });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function toNonNegativeFiniteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? value
@@ -121,34 +101,12 @@ function toNonNegativeInteger(value: unknown): number | null {
     : null;
 }
 
-function toModelUsage(value: unknown): ModelUsage | undefined {
-  if (!isRecord(value)) {
-    return undefined;
-  }
-
-  const entries = Object.entries(value).flatMap(([model, usage]) => {
-    if (!isRecord(usage)) {
-      return [];
-    }
-    return [
-      [
-        model,
-        {
-          costUSD: toNonNegativeFiniteNumber(usage.costUSD),
-          inputTokens: toNonNegativeInteger(usage.inputTokens),
-          outputTokens: toNonNegativeInteger(usage.outputTokens),
-        },
-      ],
-    ];
-  });
-
-  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
-}
-
-// Exported for use in EventGroupCard
-export function SystemInitContent({ eventData }: { eventData: unknown }) {
+export function SystemInitContent({
+  eventData: data,
+}: {
+  eventData: Record<string, unknown>;
+}) {
   const { t } = useTranslation();
-  const data = isRecord(eventData) ? eventData : {};
   const tools = toStringList(data.tools);
   const agents = toStringList(data.agents);
   const slashCommands = toStringList(data.slash_commands);
@@ -209,13 +167,23 @@ export function SystemInitContent({ eventData }: { eventData: unknown }) {
 
 // ============ RESULT EVENT (Final stats) ============
 
-function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
+function ModelUsagePopover({
+  modelUsage,
+}: {
+  modelUsage: Record<string, unknown>;
+}) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
-  const entries = Object.entries(modelUsage).filter(([, usage]) => {
-    return usage.inputTokens || usage.outputTokens;
+  const entries = Object.entries(modelUsage).flatMap(([model, usage]) => {
+    if (!isNonArrayRecord(usage)) {
+      return [];
+    }
+    const inputTokens = toNonNegativeInteger(usage.inputTokens);
+    const outputTokens = toNonNegativeInteger(usage.outputTokens);
+    return inputTokens || outputTokens
+      ? [{ model, inputTokens, outputTokens }]
+      : [];
   });
-
   if (entries.length === 0) {
     return null;
   }
@@ -241,35 +209,31 @@ function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
         className="w-80 max-h-64 overflow-y-auto p-3"
       >
         <div className="space-y-1.5">
-          {entries.map(([model, usage]) => {
+          {entries.map(({ model, inputTokens, outputTokens }) => {
             return (
               <div key={model} className="text-xs font-mono">
                 <div className="text-foreground font-medium">{model}</div>
                 <div className="text-muted-foreground pl-2">
-                  {usage.inputTokens && (
+                  {inputTokens && (
                     <div>
                       {t(
                         ($) => {
                           return $.activity.events.inputTokens;
                         },
                         {
-                          formattedCount: numberFormat.format(
-                            usage.inputTokens,
-                          ),
+                          formattedCount: numberFormat.format(inputTokens),
                         },
                       )}
                     </div>
                   )}
-                  {usage.outputTokens && (
+                  {outputTokens && (
                     <div>
                       {t(
                         ($) => {
                           return $.activity.events.outputTokens;
                         },
                         {
-                          formattedCount: numberFormat.format(
-                            usage.outputTokens,
-                          ),
+                          formattedCount: numberFormat.format(outputTokens),
                         },
                       )}
                     </div>
@@ -285,22 +249,24 @@ function ModelUsagePopover({ modelUsage }: { modelUsage: ModelUsage }) {
 }
 
 // Exported for use in EventGroupCard
-export function ResultEventContent({ eventData }: { eventData: unknown }) {
+export function ResultEventContent({
+  eventData: data,
+}: {
+  eventData: Record<string, unknown>;
+}) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const integerFormat = useGet(integerFormat$);
   const oneDecimalFormat = useGet(oneDecimalFormat$);
-  const data = isRecord(eventData) ? eventData : {};
   const durationMs = toNonNegativeFiniteNumber(data.duration_ms);
   const numTurns = toNonNegativeInteger(data.num_turns);
-  const modelUsage = toModelUsage(data.modelUsage);
   const result = typeof data.result === "string" ? data.result : null;
 
   return (
     <div className="space-y-2">
       {/* Summary stats - horizontal layout like SystemInitContent */}
       <div className="flex flex-wrap gap-2">
-        {durationMs !== null && durationMs !== undefined && (
+        {durationMs !== null && (
           <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Clock className="h-3 w-3" />
             <span>
@@ -311,7 +277,7 @@ export function ResultEventContent({ eventData }: { eventData: unknown }) {
             </span>
           </div>
         )}
-        {numTurns !== null && numTurns !== undefined && (
+        {numTurns !== null && (
           <div className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Repeat className="h-3 w-3" />
             <span>
@@ -327,8 +293,8 @@ export function ResultEventContent({ eventData }: { eventData: unknown }) {
             </span>
           </div>
         )}
-        {modelUsage && Object.keys(modelUsage).length > 0 && (
-          <ModelUsagePopover modelUsage={modelUsage} />
+        {isNonArrayRecord(data.modelUsage) && (
+          <ModelUsagePopover modelUsage={data.modelUsage} />
         )}
       </div>
 

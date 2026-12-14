@@ -1,22 +1,26 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.openWebLink
-import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -30,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,10 +45,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -51,12 +58,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -78,7 +85,7 @@ private val UsageContentPadding =
         bottom = UsageVerticalPadding,
     )
 private val UsageSlotWidth = 72.dp
-private val ReplyActionTopGap = 4.dp
+internal val ReplyActionTopGap = 4.dp
 private val ReplyActionWrappedRowGap = 4.dp
 
 // 6dp lower inset inside the 32dp Extra Small container plus ~2dp optical glyph margin.
@@ -86,6 +93,7 @@ internal val ReplyActionEndInset = 8.dp
 
 private enum class ReplyPanel {
     Share,
+    Fork,
     Usage,
 }
 
@@ -93,57 +101,129 @@ internal fun HistoryMessage.hasCopyableReplyText(): Boolean = blocks.any { block
     block.kind == HistoryBlockKind.Text && block.text.isNotBlank()
 }
 
-internal fun hasVisibleReplyActions(
-    reply: HistoryMessage?,
-    canShare: Boolean,
-    usageRunId: String?,
-    usageResult: RunUsageResult?,
-    debugRunId: String? = null,
-): Boolean {
-    val debugRun = debugRunId?.takeIf { it.isNotBlank() }
-    val credits = usageResult?.usage?.totalCredits
-    val waiting = usageRunId != null && usageResult == null
-    return debugRun != null ||
-        reply?.hasCopyableReplyText() == true ||
-        canShare ||
-        credits != null ||
-        waiting
+internal data class ResolvedTurnActions(
+    val debugRunId: String? = null,
+    val copyReply: HistoryMessage? = null,
+    val shareReplyId: String? = null,
+    val forkMessage: HistoryMessage? = null,
+    val usageRunId: String? = null,
+    val usageResult: RunUsageResult? = null,
+) {
+    val activeDebugRunId: String?
+        get() = debugRunId?.takeIf { it.isNotBlank() }
+
+    val activeCopyReply: HistoryMessage?
+        get() = copyReply?.takeIf { it.hasCopyableReplyText() }
+
+    val credits: Long?
+        get() = if (usageRunId != null) usageResult?.usage?.totalCredits else null
+
+    val waitingForUsage: Boolean
+        get() = usageRunId != null && usageResult == null
+
+    val isVisible: Boolean
+        get() =
+            activeDebugRunId != null ||
+                activeCopyReply != null ||
+                shareReplyId != null ||
+                forkMessage != null ||
+                credits != null ||
+                waitingForUsage
+}
+
+internal fun resolveTurnActions(
+    row: ConversationTimelineRow,
+    transcript: HistoryTranscript?,
+    usageAnchors: Map<Any, String>,
+    usageResults: Map<String, RunUsageResult>,
+    debugRunLinksEnabled: Boolean,
+    shareSelectionActive: Boolean,
+    canShareReply: Boolean,
+    canForkReply: Boolean,
+): ResolvedTurnActions? {
+    if (shareSelectionActive) return null
+    val turnActions = row.turnActions ?: return null
+    val reply = turnActions.reply
+    val debugRunId = if (debugRunLinksEnabled) turnActions.runId else null
+    val copyReply = reply?.message?.takeIf { it.hasCopyableReplyText() }
+    val shareReplyId =
+        if (
+            canShareReply &&
+                reply != null &&
+                reply.phase != ReplyPhase.Replying &&
+                transcript != null &&
+                reply.message.eligibleForConversationShare(transcript)
+        ) {
+            reply.message.id
+        } else {
+            null
+        }
+    val forkMessage = if (canForkReply) reply?.forkMessage else null
+    val usageRunId = usageAnchors[row.key]
+    val usageResult = usageRunId?.let { usageResults[it] }
+    return ResolvedTurnActions(
+        debugRunId = debugRunId,
+        copyReply = copyReply,
+        shareReplyId = shareReplyId,
+        forkMessage = forkMessage,
+        usageRunId = usageRunId,
+        usageResult = usageResult,
+    )
 }
 
 @Composable
 internal fun ConversationReplyActions(
-    reply: HistoryMessage?,
-    artifacts: ChatArtifactActions?,
-    onCopyFeedback: (CopyFeedbackNotice) -> Unit,
-    onShare: (() -> Boolean)?,
-    shareOpened: Boolean,
-    usageRunId: String?,
-    usageResult: RunUsageResult?,
-    onUsage: () -> Unit,
-    usageOpened: Boolean,
+    actions: ResolvedTurnActions,
+    artifacts: ChatArtifactActions? = null,
+    onCopyFeedback: (CopyFeedbackNotice) -> Unit = {},
+    onShare: (String) -> Boolean = { false },
+    shareOpened: Boolean = false,
+    onFork: (HistoryMessage) -> Boolean = { false },
+    forkOpened: Boolean = false,
+    onUsage: (String) -> Unit = {},
+    usageOpened: Boolean = false,
     active: Boolean = true,
-    debugRunId: String? = null,
+    topGap: Dp = ReplyActionTopGap,
 ) {
-    val debugRun = debugRunId?.takeIf { it.isNotBlank() }
-    val copy = reply?.takeIf { it.hasCopyableReplyText() }
-    val credits = usageResult?.usage?.totalCredits
-    val waiting = usageRunId != null && usageResult == null
-    if (debugRun == null && copy == null && onShare == null && credits == null && !waiting) return
+    val debugRun = actions.activeDebugRunId
+    val copy = actions.activeCopyReply
+    val shareId = actions.shareReplyId
+    val forkTarget = actions.forkMessage
+    val usageRunId = actions.usageRunId
+    val credits = actions.credits
+    val waiting = actions.waitingForUsage
+    // An empty result can hide the whole toolbar until a refresh supplies the first total.
+    val usageModifier =
+        key(usageRunId) {
+            if (usageRunId == null || rememberReducedMotion()) Modifier
+            else {
+                val opacity by
+                    animateFloatAsState(
+                        if (credits == null) 0f else 1f,
+                        tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                        label = "reply-credit-usage",
+                    )
+                Modifier.graphicsLayer { alpha = opacity }
+            }
+        }
+    if (!actions.isVisible) return
 
+    val forkFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
     val usageFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<ReplyPanel?>(null) }
     var returnFocus by
         remember(LocalConversationOverlayEpoch.current) { mutableStateOf<ReplyPanel?>(null) }
     val inputMode = LocalInputModeManager.current
-    LaunchedEffect(shareOpened, usageOpened, active) {
+    LaunchedEffect(shareOpened, forkOpened, usageOpened, active) {
         if (!active) {
             returnFocus = null
             return@LaunchedEffect
         }
-        if (shareOpened || usageOpened) return@LaunchedEffect
+        if (shareOpened || forkOpened || usageOpened) return@LaunchedEffect
         when (returnFocus) {
-            ReplyPanel.Share -> if (onShare != null) shareFocus.requestFocus()
+            ReplyPanel.Fork -> if (forkTarget != null) forkFocus.requestFocus()
+            ReplyPanel.Share -> if (shareId != null) shareFocus.requestFocus()
             ReplyPanel.Usage -> if (credits != null) usageFocus.requestFocus()
             null -> Unit
         }
@@ -154,7 +234,7 @@ internal fun ConversationReplyActions(
     // vertical pointer expansion.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         FlowRow(
-            Modifier.padding(top = ReplyActionTopGap)
+            Modifier.padding(top = topGap)
                 .testTag("conversation_reply_actions")
                 .layout { measurable, constraints ->
                     // Use the timeline's side inset to align the glyph without clipping its
@@ -182,12 +262,13 @@ internal fun ConversationReplyActions(
             }
             if (copy != null) {
                 val scope = rememberCoroutineScope()
+                val copyJob = rememberConversationCopyJob()
                 val clipboard = LocalClipboard.current
                 val imageLabel = stringResource(R.string.artifact_image)
                 val timeFormat = LocalMarkdownTimeFormat.current
                 val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
                 ReplyIconButton(R.drawable.ic_content_copy, R.string.conversation_copy_reply) {
-                    scope.launch {
+                    copyJob.launch(scope) {
                         val text = copy.copyText(imageLabel, artifacts, timeFormat)
                         clipboard
                             .copyPlainTextWithFeedback(
@@ -199,7 +280,7 @@ internal fun ConversationReplyActions(
                     }
                 }
             }
-            if (onShare != null) {
+            if (shareId != null) {
                 ReplyIconButton(
                     R.drawable.ic_share,
                     R.string.conversation_share_reply,
@@ -210,9 +291,25 @@ internal fun ConversationReplyActions(
                 ) {
                     val restore =
                         focused == ReplyPanel.Share && inputMode.inputMode == InputMode.Keyboard
-                    if (onShare() && restore) returnFocus = ReplyPanel.Share
+                    if (onShare(shareId) && restore) returnFocus = ReplyPanel.Share
                 }
             }
+            if (forkTarget != null) {
+                ReplyIconButton(
+                    R.drawable.ic_fork_right,
+                    R.string.conversation_fork_here,
+                    Modifier.focusRequester(forkFocus).onFocusChanged {
+                        if (it.isFocused) focused = ReplyPanel.Fork
+                        else if (focused == ReplyPanel.Fork) focused = null
+                    },
+                ) {
+                    val restore =
+                        focused == ReplyPanel.Fork && inputMode.inputMode == InputMode.Keyboard
+                    if (onFork(forkTarget) && restore) returnFocus = ReplyPanel.Fork
+                }
+            }
+            val usageTextStyle =
+                MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
                 val label = stringResource(R.string.conversation_credit_usage)
                 val total = formatRunCredits(credits)
@@ -223,10 +320,11 @@ internal fun ConversationReplyActions(
                         ) {
                             returnFocus = ReplyPanel.Usage
                         }
-                        onUsage()
+                        if (usageRunId != null) onUsage(usageRunId)
                     },
                     modifier =
-                        Modifier.heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                        usageModifier
+                            .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
                             .widthIn(min = UsageSlotWidth)
                             .focusRequester(usageFocus)
                             .onFocusChanged {
@@ -256,32 +354,21 @@ internal fun ConversationReplyActions(
                             null,
                             Modifier.size(ButtonDefaults.ExtraSmallIconSize),
                         )
-                        Text(
-                            total,
-                            style =
-                                MaterialTheme.typography.bodySmall.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                        )
+                        Text(total, style = usageTextStyle)
                     }
                 }
-            } else if (waiting) {
-                Box(
-                    Modifier.size(
-                            width = UsageSlotWidth,
-                            height = ButtonDefaults.ExtraSmallContainerHeight,
-                        )
-                        .padding(start = ReplyActionStartInset, end = UsageEndPadding),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (rememberPreparationSkeleton(true, usageRunId)) {
-                        ChatSkeletonBlock(
-                            Modifier.fillMaxWidth()
-                                .height(ButtonDefaults.ExtraSmallIconSize)
-                                .testTag("conversation_usage_loading"),
-                        )
-                    }
-                }
+            } else if (usageRunId != null) {
+                // Compose scales line height relative to the font size at large font scales.
+                // Measure a digit and round the padding separately, as the button does.
+                val measurer = rememberTextMeasurer(cacheSize = 1)
+                val digit = measurer.measure("0", usageTextStyle, maxLines = 1)
+                val lineHeight = with(LocalDensity.current) { digit.size.height.toDp() }
+                Spacer(
+                    Modifier.width(if (waiting) UsageSlotWidth else 0.dp)
+                        .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
+                        .padding(vertical = UsageVerticalPadding)
+                        .height(maxOf(ButtonDefaults.ExtraSmallIconSize, lineHeight)),
+                )
             }
         }
     }
@@ -314,25 +401,31 @@ private suspend fun HistoryMessage.copyText(
     imageLabel: String,
     artifacts: ChatArtifactActions?,
     timeFormat: MarkdownTimeFormat?,
-): String {
+): String =
+    withCurrentCopyImages(artifacts) { authorized ->
+        blocks
+            .filter { it.kind == HistoryBlockKind.Text }
+            .joinToString("\n\n") { block ->
+                conversationMarkdownForCopy(
+                    block.text,
+                    imageLabel,
+                    authorized,
+                    timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
+                )
+            }
+    }
+
+internal suspend fun <T> withCurrentCopyImages(
+    artifacts: ChatArtifactActions?,
+    format: (Map<String, String>) -> T,
+): T {
     fun authorizedImages() = artifacts?.images?.authorizedNames(artifacts.threadId).orEmpty()
 
-    val text = blocks.filter { it.kind == HistoryBlockKind.Text }
     var authorized: Map<String, String>
-    var copy: String
+    var copy: T
     do {
         authorized = authorizedImages()
-        copy =
-            withContext(Dispatchers.Default) {
-                text.joinToString("\n\n") {
-                    conversationMarkdownForCopy(
-                        it.text,
-                        imageLabel,
-                        authorized,
-                        timeFormat?.takeIf { _ -> it.text.mayContainMarkdownTime() },
-                    )
-                }
-            }
+        copy = withContext(Dispatchers.Default) { format(authorized) }
         // An image can lose access while the reply is formatted off the main thread.
     } while (authorized != authorizedImages())
     return copy

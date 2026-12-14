@@ -9,9 +9,17 @@ development and implementation conventions.
 ## Design principles
 
 - **Optimize common tasks first.** Make frequent actions easy to find and
-  complete at default window and font sizes. Keep content readable and actions
-  reachable in short windows, split screen, and at large font sizes. Revisit
+  complete. Judge visual hierarchy, spacing, and balance at default window and
+  font sizes. In narrow or short windows, in split screen, or at large font
+  sizes, the layout may reflow and look less balanced. Verify that people can
+  still read the content, reach the controls, and complete the task. Revisit
   the task when exceptions begin to complicate the path.
+- **Keep exceptional cases simple.** Start with the simplest behavior that
+  meets the user's needs. Reuse standard interactions, platform behavior,
+  and existing recovery paths. Accept minor limitations in uncommon cases
+  when the task remains usable and safe. Add special handling only when the
+  user benefit justifies the complexity. Protect data, permissions,
+  accessibility, and irreversible actions.
 - **Keep similar interactions consistent.** Reuse components, copy, visual
   specifications, and motion for the same purpose. Define a shared rule once
   and document the reason and scope of a deliberate exception.

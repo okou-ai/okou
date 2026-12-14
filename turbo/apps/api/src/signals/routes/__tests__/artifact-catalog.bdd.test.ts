@@ -1122,7 +1122,7 @@ describe("artifact catalog with dispatched Runs", () => {
           continue;
         }
         const cleaned = await settleIncludingAbort(async () => {
-          await runsApi.requestCancelRun(entry.actor, entry.runId, [200, 400]);
+          await runsApi.requestCancelRun(entry.actor, entry.runId, [200, 404]);
           await webhooksApi.requestAgentComplete(
             { runId: entry.runId, exitCode: 1, error: "Run cancelled" },
             { authorization: `Bearer ${entry.sandboxToken}` },

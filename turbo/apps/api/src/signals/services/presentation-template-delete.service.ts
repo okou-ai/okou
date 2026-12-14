@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { presentationTemplates } from "@okouai/db/schema/presentation-template";
+import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
 import { and, eq } from "drizzle-orm";
 
 import { writeDb$ } from "../external/db";

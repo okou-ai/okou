@@ -3,6 +3,7 @@ import {
   literal,
   object,
   string,
+  uuid,
   type infer as zInfer,
 } from "zod";
 
@@ -18,11 +19,13 @@ export const connectorOauthCallbackResultSchema = discriminatedUnion("status", [
     status: literal("success"),
     username: string().nullable(),
     nativeAppReturn: connectorNativeAppReturnSchema.optional(),
+    customConnectorId: uuid().optional(),
   }),
   object({
     status: literal("error"),
     message: string(),
     nativeAppReturn: connectorNativeAppReturnSchema.optional(),
+    customConnectorId: uuid().optional(),
   }),
 ]);
 

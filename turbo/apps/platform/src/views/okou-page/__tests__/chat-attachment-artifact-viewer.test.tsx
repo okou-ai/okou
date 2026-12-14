@@ -2,7 +2,6 @@ import { captureDownloadFailure } from "./hosted-download-grant-boundaries.ts";
 import { now } from "../../../lib/time.ts";
 import { artifactDownloadsContract } from "@okouai/api-contracts/contracts/artifact-downloads";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   findNamedMenuItem,
   ATTACHMENT_THREAD_ID,
@@ -117,28 +116,7 @@ test("a free workspace can download a ZIP uploaded in chat", async () => {
   });
 });
 
-test("chat-attachment-artifact-viewer-027 when direct download is off, assistant ZIP cards open the generic sidebar", async () => {
-  const bundle = attachment("release-bundle.zip", "application/zip");
-  const browser = context.mocks.browser.blobDownload();
-  serveReference(context, bundle);
-  await conversation(context, {
-    chatEvents: [assistantRow(`![${bundle.filename}](${bundle.path})`)],
-    artifacts: [
-      artifactFile(bundle.filename, {
-        id: bundle.id,
-        url: bundle.path,
-        contentType: bundle.contentType,
-      }),
-    ],
-  });
-  click(await findAction("button", "Preview " + bundle.filename));
-  const panel = await screen.findByTestId("artifact-sidebar");
-  await expect(
-    within(panel).findByText("No inline preview available for this file."),
-  ).resolves.toBeInTheDocument();
-  expect(browser.downloads).toStrictEqual([]);
-});
-test("chat-attachment-artifact-viewer-028 when direct download is on, unsupported file and ZIP cards download directly while Office cards open the sidebar", async () => {
+test("chat-attachment-artifact-viewer-028 unsupported file and ZIP cards download directly while Office cards open the sidebar", async () => {
   const bundle = attachment("release-bundle.zip", "application/zip");
   const deck = attachment("keynote-deck.key", "application/octet-stream");
   const proposal = attachment(
@@ -190,9 +168,6 @@ test("chat-attachment-artifact-viewer-028 when direct download is on, unsupporte
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: true,
-    },
   });
 
   click(await findAction("button", "Download " + bundle.filename));
@@ -223,7 +198,7 @@ test("chat-attachment-artifact-viewer-028 when direct download is on, unsupporte
     ).toBe(proposal.url);
   });
 });
-test("chat-attachment-artifact-viewer-029 when direct download is on, inline ZIP links download directly without opening the sidebar", async () => {
+test("chat-attachment-artifact-viewer-029 inline ZIP links download directly without opening the sidebar", async () => {
   const bundle = attachment("field-pack.zip", "application/zip");
   const browser = context.mocks.browser.blobDownload();
   serveReference(context, bundle);
@@ -241,9 +216,6 @@ test("chat-attachment-artifact-viewer-029 when direct download is on, inline ZIP
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
     host: "app.okou.ai",
-    featureSwitches: {
-      [FeatureSwitchKey.ChatDirectDownloadUnsupportedFiles]: true,
-    },
   });
   click(await findAction("link", "Field pack"));
   await waitFor(() => {

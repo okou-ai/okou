@@ -813,7 +813,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       );
 
       await profileCreated.promise;
-      await runsApi.requestCancelRun(owned.actor, chat.runId, [200, 400]);
+      await runsApi.requestCancelRun(owned.actor, chat.runId, [200, 404]);
       const completed = await createWebhookCallbackApi(
         context,
       ).requestAgentComplete(

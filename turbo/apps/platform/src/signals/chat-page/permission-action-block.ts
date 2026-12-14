@@ -1,3 +1,4 @@
+import { cardCallbackIds } from "./card-callback-ids.ts";
 import { CONNECTOR_PERMISSION_PATHS } from "@okouai/core/integration-routes";
 import {
   memberPermissionOwner,
@@ -13,11 +14,11 @@ import type {
   ChatActionContext,
   ChatActionParseResult,
 } from "./chat-action-context.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 type PermissionAction = "allow" | "deny";
 
-export interface PermissionActionDescriptor {
+export interface PermissionActionDescriptor extends ChatActionCallback {
   owner: PermissionActionOwner;
   connectorSlug: string;
   permission: string;
@@ -28,8 +29,6 @@ export interface PermissionActionDescriptor {
   expiresIn: UserPermissionGrantExpiresIn | null;
   search: string;
   originalUrl: string;
-  callbackPrompt: ChatActionCallback["callbackPrompt"];
-  threadId: ChatActionCallback["threadId"];
 }
 
 export function permissionActionResourceKey(
@@ -44,14 +43,9 @@ function isPermissionAction(value: string): value is PermissionAction {
 }
 
 export function parsePermissionActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<PermissionActionDescriptor> {
-  const url = parseTrustedPlatformUrl(value);
-  if (!url) {
-    return { status: "unrelated" };
-  }
-
   if (url.pathname !== CONNECTOR_PERMISSION_PATHS.single) {
     return { status: "unrelated" };
   }
@@ -96,6 +90,9 @@ export function parsePermissionActionUrl(
       search: url.searchParams.toString(),
       originalUrl: value,
       ...actionCallback,
+      callbackIds: actionCallback.callbackPrompt
+        ? cardCallbackIds(context, value, "connector")
+        : undefined,
     },
   };
 }

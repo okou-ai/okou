@@ -5,7 +5,7 @@ import {
 import { openSettingsBillingPlansDialog$ } from "../okou-page/settings/settings-dialog.ts";
 import { PRESENTATION_PAYWALL_RUN_PARAM } from "@okouai/core/presentation-generation-instructions";
 import { uuid } from "zod";
-import { parseTrustedPlatformActionUrl } from "./platform-action-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface PlanUpgradeDescriptor {
   readonly href: string;
@@ -21,12 +21,10 @@ type PlanUpgradeCardSignalsRegistry = CardSignalsRegistry<
   PlanUpgradeSignals
 >;
 
-export function parsePlanUpgradeUrl(
-  value: string,
-): PlanUpgradeDescriptor | null {
-  const url = parseTrustedPlatformActionUrl(value);
+export function parsePlanUpgradeUrl({
+  url,
+}: TrustedPlatformLink): PlanUpgradeDescriptor | null {
   if (
-    !url ||
     url.pathname !== "/" ||
     url.searchParams.get("settings") !== "billing" ||
     url.searchParams.get("billingView") !== "plans"

@@ -10,6 +10,8 @@ final class AccountMembershipResources {
   let userID: String
   var scopeID: String { "\(userID):\(sessionID)" }
   let store = CCState.Store()
+  private let confirmedState = CCState.State<[WorkspacePresentation]?>(nil)
+  let confirmedValue: Computed<[WorkspacePresentation]?>
   private let revision = CCState.State(0)
   private let lifetime = CCState.State(true)
   private let reload: Command<Void, Void>
@@ -29,10 +31,27 @@ final class AccountMembershipResources {
     self.didFail = didFail
     let revision = revision
     let lifetime = lifetime
+    let confirmedState = confirmedState
+    confirmedValue = Computed { get in
+      try get(lifetime) ? get(confirmedState) : nil
+    }
     reload = Command { context in
       guard try context.get(lifetime) else { throw CancellationError() }
       try context.set(revision, update: { $0 + 1 })
     }
+  }
+
+  /// A restored session is unverified until a read commits. An empty list revokes access.
+  var confirmed: [WorkspacePresentation]? {
+    do { return try store.get(confirmedValue) } catch {
+      preconditionFailure("Cannot read confirmed memberships: \(error)")
+    }
+  }
+
+  func confirm(_ workspaces: [WorkspacePresentation]) throws {
+    try Task.checkCancellation()
+    guard !closed else { throw CancellationError() }
+    try store.set(confirmedState, workspaces)
   }
 
   lazy var value = makeValue()

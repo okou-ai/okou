@@ -19,4 +19,9 @@
     <string name="conversation_trigger_body_chat_completed">Se completó la tarea del chat de origen.</string>
     <string name="conversation_trigger_body_chat_failed">Falló la tarea del chat de origen.</string>
     <string name="conversation_trigger_body_chat_cancelled">Se canceló la tarea del chat de origen.</string>
+    <string name="conversation_fork_here">Crear rama desde aquí</string>
+    <string name="conversation_fork_title">Crear rama del chat</string>
+    <string name="conversation_fork_from">Rama de %1$s</string>
+    <string name="conversation_fork_created">Se creó un chat nuevo</string>
+    <string name="conversation_fork_open">Abrir</string>
 </resources>

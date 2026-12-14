@@ -15,7 +15,10 @@ import {
   getStartedUtcDay,
 } from "../services/get-started-rewards.service";
 import { recordDailyCheckin$ } from "../services/marketing-reward-checkin.service";
-import { readGetStartedStatus$ } from "../services/get-started-status.service";
+import {
+  readGetStartedProgress$,
+  readGetStartedStatus$,
+} from "../services/get-started-status.service";
 import { orgPlanCapabilities } from "../services/org-plan-entitlement-read.service";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { readConfiguredRewardCatalog } from "../services/reward-catalog";
@@ -38,10 +41,28 @@ const dailyStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-const status$ = command(async ({ get, set }, signal: AbortSignal) => {
+const taskIdentity$ = computed(async (get) => {
   const auth = get(organizationAuthContext$);
-  set(setResHeader$, "Cache-Control", "private, no-store");
   const capabilities = await get(planCapabilities$);
+  return {
+    userId: auth.userId,
+    orgId: auth.orgId,
+    admin: auth.orgRole === "admin",
+    showInvites: capabilities?.planKey !== FREE_PLAN_KEY,
+  };
+});
+
+const progress$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const identity = await get(taskIdentity$);
+  signal.throwIfAborted();
+  const body = await set(readGetStartedProgress$, identity, signal);
+  return { status: 200 as const, body };
+});
+
+const status$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const identity = await get(taskIdentity$);
   signal.throwIfAborted();
   const catalog = await settle(readConfiguredRewardCatalog());
   signal.throwIfAborted();
@@ -53,12 +74,7 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const body = await set(
     readGetStartedStatus$,
-    {
-      userId: auth.userId,
-      orgId: auth.orgId,
-      admin: auth.orgRole === "admin",
-      showInvites: capabilities?.planKey !== FREE_PLAN_KEY,
-    },
+    identity,
     catalog.value,
     signal,
   );
@@ -70,7 +86,7 @@ const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
   const db = set(writeDb$);
   const at = nowDate();
   const sourceKey = getStartedUtcDay(at);
-  const { request, source } = await set(
+  const { requestId, source } = await set(
     recordDailyCheckin$,
     {
       orgId: auth.orgId,
@@ -109,13 +125,20 @@ const checkin$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 202 as const,
     body: {
       status: "pending" as const,
-      requestId: request.id,
+      requestId,
       ...(receipt ? { checkin: receipt } : {}),
     },
   };
 });
 
 export const getStartedRoutes: readonly RouteEntry[] = [
+  {
+    route: getStartedContract.progress,
+    handler: authRoute(
+      { requireOrganization: true, missingOrganizationStatus: 401 },
+      progress$,
+    ),
+  },
   {
     route: getStartedContract.dailyCheckin,
     handler: authRoute(

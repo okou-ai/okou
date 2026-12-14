@@ -228,50 +228,9 @@ export const importSelectedLegacyPromptFiles$ = command(
     if (indices.length === handoff.manifest.files.length) {
       return await set(importLegacyPromptFiles$, handoff.hash, signal);
     }
-    const owner = get(handoffOwner$);
-    const client = get(apiClient$)(legacyHandoffsContract);
-    const config = await accept(
-      client.config({ fetchOptions: { signal, credentials: "include" } }),
-      [200],
-      signal,
-    );
-    signal.throwIfAborted();
-    if (owner !== get(handoffOwner$)) {
-      throw new DOMException("Session changed", "AbortError");
-    }
-    if (config.body.supportsFileSelection) {
-      return await set(
-        importPromptFileReferences$,
-        { hash: handoff.hash, intentId: handoff.intentId, indices },
-        signal,
-      );
-    }
-    // Older APIs reject selection fields. Keep this file-only bridge until the
-    // API rollback floor supports selection; edited prompts and new uploads
-    // never enter this manifest.
-    const selected = await accept(
-      client.create({
-        body: {
-          version: 1,
-          prompt: "",
-          options: {},
-          files: indices.map((index) => {
-            return handoff.manifest.files[index]!;
-          }),
-        },
-        fetchOptions: { signal, credentials: "include" },
-      }),
-      [200],
-      signal,
-      { showErrorToast: false },
-    );
-    signal.throwIfAborted();
-    if (owner !== get(handoffOwner$)) {
-      throw new DOMException("Session changed", "AbortError");
-    }
     return await set(
       importPromptFileReferences$,
-      { hash: selected.body.hash, intentId: handoff.intentId },
+      { hash: handoff.hash, intentId: handoff.intentId, indices },
       signal,
     );
   },

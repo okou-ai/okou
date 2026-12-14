@@ -26,6 +26,27 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal val LocalConversationCardModelsPending = compositionLocalOf { false }
+internal val LocalConversationInputReceipts =
+    compositionLocalOf<Map<String, FollowupDelivery>> { emptyMap() }
+
+/** Derive the controls and label together. A queued row cannot undo a final receipt. */
+@Composable
+internal fun <T> T.withRecordedFollowup(
+    eventId: String?,
+    sent: T,
+    rejected: T,
+    revoked: T,
+): T {
+    if (eventId == null) return this
+    val recorded =
+        when (LocalConversationInputReceipts.current[eventId]) {
+            FollowupDelivery.Rejected -> rejected
+            FollowupDelivery.Revoked -> revoked
+            FollowupDelivery.Sent -> sent
+            else -> null
+        }
+    return reconcileFollowup(recorded, rejected, revoked)
+}
 
 @Composable
 internal fun ConversationActionWithoutModel(modifier: Modifier) {

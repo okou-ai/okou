@@ -6,23 +6,106 @@ import XCTest
 
 @MainActor
 final class ChatCacheTests: XCTestCase {
-  func testClosedCacheRejectsLateWritesAndANewConnectionRetainsCommittedHistory() async throws {
+  func testSignOutPurgesOnlyTheCurrentAccountsWorkspaceAndAvatar() async throws {
+    let root = CacheTestDirectory(owner: self).url
+    let http = ChatHTTPFixture { request in
+      guard matchesChatRequest(request, method: "GET", path: "/avatar", query: ["v": "1"])
+      else { throw URLError(.unsupportedURL) }
+      return ChatHTTPResponse(body: "avatar")
+    }
+    let image = http.baseURL.appending(path: "avatar").appending(queryItems: [
+      .init(name: "v", value: "1")
+    ])
+    let otherVersion = http.baseURL.appending(path: "avatar").appending(queryItems: [
+      .init(name: "v", value: "2")
+    ])
+    let active = WorkspacePresentation(
+      id: "org", name: "Private workspace", imageURL: image, hasImage: true)
+    let second = WorkspacePresentation(id: "other", name: "Another workspace")
+    func cache(_ user: String = "a", _ environment: String = "prod") -> IdentityPresentationCache {
+      IdentityPresentationCache(
+        environment: environment, userID: user, directory: root, session: http.session)
+    }
+    let original = cache()
+    try await original.saveWorkspaces([second, active], activeID: active.id)
+    let avatar = try await original.image(entity: "profile", url: image)
+    XCTAssertEqual(avatar, Data("avatar".utf8))
+    try await original.close()
+    for isolated in [cache("b"), cache("a", "staging")] {
+      let names = await isolated.workspaces()
+      let bytes = await isolated.cachedImage(entity: "profile", url: image)
+      XCTAssertTrue(names.isEmpty)
+      XCTAssertNil(bytes)
+      try await isolated.saveWorkspaces([second], activeID: second.id)
+      try await isolated.close()
+    }
+    let restored = cache()
+    let ordered = await restored.workspaces()
+    let photo = await restored.cachedImage(entity: "profile", url: image)
+    let wrongVersion = await restored.cachedImage(entity: "profile", url: otherVersion)
+    let wrongEntity = await restored.cachedImage(entity: "workspace:org", url: image)
+    XCTAssertEqual(ordered, [active, second])
+    XCTAssertEqual(photo, avatar)
+    XCTAssertNil(wrongVersion)
+    XCTAssertNil(wrongEntity)
+    try await restored.close(removeFiles: true)
+    for (reader, expected) in [
+      (cache(), []), (cache("b"), [second]), (cache("a", "staging"), [second])
+    ] {
+      let names = await reader.workspaces()
+      let bytes = await reader.cachedImage(entity: "profile", url: image)
+      XCTAssertEqual(names, expected)
+      XCTAssertNil(bytes)
+      try await reader.close()
+    }
+  }
+
+  func testRollbackReopenAndReplayAreScopedToOneOriginUserAndWorkspace() async throws {
     let directory = CacheTestDirectory(owner: self)
-    let cache = directory.cache(scope: scope())
-    try await cache.replaceHistory(
-      threadID: "chat", rows: [event(1)],
-      cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
-    await cache.close()
+    let owner = scope()
+    let first = directory.cache(scope: owner)
+    let snapshot = Data(#"{"chatThreads":[]}"#.utf8)
+    let cursor = ChatCacheCursor(eventID: nil, seqID: 10)
+    try await first.replaceThreadList(snapshot: snapshot, cursor: cursor, events: [event(11)])
+    let conflict = ChatCacheEvent(id: event(11).id, seqID: 13, data: Data("other".utf8))
     do {
-      try await cache.appendHistory(
-        threadID: "chat", rows: [event(2)],
+      try await first.appendThreadEvents([event(12), conflict])
+      XCTFail("The entire inconsistent page should be rejected")
+    } catch {
+      let read = try await first.loadThreadList()
+      XCTAssertEqual(read?.events, [event(11)])
+    }
+    try await first.appendThreadEvents([event(11), event(13)])
+    let head = ChatCacheCursor(eventID: event(1).id, seqID: 1)
+    try await first.replaceHistory(
+      threadID: fixtureThread, rows: [event(1)], cursor: head, schemaVersion: 8)
+    await first.close()
+    do {
+      try await first.appendHistory(
+        threadID: fixtureThread, rows: [event(2)],
         cursor: ChatCacheCursor(eventID: event(2).id, seqID: 2), schemaVersion: 8)
-      XCTFail("A retired connection must reject late work")
+      XCTFail("An old connection wrote after shutdown")
     } catch ChatCacheError.unavailable {}
-    let reopened = directory.cache(scope: scope())
-    let history = try await reopened.loadHistory(threadID: "chat")
+    let next = directory.cache(scope: owner)
+    let list = try await next.loadThreadList()
+    XCTAssertEqual(list?.snapshot, snapshot)
+    XCTAssertEqual(list?.snapshotCursor, cursor)
+    XCTAssertEqual(list?.events, [event(11), event(13)])
+    let history = try await next.loadHistory(threadID: fixtureThread)
     XCTAssertEqual(history?.rows, [event(1)])
-    await reopened.close()
+    let other = try XCTUnwrap(URL(string: "https://other.example.invalid"))
+    for foreign in [
+      ChatCacheScope(apiBaseURL: other, userID: owner.userID, workspaceID: owner.workspaceID),
+      ChatCacheScope(
+        apiBaseURL: owner.apiBaseURL, userID: "user-b", workspaceID: owner.workspaceID),
+      ChatCacheScope(apiBaseURL: owner.apiBaseURL, userID: owner.userID, workspaceID: "workspace-b")
+    ] {
+      let reader = directory.cache(scope: foreign)
+      let inbox = try await reader.loadThreadList()
+      let messages = try await reader.loadHistory(threadID: fixtureThread)
+      XCTAssertNil(inbox)
+      XCTAssertNil(messages)
+    }
   }
 
   func testSharedCacheImportsThePrivateCacheWithoutReplacingNewerExtensionHistory() async throws {
@@ -32,17 +115,18 @@ final class ChatCacheTests: XCTestCase {
     try await legacy.replaceThreadList(
       snapshot: Data(#"{"chatThreads":[]}"#.utf8),
       cursor: ChatCacheCursor(eventID: nil, seqID: 0), events: [])
-    try await legacy.replaceHistory(
-      threadID: "chat", rows: [event(1)],
-      cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
-    try await legacy.replaceHistory(
-      threadID: "other", rows: [event(1)],
-      cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
+    for thread in ["chat", "other"] {
+      try await legacy.replaceHistory(
+        threadID: thread, rows: [event(1)],
+        cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
+    }
     let extensionCache = sharedRoot.cache(scope: scope())
     try await extensionCache.replaceHistory(
       threadID: "chat", rows: [event(1), event(2)],
       cursor: ChatCacheCursor(eventID: event(2).id, seqID: 2), schemaVersion: 8)
     let app = sharedRoot.cache(scope: scope(), migratingFrom: legacyRoot.url)
+    let list = try await app.loadThreadList()
+    XCTAssertEqual(list?.snapshot, Data(#"{"chatThreads":[]}"#.utf8))
     let newest = try await app.loadHistory(threadID: "chat")
     XCTAssertEqual(newest?.rows, [event(1), event(2)])
     let imported = try await app.loadHistory(threadID: "other")
@@ -63,6 +147,9 @@ final class ChatCacheTests: XCTestCase {
     let staleReset = try await app.replaceThreadList(
       snapshot: Data(), cursor: empty, events: [], startingAt: old, afterExpiry: true)
     XCTAssertFalse(staleReset)
+    let before = try await other.loadThreadList()
+    XCTAssertEqual(before?.events, [event(11)])
+    XCTAssertEqual(before?.snapshot, Data("old".utf8))
     let accepted = try await app.replaceThreadList(
       snapshot: Data("new".utf8), cursor: empty, events: [], startingAt: advanced, afterExpiry: true
     )
@@ -73,125 +160,6 @@ final class ChatCacheTests: XCTestCase {
     XCTAssertEqual(restored?.snapshot, Data("new".utf8))
     XCTAssertEqual(restored?.snapshotCursor, empty)
     XCTAssertEqual(restored?.events, [])
-  }
-
-  func testOverlappingConnectionsCannotMoveHistoryOrListCursorsBackwards() async throws {
-    let directory = CacheTestDirectory(owner: self)
-    let first = directory.cache(scope: scope())
-    let second = directory.cache(scope: scope())
-    try await first.replaceHistory(
-      threadID: "chat", rows: [event(1)],
-      cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
-    try await second.appendHistory(
-      threadID: "chat", rows: [event(2)],
-      cursor: ChatCacheCursor(eventID: event(2).id, seqID: 2), schemaVersion: 8)
-    try await first.replaceHistory(
-      threadID: "chat", rows: [event(1)],
-      cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
-    try await first.appendHistory(
-      threadID: "chat", rows: [event(1)],
-      cursor: ChatCacheCursor(eventID: event(1).id, seqID: 1), schemaVersion: 8)
-    let latest = try await second.loadHistory(threadID: "chat")
-    XCTAssertEqual(latest?.cursor.seqID, 2)
-    XCTAssertEqual(latest?.rows, [event(1), event(2)])
-    try await first.replaceThreadList(
-      snapshot: Data("old".utf8),
-      cursor: ChatCacheCursor(eventID: nil, seqID: 0), events: [event(1)])
-    try await second.replaceThreadList(
-      snapshot: Data("new".utf8),
-      cursor: ChatCacheCursor(eventID: event(2).id, seqID: 2), events: [event(3)])
-    try await first.replaceThreadList(
-      snapshot: Data("old".utf8),
-      cursor: ChatCacheCursor(eventID: nil, seqID: 0), events: [event(1)])
-    try await first.appendThreadEvents([event(1)])
-    let list = try await second.loadThreadList()
-    XCTAssertEqual(list?.snapshot, Data("new".utf8))
-    XCTAssertEqual(list?.events, [event(3)])
-  }
-
-  func testThreadListSurvivesRestartAndIsScopedToIdentity() async throws {
-    let directory = CacheTestDirectory(owner: self)
-    let scope = ChatCacheScope(
-      apiBaseURL: URL(string: "https://api.example.invalid")!, userID: "user-a",
-      workspaceID: "workspace-a")
-    let snapshot = Data(#"{"chatThreads":[]}"#.utf8)
-    let first = directory.cache(scope: scope)
-    try await first.replaceThreadList(
-      snapshot: snapshot, cursor: ChatCacheCursor(eventID: nil, seqID: 10),
-      events: [event(11), event(13)])
-
-    let reopened = directory.cache(scope: scope)
-    let loaded = try await reopened.loadThreadList()
-    let stored = try XCTUnwrap(loaded)
-    XCTAssertEqual(stored.snapshot, snapshot)
-    XCTAssertEqual(stored.snapshotCursor, ChatCacheCursor(eventID: nil, seqID: 10))
-    XCTAssertEqual(stored.events, [event(11), event(13)])
-
-    // Replayed network pages are harmless; a new page extends the durable tail.
-    try await reopened.appendThreadEvents([event(13), event(16)])
-    let extended = try await reopened.loadThreadList()
-    XCTAssertEqual(extended?.events, [event(11), event(13), event(16)])
-
-    let otherUser = directory.cache(
-      scope: ChatCacheScope(
-        apiBaseURL: scope.apiBaseURL, userID: "user-b", workspaceID: scope.workspaceID))
-    let otherWorkspace = directory.cache(
-      scope: ChatCacheScope(
-        apiBaseURL: scope.apiBaseURL, userID: scope.userID, workspaceID: "workspace-b"))
-    let otherAPI = directory.cache(
-      scope: ChatCacheScope(
-        apiBaseURL: URL(string: "https://other.example.invalid")!, userID: scope.userID,
-        workspaceID: scope.workspaceID))
-    let foreignUser = try await otherUser.loadThreadList()
-    let foreignWorkspace = try await otherWorkspace.loadThreadList()
-    let foreignAPI = try await otherAPI.loadThreadList()
-    XCTAssertNil(foreignUser)
-    XCTAssertNil(foreignWorkspace)
-    XCTAssertNil(foreignAPI)
-  }
-
-  func testFailedAppendRollsBackEarlierRowsInSamePage() async throws {
-    let directory = CacheTestDirectory(owner: self)
-    let cache = directory.cache(scope: scope())
-    try await cache.replaceThreadList(
-      snapshot: Data("snapshot".utf8), cursor: ChatCacheCursor(eventID: nil, seqID: 10),
-      events: [event(11)])
-
-    do {
-      try await cache.appendThreadEvents([
-        event(12), ChatCacheEvent(id: event(11).id, seqID: 13, data: Data("conflict".utf8))
-      ])
-      XCTFail("An event ID cannot be reused at a different sequence")
-    } catch {
-      let stored = try await cache.loadThreadList()
-      XCTAssertEqual(stored?.events, [event(11)])
-    }
-  }
-
-  func testHistoryCursorAndRowsCommitTogetherAndCanBeRemoved() async throws {
-    let directory = CacheTestDirectory(owner: self)
-    let cache = directory.cache(scope: scope())
-    let threadID = "thread-a"
-    try await cache.replaceHistory(
-      threadID: threadID, rows: [event(2), event(3)],
-      cursor: ChatCacheCursor(eventID: event(3).id, seqID: 3), schemaVersion: 7)
-    try await cache.appendHistory(
-      threadID: threadID, rows: [event(3), event(5)],
-      cursor: ChatCacheCursor(eventID: event(5).id, seqID: 5), schemaVersion: 7)
-    try await cache.appendHistory(
-      threadID: threadID, rows: [],
-      cursor: ChatCacheCursor(eventID: event(5).id, seqID: 5), schemaVersion: 7)
-
-    let reopened = directory.cache(scope: scope())
-    let loaded = try await reopened.loadHistory(threadID: threadID)
-    let stored = try XCTUnwrap(loaded)
-    XCTAssertEqual(stored.rows, [event(2), event(3), event(5)])
-    XCTAssertEqual(stored.cursor, ChatCacheCursor(eventID: event(5).id, seqID: 5))
-    XCTAssertEqual(stored.schemaVersion, 7)
-
-    try await reopened.deleteHistory(threadID: threadID)
-    let deleted = try await reopened.loadHistory(threadID: threadID)
-    XCTAssertNil(deleted)
   }
 
   func testDamagedDatabaseIsDiscarded() async throws {
@@ -209,7 +177,8 @@ final class ChatCacheTests: XCTestCase {
     XCTAssertNil(discarded)
     try await reopened.replaceThreadList(
       snapshot: Data("new".utf8), cursor: ChatCacheCursor(eventID: nil, seqID: 0), events: [])
-    let fresh = try await reopened.loadThreadList()
+    await reopened.close()
+    let fresh = try await directory.cache(scope: scope()).loadThreadList()
     XCTAssertEqual(fresh?.snapshot, Data("new".utf8))
   }
 

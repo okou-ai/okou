@@ -17,6 +17,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -403,15 +405,7 @@ class ConnectorConversationCardTest {
             compose.waitUntilAtLeastOneExists(allow, 5_000)
             compose.onNodeWithText(scope).assertIsDisplayed()
 
-            val input =
-                HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
-            val transcript =
-                HistoryTranscript(
-                    listOf(input),
-                    HistoryExecution.Idle,
-                    0,
-                    persistedIds = setOf(requestId),
-                )
+            val transcript = memberApprovalTranscript(requestId)
             compose.runOnIdle {
                 history.value =
                     ConversationUiState(thread = chat.copy(id = account), transcript = transcript)
@@ -421,10 +415,7 @@ class ConnectorConversationCardTest {
                 history.value =
                     ConversationUiState(
                         thread = chat,
-                        transcript =
-                            transcript.copy(
-                                messages = listOf(input.copy(role = HistoryRole.Assistant)),
-                            ),
+                        transcript = memberApprovalTranscript(requestId, HistoryRole.Assistant),
                     )
             }
             compose.onNode(allow).assertIsDisplayed()
@@ -471,19 +462,11 @@ class ConnectorConversationCardTest {
             }
             compose.onNode(continueButton).performClick()
             compose.waitUntil(5_000) { observations.get() == 2 }
-            val input =
-                HistoryMessage(requestId, null, HistoryRole.User, emptyList(), sourceSeqId = 1)
             compose.runOnIdle {
                 history.value =
                     ConversationUiState(
                         thread = chat,
-                        transcript =
-                            HistoryTranscript(
-                                listOf(input),
-                                HistoryExecution.Idle,
-                                0,
-                                persistedIds = setOf(requestId),
-                            ),
+                        transcript = memberApprovalTranscript(requestId),
                     )
             }
             compose.runOnIdle { releaseConfirmation.complete(Unit) }
@@ -492,6 +475,33 @@ class ConnectorConversationCardTest {
             compose.onNode(hasText("Allow for 1 hour") and hasClickAction()).assertDoesNotExist()
             assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
         }
+    }
+
+    private fun memberApprovalTranscript(
+        requestId: String,
+        role: HistoryRole = HistoryRole.User,
+    ): HistoryTranscript {
+        val wire =
+            if (role == HistoryRole.Assistant) {
+                historyEventWire(requestId, 1, threadId, type = "output.message")
+            } else {
+                historyEventWire(
+                    requestId,
+                    1,
+                    threadId,
+                    type = "input.prompt",
+                    run = null,
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Calendar"}]}}""",
+                )
+            }
+        return projectHistory(
+            HistoryCheckpoint(
+                threadId,
+                listOf(HistoryEvent.decode(wire)),
+                HistoryCursor(requestId, 1),
+            ),
+        )
     }
 
     private fun memberApprovalBlock(requestId: String) =
@@ -685,6 +695,70 @@ class ConnectorConversationCardTest {
                 ),
             ),
         )
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun savedBatchOffersAnEditableReviewAfterRevocation() {
+        val api = PermissionApi()
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val batch = batchRequest()
+        val block = batch.copy(request = batch.request.copy(prompt = null))
+        withPermissions(api) { service ->
+            renderConversation(service, send = { error("No callback") }, invalidations = changes) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+            val review = hasText("Review") and hasClickAction() and isEnabled()
+            compose.waitUntilAtLeastOneExists(review, 5_000)
+            compose.onNode(review).performClick()
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Request saved"), 5_000)
+
+            api.setGrant("slack", null)
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf("slack"))))
+            }
+            compose.waitUntilAtLeastOneExists(review, 5_000)
+            compose.onNode(review).performClick()
+            compose.onNodeWithText("Currently allowed").assertIsDisplayed()
+            compose.onNodeWithText("Access duration").assertIsEnabled().performClick()
+            compose.onNodeWithText("7 days").performClick()
+            assertEquals(listOf("github:24h", "slack:24h"), api.writes.toList())
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun aNewDecisionAllowsChoosingAnotherDurationAfterPartialSaveRecovery() {
+        val api = PermissionApi(failFirstSlackWrite = true)
+        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        val batch = batchRequest()
+        val block = batch.copy(request = batch.request.copy(prompt = null))
+        withPermissions(api) { service ->
+            renderConversation(service, send = { error("No callback") }, invalidations = changes) {
+                ConnectorConversationCard(block, "assistant-message", "focus", null, Modifier)
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 5_000)
+            compose.onNodeWithText("Review").performClick()
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t save the request."), 5_000)
+            compose.onNodeWithText("Access duration").assertIsNotEnabled()
+
+            api.setGrant("slack", "messages:read")
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorPermissions = true))) }
+            compose.waitUntilAtLeastOneExists(hasText("Already allowed"), 5_000)
+            compose.onNodeWithText("Access duration").assertDoesNotExist()
+
+            api.setGrant("github", null)
+            compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorPermissions = true))) }
+            compose.waitUntilAtLeastOneExists(hasText("Allow") and isEnabled(), 5_000)
+            compose.onNodeWithText("Access duration").assertIsEnabled().performClick()
+            compose.onNodeWithText("7 days").performClick()
+            assertEquals(listOf("github:24h", "slack:24h"), api.writes.toList())
+            compose.onNodeWithText("Allow").performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Request saved"), 5_000)
+            assertEquals(listOf("github:24h", "slack:24h", "github:7d"), api.writes.toList())
+        }
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")

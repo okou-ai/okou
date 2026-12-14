@@ -1,7 +1,6 @@
 import { personalProjectAccess$ } from "./projects";
 import { upsertWorkspace$ } from "../services/workspace.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
-import { clerk$ } from "../external/clerk";
 import { db$ } from "../external/db";
 import { loadNewChatThreadDefaults$ } from "../services/chat-thread-defaults.service";
 import { settle } from "../utils";
@@ -16,16 +15,11 @@ import {
   chatThreadsContract,
   MODEL_FIRST_SELECTION_PROVIDER_ID,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import type { InitialRemoteAccessOverride } from "@okouai/api-contracts/contracts/chat-remote-access";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 
 import { publishThreadListChanged } from "../external/realtime";
-import {
-  badRequestMessage,
-  notFound,
-  resourceUnavailable,
-} from "../../lib/error";
+import { badRequestMessage, notFound } from "../../lib/error";
 import {
   type CreatedChatThread,
   type ExistingChatThread,
@@ -38,7 +32,6 @@ import {
   resolveModelSelectionPin$,
 } from "../services/model-selection.service";
 import { chatThreadServiceTierFromCodex } from "../services/chat-thread-event.service";
-import { hasCurrentVncMembership } from "../services/vnc-owner-lifecycle.service";
 import { resolveChatReasoningEffort } from "../services/chat-reasoning-effort.service";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
 import {
@@ -133,34 +126,6 @@ function chatThreadCreateResponse(
   });
 }
 
-const validateInitialRemoteAccess$ = command(
-  async (
-    { get },
-    args: {
-      readonly owner: { readonly orgId: string; readonly userId: string };
-      readonly tokenType: string;
-      readonly overrides: readonly InitialRemoteAccessOverride[];
-    },
-    signal: AbortSignal,
-  ) => {
-    if (args.overrides.length === 0) {
-      return null;
-    }
-    if (args.tokenType !== "session") {
-      return resourceUnavailable("Remote access selection is not available");
-    }
-    if (
-      args.overrides.some((item) => {
-        return item.protocol === "vnc";
-      }) &&
-      !(await hasCurrentVncMembership(get(clerk$), args.owner, signal))
-    ) {
-      return badRequestMessage("VNC access is not available");
-    }
-    return null;
-  },
-);
-
 const initialThreadModel$ = command(
   async (
     { set },
@@ -209,21 +174,9 @@ const createInner$ = command(
       return body.response;
     }
 
-    const initialRemoteAccessOverrides =
-      body.data.initialRemoteAccessOverrides ?? [];
-    const remoteAccessError = await set(
-      validateInitialRemoteAccess$,
-      {
-        owner: auth,
-        tokenType: auth.tokenType,
-        overrides: initialRemoteAccessOverrides,
-      },
-      signal,
-    );
-    if (remoteAccessError) {
-      return remoteAccessError;
+    if (body.data.initialRemoteAccessOverrides?.length) {
+      return badRequestMessage("Standalone remote access is unavailable");
     }
-
     const catalog = await get(modelCatalog$);
     signal.throwIfAborted();
     const { selectedModel, codexServiceTier } = await set(
@@ -297,14 +250,10 @@ const createInner$ = command(
         workspaceId,
         codexServiceTier,
         committedThread: await get(committedClientThread$),
-        initialRemoteAccessOverrides,
       },
       signal,
     );
     signal.throwIfAborted();
-    if (thread.kind === "invalid_remote_access_selection") {
-      return badRequestMessage(thread.message);
-    }
     // The id already belongs to another member, org, or agent. Answer exactly
     // like a thread that does not exist so a collision discloses no ownership.
     if (thread.kind === "client_thread_conflict") {

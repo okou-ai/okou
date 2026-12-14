@@ -2,6 +2,14 @@ import {
   bankingWorkspaceContract,
   type BankingWorkspaceStatus,
 } from "@okouai/api-contracts/contracts/banking";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
+import {
+  completedEvent,
+  promptEvent,
+  publishRunUpdate,
+  revokedInputEvent,
+} from "./chat-run-test-fixtures.ts";
+import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { screen, within, waitFor } from "@testing-library/react";
 import { test, expect, vi } from "vitest";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -13,7 +21,9 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { bankingActionUrl } from "./chat-capability-connector-test-helpers.ts";
 import {
+  FIRST_CAPABILITY_RUN_ID,
   RUN_PATH,
+  RUN_THREAD_ID,
   createChatCapabilityHelpers,
   completedConversation,
   type CapturedChatSend,
@@ -61,10 +71,11 @@ async function request(status: BankingWorkspaceStatus) {
   const sends: CapturedChatSend[] = [];
   const revocations: unknown[] = [];
   const link = bankingActionUrl({ reason, callbackPrompt: resume });
+  const events = completedConversation(
+    "Please review this request. [Banking access](" + link + ")",
+  );
   createChatCapabilityHelpers(context).installCapabilityChat({
-    events: completedConversation(
-      "Please review this request. [Banking access](" + link + ")",
-    ),
+    events,
     onSend: (s) => {
       sends.push(s);
     },
@@ -101,7 +112,7 @@ async function request(status: BankingWorkspaceStatus) {
   const dialog = await screen.findByRole("dialog", {
     name: "Banking access request",
   });
-  return { dialog, sends, revocations };
+  return { card, dialog, sends, revocations, events };
 }
 test("chat-capability-connectors-001 Bank sign-in redirects the opened window and a completed connection exposes the operating account", async () => {
   const status: BankingWorkspaceStatus = {
@@ -133,6 +144,143 @@ test("chat-capability-connectors-001 Bank sign-in redirects the opened window an
     within(dialog).findByRole("checkbox", { name: /Operating account/ }),
   ).resolves.toBeVisible();
 });
+test("An Android receipt settles only the matching banking request, even for identical links", async () => {
+  const link = bankingActionUrl({ reason, callbackPrompt: resume });
+  const sends: CapturedChatSend[] = [];
+  createChatCapabilityHelpers(context).installCapabilityChat({
+    events: completedConversation(link, link),
+    onSend(send) {
+      sends.push(send);
+    },
+  });
+  context.mocks.api(
+    bankingWorkspaceContract.accessRequestStatus,
+    ({ respond }) => {
+      return respond(200, {
+        connection: connected(),
+        session: null,
+        grant: {
+          status: "active",
+          accountIds: [accountId],
+          purpose: reason,
+          expiresAt: null,
+        },
+      });
+    },
+  );
+  context.mocks.api(chatInputStatusContract.get, ({ params, respond }) => {
+    const recorded = params.eventId === "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327";
+    const createdAt = "2026-11-20T08:00:00.000Z";
+    return respond(200, {
+      threadId: params.threadId,
+      eventId: params.eventId,
+      status: recorded ? "revoked" : "unavailable",
+      input: recorded ? { eventId: params.eventId, seqId: 5, createdAt } : null,
+      replacement: recorded
+        ? { eventId: accountId, seqId: 6, createdAt }
+        : null,
+      runId: null,
+      terminal: null,
+    });
+  });
+  await setupPage({ context, path: RUN_PATH });
+  await waitFor(() => {
+    expect(screen.getAllByTestId("banking-action-card")).toHaveLength(2);
+  });
+  async function continueCard(card: HTMLElement) {
+    click(await findFastControl("button", "View details", card));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Banking access request",
+    });
+    click(await findFastControl("button", "Continue", dialog));
+    return dialog;
+  }
+  const [first, second] = screen.getAllByTestId("banking-action-card");
+  const dialog = await continueCard(first);
+  await within(dialog).findByText("Follow-up revoked");
+  expect(within(dialog).queryByText("Continue")).toBeNull();
+  expect(sends).toHaveLength(0);
+  click(await findFastControl("button", "Close", dialog));
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  await continueCard(second);
+  await waitFor(() => {
+    expect(sends).toMatchObject([
+      {
+        prompt: resume,
+        clientEventId: "fbcf4413-d6be-35b9-83ea-f1b5f9430aa5",
+        chatThreadSortEventId: "4c1d2b33-2b00-335a-b4c1-857c882a9bf4",
+      },
+    ]);
+  });
+});
+
+async function failBankingFollowup() {
+  const { card, dialog, events } = await request({
+    connection: connected(),
+    session: null,
+    grant: {
+      status: "active",
+      accountIds: [accountId],
+      purpose: reason,
+      expiresAt: null,
+    },
+  });
+  context.mocks.api(chatEventsContract.send, ({ respond }) => {
+    return respond(503, {
+      error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
+    });
+  });
+  click(await findFastControl("button", "Continue", dialog));
+  await within(card).findByText("Run dispatch busy");
+  return { card, dialog, events };
+}
+
+async function revokeBankingAccess(dialog: HTMLElement) {
+  click(await findFastControl("button", "Revoke", dialog));
+  await within(dialog).findByText("Revoke banking access for this workspace?");
+  click(await findFastControl("button", "Revoke", dialog));
+}
+
+test("Revoking banking access clears the previous follow-up failure", async () => {
+  const { card, dialog } = await failBankingFollowup();
+  await revokeBankingAccess(dialog);
+  await within(dialog).findByRole("checkbox", { name: /Operating account/ });
+  expect(within(card).queryByText("Run dispatch busy")).toBeNull();
+  expect(within(dialog).queryByText("Run dispatch busy")).toBeNull();
+});
+
+test("A late receipt clears only the banking follow-up failure and leaves grant errors visible", async () => {
+  const { card, dialog, events } = await failBankingFollowup();
+  const inputId = "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327";
+  events.push(
+    completedEvent({
+      id: "first-completed",
+      runId: FIRST_CAPABILITY_RUN_ID,
+      seqId: 3,
+    }),
+    promptEvent({ id: inputId, seqId: 4, text: resume }),
+    revokedInputEvent(inputId, 5),
+  );
+  publishRunUpdate(RUN_THREAD_ID);
+  await within(dialog).findByText("Follow-up revoked");
+  expect(within(card).getByText("Follow-up revoked")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Run dispatch busy")).toBeNull();
+  expect(within(dialog).queryByText("Continue")).toBeNull();
+
+  context.mocks.api(bankingWorkspaceContract.revokeGrant, ({ respond }) => {
+    return respond(503, {
+      error: {
+        code: "SERVICE_UNAVAILABLE",
+        message: "Could not revoke access",
+      },
+    });
+  });
+  await revokeBankingAccess(dialog);
+  await within(dialog).findByText("Could not revoke access");
+});
+
 test("chat-capability-connectors-003 Repeated continuations share both event identifiers and confirmed revocation reopens account selection", async () => {
   const status: BankingWorkspaceStatus = {
     connection: connected(),
@@ -158,13 +306,14 @@ test("chat-capability-connectors-003 Repeated continuations share both event ide
     return expect(sends[1]?.prompt).toBe(resume);
   });
   const first = sends[0];
-  expect(first?.clientEventId).toStrictEqual(expect.any(String));
-  expect(first?.chatThreadSortEventId).toStrictEqual(expect.any(String));
+  // Shared with Android ChatActionContinuationTest.
+  expect(first?.clientEventId).toBe("c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327");
+  expect(first?.chatThreadSortEventId).toBe(
+    "61ab6a41-090d-3b05-8d96-4e47bdf4288d",
+  );
   expect(sends[1]?.clientEventId).toBe(first?.clientEventId);
   expect(sends[1]?.chatThreadSortEventId).toBe(first?.chatThreadSortEventId);
-  click(await findFastControl("button", "Revoke", dialog));
-  await within(dialog).findByText("Revoke banking access for this workspace?");
-  click(await findFastControl("button", "Revoke", dialog));
+  await revokeBankingAccess(dialog);
   await expect(
     within(dialog).findByRole("checkbox", { name: /Operating account/ }),
   ).resolves.not.toBeChecked();

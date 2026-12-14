@@ -186,15 +186,18 @@ test("Create reopens on Website among its type tabs after Research", async () =>
   ).resolves.toBeInTheDocument();
 });
 
-test("Website from the Create card shows only its examples and closes from the tray's top row", async () => {
+test("Website from the Create card shows only its examples under its own title and closes from that line", async () => {
   mockTemplateChat();
   await setupWebsitePage();
   const create = await screen.findByRole("region", { name: "Create" });
   click(getNamedButton("Website", create));
   await screen.findByRole("region", { name: "Website examples" });
-  // The card has given way to the tray, which keeps Create's name.
+  // The card has given way to the tray, which keeps Create's name and titles
+  // its panel with the kind it opened on.
   const tray = screen.getByRole("region", { name: "Create" });
-  expect(within(tray).queryByText("Website", { exact: true })).toBeNull();
+  expect(
+    within(tray).getByRole("heading", { name: "Website" }),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("tablist", { name: "Create" })).toBeNull();
   click(getNamedButton("All capabilities", tray));
   await waitFor(() => {

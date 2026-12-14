@@ -173,23 +173,25 @@ export function completeDirectRunPreparation(
       },
     } satisfies DirectRunCachePublication,
     executionContext,
-    contextSnapshot: {
-      runId: run.id,
-      userId: run.userId,
-      orgId: run.orgId,
-      chatThreadId: run.chatThreadId,
-      triggerSource: run.triggerSource,
-      framework: run.framework,
-      modelProvider: run.modelProvider,
-      selectedModel: run.selectedModel,
-      prompt: run.prompt,
-      appendSystemPrompt: run.appendSystemPrompt,
-      vars: run.vars,
-      context: {
-        ...context,
-        networkPolicies: executionContext.networkPolicies,
-      },
-    },
+    contextSnapshot: context.debugRun
+      ? {
+          runId: run.id,
+          userId: run.userId,
+          orgId: run.orgId,
+          chatThreadId: run.chatThreadId,
+          triggerSource: run.triggerSource,
+          framework: run.framework,
+          modelProvider: run.modelProvider,
+          selectedModel: run.selectedModel,
+          prompt: run.prompt,
+          appendSystemPrompt: run.appendSystemPrompt,
+          vars: run.vars,
+          context: {
+            ...context,
+            networkPolicies: executionContext.networkPolicies,
+          },
+        }
+      : null,
   };
 }
 

@@ -70,7 +70,6 @@ jobs:
         include: ${{ fromJSON(format('[{0}]', inputs.architecture-json)) }}
     env:
       TARGET_TRIPLE: ${{ matrix.target }}
-      KERBEROS_NATIVE_BUILD_ENV: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
       RUNNER_BINARY_ACTUAL_TOOLCHAIN_IMAGE: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261203
       RUNNER_BINARY_GIT_REVISION: ${{ inputs.head-sha }}
       GUEST_CLI_PATH: runner-cli-intermediate/package.tgz
@@ -115,15 +114,6 @@ jobs:
           workspaces: crates -> target
           shared-key: ${{ matrix.cacheSuffix }}-release-${{ hashFiles('crates/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Configure pinned Kerberos cache
-        run: echo "KERBEROS_NATIVE_CACHE_DIR=$RUNNER_TEMP/kerberos-native-cache" >> "$GITHUB_ENV"
-
-      - name: Restore pinned Kerberos dependencies
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.KERBEROS_NATIVE_CACHE_DIR }}
-          key: kerberos-native-v3-${{ runner.os }}-${{ runner.arch }}-${{ env.KERBEROS_NATIVE_BUILD_ENV }}-${{ hashFiles('crates/kerberos-worker/native/*') }}-${{ env.TARGET_TRIPLE }}
 
       - name: Build runner binary
         id: build

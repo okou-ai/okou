@@ -7,24 +7,24 @@ import Testing
 @Test func remoteDeviceDirectoryListsDeviceConnections() async throws {
   let connectionID = UUID()
   let requests = Mutex<[String]>([])
-  let fixture = ChatHTTPFixture { request in
+  let fixture = ChatHTTPFixture.api { request in
     let path = try #require(request.url?.path)
-    requests.withLock { $0.append("\(request.httpMethod ?? "") \(path)") }
     guard request.httpMethod == "GET", path == "/api/remote-devices/directory" else {
       throw URLError(.unsupportedURL)
     }
+    requests.withLock { $0.append("\(request.httpMethod ?? "") \(path)") }
     return ChatHTTPResponse(
       body: """
-        {"devices":[{"id":"\(UUID())","displayName":"Build Mac","accessAllowed":true,
-        "accessExpiresAt":null,"connections":[{"id":"\(connectionID)","kind":"ssh",
-        "displayName":"Build login","lastSeenAt":null,"sshDependencyIds":[]}]}]}
+        {"devices":[{"id":"\(connectionID)","displayName":"Build Mac","accessAllowed":true,
+        "accessExpiresAt":null,"connections":[{"id":"\(connectionID)","kind":"desktop",
+        "displayName":"Build Mac","lastSeenAt":null}]}]}
         """)
   }
   let service = ChatRemoteDevices(client: fixture.client)
   let devices = try await service.list()
   let connection = try #require(devices.first?.connections.first)
   #expect(connection.id == connectionID)
-  #expect(connection.kind == .ssh)
+  #expect(connection.kind == .desktop)
 
   let recorded = requests.withLock { $0 }
   #expect(recorded == ["GET /api/remote-devices/directory"])
@@ -34,13 +34,15 @@ import Testing
   let device = UUID()
   let requests = Mutex<[(request: String, body: Data)]>([])
   let path = "/api/remote-devices/\(device.uuidString.lowercased())"
-  let fixture = ChatHTTPFixture { request in
+  let fixture = ChatHTTPFixture.api { request in
     guard request.url?.path == path else { throw URLError(.unsupportedURL) }
+    guard ["PATCH", "DELETE"].contains(request.httpMethod ?? "") else {
+      throw URLError(.unsupportedURL)
+    }
     requests.withLock {
       $0.append((request: "\(request.httpMethod ?? "") \(path)", body: chatRequestBody(request)))
     }
     if request.httpMethod == "DELETE" { return ChatHTTPResponse(status: 204, body: "") }
-    guard request.httpMethod == "PATCH" else { throw URLError(.unsupportedURL) }
     return ChatHTTPResponse(
       body: """
         {"id":"\(device)","displayName":"Build Mac","accessAllowed":false,"accessExpiresAt":null}

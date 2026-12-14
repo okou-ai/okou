@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.37.3](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.2...runner-remote-v0.37.3) (2026-12-13)
+
+## [0.37.2](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.1...runner-remote-v0.37.2) (2026-12-13)
+
+## [0.37.1](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.0...runner-remote-v0.37.1) (2026-12-13)
+
+## [0.37.0](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.4...runner-remote-v0.37.0) (2026-12-13)
+
+
+### Features
+
+* show live output speed, 30-second history and average ttft ([#56008](https://github.com/okou-ai/okou/issues/56008)) ([6e37bab](https://github.com/okou-ai/okou/commit/6e37bab6ab4b6b6e14d57d8f7cdb5653e36c5232))
+
+## [0.36.4](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.3...runner-remote-v0.36.4) (2026-12-13)
+
+## [0.36.3](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.2...runner-remote-v0.36.3) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+## [0.36.2](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.1...runner-remote-v0.36.2) (2026-12-13)
+
+## [0.36.1](https://github.com/okou-ai/okou/compare/runner-remote-v0.36.0...runner-remote-v0.36.1) (2026-12-13)
+
+## [0.36.0](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.10...runner-remote-v0.36.0) (2026-12-12)
+
+
+### Features
+
+* show live and recent run diagnostics in chat ([#55928](https://github.com/okou-ai/okou/issues/55928)) ([0234dbf](https://github.com/okou-ai/okou/commit/0234dbf7714ba3df86578f622a44272082f96478))
+
+## [0.35.10](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.9...runner-remote-v0.35.10) (2026-12-12)
+
+## [0.35.9](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.8...runner-remote-v0.35.9) (2026-12-11)
+
+## [0.35.8](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.7...runner-remote-v0.35.8) (2026-12-11)
+
+
+### Refactoring
+
+* retire remote audit receipts and require deletion audit ([#55693](https://github.com/okou-ai/okou/issues/55693)) ([37dc699](https://github.com/okou-ai/okou/commit/37dc699b9958865a63d40992a40df001757713e3))
+
+## [0.35.7](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.6...runner-remote-v0.35.7) (2026-12-11)
+
 ## [0.35.6](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.5...runner-remote-v0.35.6) (2026-12-11)
 
 ## [0.35.5](https://github.com/okou-ai/okou/compare/runner-remote-v0.35.4...runner-remote-v0.35.5) (2026-12-11)

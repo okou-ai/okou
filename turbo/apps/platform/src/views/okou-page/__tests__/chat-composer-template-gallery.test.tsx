@@ -257,13 +257,16 @@ test("chat-composer-document-templates-006 Create opened as a whole offers its t
   const create = await screen.findByRole("region", { name: "Create" });
   click(getNamedButton("Document", create));
   await screen.findByRole("tablist", { name: "Filter by category" });
-  // The card has given way to the tray, which keeps Create's name.
+  // The card has given way to the tray, which keeps Create's name and
+  // titles its panel with the kind it opened on.
   const tray = screen.getByRole("region", { name: "Create" });
   expect(getNamedButton("All capabilities", tray)).toBeInTheDocument();
   expect(
     screen.queryByRole("tablist", { name: "Create" }),
   ).not.toBeInTheDocument();
-  expect(within(tray).queryByText("Document", { exact: true })).toBeNull();
+  expect(
+    within(tray).getByRole("heading", { name: "Document" }),
+  ).toBeInTheDocument();
 });
 
 async function openDocumentTray() {

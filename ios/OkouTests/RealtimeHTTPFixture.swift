@@ -14,7 +14,6 @@ final class RealtimeHTTPFixture: Sendable {
   private enum Admission: Equatable {
     case accept
     /// Going Away before CONNECTED, as when the service cannot be reached.
-    case refuse
     /// A connection ERROR instead of CONNECTED, which the SDK treats as FAILED.
     case fail(statusCode: Int)
   }
@@ -135,11 +134,6 @@ final class RealtimeHTTPFixture: Sendable {
     for connection in sockets { goAway(connection) }
   }
 
-  /// Closes each new transport before CONNECTED, so the SDK waits for its own retry timer.
-  func refuseConnections() {
-    state.withLock { $0.admission = .refuse }
-  }
-
   /// Fails the current transport and each new one with a connection ERROR. The SDK never
   /// leaves FAILED by itself.
   func failConnections(statusCode: Int) throws {
@@ -192,9 +186,6 @@ final class RealtimeHTTPFixture: Sendable {
             "maxIdleInterval": 120_000, "maxMessageSize": 65_536
           ]
         ], connection: connection)
-    case .refuse:
-      goAway(connection)
-      return false
     case .fail(let statusCode):
       try send(Self.connectionError(statusCode), connection: connection)
     }
@@ -252,11 +243,7 @@ final class RealtimeHTTPFixture: Sendable {
           guard let header = String(data: bytes[..<end.upperBound], encoding: .utf8) else {
             throw URLError(.cannotDecodeContentData)
           }
-          if let key = header.components(separatedBy: "\r\n").first(where: {
-            $0.lowercased().hasPrefix("sec-websocket-key:")
-          })?.components(separatedBy: ":").dropFirst().joined(separator: ":")
-            .trimmingCharacters(in: .whitespaces)
-          {
+          if let key = Self.webSocketKey(in: header) {
             let hash = Insecure.SHA1.hash(
               data: Data((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").utf8))
             let accept = Data(hash).base64EncodedString()
@@ -291,6 +278,29 @@ final class RealtimeHTTPFixture: Sendable {
         connection.cancel()
       }
     }
+  }
+
+  /// The real SDK upgrades GET / on this listener before any connection or channel is admitted.
+  static func webSocketKey(in header: String) -> String? {
+    let lines = header.components(separatedBy: "\r\n")
+    let request = lines[0].split(separator: " ")
+    guard request.count == 3, request[0] == "GET", request[2] == "HTTP/1.1",
+      let target = URLComponents(string: String(request[1])), target.host == nil, target.path == "/"
+    else { return nil }
+    var fields: [String: String] = [:]
+    for line in lines.dropFirst() where !line.isEmpty {
+      guard let colon = line.firstIndex(of: ":") else { return nil }
+      let key = line[..<colon].lowercased()
+      let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+      guard fields.updateValue(value, forKey: key) == nil else { return nil }
+    }
+    let connection = fields["connection"]?.lowercased().split(separator: ",")
+    guard fields["upgrade"]?.lowercased() == "websocket",
+      connection?.contains(where: { $0.trimmingCharacters(in: .whitespaces) == "upgrade" }) == true,
+      fields["sec-websocket-version"] == "13", let key = fields["sec-websocket-key"],
+      Data(base64Encoded: key)?.count == 16
+    else { return nil }
+    return key
   }
 
   private func protocolMessage(_ data: Data, connection: NWConnection) throws {

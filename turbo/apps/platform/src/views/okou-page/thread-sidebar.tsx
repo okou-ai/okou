@@ -1,3 +1,7 @@
+import { ConnectionsPanel } from "./connections-panel.tsx";
+import { authenticatedSessionKey$ } from "../../signals/auth.ts";
+import { RemoteTerminal } from "./remote-terminal.tsx";
+import { RemoteDesktop } from "./remote-desktop.tsx";
 import type { UIEvent as ReactUIEvent } from "react";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ArrowLeft, ExternalLink, Maximize, Minimize, X } from "lucide-react";
@@ -25,7 +29,7 @@ import {
   ArtifactCatalogError,
   ArtifactCatalogGrid,
   ArtifactCatalogSkeleton,
-} from "../artifacts-page/artifact-catalog-page.tsx";
+} from "../artifacts-page/artifact-catalog-grid.tsx";
 import { BrowserSessionSidebar } from "./browser-session-sidebar.tsx";
 import { BrowserPresence } from "./browser-presence.tsx";
 import { MailDraftPanel } from "./mail-draft-panel.tsx";
@@ -44,7 +48,7 @@ import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox
 // ---------------------------------------------------------------------------
 // Thread-owned utility sidebar content.
 //
-// The outer ChatThreadSidebarShell owns width, resize, and the responsive
+// The outer PageLayout owns width, resize, and the responsive
 // split. This module chooses among the mutually exclusive bodies and
 // routes Close/Back/fullscreen into the owning thread's `sidebar` signals.
 // ---------------------------------------------------------------------------
@@ -196,14 +200,13 @@ function ThreadArtifactsPanel({
       catalogLoadable.state === "hasError" ? (
         <ArtifactCatalogError />
       ) : (
-        <ArtifactCatalogSkeleton appearance="gallery" />
+        <ArtifactCatalogSkeleton />
       )
     ) : artifacts.length === 0 ? (
       <ArtifactCatalogEmpty />
     ) : (
       <ArtifactCatalogGrid
         artifacts={artifacts}
-        appearance="gallery"
         onOpen={(artifactId) => {
           detach(
             openCatalogArtifact(artifactId, pageSignal),
@@ -256,10 +259,8 @@ function ThreadArtifactsPanel({
 
 function ThreadArtifactUnavailable({
   thread,
-  showBack,
 }: {
   readonly thread: ChatPanelSignals;
-  readonly showBack: boolean;
 }) {
   const { t } = useTranslation();
   const close = useSet(thread.sidebar.close$);
@@ -276,7 +277,7 @@ function ThreadArtifactUnavailable({
         title={t(($) => {
           return $.artifacts.sidebar.singularTitle;
         })}
-        onBack={showBack ? backToArtifacts : undefined}
+        onBack={backToArtifacts}
         onClose={close}
       />
       <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-sm text-muted-foreground">
@@ -381,7 +382,7 @@ function ThreadArtifactDetail({
   if (!detail) {
     // 404 (or a load error) keeps the sidebar mounted so the page layout does
     // not jump; the list stays one Back away.
-    return <ThreadArtifactUnavailable thread={thread} showBack />;
+    return <ThreadArtifactUnavailable thread={thread} />;
   }
 
   if (detail.kind === "shared-thread") {
@@ -531,6 +532,39 @@ function ThreadMailBatchPanel({
   return <MailDraftBatchPanel signals={signals} onClose={onClose} />;
 }
 
+function ThreadRemotePanel({
+  thread,
+  target,
+}: {
+  readonly thread: ChatPanelSignals;
+  readonly target: Extract<
+    ThreadSidebarTarget,
+    { type: "desktop" | "terminal" }
+  >;
+}) {
+  const close = useSet(thread.sidebar.close$);
+  if (target.type === "terminal") {
+    return (
+      <RemoteTerminal
+        connectionId={target.connectionId}
+        name={target.name}
+        signals={thread.sidebar.terminal}
+        onClose={close}
+        popout
+      />
+    );
+  }
+  return (
+    <RemoteDesktop
+      connectionId={target.connectionId}
+      name={target.name}
+      signals={thread.sidebar.desktop}
+      onClose={close}
+      popout
+    />
+  );
+}
+
 function ThreadBrowserSessionPanel({
   thread,
 }: {
@@ -543,6 +577,24 @@ function ThreadBrowserSessionPanel({
       onClose={close}
       overlay={<BrowserPresence thread={thread} />}
     />
+  );
+}
+
+function ThreadConnections({ thread }: { readonly thread: ChatPanelSignals }) {
+  const { t } = useTranslation();
+  const close = useSet(thread.sidebar.close$);
+  const session = useGet(authenticatedSessionKey$);
+  const title = t(($) => {
+    return $.remoteDevices.connections;
+  });
+  return (
+    <aside
+      aria-label={title}
+      className="flex h-full w-full min-h-0 min-w-0 flex-col bg-card"
+    >
+      <ThreadSidebarHeader title={title} onClose={close} />
+      <ConnectionsPanel key={session} thread={thread} />
+    </aside>
   );
 }
 
@@ -575,6 +627,9 @@ export function ThreadSidebarSlot({
         />
       );
     }
+    case "connections": {
+      return <ThreadConnections key={thread.threadId} thread={thread} />;
+    }
     case "automations": {
       // Rendered by ChatThreadSidebarPane: the automations body lives in
       // the page module and importing it here would create an import cycle.
@@ -596,6 +651,16 @@ export function ThreadSidebarSlot({
           key={target.signals.batchId}
           thread={thread}
           signals={target.signals}
+        />
+      );
+    }
+    case "terminal":
+    case "desktop": {
+      return (
+        <ThreadRemotePanel
+          key={target.type + target.connectionId}
+          thread={thread}
+          target={target}
         />
       );
     }

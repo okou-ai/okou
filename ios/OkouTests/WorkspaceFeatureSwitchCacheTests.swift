@@ -11,9 +11,9 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
   func testRelaunchUsesScopedSwitchesWhileRefreshingThenReplacesTheWholeSnapshot() async throws {
     let directory = CacheTestDirectory(owner: self)
     let reads = Mutex(0)
-    let refresh = ModelResponseGate()
+    let refresh = HTTPResponseGate()
     let began = expectation(description: "The reopened workspace requested fresh switches")
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET", request.url?.path == "/api/feature-switches/enabled" else {
         return try ModelHTTPFixtures.response(request)
       }
@@ -24,7 +24,7 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
       switch read {
       case 1:
         return ChatHTTPResponse(
-          body: #"{"enabled":["remoteDevices","composerVoiceMessages"]}"#)
+          body: #"{"enabled":["channelAppDownloads"]}"#)
       case 2:
         began.fulfill()
         await refresh.wait()
@@ -55,9 +55,10 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     let available = expectation(description: "The cached switches are usable before HTTP returns")
     let useCache = Task {
       await reopened.newModelSelection.open()
-      let switches = try await resources.availableFeatureSwitches()
-      XCTAssertEqual(reopened.modelStore.lastKnownFeatureSwitches?.usesRemoteDevices, true)
-      XCTAssertEqual(switches.effectiveSwitches["composerVoiceMessages"], true)
+      let switches = try await resources.featureSnapshot.available(whileRefreshing: live)
+      XCTAssertEqual(
+        reopened.modelStore.lastKnownFeatureSwitches?.isEnabled("channelAppDownloads"), true)
+      XCTAssertEqual(switches.effectiveSwitches["channelAppDownloads"], true)
       XCTAssertEqual(reopened.modelStore.configuration?.switches, switches.effectiveSwitches)
       XCTAssertTrue(reopened.newModelSelection.canSend)
       available.fulfill()
@@ -66,7 +67,8 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     refresh.open()
     try await useCache.value
     _ = try await live.value
-    XCTAssertEqual(reopened.modelStore.lastKnownFeatureSwitches?.usesRemoteDevices, false)
+    XCTAssertEqual(
+      reopened.modelStore.lastKnownFeatureSwitches?.isEnabled("channelAppDownloads"), false)
     XCTAssertEqual(reopened.modelStore.configuration?.switches, [:])
     XCTAssertEqual(reads.withLock { $0 }, 2)
     await reopened.close().value
@@ -74,7 +76,8 @@ final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
     let offline = open()
     defer { await offline.close().value }
     let pending = try offline.settingsResources.store.get(offline.settingsResources.featureSwitches)
-    let beforeFailure = try await offline.settingsResources.availableFeatureSwitches()
+    let beforeFailure = try await offline.settingsResources.featureSnapshot.available(
+      whileRefreshing: pending)
     XCTAssertEqual(beforeFailure.effectiveSwitches, [:])
     guard case .failure = await pending.result else { return XCTFail("Expected offline refresh") }
     XCTAssertEqual(offline.modelStore.lastKnownFeatureSwitches?.effectiveSwitches, [:])

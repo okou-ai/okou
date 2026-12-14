@@ -5,8 +5,6 @@ import { i18n } from "../i18n/index.ts";
 import { isAbortError, onRejection } from "../signals/utils.ts";
 import { ApiError } from "./api-error.ts";
 import { isNetworkRequestError } from "./network-error.ts";
-import { localizedSshError } from "./ssh-error.ts";
-import { localizedVncError } from "./vnc-error.ts";
 
 interface AcceptErrorDetail {
   readonly kind: "http-status" | "message" | "request-failed";
@@ -18,6 +16,11 @@ interface AcceptErrorDetail {
 
 function localizedApiError(code: string): string | undefined {
   switch (code) {
+    case "REVOCATION_PENDING": {
+      return i18n.t(($) => {
+        return $.remoteDevices.revocationPending;
+      });
+    }
     case "INVITATION_SEND_RATE_LIMITED": {
       return i18n.t(($) => {
         return $.settings.workspace.toasts.invitationSendRateLimited;
@@ -79,7 +82,7 @@ function localizedApiError(code: string): string | undefined {
       });
     }
     default: {
-      return localizedSshError(code) ?? localizedVncError(code);
+      return undefined;
     }
   }
 }

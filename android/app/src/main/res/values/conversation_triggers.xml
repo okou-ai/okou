@@ -20,4 +20,9 @@
     <string name="conversation_trigger_body_chat_completed">The source chat’s task completed.</string>
     <string name="conversation_trigger_body_chat_failed">The source chat’s task failed.</string>
     <string name="conversation_trigger_body_chat_cancelled">The source chat’s task was canceled.</string>
+    <string name="conversation_fork_here">Fork from here</string>
+    <string name="conversation_fork_title">Fork chat</string>
+    <string name="conversation_fork_from">Forked from %1$s</string>
+    <string name="conversation_fork_created">New chat created</string>
+    <string name="conversation_fork_open">Open</string>
 </resources>

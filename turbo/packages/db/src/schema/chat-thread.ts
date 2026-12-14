@@ -1,5 +1,13 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, pgTable, unique } from "drizzle-orm/pg-core";
+import {
+  check,
+  foreignKey,
+  index,
+  pgTable,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { computerUseHosts } from "./computer-use-host";
 import { projects } from "./project";
 import { chatThreadColumns } from "../columns/chat-thread";
 
@@ -10,7 +18,17 @@ import { chatThreadColumns } from "../columns/chat-thread";
  */
 export const chatThreads = pgTable(
   "chat_threads",
-  chatThreadColumns(),
+  {
+    ...chatThreadColumns(),
+    // Keep the physical FK until API builds selecting the old column drain
+    // and are excluded from rollback. #55727 removed its last reader.
+    computerUseHostId: uuid("computer_use_host_id").references(
+      () => {
+        return computerUseHosts.id;
+      },
+      { onDelete: "set null" },
+    ),
+  },
   (table) => {
     return [
       unique("uq_chat_threads_id_user").on(table.id, table.userId),

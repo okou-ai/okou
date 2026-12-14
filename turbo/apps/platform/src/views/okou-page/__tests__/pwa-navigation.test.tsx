@@ -121,7 +121,7 @@ test("pwa-navigation-003 Search opens from the ordered mobile toolbar and Escape
   expect(screen.getByText(current.title!)).toBeVisible();
   expect(location.pathname).toBe("/");
 });
-test("pwa-navigation-006 Archived filtering, conversation return, composing and Me use the mobile routes", async () => {
+test("pwa-navigation-006 All filtering, conversation return, composing and Me use the mobile routes", async () => {
   mobile(false);
   await enterMobile();
   await expect(screen.findByText(current.title!)).resolves.toBeVisible();
@@ -135,9 +135,9 @@ test("pwa-navigation-006 Archived filtering, conversation return, composing and 
     await expect(findFastControl("link", name, tabs)).resolves.toBeVisible();
   }
   click(await findFastControl("button", "Open chat list menu"));
-  click(await screen.findByText("Archived", { exact: true }));
+  click(await screen.findByText("All", { exact: true }));
   await expect(screen.findByText(earlier.title!)).resolves.toBeVisible();
-  expect(screen.queryByText(current.title!)).toBeNull();
+  expect(screen.queryByText(current.title!)).toBeVisible();
   expect(location.pathname).toBe("/");
   await enterThread(earlier);
   await backToList();

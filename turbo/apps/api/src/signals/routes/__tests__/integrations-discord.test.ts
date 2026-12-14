@@ -887,7 +887,7 @@ describe("Discord installation link run access", () => {
         await createRunsApi(context).requestCancelRun(
           actor,
           run.runId,
-          [200, 400],
+          [200, 404],
         );
         await createWebhookCallbackApi(context).requestAgentComplete(
           { runId: run.runId, exitCode: 1, error: "Run cancelled" },

@@ -25,8 +25,6 @@ import {
 import {
   buildRunWorkFolding,
   runWorkExpandedKeys$,
-  runWorkSectionForGroup,
-  type RunWorkFolding,
   type RunWorkSection,
 } from "./run-work-folding.ts";
 
@@ -38,7 +36,7 @@ import {
 export interface ChatThreadRowModel {
   readonly group: ChatEventGroup;
   readonly runWorkSection: RunWorkSection | null;
-  readonly statusTailEvents: readonly EnrichedChatEvent[] | undefined;
+  readonly statusTailCount: number;
   /** The previous row on screen ends with a user bubble to stack against. */
   readonly stackFirstOnPrevious: boolean;
   /** The run status row (thinking or finished) renders in this row. */
@@ -74,166 +72,58 @@ export const idleRunFinished$ = computed((): Promise<boolean> => {
   return Promise.resolve(false);
 });
 
-export function splitQueuedEventsForThinkingIndicator(
-  groups: readonly ChatEventGroup[],
-): {
-  activeGroups: ChatEventGroup[];
-  queuedGroups: ChatEventGroup[];
-} {
-  const activeGroups: ChatEventGroup[] = [];
-  const queuedEvents: EnrichedChatEvent[] = [];
-
-  for (const group of groups) {
-    if (group.role !== "user") {
-      activeGroups.push(group);
-      continue;
-    }
-
-    const activeEvents: EnrichedChatEvent[] = [];
-    for (const event of group.events) {
-      if (event.isQueued) {
-        queuedEvents.push(event);
-      } else {
-        activeEvents.push(event);
-      }
-    }
-
-    if (activeEvents.length > 0) {
-      activeGroups.push({
-        ...group,
-        beginEventId: activeEvents[0]!.id,
-        events: activeEvents,
-      });
-    }
-  }
-
-  return {
-    activeGroups,
-    queuedGroups:
-      queuedEvents.length > 0
-        ? [
-            {
-              beginEventId: queuedEvents[0]!.id,
-              role: "user",
-              events: queuedEvents,
-            },
-          ]
-        : [],
-  };
-}
-
-// An assistant group whose events are all bookkeeping — a run's terminal event,
-// usage — puts nothing on screen, so it must not break a stack of user
-// messages that visually sit right on top of each other.
-function groupRendersContent(
-  group: ChatEventGroup,
-  runWorkSection: RunWorkSection | null,
-): boolean {
-  if (runWorkSection !== null) {
-    return true;
-  }
-  if (group.role === "user") {
-    return group.events.some(rendersUserBubble);
-  }
-  return group.events.some(isRenderableAssistantEvent);
-}
-
-// A user group can be on screen for its fold alone, with every message in it
-// rendering as a card or as nothing, and there is no bubble to stack against.
-function groupHasUserBubble(group: ChatEventGroup): boolean {
-  return group.events.some(rendersUserBubble);
-}
-
-// The status row belongs to the run's work anchor group, otherwise to the
-// latest assistant turn. A status tail event (such as a run error) replaces it.
-function statusRowGroupId(
-  groups: readonly ChatEventGroup[],
-  runWorkFolding: RunWorkFolding,
-): string | null {
-  const { statusTail } = runWorkFolding;
-  if (statusTail?.events.length) {
-    return null;
-  }
-  const anchorEventId = statusTail?.anchorEventId;
-  if (anchorEventId !== undefined) {
-    const anchorGroup = groups.find((group) => {
-      return group.events.some((event) => {
-        return event.id === anchorEventId;
-      });
-    });
-    if (anchorGroup !== undefined) {
-      return anchorGroup.beginEventId;
-    }
-  }
-  const lastGroup = groups.at(-1);
-  return lastGroup?.role === "assistant" ? lastGroup.beginEventId : null;
-}
-
 function buildChatThreadRowDrafts(
-  renderedGroups: readonly ChatEventGroup[],
+  activeGroups: readonly ChatEventGroup[],
   dateDividerFormats: ChatDateDividerFormats,
   includesTail: boolean,
   hasLaterReply: boolean,
 ): ChatThreadRowDraft[] {
-  const { activeGroups } =
-    splitQueuedEventsForThinkingIndicator(renderedGroups);
   const modelChanges = modelChangesByEventId(activeGroups);
   const runWorkFolding = buildRunWorkFolding(activeGroups, includesTail);
   const groups = runWorkFolding.visibleGroups;
-  const sections = groups.map((group) => {
-    return runWorkSectionForGroup(runWorkFolding, group);
-  });
-  const statusRowOwnerId = includesTail
-    ? statusRowGroupId(groups, runWorkFolding)
-    : null;
+  const { sectionsByAnchorEventId } = runWorkFolding;
+  const { statusRowOwnerId, tailGroup, tailCount } = runWorkFolding;
   let latestAssistant: ChatEventGroup | undefined;
-  const timelineEvents = groups.flatMap((group, index) => {
-    const rendersContent = groupRendersContent(group, sections[index] ?? null);
-    if (
-      !hasLaterReply &&
-      group.role === "assistant" &&
-      (rendersContent || group.beginEventId === statusRowOwnerId)
-    ) {
-      latestAssistant = group;
-    }
-    if (!rendersContent) {
-      return [];
-    }
+  let previousBubble = false;
+  const stackOnPrevious: boolean[] = [];
+  const timelineEvents = groups.flatMap((group) => {
+    stackOnPrevious.push(previousBubble);
     if (group.role === "user") {
+      // Workflow cards alone do not break a visible bubble stack.
+      if (!group.events.some(rendersUserBubble)) {
+        return [];
+      }
+      previousBubble = true;
       return group.events;
     }
-    const firstVisibleEvent =
-      group.events.find(isRenderableAssistantEvent) ?? group.events[0];
-    return firstVisibleEvent === undefined ? [] : [firstVisibleEvent];
+    const first =
+      group.events.find(isRenderableAssistantEvent) ??
+      (sectionsByAnchorEventId.has(group.beginEventId)
+        ? group.events[0]
+        : undefined);
+    if (!hasLaterReply && (first || group.beginEventId === statusRowOwnerId)) {
+      latestAssistant = group;
+    }
+    // A bookkeeping-only row doesn't break the stack.
+    if (!first) {
+      return [];
+    }
+    previousBubble = false;
+    return [first];
   });
   const dateDividers = chatThreadDateDividers(
     timelineEvents,
     dateDividerFormats,
   );
   const keys = chatEventGroupKeys(groups, runWorkFolding);
-  // A run that ends re-forms the groups around it, so the messages the user
-  // sent back to back can land in separate groups with nothing rendered in
-  // between. Tracking the last group that actually put something on screen
-  // keeps the stack from springing open the moment a run finishes.
-  let previousVisibleGroup: ChatEventGroup | undefined;
   return groups.map((group, index) => {
-    const runWorkSection = sections[index] ?? null;
-    const stackFirstOnPrevious =
-      previousVisibleGroup !== undefined &&
-      previousVisibleGroup.role === "user" &&
-      groupHasUserBubble(previousVisibleGroup);
-    if (groupRendersContent(group, runWorkSection)) {
-      previousVisibleGroup = group;
-    }
     return {
       key: keys[index]!,
       model: {
         group,
-        runWorkSection,
-        statusTailEvents: runWorkFolding.statusTail?.events.filter((event) => {
-          return group.events.includes(event);
-        }),
-        stackFirstOnPrevious,
+        runWorkSection: sectionsByAnchorEventId.get(group.beginEventId) ?? null,
+        statusTailCount: group === tailGroup ? tailCount : 0,
+        stackFirstOnPrevious: stackOnPrevious[index]!,
         holdsStatusRow: group.beginEventId === statusRowOwnerId,
         animateAvatar: group === latestAssistant,
         dateDividers,
@@ -302,11 +192,11 @@ function rowEventsById(
 ): ReadonlyMap<string, EnrichedChatEvent> {
   const events = new Map<string, EnrichedChatEvent>();
   for (const model of models) {
-    const groups = [model.group, ...(model.runWorkSection?.hiddenGroups ?? [])];
-    for (const group of groups) {
-      for (const event of group.events) {
-        events.set(event.id, event);
-      }
+    for (const event of model.group.events) {
+      events.set(event.id, event);
+    }
+    for (const event of model.runWorkSection?.hiddenEvents ?? []) {
+      events.set(event.id, event);
     }
   }
   return events;
@@ -347,8 +237,8 @@ function reconcileRunWorkSection(
   if (next === null) {
     return null;
   }
-  const hiddenGroups = next.hiddenGroups.map((group, index) => {
-    return reconcileGroup(previous?.hiddenGroups[index], group, previousEvents);
+  const hiddenEvents = next.hiddenEvents.map((event) => {
+    return reuseEvent(previousEvents, event);
   });
   const remainingArtifactCards = next.remainingArtifactCards.map(
     (card, index) => {
@@ -358,20 +248,15 @@ function reconcileRunWorkSection(
         : card;
     },
   );
-  if (previous === undefined || previous === null) {
-    return { ...next, hiddenGroups, remainingArtifactCards };
-  }
   const candidate: RunWorkSection = {
     ...next,
-    hiddenGroups: equalArrays(previous.hiddenGroups, hiddenGroups)
-      ? previous.hiddenGroups
-      : hiddenGroups,
+    hiddenEvents: reuseItems(previous?.hiddenEvents, hiddenEvents),
     remainingArtifactCards: reuseItems(
-      previous.remainingArtifactCards,
+      previous?.remainingArtifactCards,
       remainingArtifactCards,
     ),
   };
-  return sameFields(previous, candidate) ? previous : candidate;
+  return previous && sameFields(previous, candidate) ? previous : candidate;
 }
 
 function reconcileRowModel(
@@ -379,9 +264,6 @@ function reconcileRowModel(
   next: ChatThreadRowModel,
   previousEvents: ReadonlyMap<string, EnrichedChatEvent>,
 ): ChatThreadRowModel {
-  const statusTailEvents = next.statusTailEvents?.map((event) => {
-    return reuseEvent(previousEvents, event);
-  });
   const candidate: ChatThreadRowModel = {
     ...next,
     group: reconcileGroup(previous?.group, next.group, previousEvents),
@@ -390,10 +272,6 @@ function reconcileRowModel(
       next.runWorkSection,
       previousEvents,
     ),
-    statusTailEvents:
-      statusTailEvents === undefined
-        ? undefined
-        : reuseItems(previous?.statusTailEvents, statusTailEvents),
   };
   return previous !== undefined && sameFields(previous, candidate)
     ? previous
@@ -420,10 +298,8 @@ function createChatThreadRow(
     const targetEventId = get(scrollTargetEventId$);
     return (
       targetEventId !== null &&
-      section.hiddenGroups.some((group) => {
-        return group.events.some((event) => {
-          return event.id === targetEventId;
-        });
+      section.hiddenEvents.some((event) => {
+        return event.id === targetEventId;
       })
     );
   });
@@ -501,25 +377,24 @@ export function createChatThreadRows({
     const rowsByKey = get(internalRowsByKey$);
 
     const rows = drafts.map(({ key, model }) => {
-      const draft: ChatThreadRowModel = {
-        ...model,
-        dateDividers: dateDividers ?? model.dateDividers,
-        modelChanges: modelChanges ?? model.modelChanges,
-      };
       const existing = rowsByKey.get(key);
-      if (existing !== undefined) {
-        const current = get(existing.internalModel$);
-        const next = reconcileRowModel(current, draft, previousEvents);
-        if (next !== current) {
-          set(existing.internalModel$, next);
-        }
-        return existing;
-      }
-      const row = createChatThreadRow(
-        reconcileRowModel(undefined, draft, previousEvents),
-        scrollTargetEventId$,
+      const previous = existing ? get(existing.internalModel$) : undefined;
+      const next = reconcileRowModel(
+        previous,
+        {
+          ...model,
+          dateDividers: dateDividers ?? model.dateDividers,
+          modelChanges: modelChanges ?? model.modelChanges,
+        },
+        previousEvents,
       );
-      return row;
+      if (!existing) {
+        return createChatThreadRow(next, scrollTargetEventId$);
+      }
+      if (next !== previous) {
+        set(existing.internalModel$, next);
+      }
+      return existing;
     });
     if (!equalArrays(previousRows, rows)) {
       set(

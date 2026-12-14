@@ -1,6 +1,4 @@
 import { command, computed, state } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import {
   sendNewThread$,
@@ -20,7 +18,6 @@ import type { ChatEvent } from "../chat-page/chat-event-types.ts";
 import { createChatEventProjectionSignals } from "../chat-page/chat-event-projection-signals.ts";
 import { createComposerConnectorSignals } from "./connectors.ts";
 import { createComposerProjectSignals } from "../projects/composer-project.ts";
-import { createPendingRemoteAccessSignals } from "../remote-access.ts";
 import {
   chatPageModelSelection$,
   chatPageSelectedModelOauthAvailable$,
@@ -75,13 +72,11 @@ interface WorkspaceComposerOptions {
 
 function createSubmitMessage(
   draft: DraftSignals,
-  connector: ReturnType<typeof createComposerConnectorSignals>,
-  pendingRemoteAccess: ReturnType<typeof createPendingRemoteAccessSignals>,
   options: WorkspaceComposerOptions,
 ) {
   return command(
     async (
-      { get, set },
+      { set },
       action: "send" | "queue",
       submission: ComposerSubmission,
       signal: AbortSignal,
@@ -89,17 +84,10 @@ function createSubmitMessage(
       if (action !== "send") {
         return false;
       }
-      const features = await get(featureSwitches$);
-      signal.throwIfAborted();
-      const initialPhoneUse = features[FeatureSwitchKey.PhoneUse]
-        ? get(connector.phoneAccess.pending$)
-        : null;
-
       signal.throwIfAborted();
       const send = options.inPlace
         ? sendNewThreadWithoutNavigation$
         : sendNewThread$;
-      const initialRemoteAccessOverrides = get(pendingRemoteAccess.overrides$);
       const sent = await set(
         send,
         {
@@ -116,17 +104,11 @@ function createSubmitMessage(
                 options.onOptimisticSend?.(threadId, submission);
               }
             : undefined,
-          ...(initialRemoteAccessOverrides.length > 0
-            ? { initialRemoteAccessOverrides }
-            : {}),
-          ...(initialPhoneUse ? { initialPhoneUse } : {}),
         },
         signal,
       );
       if (sent) {
         set(resetChatPageModelSelection$);
-        set(connector.phoneAccess.resetPending$);
-        set(pendingRemoteAccess.reset$);
       }
       return sent;
     },
@@ -138,13 +120,7 @@ function createComposerSignalsWithDraft(
   options: WorkspaceComposerOptions = {},
 ) {
   const connector = createComposerConnectorSignals();
-  const pendingRemoteAccess = createPendingRemoteAccessSignals();
-  const submitMessage$ = createSubmitMessage(
-    workspaceDraft.draft,
-    connector,
-    pendingRemoteAccess,
-    options,
-  );
+  const submitMessage$ = createSubmitMessage(workspaceDraft.draft, options);
 
   // The Project picker navigates, so an in-place composer only uses its
   // initial Project for creation without exposing that picker.
@@ -154,13 +130,12 @@ function createComposerSignalsWithDraft(
   const composer = createComposerSignals({
     ...(project ? { project } : {}),
     connector,
-    pendingRemoteAccess,
     draft: {
       signals: workspaceDraft.draft,
       load$: options.inPlace ? noOpAction$ : workspaceDraft.load$,
       save$: options.inPlace ? noOpAction$ : workspaceDraft.queueDraftSync$,
     },
-    eventSignals: createChatEventProjectionSignals(chatEvents$),
+    eventSignals: createChatEventProjectionSignals(chatEvents$, chatEvents$),
     voiceDraftTarget: "new-chat",
     singleLineOnMobile: false,
     forwardComposer: options.inPlace === true,
@@ -170,7 +145,6 @@ function createComposerSignalsWithDraft(
     configureSelectedModel$: configureChatPageSelectedModel$,
     submitMessage$,
     cancelRun$: noOpAction$,
-    removeQueuedMessage$: noOpEventAction$,
     removeAutomationEvent$: noOpEventAction$,
   });
   return project ? { ...composer, project } : composer;

@@ -138,7 +138,7 @@ fn request_resolved_route_builds_request_from_generated_route() {
 }
 
 #[test]
-fn remote_authority_request_keeps_runner_authentication_headers() {
+fn browser_request_keeps_runner_authentication_headers() {
     let http = HttpClient::new(HttpClientConfig {
         api_url: "https://api.vm0.dev/".into(),
         vercel_bypass: Some("bypass-secret".into()),
@@ -146,15 +146,11 @@ fn remote_authority_request_keeps_runner_authentication_headers() {
         runner_version: RUNNER_CLIENT_VERSION,
     })
     .unwrap();
-    let route = routes::runners::runs::by_run_id::ssh::resolve::route(
-        routes::runners::runs::by_run_id::ssh::resolve::Params { run_id: "test-run" },
+    let route = routes::runners::runs::by_run_id::browser::create::route(
+        routes::runners::runs::by_run_id::browser::create::Params { run_id: "test-run" },
     );
     let request = http
-        .json_request(
-            route,
-            "fleet-secret",
-            &serde_json::json!({"connectionId":"id"}),
-        )
+        .json_request(route, "fleet-secret", &serde_json::json!({}))
         .unwrap();
 
     assert_eq!(request.method(), reqwest::Method::POST);

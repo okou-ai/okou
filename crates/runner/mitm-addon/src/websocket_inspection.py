@@ -7,6 +7,7 @@ from mitmproxy import http
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import model_websocket_usage
+import run_usage
 import usage
 import websocket_retention
 from response_inspection import CooperativeResponseInspection
@@ -19,6 +20,7 @@ def _message_steps(flow: http.HTTPFlow, body: bytes, *, from_client: bool) -> Ge
             model_websocket_usage.observe_client_event(flow, client)
         return
     event = usage.inspect_openai_responses_event_json(body)
+    run_usage.websocket_output(flow, event.event_type, body)
     inspection = yield from usage.inspect_openai_responses_server_event_steps(
         event,
         include_lifecycle=model_websocket_usage.should_inspect_server_lifecycle(flow, event),

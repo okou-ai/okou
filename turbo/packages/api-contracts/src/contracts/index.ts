@@ -11,7 +11,6 @@ export {
   workspaceFileEntryKindSchema,
   workspaceFileSearchItemSchema,
   workspaceFileSearchResponseSchema,
-  workspaceLocalConnectionSchema,
   workspaceNameSchema,
   workspaceSkillSchema,
   workspaceSkillScopeSchema,
@@ -20,8 +19,6 @@ export {
   type WorkspaceFileEntryKind,
   type WorkspaceFileSearchItem,
   type WorkspaceFileSearchResponse,
-  type WorkspaceLocalConnection,
-  type WorkspaceLocalConnectionsResponse,
   type WorkspaceResponse,
   type WorkspaceSkill,
   type WorkspaceSkillScope,
@@ -223,25 +220,6 @@ export {
   type RunModelsMainContract,
 } from "./run-models";
 export {
-  SSH_DISPLAY_NAME_MAX_LENGTH,
-  SSH_HOST_MAX_LENGTH,
-  SSH_PASSPHRASE_MAX_LENGTH,
-  SSH_PRIVATE_KEY_MAX_LENGTH,
-  SSH_USERNAME_MAX_LENGTH,
-  createSshConnectionRequestSchema,
-  resetSshConnectionHostKeyRequestSchema,
-  sshConnectionPathParamsSchema,
-  sshConnectionResponseSchema,
-  sshConnectionsContract,
-  sshConnectionsListResponseSchema,
-  sshConnectionsSummaryResponseSchema,
-  updateSshConnectionRequestSchema,
-  type CreateSshConnectionRequest,
-  type SshConnectionResponse,
-  type SshConnectionsContract,
-  type UpdateSshConnectionRequest,
-} from "./ssh-connections";
-export {
   chatRemoteAccessContract,
   remoteHostDefaultSchema,
   threadRemoteHostAccessSchema,
@@ -249,10 +227,7 @@ export {
   type RemoteHostDefault,
   type ThreadRemoteHostAccess,
 } from "./chat-remote-access";
-export {
-  chatConnectorAccessContract,
-  type ChatConnectorAccess,
-} from "./chat-connector-access";
+export { chatConnectorAccessContract } from "./chat-connector-access";
 export {
   connectorPermissionsContract,
   type ConnectorPermissions,
@@ -1250,10 +1225,7 @@ export {
   computerUseAuthorizationRequestsContract,
   computerUseHostSchema,
   computerUseHostsContract,
-  isStoredScreenshotPointer,
-  type StoredScreenshotPointer,
   type ComputerUseAuthorizationRequestApplyResponse,
-  type ComputerUseAuthorizationRequestCreateResponse,
   type ComputerUseAuthorizationRequestResponse,
   type ComputerUseAuthorizationRequestsContract,
   type ComputerUseAuthorizationSource,
@@ -1452,7 +1424,11 @@ export {
   type ChatInputStatusResponse,
 } from "./chat-input-status";
 
-export { desktopShellContract } from "./desktop-shell";
+export {
+  NODE_TUNNEL_CAPABILITY,
+  nodeTunnelContract,
+  type NodeTunnelService,
+} from "./node-tunnel";
 export {
   desktopShellAuthorizationContract,
   desktopShellAuthorizationSchema,

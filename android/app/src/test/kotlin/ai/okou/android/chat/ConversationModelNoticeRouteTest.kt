@@ -258,7 +258,7 @@ class ConversationModelNoticeRouteTest {
                 }
         }
         compose.setContent {
-            val list by model.uiState.collectAsStateWithLifecycle()
+            val list = model.uiState.collectAsStateWithLifecycle()
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, fontScale),
             ) {

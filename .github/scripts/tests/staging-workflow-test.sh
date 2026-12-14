@@ -66,7 +66,7 @@ def context(event='push', run_id='100'):
         'needs.prepare.outputs.playwright-runner-consumer-needed': 'true',
         'needs.prepare.outputs.cli-e2e-consumer-needed': 'true',
     }
-    for changed in ['api', 'cli', 'platform', 'migration', 'crates', 'ci', 'e2e']:
+    for changed in ['api', 'pipe-worker', 'cli', 'platform', 'migration', 'crates', 'ci', 'e2e']:
         values[f'needs.prepare.outputs.{changed}-changed'] = 'true'
     for name in set(jobs) | set(benchmark['jobs']):
         values[f'needs.{name}.result'] = 'success'

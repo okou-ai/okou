@@ -738,7 +738,7 @@ class AndroidNotificationReconcilerTest {
     }
 
     @Test
-    @Config(sdk = [24, 35])
+    @Config(sdk = [28, 35])
     fun systemTrayRecoversNotificationInstancesAfterRecreation() = runTest {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -747,15 +747,13 @@ class AndroidNotificationReconcilerTest {
         val manager = app.getSystemService(NotificationManager::class.java)
         shadowOf(manager).setNotificationsEnabled(true)
         val otherChannel = "unrelated"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(
-                    otherChannel,
-                    otherChannel,
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                ),
-            )
-        }
+        manager.createNotificationChannel(
+            NotificationChannel(
+                otherChannel,
+                otherChannel,
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ),
+        )
         manager.notify(
             "other",
             PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,

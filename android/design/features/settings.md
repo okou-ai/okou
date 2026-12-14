@@ -15,7 +15,7 @@ The Web action in `Account and security` follows the shared
 | Group       | Contents                                                                                                                                    |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace   | Workspace logo and name open the shared switcher. Credits opens scoped balance. Successful switching goes to the new workspace list.        |
-| Model       | Default Model and Model Accounts for the current member and workspace.                                                                      |
+| Model       | Default Model, Model Accounts, and (when `usageSubscriptionTokens` is enabled) Model usage for the current member and workspace.            |
 | Tools       | Built-in tools, including the image generation model. Omit this group when Built-in tools is unavailable.                                   |
 | My Okou     | Personal Instructions and Proactive services.                                                                                               |
 | Appearance  | Display mode and palette.                                                                                                                   |
@@ -38,13 +38,15 @@ Use the [shared disabled content treatment](../shared/components.md#press-hover-
 for every text and icon slot, at 38% `OnSurface` on the existing row surface.
 
 Use 20dp Material Symbols Outlined. Use `memory` for default and image
-models, `account_circle` for model accounts, `verified_user` for security,
+models, `account_circle` for model accounts, `monitoring` for model usage,
+`verified_user` for security,
 `paid` for credits, `auto_awesome` for proactive features, `wb_twilight`
 for Morning Brief, `lightbulb` for suggestions, `notifications` for device
 notifications, and `code` for the Developer options entry. Build commit has no
 leading icon and retains its trailing `open_in_new` icon. Account and Security's
 Web management row uses the same external-link marker. The title identifies each setting.
-Palette swatches are 24dp with 8dp gaps and use one column when constrained.
+Each 24dp circular swatch shows its palette's solid `Primary` color in the
+current display mode. Keep 8dp gaps and use one column when constrained.
 Use the [shared switch and choice layouts](../shared/components.md#switches-and-single-choices)
 with system Back and motion. Keep setting row size and focus during changes.
 Full-page settings move with their own toolbar. Overview and Developer Options
@@ -67,9 +69,6 @@ Back.
 | What’s new     | `newspaper`     | Get updates about new Okou features in For You. |
 | Offers         | `sell`          | Receive offer cards in For You.                 |
 | System updates | `notifications` | Receive system announcements in For You.       |
-
-Below the group show `Turning off a card source stops new cards and unread
-alerts from that source. Existing cards stay in For You.`
 
 Read-only detail groups use 16dp inner padding, 8dp between fields and
 `bodyMedium` (14/20sp) labels and values in `OnSurface`. Align values at the end,
@@ -108,12 +107,16 @@ ordinary read results. Independent visible reads for accounts and quota,
 balance, and mail still use their own boundaries.
 
 Apply edits optimistically and keep ordinary pending preferences in
-memory until confirmation. Persist appearance edits immediately.
+memory until confirmation. Preserve pending preferences when switching between
+workspaces in the same sign-in or recovering from temporary unavailability.
+Discard them when the sign-in ends, or for any workspace whose access is lost.
+Persist appearance edits immediately.
 Coalesce consecutive writes of one option to the latest remaining value.
 Settle only the submitted edit and preserve subsequent edits. Bounded
 retry applies to safe failures. On refusal, exhaustion or unknown result
 restore the latest confirmed value, or product default without one.
-Show one source Snackbar, for example `Couldn’t save the time zone. Restored the previous time zone.`.
+Follow the [shared write rules](../shared/state-and-feedback.md#write-results-and-reconciliation).
+Show one source Snackbar, for example `Couldn’t confirm the time zone change.`
 Appearance keeps its current local value after sync failure and shows
 `Couldn’t sync appearance. Applied it to this device.`. Continue ordinary readback. Resume due fetch
 after leaving Settings and settling active writes. A newer authoritative
@@ -141,12 +144,9 @@ Suggestions continues to update its own schedule and delivery together.
 Use bounded retries for attempts known to be unexecuted. On refusal,
 retry exhaustion, or an unknown outcome, restore only the affected
 source to its latest confirmation, preserve later choices, and continue
-ordinary readback. Use one actionless Snackbar for the failed choice with
-the [shared rollback copy](../shared/state-and-feedback.md#error-copy-and-formatting).
-
-- `Couldn’t save What’s new. Restored the previous setting.`
-- `Couldn’t save Offers. Restored the previous setting.`
-- `Couldn’t save System updates. Restored the previous setting.`
+ordinary readback. Name the affected source in one actionless Snackbar
+using the [shared feedback pattern](../shared/state-and-feedback.md#error-copy-and-formatting),
+for example `Couldn’t confirm the change to Offers.`
 
 Refresh the [For You summary and visible cards](for-you.md) after a confirmed
 source change. Local saves and workspace feed notifications use the same
@@ -243,14 +243,20 @@ per-provider `No accounts connected` rows limited to ChatGPT and Claude.
 Each provider has one `SurfaceContainerLow` card with dividers between
 accounts. Headers and details share that surface in every selection state.
 Use `OnSurface` for the email or name and `OnSurfaceVariant` for the plan.
-Place a default Material 3 radio at the end of each header. Give the email
-or name the full text column. Put the plan and localized status on a
-supporting line below the name, with `Currently in use` in semibold. Allow
-the supporting line to wrap for longer labels or large text. Align the
-header text and quota details at the same start inset.
+Place a default Material 3 radio in a 24dp trailing slot at the end of each
+header to communicate active and standby selection without additional selection
+labels. Give the email or name the full text column. Render the supporting line
+below the name only when a plan or `Reconnect required` is present, allowing it
+to wrap for longer labels or large text; omit it otherwise so single-line
+headers center cleanly inside the 56dp minimum row. Align the header text and
+quota details at the same start inset.
 The full header owns the radio action, ripple, and keyboard focus outline.
-Tap a different header and show `Switching…` immediately with stable order
-and focus and one write per provider group. Show `Reconnect required` with
+Tap a different header and replace its trailing radio in-place with a
+centered 20dp `Primary` progress indicator (announcing localized
+`Switching…` as a polite live region) immediately with stable row geometry,
+order, and focus and one write per provider group. Show `Reconnect required`
+in `OnSurface` regular text whenever reconnection is needed—including on an
+active account—with the radio disabled in its current selection state and
 an independent Web action in the details. The confirmed account owns
 future runs. Existing runs retain launch configuration and any
 server-scheduled continuation follows ordinary recovery.
@@ -278,7 +284,10 @@ display provider credits separately as amount, unlimited or unavailable.
 Reset count is a separate allowance. For an eligible connected account that
 confirms reset support, does not require reconnection, and has at least one
 remaining reset credit, show `Resets available` with its aligned count, any future expiration
-time using tabular digits in `bodyMedium` (`OnSurfaceVariant`), and a default
+time using tabular digits in `bodyMedium` (`OnSurfaceVariant` ordinarily, or
+`Error` with `Medium` weight when the remaining duration is 24 hours or less,
+measured by time remaining rather than calendar day so cross-midnight
+expirations within 24 hours are emphasized), and a default
 Material 3 `TextButton` (`Reset usage`, at least `48dp` touch height with `2dp`
 keyboard focus outline) inside the details region, separate from the selectable
 account row. Hide the reset block for unsupported providers, reconnect-required
@@ -311,6 +320,80 @@ Quota uses a 4dp determinate Material 3 linear indicator with default
 use 14/20sp with tabular digits. A single window spans the quota region.
 Two use columns ordinarily and stack at narrow width or large text.
 Keep the quota display distinct from the account selection action.
+
+## Model usage
+
+Show `Model usage` in the `Model` group directly below `Model accounts` with
+the 20dp `monitoring` leading icon and default chevron only when the active
+workspace enables the `usageSubscriptionTokens` feature switch
+(`GET /api/feature-switches/enabled`). Reuse the workspace-scoped feature-switch
+cache and per-visit refresh used for Developer options so reopening Settings
+avoids layout jumps and cold start performs no usage reads. If a refresh,
+workspace switch, or `404` response confirms `usageSubscriptionTokens` is
+disabled while viewing `Model usage`, clear its snapshots, return cleanly to
+Settings Overview, hide the row, and move return focus to `Model accounts`.
+
+Open `Model usage` as a standard child Settings page with shared `TopAppBar`,
+scroll state, system Back, and return-focus restoration. Query
+`GET /api/usage/subscription-tokens` using the active workspace member's
+confirmed time zone from `Settings → Region → Time zone` (falling back to the
+cached member time zone or device time zone only before preferences confirm)
+and re-read automatically if that time zone changes.
+
+Lead with a `bodyMedium` (`OnSurfaceVariant`) scope line naming the active
+workspace, followed by a single-select `WorkspaceFilterRow` for `Today`
+(default), `Yesterday`, `Last 24 hours`, `Last 7 days`, and `Billing period`
+without leading check icons. Keep a ten-minute monotonic in-memory LRU cache
+keyed by `(range, timezone)` in the workspace settings owner, discarding it on
+workspace or session change and resetting the selected range to `Today` when
+leaving Settings. On entry or range switch,
+show a fresh snapshot immediately while refreshing silently; when returning to
+foreground with a stale snapshot, keep it visible with the shared top-bar
+progress indicator; on cold load or expired re-entry, use the 250ms static
+skeleton matching the summary, chart, and model breakdown geometry. Use bounded retries for safe read failures. After terminal failure,
+show the shared `ContentReadFailure` when uncached or retain the last loaded
+snapshot with one actionless Settings Snackbar (`Couldn’t refresh model usage.
+Showing the last loaded usage.`).
+
+Present total tokens and cache hit rate inside one `SettingsGroup` above the
+stacked bar chart, using `headlineSmall` (24/32sp, weight 500, tabular digits)
+for primary figures and `bodySmall` (`OnSurfaceVariant`, tabular digits) for
+supporting lines (`In · Out · Cache` and `cacheRead / totalInput input`). Stack
+the two KPI blocks vertically under the shared `settingsDetailsStacked()` rule
+(below 312dp card width or above 1.3× font scale). Cache hit rate is
+`cacheRead / (input + cacheRead + cacheWrite)` formatted with one decimal place
+or `—` when total input is zero.
+
+Render a native Compose `Canvas` stacked bar chart directly inside the summary
+card using the registered [12-color categorical chart palette](../shared/components.md#color-exceptions)
+with separate light and dark tables (≥ 3:1 contrast against `SurfaceContainerLow`
+and `SurfaceContainer` across all eight palettes). Dynamically measure Y-axis
+tick widths and thin X-axis labels so text never clips or overlaps at `320dp`
+or `200%` font scale, round the top corners of the topmost segment (`3dp`), keep
+tiny non-zero bars visible (`2dp` minimum height), and mirror bar order in RTL.
+Support tap to select or toggle a time bucket, horizontal drag scrubbing across
+buckets without intercepting vertical page scroll, and keyboard focus with
+Left/Right arrow stepping (mirrored in RTL), Enter/Space, and Escape. Show an
+inline `SurfaceContainer` detail strip (`12dp` corners, animated size respecting
+reduced motion) directly below the chart when a bucket is selected, listing the
+interval label, total tokens, cache hit rate, dismiss button (`close`, 48dp
+target), and up to four contributing models plus an overflow summary (or
+`No usage in this interval.` for zero buckets). Expose complete totals and
+selected-interval summaries to TalkBack.
+
+Below the summary card, display a `By model` `SettingsSection` card ordered by
+descending total tokens. Each row shows a 10dp circular series swatch, wrapping
+model label (including ` (Fast)` when returned), `In · Out · Cache` supporting
+line, total tokens, and `Cache <rate>` using tabular digits and stacking cleanly
+under `settingsDetailsStacked()`. Tapping a model row toggles segment highlight
+in the chart (dimming non-matching segments) while keeping standard keyboard
+focus and selection semantics.
+
+When `Billing period` returns `period == null`, show the empty-state copy
+`No active billing period for subscription token usage.` inside the summary card
+and omit the chart and `By model` section. When totals are zero for any other
+range (or an active billing period), show `No subscription token usage in this
+time range.` and omit the chart and `By model` section.
 
 ## Credit balance
 
@@ -357,7 +440,11 @@ updates the form under the [rule's own save behavior](workflows.md#schedule-edit
 
 Order Web Search, Data Tools, then Image Generation. Use published
 order and one switch per category containing released tools.
-Use current-language category name, then English, then identifier.
+Use Router's current-language category name and description, with English
+fallback. Use the identifier for a missing name and omit a missing description.
+Below the page title, state the current workspace scope and that the tools
+use credits. The Web Search switch controls Okou's
+built-in search.
 Web search and image generation have their own groups, with
 same-category tools sharing a switch. Load catalog and member
 preferences independently. Keep stable known groups during refresh
@@ -367,15 +454,18 @@ enabling an initially unknown one. Each write changes only its tool
 setting for future work, using the shared optimistic and failure rules.
 
 In Image Generation put the switch above the model row. Off retains
-confirmed model with that row disabled. When unset and confirmed,
-the directory's default is GPT Image 2. Use the shared
-public catalog's order, names, and relative prices ($, $$, $$$).
-Keep a saved model that remains supported in the server catalog but is
-omitted from the public list at the end as selected, keeping it in the
-list until a replacement confirms. When a saved model is retired and
-treated as unset by the server, use GPT Image 2 once confirmed and do
-not keep the retired model in the list. Actual credits are
-server-determined. Image model choice updates immediately, saves
+the saved model with that row disabled. When unset and confirmed,
+the directory's default is GPT Image 2. Use the shared picker's order,
+names, and relative prices ($, $$, $$$). Show a still-supported saved model
+in the value, following the shared picker rule for whether it remains in the
+list. Treat retired IDs as unset.
+
+Use the workspace's plan to determine which models can be selected. Show
+the Pro label and disable paid-plan choices when eligibility is unconfirmed
+or unavailable. Keep eligible choices and tool switches available while
+billing loads or fails. If the plan disallows the saved model, display
+GPT Image 2 while image generation is on, and preserve the stored choice.
+Actual credits are server-determined. Image model choice updates immediately, saves
 separately from text model and advanced settings, and restores
 confirmed value with Snackbar on error.
 
@@ -398,7 +488,7 @@ latest remaining target value, settling only the submitted write while
 preserving newer edits, and save silently in the background with
 bounded retry for safe failures. On refusal, exhaustion or unknown
 result restore the latest confirmed value and show one
-`Couldn’t save email subscription. Restored the previous setting.` Snackbar in the open panel, or
+`Couldn’t confirm the email subscription change.` Snackbar in the open panel, or
 one Settings Snackbar if the panel closed. Without a deliverable
 address, use `Email unavailable` and direct the user to verify the
 account email.
@@ -529,7 +619,7 @@ Use the shared bounded retry budget for a write known to have been refused
 before execution, including a failed connection or throttled request. On
 rejection, exhaustion or an unknown outcome, keep the last confirmed values,
 re-enable management controls and show one actionless
-`Couldn’t save feature switches.` Snackbar. Apply the same rule to Reset all.
+`Couldn’t confirm the feature switch changes.` Snackbar. Apply the same rule to Reset all.
 Ordinary entry and foreground refresh can update confirmed values later.
 Preserve the confirmed result of a successful write when a catalog refresh
 fails. With cached content, show `Couldn’t refresh feature switches. Showing the
@@ -592,6 +682,9 @@ installed catalog.
 
 ## Acceptance scenarios
 
+- In light and dark modes, compare all eight swatches with their palettes'
+  primary actions. Select a different palette and reopen the picker. Check
+  that the row highlight and checkmark move while each swatch keeps its color.
 - Open About during workspace startup and after startup read failure with
   the device offline. Read an embedded notice and its license. Confirm that
   cold start and Overview do not open the bundled catalog. Search by library,
@@ -615,20 +708,25 @@ installed catalog.
   sibling source and Suggestions. Verify only the chosen sources change
   and each pending choice settles independently. Reject a write, exhaust
   safe retries, and lose a response. Verify only the affected choice rolls
-  back, one actionless Snackbar uses the source title, and an ordinary
-  readback can reconcile an applied change. Turn off a source with visible
-  cards and verify For You refreshes its unread state and keeps those cards.
-- Verify the Proactive card, explanation, switch labels and order in light and
+  back locally, one Snackbar names the source without claiming a remote
+  rollback, and a normal read can reconcile an applied change. Turn off a
+  source with visible cards and verify For You refreshes its unread state
+  and keeps those cards.
+- Verify the Proactive card, workspace scope, switch labels and order in light and
   dark native views and at 320dp and 200% font scale. Check wrapping,
   scroll reachability, one accessible switch per row, keyboard activation,
   and Back restoration. Verify all 12 locales have the labels, supporting
-  text, delivery explanation and rollback messages.
+  text, workspace scope and save feedback.
 - Open Built-in tools from Settings and return with Back. Verify that the
   Tools group has one row and restores the source scroll and focus. With image
   generation off, verify that the disabled model row retains its confirmed
   value, shows 38% `OnSurface` on the group card, and cannot open the picker.
-  Check light and dark themes and 320dp at 200% font scale. When Built-in tools
-  is unavailable, verify that the group is absent.
+  On a paid plan, verify an expanded image choice round-trips across Web and
+  Android. On a free plan, verify a paid-only choice is disabled and the
+  saved paid-only model falls back to GPT Image 2 while the tool is on.
+  Verify the tool descriptions and icons in light and dark themes and at
+  320dp and 200% font scale. When Built-in tools is unavailable, verify
+  that the group is absent.
 - Open the Web actions for Model accounts, Credits, Account and security, and
   Build commit. Verify Custom Tabs and the original destination. If Android
   cannot launch the link, show the shared error in the current Settings
@@ -688,14 +786,23 @@ installed catalog.
   selectable reconnect-required model in the model panel.
 - In light and dark themes, verify active and standby accounts share the same
   card surface from header to details. Only the confirmed account has a
-  selected radio and `Currently in use`. Verify that the header is the sole
-  selection control and that switching and reconnect states remain distinct.
+  selected radio, steady headers show no selection copy, and plan-less steady
+  rows render as cleanly centered single-line headers.
+  Verify that the header is the sole selection control, tapping a selectable
+  standby header swaps its trailing radio in-place for a centered 20dp
+  `Primary` progress indicator without shifting row width or height while
+  announcing `Switching…` and disabling the group, and reconnect-required
+  accounts (both active and standby) show `Reconnect required` with a
+  disabled radio and an enabled `Reconnect on Web` action.
   Check that a typical email fits on one line at standard phone width.
   At 320dp and 200% font scale, verify supporting text can wrap and quota
   windows stack, with credits and reset controls still readable and reachable.
 - On Model accounts, verify eligible active and standby ChatGPT accounts with
   positive reset credits show remaining resets, future expiration time (omitted
-  when absent or past), and `Reset usage` while Claude, Google AI,
+  when absent or past; styled in `Error` with `Medium` weight when remaining
+  duration is 24 hours or less—including cross-midnight expirations—and in
+  `OnSurfaceVariant` regular weight when more than 24 hours remain), and
+  `Reset usage` while Claude, Google AI,
   reconnect-required, missing, and zero-credit accounts omit the reset block.
   Verify confirmation cancellation restores focus, confirmation dismisses the
   dialog and shows `Resetting…` in place without switching the active account
@@ -730,3 +837,14 @@ installed catalog.
   `https://github.com/okou-ai/okou/commit/<sha>`, restores keyboard focus on Back,
   and exits cleanly to Overview if
   `_debug` is turned off while viewing the page.
+- With `usageSubscriptionTokens` disabled, verify `Model usage` is hidden under
+  `Model` in Settings Overview. With `usageSubscriptionTokens` enabled, verify
+  `Model usage` appears below `Model accounts` with `monitoring`, opens using
+  the member's configured `Settings → Region → Time zone`, defaults to `Today`,
+  caches per `(range, timezone)` for ten minutes, cancels superseded range
+  requests, supports tap/drag/keyboard bucket selection with the inline detail
+  strip and model-row highlight, distinguishes empty range vs `period == null`
+  billing period, handles initial `503` failure vs cached refresh Snackbar,
+  exits cleanly to Overview with focus on `Model accounts` on `404` or switch
+  disable, and renders cleanly across all 8 palettes (light and dark), `320dp`,
+  `200%` font scale, RTL, and all 12 locales.

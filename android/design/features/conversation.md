@@ -2,15 +2,52 @@
 
 ## Transcript and app bar
 
-Use a shared small Material 3 `TopAppBar` with Back, title, optional Project
-subtitle via the native `subtitle` slot, and the end actions. As an explicit
+Use a shared small Material 3 `TopAppBar` with Back, title, an optional
+subtitle, and the end actions. As an explicit
 conversation-only typography exception for dynamic chat titles, the chat title
-uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and Project
-subtitle uses default `labelMedium` (12/16sp, weight 500, `OnSurfaceVariant`).
+uses 18/24sp (`FontWeight.Medium`, weight 500, `0sp` tracking) and
+the subtitle uses default `labelMedium` (12/16sp, weight 500).
 Keep each to one visible line with full accessible names. In an existing chat,
 More lists Find messages, Chat resources, and eligible Share
 conversation before the divider and management actions.
 The [Queue layout](composer.md#queue-and-stop) defines when Queue appears beside More.
+
+In New Chat (including the wide welcome pane) and existing chats, show the
+[composer selection](composer.md#per-chat-settings) under the title. Show
+only the model name. Omit provider logos, reasoning effort and speed.
+Align the model with the start of the title, followed by the optional
+Project (**Model ⌄ · Project**). Use `OnSurface` for the enabled model
+and its adjacent 16dp down chevron. Use `OnSurfaceVariant` for the
+Project and a 2dp decorative dot with 4dp on each side. Show the dot
+only between names. Changing or removing the Project keeps the model
+aligned with the title.
+When the model is unknown or the only selectable model is the selected
+`Okou`, keep the Project subtitle alone if present. Keep a known selection
+visible but disabled in `OnSurfaceVariant` without a chevron while the
+catalog is unavailable.
+
+Show both names in full when they fit. Reserve the separator and any
+chevron. On overflow, ellipsize the Project at the end first. Shorten
+the model only when it cannot fit alongside the Project ellipsis or a
+narrower full Project name. Keep the heading and full accessible names.
+
+Use one model button around both lines with a minimum 48 × 48dp target.
+Keep the resting surface flat. Clip the [native ripple](../shared/components.md#press-hover-and-selection)
+to the button's 8dp corners and use the same shape for keyboard focus.
+Use the existing 4dp title gaps in the [shared app bar](../shared/layout-and-navigation.md#app-bars)
+as horizontal padding inside the button, with 4dp above and below.
+Preserve the text width and alignment as the model loads.
+With Back, start both lines at 64dp, or 60dp below 360dp where the edge
+inset follows Home at 8dp. Without Back, keep the 32/40dp text inset
+in the respective two-pane layouts. Exclude selection mode and For You.
+
+Check that “GPT 6.2 Sol” and “Okou Android” both fit at 360dp with Back
+and More. Switch between short and long Projects and verify the model
+stays at the leading edge even when it needs most of the row.
+Check light and dark resting, pressed and disabled states, then verify
+access at 320dp with 200% text, with and without Queue beside More.
+Pressing the padded area opens Model directly. Back, Queue and More
+retain independent targets.
 
 Center the transcript in a column up to 768dp. Use 24dp side insets on
 phones and 32dp at 600dp window width. Start the first item 24dp below
@@ -24,6 +61,25 @@ width for replies. Body uses Material 3 default `bodyLarge` (16/24sp), H1 uses
 700), inline code stays in plain `Monospace` with body text, and paragraph gap
 is 12dp. Wide tables scroll in their own frame with 14/20sp text, 8 × 12dp cell
 padding, 12dp corners and `SurfaceContainerHigh` header.
+Size each column from its header and one body sample at the current font
+scale. Include bold text, monospace inline code, link labels, chat icons
+and color swatches in the measurement. Wider values can wrap.
+Allow 64–240dp including padding, with a 168dp minimum for inline images.
+Use 240dp for a visible image artifact card so its thumbnail and chevron
+leave room for the title and type at large font scales.
+Give wider content more space and scroll the grid horizontally when it
+outgrows the frame. Use `SurfaceContainerLow` on alternate body rows and
+keep Find's `SecondaryContainer` highlight above the row treatment.
+
+In interactive replies, put `Table` and a `Copy table` icon button in the
+same fixed header as a [code card](#code-and-diagrams), outside the grid's
+horizontal scroll. Keep the action available when a reply arrives before
+the first send is confirmed. Share selection and preview stay read-only.
+Copy only that table, including its header and empty cells,
+with the reply's tab and line separators and permitted image descriptions
+and links. Android 13+ supplies clipboard confirmation. On earlier versions
+show `Table copied`. Show `Couldn’t copy table.` on failure.
+
 Render visible user and Okou content, including JSON explicitly sent or
 received, and show quota or model state in its own UI.
 
@@ -92,6 +148,17 @@ received, and show quota or model state in its own UI.
   as Material 3 `HorizontalDivider` (`OutlineVariant`, shifting to
   `OnSecondaryContainer` when highlighted) while retaining a readable separator
   in copied reply text.
+- **LaTeX math** uses native typesetting in replies and read-only Share rows
+  for single-line inline `\(…\)` and standalone display `\[…\]`, `$$…$$`,
+  and closed `math` fences. Keep single-dollar currency,
+  escaped openings, code examples, tag attributes, and link destinations
+  literal. Inline formulas follow the surrounding text's baseline and font
+  scale, including inside lists, quotes, and tables. Center display formulas
+  and let wide ones scroll horizontally within the reply. Use surrounding
+  text colors, including `OnSecondaryContainer` in Find and selected Share
+  rows. Preserve readable LaTeX while a formula is incomplete or unavailable,
+  and keep its source in TalkBack, Copy, and search. Retain the reading
+  position when source is replaced by a rendered formula.
 
 New chat uses a 68dp welcome avatar with a 22dp gap before the welcome
 title. Title matches full-screen entry titles: `headlineMedium` (28/36sp,
@@ -196,10 +263,11 @@ appears, changes or disappears, including a pending input's confirmed delivery.
 ## Structured feedback and inline references
 
 In received and optimistically previewed user messages, keep adjacent plain text
-and valid inline references (`chat_thread`, `project`, `artifact`, `template`)
+and valid inline references (`chat_thread`, `project`, `artifact`, `template`,
+`workspace_file`, `workspace_skill`)
 in one continuous selectable `bodyLarge` (16/24sp) `OnSurface` text paragraph,
-distinguishing inline reference titles with `Medium` weight. Show the
-title itself on the message surface, without an added `@` or token fill.
+distinguishing inline reference titles with `Medium` weight. For chats,
+projects, artifacts and templates, show the title without an added `@` or token fill.
 The [composer](composer.md#at-sign-mention-suggestions) highlights `@Title`
 while editing to mark the token's boundaries. Display titles that
 look like URLs or Markdown literally. Keep inline references non-clickable with
@@ -207,6 +275,16 @@ no navigation target, and keep reference-only messages visible. Retain
 `bodySmall` (12/16sp) `OnSurfaceVariant` supporting text for fallback
 placeholders (unknown top-level parts such as `voice`, malformed parts, or
 degraded incomplete-file/legacy references).
+
+For workspace files and directories, show `@` followed by the full path.
+For skills, show `/` followed by the name trimmed as in the public snapshot.
+Treat a blank skill name as malformed. These prefixes are part of
+the shared text. Keep surrounding text and spacing in order, wrap long paths
+without ellipsis, and omit workspace IDs, skill paths, scopes and entry kinds.
+Use the same read-only labels in notes, share selection and both previews.
+Apply the public message limits in Unicode code points. A supplementary
+character counts once in a file or skill path, a trimmed skill name, a
+suggestion title or its rationale.
 
 Render `feedback` parts as structured quote groups inside the user bubble,
 grouping consecutive items that share the same source and forwarded-chat
@@ -225,13 +303,14 @@ Render each quote inside a `2dp` `OutlineVariant` start-bordered container
 (RTL-aware) with `12dp` start padding and selectable `bodyMedium` (14/20sp)
 `OnSurfaceVariant` text, separating multiple items in a group with a `1dp`
 `OutlineVariant` divider. When paired with a valid suggestion context, display
-`titleSnapshot` (and `rationaleSnapshot` on the next line when non-blank) rather
-than raw agent-facing `quote` text; fall back to verbatim `quote` whenever
-suggestion context is absent or invalid. Render `feedback.note` below its quote
+`titleSnapshot` (and `rationaleSnapshot` on the next line when non-blank) as
+literal text. Without a valid suggestion context, show the original `quote`
+with the same LaTeX delimiters and native formula layout as a reply. Leave the
+rest of the quote as plain text. Render `feedback.note` below its quote
 in original order using ordinary `bodyLarge` (16/24sp) `OnSurface` text and
-inline references, silently skipping unknown future note discriminants while
-keeping malformed note items on the unsupported fallback path and preserving
-raw history archival unchanged. During Find highlight, use `OnSecondaryContainer`
+inline references. Give unknown or malformed note items the same unsupported
+placeholder as top-level content. Preserve the raw history archive.
+During Find highlight, use `OnSecondaryContainer`
 for headings, quotes, borders, and fallback text inside the highlighted bubble.
 
 ### Structured feedback and reference acceptance
@@ -250,13 +329,22 @@ for headings, quotes, borders, and fallback text inside the highlighted bubble.
 - Check URL-like and Markdown-like titles in chat and feedback. Verify that they
   appear literally, have no clickable target, and offer no action to open the
   artifact.
+- Read a file, directory and skill alone, between text runs and inside quoted
+  feedback. Verify the full `@path` and `/name` in order, even across line
+  breaks. A malformed part leaves the adjacent text and a placeholder visible.
+- End a 4,096-character file path, a 2,048-character skill path and a
+  120-character skill name with an emoji. Check the labels at each limit
+  and the placeholder one code point over. Repeat with a 120-character
+  suggestion title and 200-character rationale. At the limit the shared
+  quote shows both. Over the limit it shows the original quote.
 
 ## Reading and live history
 
-Store the last message ID and viewport offset by local account,
-workspace and chat. Reopen a whole chat at that position, otherwise at
-latest if absent, unavailable or on another device. Clear a saved old
-position when reaching the end. A direct message link, notification or
+Keep the last message ID and viewport offset for up to 200 recently used
+chats per local account and workspace. Reopen a whole chat at that position,
+otherwise at latest if absent, evicted, unavailable or on another device.
+Clear a saved position on reaching the end, confirmed deletion or loss of
+access. A direct message link, notification or
 result takes priority and loads its target. Center a fitting target and
 show a tall target at its start. On target failure explain the reason
 and show the latest accessible result.
@@ -267,8 +355,38 @@ and a 4dp shape with 2dp matching outer outline. Preserve original type,
 leading and spacing. Image targets use the [image outline](#inline-images-and-video).
 Clear the marker without moving the anchor.
 
-Show matching local history immediately. Open, foreground sync, explicit
-target load and older-page reads use the current chat. Persist confirmed
+Show matching local history immediately. If a background sync saved new
+messages while the chat was away or reopening, show them even while the
+foreground refresh is pending or offline. If saving a confirmed reply failed,
+keep it visible while the saved history is behind. Show a newly restored
+history even when its last message is unchanged.
+After confirmed deletion or loss of access,
+withhold the old history and reading position even if local removal fails.
+Clear both as soon as the server acknowledges deletion, even while the list
+is refreshing. If deletion returns 404 or the response is lost, wait for
+the list to confirm the chat is gone. A deletion event from another client
+or a later sync also clears the chat. A list snapshot can omit hidden chats,
+so its omission alone does not establish deletion. A chat detail check during
+send recovery or read status reconciliation can also confirm loss of access.
+Clear the timeline and reading position on a current 403 or 404 from that
+check. Keep both through temporary failures. When two checks of the same
+chat details overlap, a newer success supersedes an older response, even
+if one check is a retry or runs in the background. A detail check cannot
+override a denial from the history endpoint. The same history access
+rules apply when checking a stop or skip and when validating recovery
+of a failed reply. A failure of the command itself or a subscription
+check does not establish loss of chat access. After removal, sync the
+entire history on the next visit.
+
+A late background result cannot undo a newer access decision, even when
+there are no new messages. During a background rebuild, order the snapshot
+and each subsequent page by when that request starts. A later page can
+confirm loss of access even if another refresh succeeded during the rebuild.
+A pending local save cannot override a later denial. If a later background sync confirms
+access and saves fresh history, show it on reopen even if the foreground
+refresh fails. Keep the previous reading position cleared.
+Open, foreground sync, explicit target load and older-page reads use the
+current chat. Persist confirmed
 events with it. First no-cache wait uses the common two-turn skeleton.
 Recoverable read errors follow ongoing retry while the scope is needed.
 Above the first loaded message request one earlier batch if available,
@@ -406,18 +524,28 @@ steer's send time as the boundary between turns within a run.
 For an active visible chat, update the
 current-task activity summary about every 15 seconds and fall back to
 `Working…` or `Replying…` if unknown or unavailable. End activity polling
-on departure and keep summaries scoped to the current task. Before
-the first reply place it below the Okou header after the user message.
-After a reply, place it beneath the latest reply and results, 8dp from
-the preceding content. Keep the previous turn's summary above the
-new user message.
+on departure and keep summaries scoped to the current task. Before the first
+reply, place it below the Okou header (and any visible turn actions) after the
+user message. After a reply or mid-run error, place it beneath the latest
+content and any visible turn actions, keeping 8dp from preceding content
+without visible actions or 0dp layout gap (`24dp` optical gap) after visible
+turn actions. Keep the previous turn's summary above the new user message.
 
 The activity row uses page background, a 16dp status slot, 8dp gaps
 to content and a 48dp Stop slot. Use at least 48dp height when queued
 or running, and 24dp when stopped. Text is one `bodySmall` (12/16sp, weight 400) line in `OnSurfaceVariant`, ellipsized with the full accessible string.
 Center icon, status and action vertically. Use a supporting-color clock
-for queue and the [running pulse](inbox.md#running-pulse) at base phase
-for active work. Pause animation outside the foreground and viewport.
+for queue. For active work, use an opaque `Primary` four-petal Okou mark
+(`okou_logomark` outer contour, 7.62dp outer radius inside the 16 × 16dp slot)
+with a hollow tilted oval cutout (24.59° clockwise from vertical) running a
+two-beat 1.6s cycle (800ms per beat): each beat rotates the outer contour 90°
+clockwise using `0.35 · easeInOutCubic(u) + 0.65 · easeInOutQuint(u)` for a
+seamless 180° wrap while linearly morphing the inner oval semi-axes between
+`0.475R × 0.320R` and `0.320R × 0.475R` through a pure circle (`0.3975R`) at
+mid-beat. Maintain at least 3:1 contrast against the page background. Pause
+animation outside the foreground and viewport; reduced motion shows the static
+upright mark (`0°` rotation, `0.475R × 0.320R` oval cutout at 24.59°) at full
+`Primary` opacity.
 
 At the end of a full transcript, keep 24dp from the last visible activity,
 stopped status, failure card border, reply action glyphs, or completion
@@ -658,16 +786,28 @@ transient failure.
 
 ## Reply actions
 
-Keep the identity row for the avatar and Okou name. Place available actions
-in a transparent `FlowRow` at the end of the display turn, after the reply,
-artifact cards, and any failure or stopped status. Keep the finish mark and
-follow-up below the actions. Present View run logs (only when the active
-workspace enables `_debug` and the turn has a non-blank run ID), Copy reply,
-Share reply, and Credit usage in that order. Hide the action row during Share
-conversation selection.
+Keep the identity row for the avatar and Okou name. Show the turn action row
+whenever at least one action is available for a display turn — including a
+pending cold Credit usage slot — and omit the row when zero actions are
+available or during Share conversation selection. Place available actions in a
+transparent `FlowRow` at the end of the display turn: after the reply, artifact
+cards, and any failure or stopped status when present; between the Okou header
+and the active `Processing…` activity row before the first reply (keeping any
+pending model-change preview notice below the activity row); or beneath a
+standard completed Okou reply header on an ended textless `run.completed` turn
+(latest or mid-history, single-turn, steered-final, or promptless) when at least
+one action is visible, omitting both the synthesized Okou header and the action
+row with zero extra space when no actions are visible or during Share
+conversation selection. Non-ended bare user-only turns (consecutive same-run
+textless steers, stopped-before-cancel prompts before cancellation arrives, and
+live pre-reply prompts whose actions live on the activity row) omit turn
+actions. Keep the live activity row, finish mark, and follow-up
+below the actions. Present View run logs (only
+when the active workspace enables `_debug` and the turn has a non-blank run
+ID), Copy reply, Share reply, Fork from here, and Credit usage in that order.
 
 Use Material 3 Extra Small `IconButton` controls for `monitoring`,
-`content_copy`, and `share` (`32 × 32dp` circular visual containers, `20dp`
+`content_copy`, `share`, and `fork_right` (`32 × 32dp` circular visual containers, `20dp`
 glyphs, `OnSurfaceVariant` resting color) and an Extra Small `TextButton` with
 `paid` and the total for Credit usage (`32dp` minimum visual height,
 full-pill `ButtonDefaults.textShape`, `6dp` start, `10dp` end, and `6dp`
@@ -681,20 +821,28 @@ horizontal gap (`12dp` between `20dp` icon bounds, matching Web and iOS reply
 action bars) while preserving native ripple and focus clipping to each `32dp`
 container and Compose's `48dp` vertical touch-target expansion. Align the
 first visible glyph with the start of the reply text or card via a `6dp`
-start outset. Leave a `4dp` layout gap above the action row after text or
-stopped status (`8dp` after an outlined code, table, image, artifact, or
-failure frame) so icons stay clear of descenders, links, and borders. Keep
-`24dp` visible clearance from the action glyphs to the completion mark or,
-when no completion footer follows, to the composer frame (`12dp` end spacer
-plus the composer's `4dp` top inset and the button's `8dp` lower glyph inset).
-Wrap the actions with a `4dp` vertical row gap at constrained widths and font
-sizes. Android selection owns text long press. Links, cards, tables and text
-selection have independent interaction bounds.
+start outset. Leave a `4dp` layout gap above the action row after text or stopped status
+(`8dp` after an outlined code, table, image, artifact, or failure frame; and
+`0dp` directly below the `Okou` header—reusing the header's `4dp` bottom gap—on
+pre-first-reply activity rows and ended textless completed turns, where the
+synthesized header itself sits `20dp` below any preceding bubble or earlier
+turn and `0dp` when first in the transcript) so icons stay clear of descenders,
+links, and borders. Keep `24dp` visible clearance from the
+action glyphs to a following live activity row (`0dp` layout gap plus the
+activity row's `16dp` top inset and the button's `8dp` lower glyph inset), to
+the completion mark, or, when no live activity row or completion footer follows,
+to the composer frame (`12dp` end spacer plus the composer's `4dp` top inset and
+the button's `8dp` lower glyph inset). Wrap the actions
+with a `4dp` vertical row gap at constrained widths and font sizes. Android
+selection owns text long press. Links, cards, tables and text selection have
+independent interaction bounds.
 
 Show View run logs only when `_debug` is confirmed enabled for the active
-workspace and the display turn has a non-blank run ID, including streaming,
-steered, and textless failed or stopped turns. Restore and refresh `_debug`
-through the shared workspace-scoped
+workspace and the display turn has a non-blank run ID, including in-progress
+`Processing…`, streaming, steered, ended textless completed (latest or
+mid-history, single-turn, steered-final, or promptless), failed, or stopped
+turns (omitted on non-ended bare user-only rows such as consecutive same-run
+textless steers and stopped-before-cancel prompts). Restore and refresh `_debug` through the shared workspace-scoped
 [Developer options](settings.md#developer-options) state when a foreground
 conversation is visible so cached debug visibility appears without layout jumps
 and changes from Settings take effect immediately. Activating View run logs
@@ -705,7 +853,9 @@ reports browser launch failure in the conversation Snackbar.
 Show Copy reply when there is copyable text, including during streaming. Copy
 reads paragraphs, lists and table rows and columns in order. Insert an image
 description and stable permitted link where the image occurred. A linked image
-copies the outer destination. Copy the full rendered text. Android 13 and later
+copies the outer destination. Copy the full rendered text. In the conversation,
+starting Copy reply, Copy table or Copy code cancels any pending copy from
+those actions. Keep the most recent choice on the clipboard. Android 13 and later
 supply system feedback after a successful write. Earlier releases use
 `Reply copied` once in a Snackbar. If the clipboard rejects the write, show
 `Couldn’t copy reply.` in the conversation Snackbar on all supported releases.
@@ -718,21 +868,48 @@ same draft and reading position, and restores keyboard focus to Share reply.
 Creation, uncertain write recovery, access and confirmed link actions follow
 [Share conversation](#share-conversation).
 
+### Fork from here
+
+Show Fork from here on
+the last persisted text answer of each display turn. While the composer
+restores local drafts, hide Fork and keep other reply actions available.
+Exclude streaming answers, errors and status-only turns. A follow-up during
+a Run starts a separate turn. Keep the original output as the boundary even
+if more messages arrive. Open the [fork composer](composer.md#reply-forks).
+
+Show the verified source above the new chat's first message as
+`Forked from <chat title>` with `fork_right`. Use
+the existing trigger style and access rules. Open the exact output and
+highlight it. Keep an unavailable source as a label. Ordinary forwarded
+messages still link to the originating Run.
+
+Verify the action order and wrapping in both themes and at 320dp with 200%
+text. Check switching off, Share selection, multiple outputs, a stopped
+turn with a reply, and Back from the event link.
+
 ### Credit usage
 
-Show settled usage once per run, at its last visible assistant turn, including
-failed and stopped turns. A steer can split a run into several display turns.
-Use the latest non-revoked usage event as a refresh hint and the settled usage
-read as the source of the total and breakdown. Read hinted runs in batches of
-at most 100 from the visible timeline. A run without a hint takes no space.
-Show a confirmed zero.
+Show settled usage once per run, at its last eligible display turn, including
+ended textless completed (latest or mid-history, single-turn, steered-final, or
+promptless), failed, and stopped turns, while omitting intermediate bare
+same-run steers. A steer can split a run into several display turns. Read visible ended runs in
+batches of at most 100. Use settled usage for the total and breakdown,
+including a confirmed zero.
 
-Reserve the action slot on a cold eligible read and show a
-`SurfaceContainerHigh` skeleton after 250ms. Keep settled usage in the
-account and workspace's [process-memory cache](../shared/state-and-feedback.md#data-patterns)
-while refreshing a newer hint.
-Clear it when access is lost. Use the shared bounded automatic retries. On
-exhaustion without settled usage, remove the placeholder silently.
+Credit usage is optional. On a cold read, reserve a blank, non-interactive
+slot without a skeleton. Use the button's `72dp` minimum width and match
+its height, including icon, scaled text and padding. When the total arrives,
+fade the icon and amount in together from 0% to 100% opacity over 150ms with
+[decelerating entry](../shared/components.md#motion). Keep the other actions
+in place. Show the result immediately when animations are disabled.
+
+Show settled usage from the account and workspace's
+[process-memory cache](../shared/state-and-feedback.md#data-patterns)
+immediately. Keep it visible during refresh and update the amount in place.
+Clear it when access is lost. If the result has no usage or the shared
+bounded retries end without data, release the slot's width silently.
+Keep the row height and other actions in place, including at large font
+sizes. Remove the entire row if there are no other actions.
 
 Open the shared [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 with the title Credit usage and a Total credits row. Use locale-formatted
@@ -749,28 +926,45 @@ focus to the usage action when the panel closes.
 - Copy a reply with a table and an authorized inline image. Share a persisted
   reply after a steer and verify Preview contains the corresponding prompt
   and reply. Dismiss Preview to the same draft and reading position.
+- Before the first send is confirmed, copy a table from an incoming reply.
+  Verify the clipboard contains only the table. Then copy the whole reply
+  and verify it includes both the surrounding text and the table.
 - Copy a plain-text reply, including in a provisional conversation. Verify
   the complete text, `Reply copied` on Android 12L and earlier, and system
   confirmation on Android 13 and later. If the write is rejected, verify the
   conversation shows the copy failure through its
   [shared Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
 - For a run with multiple display turns, check that only the last has usage.
-  Verify a textless failed run, a stopped run, zero credits, and a run without
-  a usage hint. Hold a cold read through 250ms and verify the action slot keeps
-  its height when the amount arrives.
+  Verify a textless failed run, a stopped run, zero credits, and an empty result.
+  Hold a cold read beyond 250ms and verify the slot stays blank and has no
+  action. Check the fade and stable row height when the amount arrives.
+  At 320dp and 200% font scale, return an empty result, then a total on
+  refresh. Verify that the row height and the positions of Copy and Share
+  stay fixed and that Credit usage appears only with the total.
+  For a failed turn with no other actions, return an empty result and then
+  a total on refresh. Verify the row disappears and the credit action fades
+  in when the total arrives.
+  Reopen with cached usage and repeat with animations off. In both cases
+  verify the total appears immediately.
+- Leave a chat with one confirmed total and one empty result. Trigger a
+  realtime resync in another chat. Verify the first chat refreshes only
+  when its ended runs are visible again. Keep the confirmed total visible
+  until the new totals arrive, then verify both amounts.
 - View the details in phone, wide, and short layouts, in light and dark themes,
   and at 320dp and 200% font scale. Verify focus return and that Share conversation
   selection hides the reply actions.
 - With `_debug` disabled, verify View run logs is hidden and reply action
   geometry is unchanged. With `_debug` enabled, verify View run logs appears at
   the start of the action row before Copy reply, Share reply, and Credit usage
-  on completed, streaming, steered, and textless failed or stopped turns with a
-  run ID, is omitted when no run ID exists, opens
-  `https://debug.okou.ai/runs/<encodedRunId>` via Custom Tabs, shows
-  `Couldn’t open a browser.` in the conversation Snackbar if launching fails,
-  hides during Share conversation selection, and disappears immediately after
-  turning `_debug` off in Developer options or switching to a workspace without
-  `_debug`.
+  on in-progress `Processing…`, completed, streaming, steered, ended textless
+  completed (under a standard Okou header), failed, or stopped turns with a run
+  ID, is omitted on non-ended bare user-only turns (such as consecutive
+  same-run textless steers) and when no run ID exists, opens
+  `https://debug.okou.ai/runs/<encodedRunId>` via Custom Tabs,
+  shows `Couldn’t open a browser.` in the conversation Snackbar if launching
+  fails, hides during Share conversation selection, and disappears immediately
+  after turning `_debug` off in Developer options or switching to a workspace
+  without `_debug`.
 
 ## Share conversation
 
@@ -803,12 +997,72 @@ contract. Preserve the remaining selection when an event becomes unavailable.
 Preview, Link created, and Manage access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
-Preview places Who can view first, followed by the snapshot explanation and
-the selected messages in their conversation order, with sender and readable
-attachment labels. Default to Only me, which allows the snapshot
+Preview places Who can view first, followed by a concise snapshot summary
+(selected messages, attachments, and linked artifacts; new messages are not
+included) and the selected messages in their conversation order, with sender
+and readable attachment labels. Default to Only me, which allows the snapshot
 owner to open the link. Workspace members refers to the source workspace.
 Anyone with the link allows viewing without signing in. Create link publishes
 only the selected content. Future messages never join it.
+
+In Share conversation and Share reply, keep workspace paths and skill names
+literal in prompts and feedback notes (workspace files are not uploaded), and
+copy eligible attachments and linked artifact files while keeping other links
+as links. A link inside a workspace label or formed by joining the label to
+adjacent text does not trigger the incomplete-preview warning.
+
+The snapshot encloses chat, project, artifact and template titles in brackets
+and can rewrite links inside them. Keep native titles unadorned and check
+each title separately. Warn when a title contains a possible managed file
+link. For absolute links, check the normalized path and host. An R2 storage
+host warrants a warning with or without an explicit port, including port
+zero. An ordinary URL with an artifact path only in a query parameter
+needs no warning.
+In a title, recognize HTTP and HTTPS in any ASCII letter case. Keep paired
+parentheses, brackets and apostrophes inside external URLs. An artifact
+path in such a URL does not warrant a warning. A separate managed link
+still does, even when its Markdown label immediately follows the URL.
+When deciding whether a bracketed label has a Markdown destination, use
+the publisher's Unicode case folding for the scheme. This check determines
+where the preceding URL ends. It does not expand which schemes start a URL.
+For links starting inside the title, include the closing bracket and
+adjacent prose when deciding where the link ends. The publisher removes
+file parts before this check. A link starting in the prose alone does not
+overlap the title.
+
+Check whole Unicode code points after an unmatched `)` or `]`, keeping
+supplementary letters and digits inside the URL.
+
+The publisher may recognize a letter or digit that the device's Unicode
+version does not yet classify. Check whether continuing the URL through
+that character would also identify a managed file. A new symbol can end
+one URL while a new letter continues the next, so also check the separate
+URLs recognized by the device. If only one interpretation identifies a
+possible file, the preview can give an extra warning. An unknown character
+alone does not warrant a warning.
+
+Keep internal context, run provenance and source identifiers out of the
+preview. Use the public quote content without private source labels. Check
+suggestion context adjacency after excluding files and run references, as
+the public text projection does. Transcript adjacency stays unchanged.
+
+In selection and both previews, label an annotated image with the filename
+of the shared PNG. Replace the last extension with `.annotated.png`, or
+append it if there is no extension. Leave the original chat attachment
+unchanged. When the same file occurs more than once, Preview uses its first
+selected filename in event order for all copies.
+
+In selection and both previews, let the full trigger message wrap, including
+event subjects. Keep the compact single line in the transcript. When a
+workflow message has only attachments, show the summary the link includes
+above the filenames. This is the trigger brief when available, otherwise
+the workflow name. Keep the workflow name out of messages with public text.
+
+If a selected message or note has content Android cannot preview, retain its
+placeholder and show `The link may include content you can’t preview.` in the
+existing polite `bodyMedium` / `OnSurfaceVariant` status above Create link.
+Keep write feedback higher priority. The warning follows the selected messages
+and does not change eligibility or require another confirmation.
 
 Show progress at Create link. If the outcome is uncertain, keep the original
 selection and audience fixed. Create link checks the original ID and reuses the
@@ -822,9 +1076,13 @@ panel and keep the confirmed address available for retry. Successful copying
 clears the prior error. Show `Link copied` on Android 12L and earlier and let
 Android 13 and later show the system clipboard confirmation.
 Scope edits retain the same link and take effect in the UI after server
-confirmation. A failed scope save keeps the draft and restores Save under the
-shared write rules. If the link becomes unavailable, clear its actions and keep the
-original chat accessible. Completed links also appear in Chat resources.
+confirmation. A failed scope save keeps the draft and restores Save. When
+a response is lost, show `Couldn’t confirm access.` in the supporting color.
+Label the scope `Last confirmed access` even after Back.
+Keep Manage access available. Withhold link handoff until the scope is
+confirmed. Save checks the same link before writing. If the link becomes
+unavailable, clear its actions and keep the original chat accessible.
+Completed links also appear in Chat resources.
 Closing the preview before creation returns to selection. Closing an unconfirmed
 operation, the link result, or Manage access returns to the original chat.
 
@@ -834,12 +1092,81 @@ created with the [shared compact panel transition](../shared/components.md#motio
 
 ### Share acceptance
 
+- Use fixtures to compare selection, Preview and Share reply with the public
+  projection. Check a reference-only prompt and a mixed prompt with a long
+  directory path, skill, quoted note, attachment, linked artifact and ordinary
+  URL. Verify the snapshot summary, literal labels and Only me default. At
+  320dp and 200% text in light and dark, check wrapping and scroll access,
+  one accessible checkbox per message and no nested link actions.
+- Share a trigger with a long email subject. Check that its final words wrap
+  into view and the private source title stays hidden. With an attachment
+  and no public body or brief, check that the shared workflow name appears
+  above the filename.
+- Compare an annotated image with its chat attachment. Check the shared PNG
+  name, including a multi-dot filename, without displaying the original ID,
+  annotation data or a download action. Select two events with different
+  names for one file, then deselect the earlier event and check the name.
+- In both previews, check `@Reports/artifacts/ab12cd34ef.pdf` as a workspace
+  path and as the directory mention `@Reports/artifacts` followed by the text
+  `/ab12cd34ef.pdf`. Verify the literal text without a warning in a prompt
+  and in a quoted note. Insert an attachment between the prompt parts and
+  check that its filename and the snapshot summary remain visible.
+- Put a skill immediately after an uploaded file URL ending in `#`. Check
+  that `/review` remains visible without a warning, including in a quoted
+  note. Include a separate artifact link and verify the snapshot summary.
+- Place a project named `Reports/artifacts/ab12cd34ef.pdf` next to a workspace
+  label. Check for a warning in both the prompt and a quoted note. Repeat
+  with an upload URL containing `/./` and an R2 URL with no port, `:443`
+  or `:0`. An unrelated host with port zero, an ordinary title URL ending
+  in `?next=/artifacts/info#` or a project named `Reports/artifacts` followed
+  by a skill must stay clear.
+- In a prompt and a feedback note, use a project title containing an
+  upload URL starting with `HTTPS://`. Verify the warning appears.
+  Replace it with `https://example.org/docs(v2)/artifacts/ab12cd34ef.pdf`
+  or `HTTPS://example.org/browse?next=/artifacts/info#` and verify the
+  warning clears. Append `[report](/artifacts/ab12cd34ef.pdf)` to the
+  external URL and verify the warning returns.
+- In `https://example.org/docs[report](httpſ://example.org)v1/artifacts/ab12cd34ef.pdf`,
+  the long s (U+017F) counts as an s for the Markdown boundary. Verify
+  that the separate artifact path warns. Replace the destination with
+  `v2` and verify the whole path stays in the external URL.
+- Follow a project named `https://app.okou.ai/docs` immediately with
+  `/../artifacts/ab12cd34ef.pdf`. The published URL includes `docs]/../`
+  and resolves to an artifact. Check for the warning, including with an
+  intervening attachment. Insert a space before the suffix and verify
+  the warning clears.
+- In a prompt and a feedback note, check unmatched `)` and `]` followed by
+  supplementary letters and digits (`𠀀`, `𝟚`). Verify that
+  `https://example.org/docs)𠀀/artifacts/ab12cd34ef.pdf` and
+  `https://example.org/docs]𝟚/artifacts/ab12cd34ef.pdf` stay clear,
+  normalized uploads such as
+  `https://api.okou.ai/docs)𠀀/../api/web/file-url?file_id=<id>` and
+  `https://api.okou.ai/docs]𝟚/../api/web/file-url?file_id=<id>` warn, and a
+  separate managed Markdown link immediately after the external URL still warns.
+- On a device with older Unicode data, repeat the upload check with
+  `docs)Ᲊ/../` (U+1C89). Verify that the warning appears and that
+  `https://example.org/docs)Ᲊ/info` stays clear. Repeat both checks with
+  `https://example.org/)␧` (U+2427) immediately before the URL.
+- With an attachment between a suggestion and its quote, compare the
+  preview to the shared suggestion title, rationale and note.
+- Select a prompt with an unknown note or malformed reference next to readable
+  text. Verify the warning before creation in both previews. Deselect it and
+  verify the warning clears. Check that internal context alone adds neither
+  a warning nor a placeholder and that raw JSON and private metadata stay hidden.
+- In a forked chat, verify the source opens the original reply from the
+  transcript. Selection and both previews show the workspace labels without
+  the source title or link. An invalid fork target keeps its unsupported
+  placeholder and the incomplete-preview warning.
 - Open Share conversation from an existing chat while scrolled away from its
   end. Select a prompt and reply independently and verify Select all reaches
   older rows without including a live reply or queued content.
 - Close selection during its crossfade and verify the original reading anchor,
   draft and Chat actions focus. At zero animation scale verify the same
   restoration immediately.
+- Start selection while a draft image or file preview is still opening.
+  Close selection during the crossfade. Verify the draft stays intact
+  and no preview opens until the next tap. Repeat with an uploaded file
+  that has no local copy.
 - Tap a notification for the open chat while selection or the Share reply
   preview is active. Verify that sharing closes, the target run comes into
   view, and keyboard focus stays with the destination. Verify that a
@@ -862,6 +1189,10 @@ created with the [shared compact panel transition](../shared/components.md#motio
 - Reject a clipboard write in Link created. Verify the inline error keeps the
   address and action positions stable. Retry and verify the error clears on
   both Android 12L and Android 13 or later.
+- Lose the response to an applied scope edit. Change the selection and go
+  Back. Verify the old audience is labeled as last confirmed and Copy and
+  Share are unavailable. Reopen Manage access and confirm the applied scope
+  without a duplicate write.
 - Open Manage access, remove the link from another client, and try to save.
   Show that the link is unavailable and return to the original chat and draft.
 - Hold creation pending, then lose its response. Verify that the selection
@@ -879,7 +1210,7 @@ outline, and native text link interaction. Recognize both Markdown links
 relative paths (`/chats/`, `/artifacts/`, `/f/`, `/api/web/file-url?`,
 `/connectors/`, `/mail/drafts/`, `/subscriptions/`, `/browser/actions/`,
 `/browser/authorize/`, `/browsers/`, `/banking/access`, `/elicitation/`, `/computer-use/`,
-`/ssh/authorize/`, `/vnc/authorize/`, `/agents/`,
+`/agents/`,
 `/?settings=billing&billingView=`) outside fenced code blocks,
 indented code blocks, and inline code spans. In Markdown tables, keep bare
 artifact links and valid action links inline. Show an invalid action's URL or
@@ -987,10 +1318,40 @@ Use the [failure feedback card](#failed-replies-and-recovery) container
 padding. Use `titleMedium` for the title and wrapping `bodyMedium` for
 descriptions and status. Follow the [shared color roles](../shared/components.md#theme-and-color)
 and [write reconciliation rules](../shared/state-and-feedback.md#write-results-and-reconciliation).
-If an action-card follow-up is rejected because its workspace credential
-expired, check the original input receipt with an authorized read. A recorded
-input settles delivery. If the receipt confirms the input is missing and the
-action is still allowed, resend once with the same input identity.
+An action-card follow-up belongs to one request in one chat. Use its issued
+IDs when available. For banking, built-in connections and permissions, Web
+and Android share the same IDs for the same link in the same assistant event.
+A later event with identical text starts a separate request.
+
+Check the original input receipt before sending and after an uncertain write.
+Show `Follow-up sent` for queued or accepted inputs. Show `Follow-up rejected`
+or `Follow-up revoked` for those recorded outcomes. Neither can be resubmitted.
+If the chat later records a rejection or revocation of a queued input,
+replace the sent label on that request, including in its open review sheet.
+Match the persisted replacement to the original input in the same chat.
+Keep the confirmed access state and ignore optimistic messages.
+A recorded outcome also settles an uncertain send, even if the status check
+is temporarily unavailable. Replace the pending message and remove follow-up
+controls on the card and in any open sheet. Keep separate access management
+and unconfirmed grant checks available. If the receipt arrives while checking
+the device list, skip both the access grant and the follow-up.
+If the receipt arrives while a permission batch is being applied, keep the
+acknowledged changes and skip any remaining writes for that request.
+A definitive refusal of the send itself also shows `Follow-up rejected`.
+Keep the confirmed grant and stop automatic sends. If another client later
+records that same input, show its persisted status without repeating the
+grant or the send. An older queued input cannot override a recorded
+rejection or revocation. Apply the same decision to the card, the retained
+action state and the chat refresh after a successful send. A receipt
+arriving during a prerequisite check or a send takes precedence over that
+attempt's result. Keep that receipt even if the user switches chats before
+the response arrives. A receipt during retry backoff ends the wait. A queued
+input can be displayed immediately while an in-flight status read finishes.
+Keep its final rejection or revocation if the read returns one.
+If a workspace credential expired, check the
+receipt with an authorized read and resend at most once when missing and
+still allowed. Keep transient failures on the existing backoff and recheck
+prerequisites before retrying.
 Use `OnSurfaceVariant` for descriptions, temporary read failures, pending or
 unconfirmed outcomes, and expired or stale requests. Use `Error` for confirmed
 write failures or rejections and for actionable account or authorization errors.
@@ -1092,15 +1453,40 @@ refresh. A deleted or unavailable single card stays visible without an open
 action or trailing chevron. Summarize To recipients, or Cc and Bcc when To
 is empty.
 
-Show `Bounced` when delivery failed for at least one recipient of a sent
-email. Use the existing status text with the Material 3 `Error` color for
+When bounce status is enabled, show `Bounced` when delivery failed for at
+least one recipient of a sent email. Use the Material 3 `Error` color for
 `Bounced` on a single-email card, in its detail panel, and on the affected
 batch row. A one-email batch whose member bounced shows its email count and
-`Bounced` in place of sent progress. A multi-email batch keeps its sent
-progress and adds `Bounced` beside it, wrapping onto a new line when needed.
-Count every sent email in that progress, including bounced emails. When
-opened from a bounced batch row, show `Bounced` while the email details load.
+`Bounced` in place of sent progress. Its batch panel shows the status on
+the row only. For multiple emails, show the affected email count (e.g.
+`2 bounced`) in `Error` after sent and queued progress on both the card and
+the batch panel. Wrap as needed. Count each affected email once, including
+it in the sent total. Omit zero bounce counts. If mail changes before the
+first summary loads, use the returned list to check which changes affect
+this batch. Refresh the summary once for matching changes without loading
+individual emails for the card. When opened from a bounced batch row, show
+`Bounced` while the email details load. If the first detail response lacks
+the failure already reported by the batch, keep that status and refresh
+the affected email once.
 Keep sent email details read-only and offer the provider link when available.
+If the first bounce status check fails, keep sent email review available.
+Check again when review opens, even if the card is still visible. Show
+failures only once bounce display is confirmed enabled. Keep that
+confirmation during a pause while mail remains on screen. After leaving
+all mail views, wait for a fresh confirmation before showing bounce
+statuses, counts or addresses on a new visit.
+
+In single and batch member review, list the reported addresses and their
+localized reasons below the recipient fields. Use wrapping `bodyMedium`
+text in `Error`, with 4dp between entries. Keep the original recipients
+neutral. Do not infer delivery to anyone else. With only a batch status,
+wait for reported details before naming an address or giving a reason.
+Show up to three failures in full. For longer lists, show the first two
+and a Material 3 text button with the remaining count. If the complete,
+nonempty To, Cc and Bcc address set matches the failures ignoring case,
+replace that preview with `All 4 recipients bounced` (using the actual
+count), a shared reason only when identical, and `Show addresses`.
+Expand in place and offer `Show less` to collapse the list.
 
 Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
 A batch lists the unique drafts in stored order, with sent progress, the same
@@ -1211,50 +1597,111 @@ matching realtime change, following the [shared read rules](../shared/state-and-
 - A sent Gmail or Outlook email receives a delivery failure while its card and
   detail panel are open. The status changes from `Sent` to `Bounced` after the
   realtime update. The provider link remains available where supported.
+- Fail the first bounce status check on a standalone sent card. Restore the
+  connection and open the card without leaving the conversation. Once the
+  check succeeds, verify the failed address and reason in review and
+  `Bounced` on the card.
+- Pause and resume a visible bounced card. Keep its status while refreshing.
+  Leave the conversation, disable bounce status and return with the switch
+  read pending. Verify that the card shows `Sent` and review shows no bounce
+  details before or after the disabled result arrives.
 - With a one-email batch visible, its only sent member bounces. The card
   switches from sent progress to `Bounced`.
-- With a multi-email batch open, one sent email bounces. The card shows both
-  sent progress and `Bounced`. The affected row and its detail show
-  `Bounced` while another sent row still shows `Sent`.
+- With two sent emails and one queued, two addresses on the same email
+  bounce. The card and batch panel show `2 of 3 sent`, `1 queued` and
+  `1 bounced`. Only the affected row shows `Bounced`. Open it before the
+  details refresh and verify the failed Cc and Bcc and their reasons appear
+  when available. Back returns to the batch.
+- Hold the first summary for a batch card. Report one member's bounce twice
+  before returning the old summary. Verify a single refresh shows `1 bounced`
+  without opening the batch. A change to an unrelated email does not
+  refresh the batch.
+- Hold the first detail reads for two emails. Let the batch report that
+  both bounced. Return details with a failure for only one email. Verify
+  that only the other email refreshes and shows its failed address and reason
+  without another notification.
+- Expand and collapse long partial and complete lists by keyboard. Check
+  long addresses and progress at 320dp and 200% in both themes. Missing
+  headers never produce an all-recipient summary. Disabling bounce status
+  hides recorded failures and counts while keeping sent review available.
 
 ### Remote device access
 
 Show a trusted remote-device approval request for this chat in a
 [conversation action card](#conversation-action-cards). Use the device name
-from the current workspace directory and the request reason as wrapping text.
+from the current workspace directory, the requested service scope when a
+specific computer service (`Run commands`, `Access files`,
+`Forward any reachable TCP port`, `Remote desktop`, or `Resources`) is
+requested, or the unified Mac access scope summary when the device uses
+unified Mac access, and the request reason as wrapping text.
+Show a URL-declared service scope immediately below the device name or loading
+skeleton so the card layout stays stable while the directory loads; show the
+unified Mac access scope summary above the request reason once the directory
+identifies unified Mac access.
 Show `Allow for 1 hour` and `Cancel` in
 that order. Let actions wrap onto separate rows at narrow widths and large
 font scales. Keep a known device name visible during refresh. During the first
 read, use the shared skeleton delay. Show the failure in the card and read
 again on reopening, foreground return or a device access change.
-Use `Action unavailable` when the device is absent or the request is invalid.
+Use `Action unavailable` when the device is absent, the requested service or
+any unified Mac policy is denied, the requested service is unsupported on that
+device, a connection-level request targets a per-service device, a
+service-scoped request targets a unified Mac device or a device without
+service policies, the request parameters are invalid (including
+`remoteService=mac`), or the link uses the retired legacy remote-device
+approval format.
 Refresh the directory on return to the foreground and when device access
-changes while a card is visible. Use the current grant and expiry to show
-`Access allowed` or restore the approval controls when the grant expires,
-even while the card stays visible.
+changes while a card is visible. Evaluate active grants and expiries across
+all unified policies when a device uses unified Mac access, per requested
+service when per-service policies exist, or at the connection level
+otherwise. Use the current grant and expiry to show `Access allowed` or restore
+the approval controls when that grant expires, even while the card stays
+visible; changing a denied policy back to ask or allow on another client
+restores the card on refresh without requiring a reload.
 
 Disable actions while submitting. `Cancel` ends this request in the current
-workspace session. Show `Access allowed` after the server confirms the grant.
+workspace session. Keep submitting state active for per-service and unified
+Mac approvals until the authoritative directory refresh settles after
+approval, then show `Access allowed` or send the optional follow-up from
+server truth. When a per-service or unified Mac approval races with an
+external grant or policy change, reconcile against the current directory
+instead of locking an already-allowed request as unavailable.
 Send the optional follow-up in the same chat. When the card finds an existing
-grant and an unsent follow-up, offer `Continue`. Confirm that the grant is
-still active before sending. If access expires while checking Continue, ask
-the user to approve again. When access changes during an Allow action,
-finish checking the current directory before approving or continuing.
+grant and an unsent follow-up, offer `Continue`. Confirm that the matching
+grant is still active before sending. If access expires while checking
+Continue, ask the user to approve again. When access changes during an Allow
+action, finish checking the current directory before approving or continuing.
+
+With a request visible, grant access and send the follow-up on another
+client. Check the original input receipt on a device change and when that
+input appears in the same chat. Whether the receipt or the grant arrives
+first, show `Follow-up sent` without requiring a tap. If the receipt check
+fails, show the check failure and withhold Continue until a successful
+check. If the local approval result is uncertain, check the receipt when
+access is confirmed, including after reopening or when the grant arrives
+before the local approval returns. Keep the approval pending until it
+returns. Refresh alone never grants access or starts a follow-up. Stop
+retrying receipt reads when the last copy of the card leaves the screen.
+Retry a directory read only for visible requests or an approval in
+progress. Check again on return.
+
 Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
 under the shared automatic backoff while the card is active. Recheck the
 grant and its expiry before resending. On reopening or returning to the
-foreground, reconcile the same input and show `Follow-up sent` when recorded.
+foreground, reconcile the same input and show its delivery outcome.
 Keep the card's outcome when the app reauthorizes the same workspace and
 membership scope. If the grant result itself is uncertain, show
 that it could not be confirmed and ask for a new request. Preserve valid action
 links as browser links inside tables.
 
-Show a short authorization card for Computer Use, Desktop Shell, SSH and VNC
-links. `Continue authorization` opens the existing authorization page with
-its original parameters using the
-[external link rule](../shared/layout-and-navigation.md#external-links).
-That page owns authorization and its status feedback.
+For a trusted Desktop Shell or legacy Computer Use authorization link in an old
+reply, show the read-only `Action unavailable` card. Explain that the link is
+no longer valid and ask the user to have Okou request remote device access.
+Keep the link inert in tables and anywhere a card cannot appear. Preserve
+custom labels in the share preview without appending the destination. Never
+open a browser, execute a historical callback or infer a device ID from the
+retired token or authorization ID.
 
 ### Connector and permission requests
 
@@ -1262,6 +1709,10 @@ Show native connect and reconnect [conversation action
 cards](#conversation-action-cards) for builtin connectors. A connect card can
 continue with the healthy default account shown on the card.
 Show `Connected` without a Continue action when the request has no follow-up.
+If a queued input appears before or during the card's status check, show it
+as sent until a final rejection or revocation arrives. A matching receipt
+during the account check settles the request without opening a connect or
+reconnect panel.
 Refresh mounted cards on return to the foreground, on a matching account
 change, and when realtime reconnects and needs to catch up.
 When a default account needs attention, authorize that account in
@@ -1314,6 +1765,16 @@ missing, close the review and show `Action unavailable` on the card. If all
 decisions already match and there is no follow-up to send, show the satisfied
 status and let the user close the review.
 
+Save a single or batch request without a follow-up. Show `Request saved`
+while all decisions still match. Recheck on permission changes, foreground
+return and reopening. Skip policy read retries while the card is hidden.
+At a timed grant's expiry, use the current default
+for that permission. If any decision no longer matches, restore `Review`
+and let the user choose a new duration for an allow request. Keep the other
+active grants. Only an explicit confirmation may save new decisions.
+If a partial save is later confirmed by a policy refresh, release its
+duration lock as well. A later revocation starts a new decision.
+
 Refresh the policy before acting. If any permission shown as already
 satisfied now needs a write, show the updated review and wait for another
 Allow or Deny confirmation. Apply the same rule when an account that showed
@@ -1352,13 +1813,28 @@ institutions need repair.
 [mixed form sheet](../shared/components.md#mixed-form-sheets). Show the purpose,
 read-only scope, repair notices and healthy account checkbox rows. Account names
 and institution/type/last four digits wrap. Use the shared policy menu row for
-`1 hour`, `24 hours`, `7 days` (default), and `30 days`. Selection and
-duration are ephemeral; live refresh prunes unavailable accounts without losing
-manual choices. `Cancel` and Back return focus to the originating card action.
+`1 hour`, `24 hours`, `7 days` (default), and `30 days`. Start a new request
+with no accounts selected, including when access covers another purpose.
+`Manage` shows the matching grant. When the user taps `Change`, prefill
+only healthy accounts from the displayed grant if it is still current and
+unexpired. A tap at or after its deadline opens an empty selection.
+Disable `Allow access` until at least one account is checked.
+
+Keep the selection and duration in the open editor through refresh, grant
+replacement and expiry. Remove unavailable accounts from the selection.
+New, repaired and returning accounts stay unchecked until selected, even
+before the first checkbox interaction. Apply edits in order. If the user
+unchecks an account and immediately taps `Allow access`, exclude that
+account. Submit only the remaining checked, eligible accounts. An empty
+selection never submits. `Cancel` and Back return focus to the originating
+card action.
 
 `Allow access` waits for confirmation before showing the active account count
 and local expiry. Changing access preserves the draft on failure. `Revoke` uses
 the shared destructive confirmation dialog explaining the workspace scope.
+After a confirmed `Revoke` from this sheet, clear the account selection,
+including any accounts prefilled by `Change`. Require a new choice before
+allowing access again. Keep the draft if the revocation fails.
 Ambiguous save, connect or revoke results show `Check status` and prevent
 blind write replay. A passive grant read settles an ambiguous save or revoke
 only when it confirms the write. A successful explicit `Check status`
@@ -1369,18 +1845,29 @@ operation flags and irreversible comparison commitments, never account details
 or connection URLs. Reauthorization uses the same before/after proof to settle
 a successful save without replaying it.
 
+At the grant deadline, remove the active summary, `Continue` and `Revoke`
+from the visible card and sheet without waiting for an update. This includes
+split-screen windows that are still visible while paused. Dismiss the revoke
+dialog if the grant expires or changes. On confirmation, check that the
+displayed grant still matches the latest known grant and has not reached
+its deadline, even if the dialog is still visible. An open summary returns to
+an empty selection on expiry. Refresh from the server on foreground return.
+Local expiry cannot confirm a pending write.
+
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
 the existing event receipt before sending. The same card reuses its event
-identities across reopening and process recreation. Show `Follow-up sent`
-after a receipt and `Check status` for an uncertain send.
+identities across reopening and process recreation. Show the recorded
+outcome or `Check status` for an uncertain send.
 
 Acceptance: exercise connect/pending, healthy selection and duration, repair,
 active access/change/revoke, load failure, feature unavailable, response loss,
-repeated `Continue`, and foreground/realtime updates. Verify light/dark, 320dp at
-200% font scale, and a compact-height sheet with every action reachable. Check
-the leading account mark and confirm that a failed save stays next to the footer
-actions after scrolling the account list.
+repeated `Continue`, and foreground/realtime updates. Check duration-only edits,
+account removal and return, revocation during an edit, expiry without an
+event and taps on `Change` or revoke confirmation at the deadline. Verify
+light/dark, 320dp at 200% font scale, and a compact-height sheet with every
+action reachable. Check the leading account mark and confirm that a failed
+save stays next to the footer actions after scrolling the account list.
 
 ### Cloud Browser input requests
 
@@ -1427,15 +1914,25 @@ request before allowing another action. Show Applying while the website is
 processing the request and distinguish applied, cancelled, changed, uncertain,
 expired and unavailable outcomes. Refresh visible requests on return to the
 foreground and on remote changes. A settled request with a missing follow-up
-can continue the conversation using the original event identity.
+can continue the conversation using the original event identity. Keep a confirmed
+rejection or revocation for that input on foreground and remote refreshes.
+The delivery flag alone cannot turn either outcome into a sent or unconfirmed
+follow-up. A queued input can still be rejected or revoked later. If a local
+send was refused before any input was recorded, check a newly reported
+input from another client without sending again.
 
 Acceptance: exercise pending, failed reads, validation rejection and refresh,
 applying, success, cancel, changed target, uncertain delivery and expired
-links. Check keyboard focus return, all field types, secure entry, and
-keep/replace/clear through the system picker. Check that an empty required
-field is quiet until Apply and that the selected color remains recognizable
-against light and dark fills. Verify light and dark appearance, 320dp at
-200% font scale, and compact height with footer feedback and actions reachable.
+links. After a queued follow-up is revoked, return to the foreground with the
+receipt service unavailable. Test both a revocation already confirmed by a
+status check and one first seen in the chat history. Verify the card still
+shows `Follow-up revoked` without Continue or Check status. Check keyboard
+focus return, all field types, secure entry, and keep/replace/clear through
+the system picker. Check that
+an empty required field is quiet until Apply and that the selected color
+remains recognizable against light and dark fills. Verify light and dark
+appearance, 320dp at 200% font scale, and compact height with footer
+feedback and actions reachable.
 
 ### MCP form elicitation requests
 
@@ -1545,9 +2042,26 @@ again. Keep the original follow-up text when retrying the same input.
   the conversation at that anchor. Compare remote-device approval links with
   and without a trailing slash. Both show the approval for the current chat.
   A Plan Upgrade link from a trusted platform host offers the upgrade action.
+- Open a reply with retired Desktop Shell and legacy Computer Use authorization
+  links (bare relative and labeled absolute with a follow-up). Check that both
+  cards show remote device guidance without controls. Verify that table labels
+  stay plain text, code remains literal and a valid remote-device approval link
+  in a table still opens its browser target.
 - Review a permission batch containing repeated pairs. Verify each pair is
   listed once in order. Add a malformed duplicate and verify the action
   becomes unavailable.
+- Open the same request across clients, then a second message with the same
+  link. Verify one input per request. After a refusal, hide, refresh and reopen
+  the card. Verify no automatic send or repeated grant. Check rejected and
+  revoked outcomes in light and dark themes and at 320dp with 200% text.
+  While the card is visible, replace a queued input with a rejection or
+  revocation. Verify its label changes, the other request stays independent
+  and neither the grant nor the follow-up is sent again.
+- Revoke a queued follow-up before its send response returns. The card
+  displays the revocation immediately and keeps it on return. The late
+  response does not refresh the chat as a successful send would.
+  Repeat while switching chats and during a retry wait. Check that another
+  request in the same chat stays independent.
 - Expire the workspace credential during a follow-up. If the action is still
   allowed and the receipt confirms it is missing, verify it sends once after
   renewal with the same input identity. If the receipt records delivery or the
@@ -1636,6 +2150,11 @@ source editable, and workflow notes remain plain text in details.
 
 ### Image and video states and access
 
+If another destination takes over while a reply image or video is
+opening, cancel the pending tap. On wide screens, open Settings during
+the tap and return to the conversation. Verify that the viewer stays
+closed and playback waits for a fresh tap.
+
 Use alt text, then an authorized filename, then `Image` or `Video` for the
 accessible description. Start thumbnail or poster work on viewport entry,
 using the [shared image cache](artifacts-and-sharing.md#shared-image-cache).
@@ -1716,11 +2235,18 @@ directly. Retain measured frame, anchor and focus.
 
 ## Code and diagrams
 
-Keep fenced code in its reply and syntax-highlight where the
+Keep fenced and indented code in the same style of card in its reply.
+Use `Code` for indented blocks and preserve the content after removing
+Markdown indentation, including blank lines and original line endings.
+Syntax-highlight where the
 declared language is supported. Otherwise display source and its
 language label, defaulting to `Code`. HTML and Shell render as source
 and math follows Markdown rules. Preserve source whitespace, LTR
 ordering, and line breaks. Inline code stays with body text.
+
+Apply color only, with at least 4.5:1 contrast, for JSON, Kotlin,
+JavaScript, TypeScript, JSX, TSX, Python, Java, Rust, Go, SQL, HTML, XML,
+CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
 
 - Show all source up to 12 lines, then the first 12 and the footer
   `Showing 12 / N lines` with `View full code`. Count source breaks, with CRLF
@@ -1739,6 +2265,17 @@ ordering, and line breaks. Inline code stays with body text.
   (including Gantt calendar exclusions), other diagram families, or diagrams
   beyond the preview budget, keep copyable source and show
   `Couldn’t render this diagram` once in that block. Rerender after valid source changes.
+- When opening a diagram, show the preview immediately. Redraw from the
+  opened source and colors for zoom and PNG export, up to 4096px per side
+  and 4 million pixels. Keep the preview if a sharper render fails.
+  Use the [image toolbar](artifacts-and-sharing.md#frame-and-app-bar)
+  with `Share image` and `Save image`. Share a read-only PNG through the
+  system chooser and save through the system document picker. Keep the
+  actions disabled during preparation and export. Show save confirmation
+  or failure in the viewer. Cancelling the picker returns to the diagram.
+  Follow the [live destination rules](../shared/layout-and-navigation.md#primary-page-transitions)
+  during Back previews. Defer the larger render until the viewer is
+  interactive and discard a picker result delivered to an inactive viewer.
 - Give default chart labels `OnSurface` or `OnSurfaceVariant` and keep axes,
   borders, and gridlines visible on the card. Keep categorical and status hues
   distinct in both appearances. Use toned fills for dark appearance and verify
@@ -1758,7 +2295,7 @@ ordering, and line breaks. Inline code stays with body text.
   predictive Back from expanded Full Code finish a full-window exit before
   settling in the two-pane layout. The expand and collapse controls reflow
   the same reader in place.
-- Copy full received fence contents at the time of tap with original
+- Copy full received code contents at the time of tap with original
   spacing and line breaks. Android 13+ shows system feedback. Earlier
   versions show `Code copied` in the reading region. Show `Couldn’t copy code.`
   on error. Announce language, preview count and actions as a block.
@@ -1905,6 +2442,23 @@ are reached through Find.
 - Exercise cached open, history paging and direct hits in collapsed
   turns. Check read attribution at the visible boundary, including
   newer reply and manual unread races.
+- With 200 saved positions, revisit an older chat and save a position in
+  another chat. Verify the revisited position survives and the least recently
+  used one opens at latest. A rejected delete keeps its position.
+- Switch chats and receive a reply in the first chat. Reopen it during
+  or after background sync. Verify the cached conversation appears without
+  waiting for the write and includes the new reply once saved, even if the
+  foreground request fails.
+- Return to the app while a push is saving a reply. Let the next sync
+  receive that reply and a second one. Reopen offline and verify that
+  both replies appear once, in order.
+- Open a cached chat and delete it on another device. When the deletion
+  arrives, verify that both the open transcript and the saved position
+  disappear and remain absent after restart. A list refresh that merely
+  omits a hidden chat preserves its history and position.
+- Deny the history request while checking a stop or validating Continue.
+  Verify that the transcript and reading position disappear. Repeat with
+  a temporary failure or a newer successful refresh and keep both.
 - Collapse an earlier reply containing an image artifact link in a table.
   Verify its card remains available. Show the same artifact in the latest
   reply's table and verify a duplicate earlier card does not appear.
@@ -1996,6 +2550,23 @@ are reached through Find.
   font, wide code, invalid diagram and full code during streaming.
   Verify selection, exact copy, contrast, clipped gestures, and
   return to the original block.
+- In light and dark appearance check color contrast for each supported
+  grammar. Open a 13-line indented block nested in a list or quote, copy
+  it and return to its focused action. Check the 12-line boundary.
+- At 320dp with 200% text and in a wide pane, compare a short key and long
+  value column, image cells and alternating rows with Find active. Keep
+  short bold and inline code values on one line beside a wide column. Check
+  that a short chat link and a hex color each fit on one line with their
+  icon or swatch. Copy the table and check that only text is pasted. Verify
+  that an image artifact card beside a long value shows a short title
+  (`Map`) and type (`Image`) on one line each and opens the image. Scroll
+  sideways and use the keyboard to copy one of two tables. Verify the
+  accessible action name and the exact pasted text. Start Copy reply and
+  Copy table, then Copy code before they finish. Paste only the code.
+- Zoom a wide diagram, save and share it, then open the resulting PNGs.
+  Check dimensions and labels, cancellation, an unavailable destination,
+  a failed share, an inactive viewer receiving a picker result, and Back
+  to the original preview.
 - In a wide window, expand Full Code. Cancel a Back gesture and verify the
   reader stays expanded. Commit the gesture or use toolbar Back and verify
   the exit continues as the list and conversation return.
@@ -2033,6 +2604,15 @@ are reached through Find.
   and verify that `www.foo` stays plain text.
   Tap a Markdown email link and verify the conversation Snackbar on a device
   without an email handler.
+- In light and dark appearance, verify inline fractions and scripts alongside
+  prose, lists, quotes, and table cells. At 320dp and 200% font scale, scroll a
+  wide display equation independently, then continue scrolling the transcript
+  vertically. Stream an opening delimiter or math fence through its closing
+  token while reading higher in the transcript. Verify that source remains
+  readable until rendering succeeds, malformed formulas retain their source,
+  and Find and Workspace Search locate the original LaTeX. Check Copy, TalkBack,
+  and selection colors in Share. Include a feedback quote with math and a
+  Suggestion snapshot containing the same literal delimiters.
 - Fail refreshes with cached workflows and confirmed empty or partial
   Related Chats. Verify the Snackbar order and retained content.
   Cover the list with a preview, fail another section, and verify that

@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.13.33](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.32...runner-storage-v0.13.33) (2026-12-13)
+
+
+### Bug Fixes
+
+* **runner-storage:** probe cached archive under shared lock before background fill ([#56131](https://github.com/okou-ai/okou/issues/56131)) ([b3b0a25](https://github.com/okou-ai/okou/commit/b3b0a252d244787f56ef876b6de718192e60fb13))
+
+## [0.13.32](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.31...runner-storage-v0.13.32) (2026-12-13)
+
+## [0.13.31](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.30...runner-storage-v0.13.31) (2026-12-13)
+
+## [0.13.30](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.29...runner-storage-v0.13.30) (2026-12-13)
+
+## [0.13.29](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.28...runner-storage-v0.13.29) (2026-12-13)
+
+## [0.13.28](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.27...runner-storage-v0.13.28) (2026-12-13)
+
+## [0.13.27](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.26...runner-storage-v0.13.27) (2026-12-12)
+
+## [0.13.26](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.25...runner-storage-v0.13.26) (2026-12-11)
+
+## [0.13.25](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.24...runner-storage-v0.13.25) (2026-12-11)
+
+## [0.13.24](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.23...runner-storage-v0.13.24) (2026-12-11)
+
+## [0.13.23](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.22...runner-storage-v0.13.23) (2026-12-11)
+
+
+### Performance Improvements
+
+* **runner:** pipeline large ordered storage pairs ([#55629](https://github.com/okou-ai/okou/issues/55629)) ([1ffe687](https://github.com/okou-ai/okou/commit/1ffe687ad6589191a20ecd1a02330b59e77badbb))
+
 ## [0.13.22](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.21...runner-storage-v0.13.22) (2026-12-11)
 
 ## [0.13.21](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.20...runner-storage-v0.13.21) (2026-12-11)

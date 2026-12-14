@@ -1,6 +1,4 @@
-import { chatThreadWorkspaceContract } from "@okouai/api-contracts/client/chat-threads";
 import type { WorkspaceDirectoryListing } from "@okouai/api-contracts/contracts/chat-threads";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   command,
   computed,
@@ -9,14 +7,11 @@ import {
   type Computed,
   type State,
 } from "ccstate";
-import { accept } from "../../lib/accept.ts";
 import {
-  DirectoryPipeSession,
-  type DirectoryPipeGrant,
-} from "../../lib/pipe-directories.ts";
-import { apiClient$ } from "../api-client.ts";
-import { browseLocalDirectories$ } from "../desktop-local-transport.ts";
-import { featureSwitches$ } from "../external/feature-switch.ts";
+  browseNodeDirectories$,
+  type NodeTunnelOutcome,
+} from "../node-tunnel-transport.ts";
+import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { updateRemoteDeviceAccess$ } from "../remote-devices.ts";
 import { resetSignal } from "../utils.ts";
 
@@ -69,16 +64,11 @@ export interface DesktopFolderBrowserSignals {
   >;
   readonly allowAccessAndBrowse$: Command<
     Promise<void>,
-    [string, string, string | null, AbortSignal]
+    [RemoteDeviceDirectoryItem, string, string | null, AbortSignal]
   >;
   readonly openPathInput$: Command<void, [string]>;
   readonly setPathDraft$: Command<void, [string]>;
 }
-
-export const localFolderProjectEnabled$ = computed(async (get) => {
-  const features = await get(featureSwitches$);
-  return features[FeatureSwitchKey.RemoteDevices];
-});
 
 function mapStartBrowseErrorCode(
   status: 403 | 404 | 409 | 503,
@@ -96,6 +86,36 @@ function mapStartBrowseErrorCode(
   return "failed";
 }
 
+function mapNodeTunnelBrowseErrorCode(
+  outcome: Exclude<
+    NodeTunnelOutcome<WorkspaceDirectoryListing>,
+    { readonly kind: "ok" }
+  >,
+): WorkspaceDirectoryBrowseErrorCode {
+  switch (outcome.kind) {
+    case "api-error": {
+      return outcome.status === 400
+        ? "failed"
+        : mapStartBrowseErrorCode(outcome.status, outcome.code);
+    }
+    case "node-error": {
+      if (outcome.code === "permission_denied") {
+        return "permission-denied";
+      }
+      return outcome.code === "invalid_arguments" ||
+        outcome.code === "not_found"
+        ? "not-found"
+        : "failed";
+    }
+    case "timeout": {
+      return "timeout";
+    }
+    case "transport-error": {
+      return "failed";
+    }
+  }
+}
+
 function previousListingForConnection(
   current: WorkspaceDirectoryBrowseState,
   connectionId: string,
@@ -109,152 +129,8 @@ function previousListingForConnection(
   return current.previous;
 }
 
-type DirectoryBrowseOutcome =
-  | { readonly ok: true; readonly listing: WorkspaceDirectoryListing }
-  | { readonly ok: false; readonly code: WorkspaceDirectoryBrowseErrorCode };
-
-async function requestDirectoryPipeWake(
-  apiClient: ReturnType<(typeof apiClient$)["read"]>,
-  connectionId: string,
-  grant: DirectoryPipeGrant,
-  signal: AbortSignal,
-): Promise<void> {
-  await accept(
-    apiClient(chatThreadWorkspaceContract).wakeDirectoryPipe({
-      body: {
-        connectionId,
-        pipeId: grant.pipeId,
-        port: grant.port,
-        exp: grant.exp,
-        clientSig: grant.clientSig,
-      },
-      fetchOptions: { signal },
-    }),
-    [200, 400, 403, 404, 409, 503],
-    signal,
-    { showErrorToast: false },
-  );
-}
-
-type OpenDirectoryPipeResult =
-  | { readonly kind: "session"; readonly session: DirectoryPipeSession }
-  | {
-      readonly kind: "error";
-      readonly code: WorkspaceDirectoryBrowseErrorCode;
-    };
-
-async function openDirectoryPipeSession(
-  apiClient: ReturnType<(typeof apiClient$)["read"]>,
-  connectionId: string,
-  signal: AbortSignal,
-): Promise<OpenDirectoryPipeResult> {
-  const created = await accept(
-    apiClient(chatThreadWorkspaceContract).createDirectoryPipe({
-      body: { connectionId },
-      fetchOptions: { signal },
-    }),
-    [200, 403, 404, 409, 503],
-    signal,
-    { showErrorToast: false },
-  );
-  signal.throwIfAborted();
-
-  if (created.status !== 200) {
-    return {
-      kind: "error",
-      code: mapStartBrowseErrorCode(created.status, created.body.error.code),
-    };
-  }
-  return {
-    kind: "session",
-    session: new DirectoryPipeSession(connectionId, created.body),
-  };
-}
-
-interface DirectoryPipeBrowseResult {
-  readonly outcome: DirectoryBrowseOutcome;
-  readonly session: DirectoryPipeSession | null;
-}
-
-async function browseDirectoriesOverPipe(
-  apiClient: ReturnType<(typeof apiClient$)["read"]>,
-  existingSession: DirectoryPipeSession | null,
-  connectionId: string,
-  path: string | null,
-  signal: AbortSignal,
-): Promise<DirectoryPipeBrowseResult> {
-  let session: DirectoryPipeSession | null = null;
-  let reusedSession = false;
-
-  if (
-    existingSession &&
-    existingSession.connectionId === connectionId &&
-    existingSession.isReusable()
-  ) {
-    session = existingSession;
-    reusedSession = true;
-  } else {
-    existingSession?.close();
-  }
-
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (!session) {
-      const opened = await openDirectoryPipeSession(
-        apiClient,
-        connectionId,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (opened.kind === "error") {
-        return {
-          outcome: { ok: false, code: opened.code },
-          session: null,
-        };
-      }
-      session = opened.session;
-    }
-
-    const currentSession = session;
-    const outcome = await currentSession.list(path, signal, (retrySignal) => {
-      return requestDirectoryPipeWake(
-        apiClient,
-        connectionId,
-        currentSession.grant,
-        retrySignal,
-      );
-    });
-    signal.throwIfAborted();
-
-    if (outcome.ok) {
-      return { outcome, session: currentSession };
-    }
-    if (outcome.transportFailed) {
-      currentSession.close();
-      session = null;
-      if (reusedSession && attempt === 0) {
-        reusedSession = false;
-        continue;
-      }
-      return {
-        outcome: { ok: false, code: outcome.code },
-        session: null,
-      };
-    }
-    return {
-      outcome: { ok: false, code: outcome.code },
-      session: currentSession,
-    };
-  }
-
-  return {
-    outcome: { ok: false, code: "failed" },
-    session: null,
-  };
-}
-
 function createBrowseDirectoryCommand(
   browseState$: State<WorkspaceDirectoryBrowseState>,
-  pipeSessionState$: State<DirectoryPipeSession | null>,
   resetBrowseSignal$: ReturnType<typeof resetSignal>,
 ) {
   return command(
@@ -277,46 +153,28 @@ function createBrowseDirectoryCommand(
         previous,
       });
 
-      const localListing = await set(
-        browseLocalDirectories$,
+      const tunneled = await set(
+        browseNodeDirectories$,
         connectionId,
         path,
         signal,
       );
       signal.throwIfAborted();
-      if (localListing) {
+      if (tunneled.kind === "ok") {
         set(browseState$, {
           status: "loaded",
           connectionId,
-          listing: localListing,
+          listing: tunneled.value,
         });
         return;
       }
-
-      const apiClient = get(apiClient$);
-      const piped = await browseDirectoriesOverPipe(
-        apiClient,
-        get(pipeSessionState$),
+      set(browseState$, {
+        status: "error",
         connectionId,
-        path,
-        signal,
-      );
-      signal.throwIfAborted();
-      set(pipeSessionState$, piped.session);
-
-      const { outcome } = piped;
-      set(
-        browseState$,
-        outcome.ok
-          ? { status: "loaded", connectionId, listing: outcome.listing }
-          : {
-              status: "error",
-              connectionId,
-              requestedPath: path,
-              code: outcome.code,
-              previous,
-            },
-      );
+        requestedPath: path,
+        code: mapNodeTunnelBrowseErrorCode(tunneled),
+        previous,
+      });
     },
   );
 }
@@ -326,31 +184,21 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
   const selectedConnectionState$ = state<string | null>(null);
   const pathDraftState$ = state("");
   const browseState$ = state<WorkspaceDirectoryBrowseState>({ status: "idle" });
-  const pipeSessionState$ = state<DirectoryPipeSession | null>(null);
   const resetBrowseSignal$ = resetSignal();
 
   const browseDirectory$ = createBrowseDirectoryCommand(
     browseState$,
-    pipeSessionState$,
     resetBrowseSignal$,
   );
 
   const selectDevice$ = command(
     async (
-      { get, set },
+      { set },
       connectionId: string,
       initialPath: string | null,
       accessAllowed: boolean,
       parentSignal: AbortSignal,
     ): Promise<void> => {
-      const activeSession = get(pipeSessionState$);
-      if (
-        activeSession &&
-        (!accessAllowed || activeSession.connectionId !== connectionId)
-      ) {
-        activeSession.close();
-        set(pipeSessionState$, null);
-      }
       set(selectedConnectionState$, connectionId);
       set(stepState$, "folders");
       if (!accessAllowed) {
@@ -365,15 +213,17 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
   const allowAccessAndBrowse$ = command(
     async (
       { set },
-      deviceId: string,
+      device: RemoteDeviceDirectoryItem,
       connectionId: string,
       initialPath: string | null,
       parentSignal: AbortSignal,
     ): Promise<void> => {
       await set(
         updateRemoteDeviceAccess$,
-        deviceId,
-        { mode: "for", hours: 1 },
+        device.id,
+        device.services
+          ? { service: "fs", action: "allow", expiresIn: "1h" }
+          : { mode: "for", hours: 1 },
         parentSignal,
       );
       parentSignal.throwIfAborted();
@@ -394,30 +244,24 @@ export function createDesktopFolderBrowserSignals(): DesktopFolderBrowserSignals
     browse$: computed((get) => {
       return get(browseState$);
     }),
-    reset$: command(({ get, set }) => {
+    reset$: command(({ set }) => {
       set(resetBrowseSignal$);
-      get(pipeSessionState$)?.close();
-      set(pipeSessionState$, null);
       set(stepState$, "closed");
       set(selectedConnectionState$, null);
       set(pathDraftState$, "");
       set(browseState$, { status: "idle" });
     }),
-    setStep$: command(({ get, set }, nextStep: DesktopFolderPickerStep) => {
+    setStep$: command(({ set }, nextStep: DesktopFolderPickerStep) => {
       if (nextStep !== "folders") {
         set(resetBrowseSignal$);
-        get(pipeSessionState$)?.close();
-        set(pipeSessionState$, null);
       }
       set(stepState$, nextStep);
     }),
     selectDevice$,
     browseDirectory$,
     allowAccessAndBrowse$,
-    openPathInput$: command(({ get, set }, initialPath: string) => {
+    openPathInput$: command(({ set }, initialPath: string) => {
       set(resetBrowseSignal$);
-      get(pipeSessionState$)?.close();
-      set(pipeSessionState$, null);
       set(pathDraftState$, initialPath);
       set(stepState$, "path");
     }),

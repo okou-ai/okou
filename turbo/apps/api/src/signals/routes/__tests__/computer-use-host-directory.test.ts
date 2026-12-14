@@ -1,10 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import {
-  remoteDevicesContract,
-  type RemoteDeviceAccess,
-} from "@okouai/api-contracts/contracts/remote-devices";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import {
@@ -27,7 +23,6 @@ import {
   createWebhookCallbackApi,
   deliverOrganizationCreated,
 } from "./helpers/api-bdd-webhooks";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -68,18 +63,17 @@ async function setDeviceAccess(
   testCtx: TestContext,
   actor: ApiTestUser,
   deviceId: string,
-  body: RemoteDeviceAccess,
 ) {
   const client = setupApp({ context: testCtx, routes: remoteDevicesRoutes })(
     remoteDevicesContract,
   );
   await accept(
-    client.setAccess({
+    client.setServiceAccess({
       headers: sessionHeaders(testCtx, actor),
       params: { deviceId },
-      body,
+      body: { service: "mac", action: "allow", expiresIn: "always" },
     }),
-    [200],
+    [204],
   );
 }
 
@@ -107,7 +101,7 @@ describe("standalone Computer Use host directory", () => {
     const currentCreatedAt = nowDate().toISOString();
     const currentOptions = {
       hostName: "Current Desktop",
-      appVersion: "1.6.0",
+      appVersion: "1.9.1",
       osVersion: "macOS 15",
       supportedCapabilities: ["apps.list", "element.click"],
       permissions: { accessibility: true, screenRecording: false },
@@ -139,7 +133,7 @@ describe("standalone Computer Use host directory", () => {
       id: current.hostId,
       hostName: "Current Desktop",
       displayName: "Current Desktop",
-      appVersion: "1.6.0",
+      appVersion: "1.9.1",
       osVersion: "macOS 15",
       supportedCapabilities: ["apps.list", "element.click"],
       permissions: {
@@ -171,15 +165,6 @@ describe("standalone Computer Use host directory", () => {
       const chat = createChatFilesBddApi(context);
       const api = createComputerUseBddApi(context);
       const member = bdd.user({ orgRole: "org:member" });
-      if (!member.orgId) {
-        throw new Error("Expected an organization member");
-      }
-      const memberOrgId = member.orgId;
-      await updateFeatureSwitchesForUser(
-        context,
-        { userId: member.userId, orgId: memberOrgId, orgRole: member.orgRole },
-        { [FeatureSwitchKey.RemoteDevices]: true },
-      );
 
       await api.startComputerUseHost(member, {
         hostName: "Other Online Desktop",
@@ -219,7 +204,7 @@ describe("standalone Computer Use host directory", () => {
       const runId = dispatch.executionContext.runId;
       const sandboxToken = dispatch.executionContext.sandboxToken;
       onTestFinished(async () => {
-        await runs.requestCancelRun(member, runId, [200, 400]);
+        await runs.requestCancelRun(member, runId, [200, 404]);
         await createWebhookCallbackApi(context).requestAgentComplete(
           { runId, exitCode: 1, error: "Run cancelled" },
           { authorization: `Bearer ${sandboxToken}` },
@@ -237,7 +222,30 @@ describe("standalone Computer Use host directory", () => {
 
       const device = await findDesktopDevice(context, member, boundHost.hostId);
       expect(device).toMatchObject({ accessAllowed: false });
-      await setDeviceAccess(context, member, device.id, { mode: "always" });
+      const client = setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDevicesContract,
+      );
+      const approval = {
+        headers: sessionHeaders(context, member),
+        params: { threadId: sent.body.threadId },
+        body: { deviceId: boundHost.hostId },
+      };
+      await accept(client.approve(approval), [404]);
+      await expect(
+        findDesktopDevice(context, member, boundHost.hostId),
+      ).resolves.toMatchObject({ accessAllowed: false });
+      await accept(
+        client.setServiceAccess({
+          headers: approval.headers,
+          params: { deviceId: boundHost.hostId },
+          body: {
+            service: "mac",
+            action: "approve",
+            threadId: sent.body.threadId,
+          },
+        }),
+        [204],
+      );
 
       mockClerkMembership(context, member, "org:member");
       const allowedDirectory = await api.listComputerUseHosts({
@@ -255,4 +263,55 @@ describe("standalone Computer Use host directory", () => {
       );
     },
   );
+  it("isolates Node grants and keeps a custom name across automatic registration", async () => {
+    const owner = createBddApi(context).user({ orgRole: "org:member" });
+    const api = createComputerUseBddApi(context);
+    const installationId = randomUUID();
+    const first = await api.startComputerUseHost(owner, {
+      installationId,
+      hostName: "Studio",
+    });
+    const second = await api.startComputerUseHost(owner, {
+      installationId: randomUUID(),
+      hostName: "Studio",
+    });
+    const client = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const headers = sessionHeaders(context, owner);
+    const params = { deviceId: first.hostId };
+    await expect(
+      findDesktopDevice(context, owner, first.hostId),
+    ).resolves.toMatchObject({
+      id: first.hostId,
+      accessAllowed: false,
+      accessExpiresAt: null,
+    });
+    await accept(
+      client.rename({
+        headers,
+        params,
+        body: { displayName: "Recording room" },
+      }),
+      [200],
+    );
+    await setDeviceAccess(context, owner, first.hostId);
+    const again = await api.startComputerUseHost(owner, {
+      installationId,
+      hostName: "Studio",
+    });
+    expect(again.hostId).toBe(first.hostId);
+    await expect(
+      findDesktopDevice(context, owner, again.hostId),
+    ).resolves.toMatchObject({
+      id: first.hostId,
+      displayName: "Recording room",
+      services: expect.arrayContaining([
+        expect.objectContaining({ service: "fs", action: "allow" }),
+      ]),
+    });
+    await expect(
+      findDesktopDevice(context, owner, second.hostId),
+    ).resolves.toMatchObject({ id: second.hostId, accessAllowed: false });
+  });
 });

@@ -1,3 +1,4 @@
+import { parseTrustedPlatformLink } from "../chat-page/trusted-platform-url.ts";
 import { computed } from "ccstate";
 
 import {
@@ -8,6 +9,7 @@ import { pathParams$ } from "../route.ts";
 
 export const mailDraftPageSignals$ = computed((get) => {
   const mailDraftId = String(get(pathParams$)?.mailDraftId ?? "");
-  const descriptor = parseMailDraftUrl(`/mail/drafts/${mailDraftId}`);
+  const link = parseTrustedPlatformLink(`/mail/drafts/${mailDraftId}`);
+  const descriptor = link && parseMailDraftUrl(link);
   return descriptor ? createMailDraftSignals(descriptor) : null;
 });

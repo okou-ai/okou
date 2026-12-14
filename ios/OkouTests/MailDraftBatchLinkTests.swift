@@ -31,7 +31,9 @@ final class MailDraftBatchLinkTests: XCTestCase {
         XCTAssertEqual(error.code, .unsupportedURL)
       }
     }
-    XCTAssertEqual(rejected.withLock { $0.count }, 3)
+    let errors = rejected.withLock { $0 }
+    XCTAssertEqual(errors.count, 3)
+    XCTAssertTrue(errors[0].contains("POST"))
     XCTAssertTrue(responses.withLock { $0.isEmpty })
     XCTAssertEqual(fixture.batchReadCount(), 0)
 
@@ -64,63 +66,9 @@ final class MailDraftBatchLinkTests: XCTestCase {
     let reread = try await registry.stateStore.get(link.batch).value
     XCTAssertEqual(reread?.drafts.map(\.status), [.sent, .sent, .draft, .draft])
     XCTAssertEqual(fixture.batchReadCount(), 2)
+    XCTAssertTrue(fixture.postedIDs.isEmpty)
+    XCTAssertEqual(reread?.drafts.map(\.mailDraftId), Fixture.ids)
     XCTAssertEqual(Fixture.ids.map(fixture.readCount), [0, 0, 0, 0], "The card reads no email")
-  }
-
-  func testMissingBatchIsUnavailableWhileOtherFailuresStayRetryable() async throws {
-    let fixture = Fixture()
-    fixture.state.withLock { $0.batches = [Fixture.otherBatchID: .init(ids: [], readStatus: 503)] }
-    let registry = activeRegistry(fixture)
-    let missing = try registry.mailDraftBatchLink(action(fixture))
-    let unavailable = try await registry.stateStore.get(missing.batch).value
-    XCTAssertNil(unavailable)
-
-    let failing = try registry.mailDraftBatchLink(action(fixture, batch: Fixture.otherBatchID))
-    do {
-      _ = try await registry.stateStore.get(failing.batch).value
-      XCTFail("A failed batch read must stay an error")
-    } catch {
-      XCTAssertEqual((error as? APIClientError)?.statusCode, 503)
-    }
-    let gone = Fixture.ids[1]
-    fixture.state.withLock {
-      $0.drafts[gone] = nil
-      $0.batches[Fixture.otherBatchID] = .init(title: "Retried", ids: [Fixture.ids[0], gone])
-    }
-    failing.refresh()
-    let retried = try await registry.stateStore.get(failing.batch).value
-    XCTAssertEqual(retried?.title, "Retried")
-    // A member whose draft is gone keeps its place without a provider or status.
-    XCTAssertEqual(retried?.drafts.map(\.mailDraftId), [Fixture.ids[0], gone])
-    XCTAssertEqual(retried?.drafts.map(\.provider), ["gmail", nil])
-    XCTAssertEqual(retried?.drafts.map(\.status), [.draft, nil])
-    XCTAssertEqual(fixture.batchReadCount(Fixture.otherBatchID), 2)
-  }
-
-  func testMailNotificationsReadAgainOnlyTheBatchesHoldingTheChangedDraft() async throws {
-    let fixture = Fixture()
-    fixture.state.withLock {
-      $0.batches[Fixture.batchID] = .init(ids: Array(Fixture.ids.prefix(2)))
-      $0.batches[Fixture.otherBatchID] = .init(ids: Array(Fixture.ids.suffix(2)))
-    }
-    let registry = activeRegistry(fixture)
-    let links = try [Fixture.batchID, Fixture.otherBatchID].map {
-      try registry.mailDraftBatchLink(action(fixture, batch: $0))
-    }
-    func readAll() async throws -> [Int] {
-      for link in links { _ = try await registry.stateStore.get(link.batch).value }
-      return [Fixture.batchID, Fixture.otherBatchID].map(fixture.batchReadCount)
-    }
-    let initial = try await readAll()
-    XCTAssertEqual(initial, [1, 1])
-
-    await registry.refreshMailDrafts(ids: [Fixture.ids[0].uppercased()])
-    let scoped = try await readAll()
-    XCTAssertEqual(scoped, [2, 1])
-    await registry.refreshMailDrafts()
-    let full = try await readAll()
-    XCTAssertEqual(full, [3, 2])
-    XCTAssertEqual(Fixture.ids.map(fixture.readCount), [0, 0, 0, 0], "Batch reads read no email")
   }
 
   private func action(

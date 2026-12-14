@@ -174,7 +174,14 @@ export function createPublicAutomationRunApi(context: TestContext) {
       await webhooks.requestAgentEvents(
         {
           runId,
-          events: [{ type: "result", sequenceNumber: 0, result: args.output }],
+          events: [
+            {
+              type: "assistant",
+              sequenceNumber: 0,
+              message: { content: [{ type: "text", text: args.output }] },
+            },
+            { type: "result", sequenceNumber: 1, result: args.output },
+          ],
         },
         sandboxHeaders,
         [200],
@@ -184,7 +191,7 @@ export function createPublicAutomationRunApi(context: TestContext) {
       {
         runId,
         exitCode: args.exitCode ?? 0,
-        ...(args.output === undefined ? {} : { lastEventSequence: 0 }),
+        ...(args.output === undefined ? {} : { lastEventSequence: 1 }),
         completion: {
           cliAgentType: "claude-code",
           cliAgentSessionId: `public-automation-run-${runId}`,
@@ -196,8 +203,8 @@ export function createPublicAutomationRunApi(context: TestContext) {
     );
     run.acknowledged = true;
     await flushWaitUntilForTest();
-    // Completed/failed runs can no longer be cancelled.
-    await runs.requestCancelRun(actor, runId, [400]);
+    // Completed/failed runs are missing to cancellation.
+    await runs.requestCancelRun(actor, runId, [404]);
   }
 
   return {

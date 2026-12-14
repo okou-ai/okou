@@ -15,8 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
   Skeleton,
-  Toggle,
-  ToggleGroup,
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -43,13 +41,14 @@ import type {
 import type {
   MailConfirmation,
   MailResult,
-  ThreadMailFilter,
 } from "../../signals/chat-page/thread-mail.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
 import {
   getMailDraftProviderUrl,
+  MailBounceNotice,
   MailDraftDetails,
   STANDALONE_ACTION_CLASS_NAME,
 } from "./mail-draft-panel.tsx";
@@ -127,7 +126,11 @@ export function MailDraftBatchPanel({
           </Button>
         ) : null}
       </header>
-      <MailDraftBatchFilters signals={signals} members={members} />
+      <MailFilters
+        signals={signals}
+        rows={members}
+        batchTotal={signals.mailDraftIds.length}
+      />
       <MailDraftBatchRows
         signals={signals}
         members={members}
@@ -145,71 +148,6 @@ function mailDraftBatchPanelElement(href: string): HTMLElement | undefined {
   ].find((element) => {
     return element.dataset.mailDraftBatchPanel === href;
   });
-}
-
-function MailDraftBatchFilters({
-  signals,
-  members,
-}: BatchProps & { readonly members: readonly PanelMember[] }) {
-  const { t } = useTranslation();
-  const filter = useGet(signals.filter$);
-  const setFilter = useSet(signals.setFilter$);
-  const filters: readonly { value: ThreadMailFilter; label: string }[] = [
-    {
-      value: "all",
-      label: t(($) => {
-        return $.chat.mail.manager.all;
-      }),
-    },
-    {
-      value: "draft",
-      label: t(($) => {
-        return $.chat.mail.manager.drafts;
-      }),
-    },
-    {
-      value: "sent",
-      label: t(($) => {
-        return $.chat.mail.manager.sent;
-      }),
-    },
-  ];
-  return (
-    <ToggleGroup<ThreadMailFilter>
-      aria-label={t(($) => {
-        return $.chat.mail.manager.title;
-      })}
-      value={[filter]}
-      onValueChange={(values) => {
-        const next = values[0];
-        if (next !== undefined) {
-          setFilter(next);
-        }
-      }}
-      className="shrink-0 gap-1 px-4 py-2"
-    >
-      {filters.map(({ value, label }) => {
-        return (
-          <Toggle
-            key={value}
-            value={value}
-            variant="filter"
-            className="h-8"
-            aria-label={label}
-          >
-            {label}
-            <span className="text-xs tabular-nums">
-              {value === "all"
-                ? signals.mailDraftIds.length
-                : members.filter((row) => {
-                    return row.status === value;
-                  }).length}
-            </span>
-          </Toggle>
-        );
-      })}
-    </ToggleGroup>
-  );
 }
 
 function MailDraftBatchSelection({
@@ -509,19 +447,20 @@ function MailDraftBatchEmailStatus({
       <MailDraftStatusBadge
         key={label}
         status={tone}
-        className="inline-flex max-w-full items-center gap-1 motion-safe:animate-mail-batch-status-in"
+        title={label}
+        className="motion-safe:animate-mail-batch-status-in"
+        icon={
+          busy ? (
+            <Loader2
+              aria-hidden="true"
+              className="shrink-0 motion-safe:animate-spin"
+            />
+          ) : queuedBadge ? (
+            <Clock aria-hidden="true" className="shrink-0" />
+          ) : null
+        }
       >
-        {busy ? (
-          <Loader2
-            aria-hidden="true"
-            className="size-3 shrink-0 motion-safe:animate-spin"
-          />
-        ) : queuedBadge ? (
-          <Clock aria-hidden="true" className="size-3 shrink-0" />
-        ) : null}
-        <span className="truncate" title={label}>
-          {label}
-        </span>
+        {label}
       </MailDraftStatusBadge>
     </span>
   );
@@ -814,6 +753,7 @@ function BatchMessageHeader({ draft }: { readonly draft: MailDraft }) {
       {draft.to.length > 1 || draft.cc.length > 0 || draft.bcc.length > 0 ? (
         <BatchRecipientLines draft={draft} />
       ) : null}
+      <MailBounceNotice draft={draft} className="mt-1" />
     </div>
   );
 }
@@ -934,92 +874,10 @@ function batchSendProgress<Row extends MailDraftBatchRow>(
 }
 
 function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
-  const { t } = useTranslation();
   const clean =
     result.failed === 0 &&
     result.awaitingConfirmation === 0 &&
     result.notStarted === 0;
-  const summary =
-    result.queued > 0 &&
-    result.notStarted === 0 &&
-    result.awaitingConfirmation === 0
-      ? result.failed > 0
-        ? t(
-            ($) => {
-              return $.chat.mail.manager.resultQueuedFailed;
-            },
-            {
-              succeeded: result.succeeded,
-              queued: result.queued,
-              failed: result.failed,
-            },
-          )
-        : result.succeeded > 0
-          ? t(
-              ($) => {
-                return $.chat.mail.manager.resultQueued;
-              },
-              {
-                succeeded: result.succeeded,
-                queued: result.queued,
-              },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.manager.resultQueuedOnly;
-              },
-              { queued: result.queued },
-            )
-      : result.notStarted > 0
-        ? result.awaitingConfirmation > 0
-          ? t(
-              ($) => {
-                return $.chat.mail.manager.resultStoppedAwaiting;
-              },
-              {
-                succeeded: result.succeeded,
-                failed: result.failed,
-                awaitingConfirmation: result.awaitingConfirmation,
-                remaining: result.notStarted,
-              },
-            )
-          : result.failed > 0
-            ? t(
-                ($) => {
-                  return $.chat.mail.manager.resultStoppedFailed;
-                },
-                {
-                  succeeded: result.succeeded,
-                  failed: result.failed,
-                  remaining: result.notStarted,
-                },
-              )
-            : t(
-                ($) => {
-                  return $.chat.mail.manager.resultStopped;
-                },
-                {
-                  succeeded: result.succeeded,
-                  remaining: result.notStarted,
-                },
-              )
-        : result.awaitingConfirmation > 0
-          ? t(
-              ($) => {
-                return $.chat.mail.manager.resultAwaiting;
-              },
-              {
-                succeeded: result.succeeded,
-                failed: result.failed,
-                awaitingConfirmation: result.awaitingConfirmation,
-              },
-            )
-          : t(
-              ($) => {
-                return $.chat.mail.manager.result;
-              },
-              { succeeded: result.succeeded, failed: result.failed },
-            );
   return (
     <span
       role="status"
@@ -1041,7 +899,9 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
           )}
         />
       )}
-      <span className="min-w-0 truncate">{summary}</span>
+      <span className="min-w-0 truncate">
+        <MailResultText result={result} />
+      </span>
     </span>
   );
 }

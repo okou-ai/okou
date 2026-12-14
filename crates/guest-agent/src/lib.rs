@@ -128,6 +128,29 @@
 //! recovery; host/cache-image GC has separate ownership.
 //! Idle and terminal reuse preparation also invoke the same home-cache deletion
 //! primitive once under home pressure, within their final fenced helper exec.
+//!
+//! ## `subscription-usage`
+//!
+//! ```text
+//! guest-agent subscription-usage codex [--account-id <id>] [--exclude-reset-credit-details] [--timeout-ms <ms>]
+//! ```
+//!
+//! Runs before ordinary guest-agent initialization without a Run environment or
+//! payload script. Spawns an independent official Codex `app-server` process
+//! over dedicated stdio pipes with isolated `HOME`, `CODEX_HOME`, `TMPDIR`, and
+//! working directory, trusted proxy CA settings, and placeholder ChatGPT auth
+//! omitting `chatgpt_plan_type`. Reads `account/rateLimits/read` without
+//! inference or credit consumption and writes one bounded
+//! [`SubscriptionUsageResult`](guest_contracts::subscription_usage::SubscriptionUsageResult)
+//! JSON line to stdout.
+//!
+//! Exit codes:
+//! - [`SUBSCRIPTION_USAGE_EXIT_SUCCESS`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_SUCCESS)
+//!   (`0`) when `status` is `ok`.
+//! - [`SUBSCRIPTION_USAGE_EXIT_FAILED`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_FAILED)
+//!   (`1`) when `status` is `error` (classified failure without raw CLI output).
+//! - [`SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST)
+//!   (`2`) when CLI arguments are invalid.
 
 pub mod active_input;
 pub mod activity_snapshot;
@@ -163,6 +186,7 @@ pub mod session_history;
 mod session_history_identity;
 pub mod session_metadata;
 mod steered_inputs;
+pub mod subscription_usage;
 pub mod telemetry;
 pub mod timing;
 mod upstream_error_text;

@@ -5,7 +5,6 @@ import { chatThreadSnapshotProjectionSchema } from "@okouai/api-contracts/valida
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import { publishThreadListChanged } from "../external/realtime";
@@ -22,7 +21,6 @@ import {
 } from "../services/project-snapshot.service";
 import {
   getProjectSkills$,
-  listLocalHostConnections$,
   notifyComputerUseHostWorkspacesChanged$,
 } from "../services/workspace.service";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
@@ -233,20 +231,6 @@ const skills$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
   };
 });
-const localConnections$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const owner = get(organizationAuthContext$);
-  set(setResHeader$, "Cache-Control", "no-store");
-  const connections = await set(
-    listLocalHostConnections$,
-    { orgId: owner.orgId, userId: owner.userId },
-    signal,
-  );
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: { connections: [...connections] },
-  };
-});
 const membership$ = command(async ({ get, set }, signal: AbortSignal) => {
   const body = await get(bodyResultOf(projectsContract.membership));
   signal.throwIfAborted();
@@ -367,16 +351,6 @@ export const projectRoutes: readonly RouteEntry[] = [
         oauthScope: "okou:project:read",
       },
       events$,
-    ),
-  },
-  {
-    route: projectsContract.localConnections,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        accept: ["session"],
-      },
-      localConnections$,
     ),
   },
   {

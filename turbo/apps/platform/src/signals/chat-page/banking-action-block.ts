@@ -1,3 +1,4 @@
+import { cardCallbackIds } from "./card-callback-ids.ts";
 import { bankingWorkspaceContract } from "@okouai/api-contracts/client/banking";
 import type {
   BankingWorkspaceStatus,
@@ -12,8 +13,11 @@ import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import {
   chatActionCallbackFromUrl,
+  recordedCardCallback$,
   runChatActionCallback$,
-  type ChatActionCallbackIds,
+  type ChatActionCallback,
+  type CardInputReceipts,
+  withCardReceipt,
 } from "./action-callback.ts";
 import type {
   ChatActionContext,
@@ -23,9 +27,9 @@ import {
   createCardSignalsRegistry,
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
-export interface BankingActionDescriptor {
+export interface BankingActionDescriptor extends ChatActionCallback {
   readonly reason: string;
   readonly originalUrl: string;
   readonly callbackPrompt: string;
@@ -43,7 +47,7 @@ type BankingCardAction =
       readonly accountIds: readonly string[];
       readonly duration: BankingGrantDuration;
     }
-  | { readonly type: "revoke" | "continue" };
+  | { readonly type: "revoke" };
 
 export interface BankingCardUiState {
   readonly selectedAccountIds: readonly string[] | null;
@@ -56,6 +60,7 @@ export interface BankingSignals extends BankingActionDescriptor {
   readonly status$: Computed<Promise<BankingWorkspaceStatus>>;
   readonly subscribe$: Command<void, [AbortSignal]>;
   readonly uiState$: Computed<BankingCardUiState>;
+  readonly continue$: Command<Promise<void>, [AbortSignal]>;
   readonly runAction$: Command<Promise<void>, [BankingCardAction, AbortSignal]>;
   readonly updateUiState$: Command<void, [Partial<BankingCardUiState>]>;
 }
@@ -65,20 +70,14 @@ type BankingCardSignalsRegistry = CardSignalsRegistry<
   BankingSignals
 >;
 
-export function bankingActionResourceKey(
-  descriptor: BankingActionDescriptor,
-): string {
-  return descriptor.originalUrl;
+function bankingActionResourceKey(descriptor: BankingActionDescriptor): string {
+  return descriptor.callbackIds?.clientEventId ?? descriptor.originalUrl;
 }
 
 export function parseBankingActionUrl(
-  value: string,
+  { url, value }: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): ChatActionParseResult<BankingActionDescriptor> {
-  const url = parseTrustedPlatformUrl(value);
-  if (!url) {
-    return { status: "unrelated" };
-  }
   if (url.pathname !== "/banking/access") {
     return { status: "unrelated" };
   }
@@ -97,6 +96,7 @@ export function parseBankingActionUrl(
     status: "valid",
     descriptor: {
       reason,
+      callbackIds: cardCallbackIds(context, value, "banking"),
       originalUrl: value,
       callbackPrompt: callback.callbackPrompt,
       threadId: callback.threadId,
@@ -199,16 +199,14 @@ function createBankingMutationSignals(
 }
 
 function createBankingContinueSignal(descriptor: BankingActionDescriptor) {
-  const callbackIds$ = state<ChatActionCallbackIds | null>(null);
-  return command(async ({ get, set }, signal: AbortSignal) => {
+  const callbackIds = descriptor.callbackIds ?? {
+    clientEventId: crypto.randomUUID(),
+    chatThreadSortEventId: crypto.randomUUID(),
+  };
+  return command(async ({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    let callbackIds = get(callbackIds$);
-    if (!callbackIds) {
-      callbackIds = {
-        clientEventId: crypto.randomUUID(),
-        chatThreadSortEventId: crypto.randomUUID(),
-      };
-      set(callbackIds$, callbackIds);
+    if (await set(recordedCardCallback$, descriptor, signal)) {
+      return;
     }
     await set(
       runChatActionCallback$,
@@ -310,9 +308,6 @@ export function createBankingSignals(
           });
           return;
         }
-        case "continue": {
-          await set(continue$, signal);
-        }
       }
     },
   );
@@ -321,14 +316,19 @@ export function createBankingSignals(
     status$: statusSignals.status$,
     ...uiSignals,
     subscribe$: createBankingSubscription(statusSignals.refresh$),
+    continue$,
     runAction$: performAction$,
   };
 }
 
-export function createBankingCardSignalsRegistry(): BankingCardSignalsRegistry {
+export function createBankingCardSignalsRegistry(
+  receipts$: CardInputReceipts,
+): BankingCardSignalsRegistry {
   return createCardSignalsRegistry(
     bankingActionResourceKey,
-    createBankingSignals,
+    (descriptor) => {
+      return createBankingSignals(withCardReceipt(descriptor, receipts$));
+    },
     (signals) => {
       return signals.subscribe$;
     },

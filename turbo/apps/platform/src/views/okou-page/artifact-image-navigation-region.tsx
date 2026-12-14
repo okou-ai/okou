@@ -1,11 +1,38 @@
+import { useGet, useLoadable, useSet } from "ccstate-react";
+import type { EventImageNavigationSignals } from "../../signals/chat-page/event-image-navigation.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import type { ReactNode } from "react";
-import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
 import {
   ArtifactImageNavigationControls,
   type ArtifactImageNavigationActions,
 } from "./artifact-actions.tsx";
+
+/** Each surface still owns its selection and stale-navigation guard. */
+export function useArtifactImageNavigation(
+  navigation: EventImageNavigationSignals,
+): ArtifactImageNavigationActions {
+  const neighbors = useLoadable(navigation.neighbors$);
+  const pageSignal = useGet(pageSignal$);
+  const navigate = useSet(navigation.navigate$);
+  if (neighbors.state !== "hasData") {
+    return {};
+  }
+  return {
+    onNext: neighbors.data.next
+      ? () => {
+          detach(navigate("next", pageSignal), Reason.DomCallback);
+        }
+      : undefined,
+    onPrevious: neighbors.data.previous
+      ? () => {
+          detach(navigate("previous", pageSignal), Reason.DomCallback);
+        }
+      : undefined,
+  };
+}
 
 /** A stable focus owner, independent of the image's loading/zoom lifecycle. */
 export function ArtifactImageNavigationRegion({

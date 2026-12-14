@@ -9,17 +9,22 @@ import XCTest
 
 /// Isolated Clerk HTTP; SDK session restoration, decoding, and native routing stay real.
 final class AuthenticationHTTPFixture: Sendable {
+  private let issued = Mutex<Set<String>>([])
+
+  func recognizes(_ authorization: String) -> Bool {
+    issued.withLock { $0.contains(authorization) }
+  }
+
   struct State {
     var userID = "user_startup_" + UUID().uuidString
     var sessionID = "sess_startup_" + UUID().uuidString
+    var retiredSessionID: String?
     var activeWorkspaceID: String? = "org_one"
     var workspaceIDs = ["org_one"]
     var workspaceImages: [String: String] = [:]
     var pending = false
     var signedOut = false
     var failMemberships = false
-    var membershipFailureOffset: Int?
-    var membershipFailureStatus = 400
     var failActivation = false
     var canCreateWorkspace = true
     var hasInvitation = false
@@ -58,20 +63,24 @@ final class AuthenticationHTTPFixture: Sendable {
   var publishableKey: String { "pk_test_" + Data((host + "$").utf8).base64EncodedString() }
 
   @MainActor private var configuredClerk: Clerk?
+  @MainActor private var restoredService: AuthenticationService?
   private let listener: NWListener
   private let connections = Mutex<[NWConnection]>([])
   private let tasks = Mutex<[Task<Void, Never>]>([])
   private let startup = Mutex<CheckedContinuation<URL, Error>?>(nil)
   private let queue = DispatchQueue(label: "ai.okou.tests.authentication")
 
-  init() throws {
+  private let reportUnhandled: @Sendable (String) -> Void
+
+  init(onUnhandledRequest: @escaping @Sendable (String) -> Void = { XCTFail($0) }) throws {
+    reportUnhandled = onUnhandledRequest
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     listener = try NWListener(using: parameters)
   }
 
   @MainActor
-  func authentication(resetPersistedIdentity: Bool = false, restoredAccessGroup: String? = nil)
+  func authentication(restoredAccessGroup: String? = nil)
     async throws -> AuthenticationService
   {
     let url = try await withCheckedThrowingContinuation { continuation in
@@ -98,40 +107,42 @@ final class AuthenticationHTTPFixture: Sendable {
       }
       listener.start(queue: queue)
     }
-    let options = Clerk.Options(
-      telemetryEnabled: false, keychainConfig: .init(service: "ai.okou.tests." + host),
-      proxyUrl: url.absoluteString)
     let snapshot = state.withLock { value in
       let snapshot = value
       value.failActivation = false
       return snapshot
     }
-    let clerk = Clerk.configure(publishableKey: publishableKey, options: options)
-    configuredClerk = clerk
-    if resetPersistedIdentity { try await Clerk.clearAllKeychainItemsAndWait() }
+    let clerk = configure(proxy: url)
     _ = try await clerk.auth.signInWithPassword(
       identifier: "startup@example.invalid", password: "synthetic-password")
     state.withLock { $0 = snapshot }
     try await clerk.refreshClient()
     try await clerk.refreshEnvironment()
-    // Retire this fixture's runtime and drain its queued Keychain writes before replacing it.
-    // `runtime.shutdown()` would also await the SDK's cancelled tasks; session polling runs at
-    // background priority, which a busy simulator can leave unscheduled for tens of seconds.
-    clerk.runtime.state.retire()
-    clerk.runtime.stop()
-    await clerk.runtime.dependencies.cacheWrites.waitForPendingWrites()
+    await retire(clerk)
     // Recreate the SDK with its real persisted session, as on a cold launch.
-    let restoredOptions = Clerk.Options(
-      telemetryEnabled: false,
-      keychainConfig: .init(service: "ai.okou.tests." + host, accessGroup: restoredAccessGroup),
-      proxyUrl: url.absoluteString,
-      middleware: .init(request: [AuthenticationRequestMiddleware()]))
-    let restored = Clerk.configure(publishableKey: publishableKey, options: restoredOptions)
-    configuredClerk = restored
+    let restored = configure(proxy: url, accessGroup: restoredAccessGroup)
     XCTAssertEqual(
       restored.session?.id, snapshot.signedOut ? nil : snapshot.sessionID,
       "The SDK must restore the committed session in its configured access group")
-    return AuthenticationService(clerk: restored)
+    let service = AuthenticationService(clerk: restored)
+    restoredService = service
+    return service
+  }
+
+  @MainActor
+  private func configure(proxy: URL, accessGroup: String? = nil) -> Clerk {
+    let middleware = AuthenticationRequestMiddleware()
+    let options = Clerk.Options(
+      telemetryEnabled: false,
+      keychainConfig: .init(service: "ai.okou.tests." + host, accessGroup: accessGroup),
+      proxyUrl: proxy.absoluteString, middleware: .init(request: [middleware]))
+    // SDK polling tasks inherit the owner that created them. An app request
+    // outside configure still goes through the normal HTTP contract.
+    let clerk = AuthenticationRequestScope.$runtime.withValue(middleware.runtime) {
+      Clerk.configure(publishableKey: publishableKey, options: options)
+    }
+    configuredClerk = clerk
+    return clerk
   }
 
   @MainActor
@@ -248,24 +259,69 @@ final class AuthenticationHTTPFixture: Sendable {
     for task in pending { await task.value }
   }
 
+  // Retire the identity before cancelling its poll and token work. Only the durable
+  // cache writes need to finish before the next SDK instance reads the keychain.
   @MainActor
-  private func closeIdentity() async {
+  private func retire(_ clerk: Clerk) async {
+    clerk.runtime.state.retire()
+    clerk.runtime.stop()
+    await SessionTokenFetcher.shared.reset()
+    await clerk.runtime.dependencies.cacheWrites.waitForPendingWrites()
+  }
+
+  @MainActor
+  func closeIdentity() async {
     guard let clerk = configuredClerk else { return }
     configuredClerk = nil
+    defer { restoredService = nil }
     // End SDK-owned session work while its HTTP provider can still answer it.
     // Clear only this fixture's currently configured identity, after queued writes drain.
     guard Clerk.shared === clerk else { return }
     identityOverride.withLock { $0 = nil }
     do {
-      if clerk.session != nil { try await clerk.auth.signOut() }
+      if clerk.session != nil {
+        if let restoredService {
+          try await restoredService.signOut()
+        } else {
+          try await clerk.auth.signOut()
+        }
+      }
       try await Clerk.clearAllKeychainItemsAndWait()
     } catch {
       XCTFail("Cannot close the fixture's Clerk session: \(error)")
     }
+    await retire(clerk)
+  }
+
+  private static var expired: ChatHTTPResponse {
+    ChatHTTPResponse(
+      status: 401, body: #"{"errors":[{"code":"session_ended","message":"Session ended"}]}"#)
   }
 
   func response(_ request: URLRequest) async throws -> ChatHTTPResponse {
-    if request.httpMethod == "GET", request.url?.path == "/v1/client",
+    do {
+      let identity = state.withLock { $0 }
+      // The SDK may already have dispatched a poll when the account was replaced.
+      if let retired = identity.retiredSessionID, request.httpMethod == "POST",
+        request.url?.path == "/v1/client/sessions/\(retired)/tokens"
+      {
+        return Self.expired
+      }
+      let operation = try AuthenticationFixtureRequest(
+        request, sessionID: identity.sessionID, workspaces: identity.workspaceIDs)
+      return try await response(to: operation, request: request)
+    } catch let error as URLError where error.code == .unsupportedURL {
+      reportUnhandled(
+        "Unhandled Clerk HTTP request: \(request.httpMethod ?? "GET") \(request.url!)")
+      throw error
+    }
+  }
+
+  private func response(to operation: AuthenticationFixtureRequest, request: URLRequest)
+    async throws
+    -> ChatHTTPResponse
+  {
+    if case .client = operation,
       let id = request.value(forHTTPHeaderField: AuthenticationRequestScope.header)
     {
       scopedClientRequests.withLock {
@@ -275,45 +331,44 @@ final class AuthenticationHTTPFixture: Sendable {
     if let override = identityOverride.withLock({ $0 }), let response = try override(request) {
       return response
     }
-    switch request.url!.path {
-    case "/v1/environment":
+    switch operation {
+    case .environment:
       var response = try json(Clerk.Environment.mock)
       response.headers.removeValue(forKey: "Authorization")
       return response
-    case "/v1/client/sign_ins":
+    case .signIn:
       var signIn = SignIn.mock
       signIn.status = .complete
       signIn.createdSessionId = state.withLock { $0.sessionID }
       return try json(SignInEnvelope(response: signIn, client: client()))
-    case "/v1/client":
+    case .client:
       await clientReads.enter()
       return try json(ClientEnvelope(response: client()))
-    case "/v1/me/organization_invitations" where request.httpMethod == "GET":
+    case .invitations:
       let rows = state.withLock { $0.hasInvitation ? [UserOrganizationInvitation.mock] : [] }
       return try json(ResponseEnvelope(response: PageEnvelope(data: rows, totalCount: rows.count)))
-    case "/v1/me/organization_invitations/1/accept" where request.httpMethod == "POST":
+    case .acceptInvitation:
       let invitation = UserOrganizationInvitation.mock
-      state.withLock {
+      try state.withLock {
+        guard $0.hasInvitation else { throw URLError(.unsupportedURL) }
         $0.hasInvitation = false
         $0.workspaceIDs.append(invitation.publicOrganizationData.id)
       }
       return try json(ResponseEnvelope(response: invitation))
-    case "/v1/organizations" where request.httpMethod == "POST":
+    case .createWorkspace:
       var organization = Organization.mock
       organization.id = "org_created"
-      state.withLock {
+      try state.withLock {
+        guard $0.canCreateWorkspace else { throw URLError(.unsupportedURL) }
         $0.createdWorkspaces += 1
         $0.workspaceIDs.append(organization.id)
       }
       return try json(ResponseEnvelope(response: organization))
-    case "/v1/me/organization_memberships" where request.httpMethod == "GET":
+    case .memberships(let offset, let limit):
       let snapshot = state.withLock { $0 }
       await memberships.enter()
-      let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
-      let offset = try XCTUnwrap(query?.first { $0.name == "offset" }?.value.flatMap(Int.init))
-      let limit = try XCTUnwrap(query?.first { $0.name == "limit" }?.value.flatMap(Int.init))
-      if snapshot.failMemberships || snapshot.membershipFailureOffset == offset {
-        return failure("Memberships unavailable", status: snapshot.membershipFailureStatus)
+      if snapshot.failMemberships {
+        return failure("Memberships unavailable", status: 400)
       }
       let rows = snapshot.workspaceIDs.dropFirst(offset).prefix(limit).map { id in
         var membership = OrganizationMembership.mockWithoutUserData
@@ -327,38 +382,39 @@ final class AuthenticationHTTPFixture: Sendable {
       return try json(
         ResponseEnvelope(
           response: PageEnvelope(data: rows, totalCount: snapshot.workspaceIDs.count)))
-    case let path where path.hasSuffix("/touch"):
+    case .activate(let workspaceID):
       await activation.enter()
       if state.withLock({ $0.failActivation }) { return failure("Activation unavailable") }
-      let body = try XCTUnwrap(String(data: chatRequestBody(request), encoding: .utf8))
-      let workspaceID = URLComponents(string: "?" + body)?.queryItems?
-        .first(where: { $0.name == "active_organization_id" })?.value
       state.withLock {
         $0.activeWorkspaceID = workspaceID
         $0.pending = false
       }
       let client = client()
       return try json(ActivationEnvelope(response: client.sessions[0], client: client))
-    case let path
-    where path.hasSuffix("/remove")
-      || (path == "/v1/client/sessions" && request.httpMethod == "DELETE"):
+    case .signOut:
       state.withLock { $0.signedOut = true }
       return try json(ClientEnvelope(response: client()))
-    case let path where path.hasSuffix("/tokens"):
-      let identity = state.withLock { $0 }
-      var claims: [String: Any] = [
-        "exp": 4_102_444_800, "iat": 1_792_540_800,
-        "sid": identity.sessionID, "sub": identity.userID
-      ]
-      if let workspace = identity.activeWorkspaceID { claims["o"] = ["id": workspace] }
-      let payload = try JSONSerialization.data(withJSONObject: claims).base64EncodedString()
-        .replacingOccurrences(of: "=", with: "")
-      return ChatHTTPResponse(body: "{\"jwt\":\"eyJhbGciOiJub25lIn0.\(payload).signature\"}")
-    default:
-      let message = "Unhandled Clerk HTTP request: \(request.httpMethod ?? "GET") \(request.url!)"
-      await MainActor.run { XCTFail(message) }
+    case .token: return try issueToken(for: request)
+    case .nativeAuth:
       throw URLError(.unsupportedURL)
     }
+  }
+
+  private func issueToken(for request: URLRequest) throws -> ChatHTTPResponse {
+    let identity = state.withLock { $0 }
+    guard !identity.signedOut,
+      request.url?.path == "/v1/client/sessions/\(identity.sessionID)/tokens"
+    else { return Self.expired }
+    var claims: [String: Any] = [
+      "exp": 4_102_444_800, "iat": 1_792_540_800,
+      "sid": identity.sessionID, "sub": identity.userID
+    ]
+    if let workspace = identity.activeWorkspaceID { claims["o"] = ["id": workspace] }
+    let payload = try JSONSerialization.data(withJSONObject: claims).base64EncodedString()
+      .replacingOccurrences(of: "=", with: "")
+    let token = "eyJhbGciOiJub25lIn0.\(payload).signature"
+    _ = issued.withLock { $0.insert("Bearer " + token) }
+    return try ChatHTTPResponse(json: ["jwt": token])
   }
 
   private func client() -> Client {
@@ -417,11 +473,19 @@ final class AuthenticationHTTPFixture: Sendable {
 
 private enum AuthenticationRequestScope {
   @TaskLocal static var id: String?
+  @TaskLocal static var runtime: UUID?
   static let header = "X-Okou-Lifecycle-Test"
 }
 
 private struct AuthenticationRequestMiddleware: ClerkRequestMiddleware {
+  let runtime = UUID()
+
   func prepare(_ request: inout URLRequest) async throws {
+    // Session.getToken uses the shared Clerk transport. A cancelled worker
+    // from a retired runtime must never send through its replacement.
+    if let origin = AuthenticationRequestScope.runtime, origin != runtime {
+      throw CancellationError()
+    }
     if let id = AuthenticationRequestScope.id {
       request.setValue(id, forHTTPHeaderField: AuthenticationRequestScope.header)
     }

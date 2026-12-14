@@ -1,5 +1,80 @@
 # Changelog
 
+## [0.95.0](https://github.com/okou-ai/okou/compare/ios-v0.94.4...ios-v0.95.0) (2026-12-14)
+
+
+### Features
+
+* open remote terminals and desktops in sidebars ([#56152](https://github.com/okou-ai/okou/issues/56152)) ([aff001a](https://github.com/okou-ai/okou/commit/aff001a376087cd7da56138b48c3c5e56d5ec00a))
+
+## [0.94.4](https://github.com/okou-ai/okou/compare/ios-v0.94.3...ios-v0.94.4) (2026-12-13)
+
+
+### Refactoring
+
+* make 17 chat, model and remote features permanent ([#56097](https://github.com/okou-ai/okou/issues/56097)) ([759a6a7](https://github.com/okou-ai/okou/commit/759a6a74f5960e8663214832346cce9d9b83b458))
+
+## [0.94.3](https://github.com/okou-ai/okou/compare/ios-v0.94.2...ios-v0.94.3) (2026-12-13)
+
+
+### Refactoring
+
+* **api:** retire legacy chat connector access compatibility ([#56027](https://github.com/okou-ai/okou/issues/56027)) ([1719958](https://github.com/okou-ai/okou/commit/1719958719f6ff1d9da821c8f70b943ad9249a7b))
+
+## [0.94.2](https://github.com/okou-ai/okou/compare/ios-v0.94.1...ios-v0.94.2) (2026-12-13)
+
+
+### Refactoring
+
+* retire remote-devices feature switch and legacy remote auth ([#55976](https://github.com/okou-ai/okou/issues/55976)) ([bab3b29](https://github.com/okou-ai/okou/commit/bab3b293041e5f39b81201c343b428d9593a3045))
+
+## [0.94.1](https://github.com/okou-ai/okou/compare/ios-v0.94.0...ios-v0.94.1) (2026-12-13)
+
+
+### Refactoring
+
+* retire private networks and standalone remote hosts ([#55982](https://github.com/okou-ai/okou/issues/55982)) ([13d3bc8](https://github.com/okou-ai/okou/commit/13d3bc8a62de0d57bd97b02ef3416e0ef69fe314))
+
+## [0.94.0](https://github.com/okou-ai/okou/compare/ios-v0.93.2...ios-v0.94.0) (2026-12-13)
+
+
+### Features
+
+* scope gateway access to registered connections and retire standalone remote hosts ([#55955](https://github.com/okou-ai/okou/issues/55955)) ([2066090](https://github.com/okou-ai/okou/commit/20660909a345b88f641fc6f0b76910e3fa99da3b))
+
+## [0.93.2](https://github.com/okou-ai/okou/compare/ios-v0.93.1...ios-v0.93.2) (2026-12-12)
+
+
+### Bug Fixes
+
+* **ios:** drain chat refreshes independently of workspace resources ([#55900](https://github.com/okou-ai/okou/issues/55900)) ([944b516](https://github.com/okou-ai/okou/commit/944b516ddc06d8ad2922646142692ed2f9cea688))
+* **ios:** enforce workspace upgrades and publish chat selection atomically ([#55897](https://github.com/okou-ai/okou/issues/55897)) ([72a69cd](https://github.com/okou-ai/okou/commit/72a69cd10420527af8345d297ae5f166620c7dd1))
+
+
+### Refactoring
+
+* **ios:** scope account and chat action state to ccstate ([#55905](https://github.com/okou-ai/okou/issues/55905)) ([41ff4f0](https://github.com/okou-ai/okou/commit/41ff4f022a6c86f4e7d6827ea907715533e71a80))
+
+
+### Performance Improvements
+
+* **ios:** bound artifact reads and release idle covers on memory pressure ([#55903](https://github.com/okou-ai/okou/issues/55903)) ([580bd21](https://github.com/okou-ai/okou/commit/580bd21e79dfd61e3aa8281207d5c95a2c7862a9))
+* **ios:** share durable message identities across live output reads ([#55898](https://github.com/okou-ai/okou/issues/55898)) ([f36fb47](https://github.com/okou-ai/okou/commit/f36fb47b464a37d54d72fd12072d18a080d31da9))
+
+## [0.93.1](https://github.com/okou-ai/okou/compare/ios-v0.93.0...ios-v0.93.1) (2026-12-12)
+
+
+### CI
+
+* **ios:** reduce simulator test transfer size and decoder memory ([#55849](https://github.com/okou-ai/okou/issues/55849)) ([a9f3aa9](https://github.com/okou-ai/okou/commit/a9f3aa9036997407d53f8e72dcd92e7f91d0691b))
+
+## [0.93.0](https://github.com/okou-ai/okou/compare/ios-v0.92.7...ios-v0.93.0) (2026-12-12)
+
+
+### Features
+
+* fork a chat from a specific assistant reply ([#55765](https://github.com/okou-ai/okou/issues/55765)) ([058922e](https://github.com/okou-ai/okou/commit/058922e6d1cea0f2dbe942f53281f77b6f3c5fac))
+
 ## [0.92.7](https://github.com/okou-ai/okou/compare/ios-v0.92.6...ios-v0.92.7) (2026-12-11)
 
 

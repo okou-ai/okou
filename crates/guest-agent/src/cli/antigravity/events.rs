@@ -38,6 +38,10 @@ const AUTH_EXPIRED_PREFIX_LOWER: &str = "authentication expired";
 const OVERLOADED_ERROR_MESSAGE: &str = "Antigravity's model provider is overloaded";
 const PRE_INVOCATION_HOOK_STOP_PREFIX: &str = "A pre-invocation hook stopped the run:";
 const OUTPUT_RETRIES_EXHAUSTED_PREFIX: &str = "Output retries exhausted after ";
+const GENERATION_ERROR_NOTICE_PREFIX: &str =
+    "A response attempt was discarded due to a generation error";
+const UNSPECIFIED_STOP_REASON_NOTICE_PREFIX: &str =
+    "A response attempt was discarded due to an unspecified provider stop reason";
 const MAX_FAILED_TO_ACTION_BYTES: usize = 64;
 const EXECUTOR_WRAPPER_PREFIXES: &[&str] = &[
     EXECUTOR_ERROR_PREFIX,
@@ -226,6 +230,7 @@ pub(super) struct EventProjector<'a> {
     settled_prompt_failure: Option<PromptFailure>,
     usage: UsageTotals,
     completed_prompts: u64,
+    pub(super) context: Option<crate::cli::live_context::AcpContext>,
 }
 
 impl<'a> EventProjector<'a> {
@@ -242,6 +247,7 @@ impl<'a> EventProjector<'a> {
             settled_prompt_failure: None,
             usage: UsageTotals::default(),
             completed_prompts: 0,
+            context: None,
         }
     }
 
@@ -356,6 +362,9 @@ impl<'a> EventProjector<'a> {
                 notice_text_appended: false,
             },
         };
+        if let Some(context) = &mut self.context {
+            context.observe(kind, update, &projected.events);
+        }
         if projected.turn_progress {
             self.clear_terminal_prompt_failure();
         }
@@ -1532,6 +1541,14 @@ fn classify_http_error(status: u16, message: &str) -> (Option<FailureReason>, &'
     }
 }
 
+fn starts_with_notice_phrase(value: &str, prefix: &str) -> bool {
+    value.strip_prefix(prefix).is_some_and(|rest| {
+        rest.as_bytes()
+            .first()
+            .is_none_or(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_')
+    })
+}
+
 fn classify_executor_error(detail: &str) -> PromptFailure {
     let (cause, _) = unwrap_executor_wrappers(detail);
     let cause = cause
@@ -1571,6 +1588,13 @@ fn classify_executor_error(detail: &str) -> PromptFailure {
         PromptFailure::Reported(
             Some(FailureReason::SafetyPolicyRefusal),
             "Antigravity's model provider blocked the response under its safety policy",
+        )
+    } else if starts_with_notice_phrase(cause, GENERATION_ERROR_NOTICE_PREFIX)
+        || starts_with_notice_phrase(cause, UNSPECIFIED_STOP_REASON_NOTICE_PREFIX)
+    {
+        PromptFailure::Reported(
+            Some(FailureReason::ProviderStreamError),
+            "Antigravity's model provider reported a stream error",
         )
     } else {
         PromptFailure::Opaque { disk_full: is_explicit_disk_full_message(detail) }

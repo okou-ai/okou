@@ -125,6 +125,7 @@ SH
         runnerSha256: $sha,
         runnerSizeBytes: $size,
         guestSha256: {
+          "okou-node": "5555555555555555555555555555555555555555555555555555555555555555",
           "guest-agent": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "guest-storage-apply": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
           "guest-init": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",

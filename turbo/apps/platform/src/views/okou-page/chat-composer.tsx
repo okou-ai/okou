@@ -1,25 +1,18 @@
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { remoteDevicesEnabled$ } from "../../signals/remote-devices.ts";
+import { chatConnectionsSidebarEnabled$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
-
-import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
-import {
-  PhoneUseConnectorMenuSection,
-  PhoneUseSetupDialog,
-} from "./phone-use-connector-menu.tsx";
 
 import { formatChatEffort } from "./components/chat-effort-controls.tsx";
 import { ConnectorPermissionsDialog } from "./components/settings/connector-permissions-dialog.tsx";
 import { DocumentTemplatePreviewPage } from "./document-template-preview-page.tsx";
 
-import {
-  composerVoiceMessagesEnabled$,
-  type ComposerVoiceInputStatus,
-  type ComposerVoicePendingAction,
+import type {
+  ComposerVoiceInputStatus,
+  ComposerVoicePendingAction,
 } from "../../signals/okou-page/composer-voice-input.ts";
 import { MAX_VOICE_MESSAGE_SAMPLES } from "../../signals/external/voice-draft-store.ts";
 import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-capture.ts";
@@ -207,10 +200,6 @@ import {
   previewTextColorOn,
   safePreviewGround,
 } from "./presentation-html-preview.ts";
-import {
-  ThreadRemoteAccessDialog,
-  ThreadRemoteAccessSection,
-} from "./remote-access-controls.tsx";
 import { SCROLL_FADE_Y_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 import {
   TEMPLATE_DETAIL_BODY,
@@ -277,67 +266,31 @@ type TemplatePreviewImageSize = Parameters<typeof r2ImageTransformUrl>[1];
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Queued messages strip — separate card stacked behind the composer with a
+// Pending automations — separate card stacked behind the composer with a
 // vertical-only stagger. The composer card sits on top (z-10) and covers the
 // strip's bottom edge so it reads as one tucked-behind queue layer.
 // ---------------------------------------------------------------------------
 
-// The three-bar "queue" mark leads each queued message row.
-function ComposerQueueGlyph() {
-  return (
-    <span
-      className="inline-flex h-4 w-4 items-center justify-center gap-[2px]"
-      aria-hidden="true"
-    >
-      <span className="h-3 w-[3px] rounded-sm bg-emerald-800" />
-      <span className="h-3 w-[3px] rounded-sm bg-emerald-800/60" />
-      <span className="h-3 w-[3px] rounded-sm bg-emerald-800/30" />
-    </span>
-  );
-}
-
-// Queued messages and automation events share a pending-item layout.
 function ComposerStripRow({
-  kind,
   text,
   onRemove,
-  removeAriaLabel,
 }: {
-  kind: "queued" | "automation-event";
   text: string;
-  onRemove?: () => void;
-  removeAriaLabel: string;
+  onRemove: () => void;
 }) {
   const { t } = useTranslation();
-  const isAutomationEvent = kind === "automation-event";
-  const itemAriaLabel = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.pendingAutomationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessage;
-      });
-  const aboutAriaLabel = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.aboutAutomationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.aboutQueuedMessage;
-      });
-  const itemTitle = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.automationEvent;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessage;
-      });
-  const itemDescription = isAutomationEvent
-    ? t(($) => {
-        return $.chat.queue.automationEventDescription;
-      })
-    : t(($) => {
-        return $.chat.queue.queuedMessageDescription;
-      });
+  const itemAriaLabel = t(($) => {
+    return $.chat.queue.pendingAutomationEvent;
+  });
+  const aboutAriaLabel = t(($) => {
+    return $.chat.queue.aboutAutomationEvent;
+  });
+  const itemTitle = t(($) => {
+    return $.chat.queue.automationEvent;
+  });
+  const itemDescription = t(($) => {
+    return $.chat.queue.automationEventDescription;
+  });
   return (
     <div
       role="listitem"
@@ -352,11 +305,7 @@ function ComposerStripRow({
               className="shrink-0 rounded-md p-1 text-emerald-800 transition-colors hover:bg-state-selected-hover focus-visible:bg-state-selected-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={aboutAriaLabel}
             >
-              {isAutomationEvent ? (
-                <Bolt size={16} aria-hidden="true" />
-              ) : (
-                <ComposerQueueGlyph />
-              )}
+              <Bolt size={16} aria-hidden="true" />
             </button>
           }
         />
@@ -378,10 +327,10 @@ function ComposerStripRow({
       <IconTooltipButton
         type="button"
         className="shrink-0 rounded-lg p-1.5 text-muted-foreground/45 transition-colors hover:bg-state-selected-hover hover:text-sidebar-foreground focus-visible:bg-state-selected-hover focus-visible:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={() => {
-          onRemove?.();
-        }}
-        aria-label={removeAriaLabel}
+        onClick={onRemove}
+        aria-label={t(($) => {
+          return $.chat.queue.skipAutomationEvent;
+        })}
       >
         <X size={16} />
       </IconTooltipButton>
@@ -394,54 +343,25 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
   const pendingEvents =
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
-  const removeQueuedMessage = useSet(signals.queue.removeQueuedMessage$);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
   const pageSignal = useGet(pageSignal$);
-  const queued = pendingEvents.filter((event) => {
-    return event.kind === "message";
-  });
-  const events = pendingEvents.filter((event) => {
-    return event.kind === "automation";
-  });
-  const count = queued.length + events.length;
-  const messageLabel = t(
-    ($) => {
-      return $.chat.queue.message;
-    },
-    {
-      count: queued.length,
-    },
-  );
+  if (pendingEvents.length === 0) {
+    return null;
+  }
   const eventLabel = t(
     ($) => {
       return $.chat.queue.event;
     },
     {
-      count: events.length,
+      count: pendingEvents.length,
     },
   );
-  const label =
-    queued.length > 0 && events.length > 0
-      ? t(
-          ($) => {
-            return $.chat.queue.itemsWaitingTogether;
-          },
-          {
-            messages: messageLabel,
-            events: eventLabel,
-          },
-        )
-      : t(
-          ($) => {
-            return $.chat.queue.itemsWaiting;
-          },
-          {
-            items: queued.length > 0 ? messageLabel : eventLabel,
-          },
-        );
-  if (count === 0) {
-    return null;
-  }
+  const label = t(
+    ($) => {
+      return $.chat.queue.itemsWaiting;
+    },
+    { items: eventLabel },
+  );
   return (
     <div className="relative z-0 mx-5 -mb-6 overflow-hidden rounded-xl bg-gray-50 dark:bg-gray-100">
       <div className="px-5 pt-3 pb-2">
@@ -449,25 +369,9 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
       </div>
       <div className="max-h-[200px] overflow-y-auto px-2 pb-7 pt-1" role="list">
         {pendingEvents.map((item) => {
-          return item.kind === "message" ? (
+          return (
             <ComposerStripRow
               key={item.id}
-              kind="queued"
-              text={item.text}
-              onRemove={() => {
-                detach(
-                  removeQueuedMessage(item.id, pageSignal),
-                  Reason.DomCallback,
-                );
-              }}
-              removeAriaLabel={t(($) => {
-                return $.chat.queue.removeQueuedMessage;
-              })}
-            />
-          ) : (
-            <ComposerStripRow
-              key={item.id}
-              kind="automation-event"
               text={
                 item.text ||
                 t(($) => {
@@ -480,9 +384,6 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
                   Reason.DomCallback,
                 );
               }}
-              removeAriaLabel={t(($) => {
-                return $.chat.queue.skipAutomationEvent;
-              })}
             />
           );
         })}
@@ -1329,7 +1230,10 @@ function TemplatePreviewPage({
                       ($) => {
                         return $.artifacts.templates.slideThumbnail;
                       },
-                      { title: item.title, slideNumber: slideIndex + 1 },
+                      {
+                        title: item.title,
+                        slideNumber: slideIndex + 1,
+                      },
                     )}
                   />
                 </>
@@ -1441,7 +1345,10 @@ function TemplateDetailStage({
                     ($) => {
                       return $.artifacts.templates.slideThumbnail;
                     },
-                    { title, slideNumber: slideIndex + 1 },
+                    {
+                      title,
+                      slideNumber: slideIndex + 1,
+                    },
                   )
             }
             dataTestId={active ? `${title} detail HTML preview` : undefined}
@@ -1998,24 +1905,6 @@ function ComposerTemplatePreviewSlot({
   return <MountedComposerTemplatePreviewSlot signals={signals} />;
 }
 
-function ComposerRemoteAccessMenu({ signals }: { signals: ComposerSignals }) {
-  const openRemoteAccessDialog = useSet(
-    signals.connector.openRemoteAccessDialog$,
-  );
-  return (
-    <>
-      <ThreadRemoteAccessSection
-        threadId={signals.threadId}
-        remoteAccess$={signals.remoteAccess$}
-        defaults$={signals.connector.resources.remoteHostDefaults$}
-        pendingRemoteAccess={signals.pendingRemoteAccess}
-        onOpen={openRemoteAccessDialog}
-      />
-      <PhoneUseConnectorMenuSection signals={signals.connector} />
-    </>
-  );
-}
-
 /**
  * The composer's connector entry. The trigger is a static mark so the composer
  * waits until the popover is open to load the Chat's connector access.
@@ -2028,19 +1917,27 @@ function ConnectorsPopoverButton({
   onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
-  const deviceMode = useLastResolved(remoteDevicesEnabled$) === true;
+  const sidebar = useLastResolved(chatConnectionsSidebarEnabled$);
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
   const setTriggerRef = useSet(signals.connector.setTriggerRef$);
   const triggerElement = useGet(signals.connector.triggerElement$);
-  const phoneUseSetupOpen = useGet(signals.connector.phoneUseSetupOpen$);
   const downloadDialogOpen = useGet(
     signals.computer.computerUseDownloadDialogOpen$,
   );
   const setDownloadDialogOpen = useSet(
     signals.computer.setComputerUseDownloadDialogOpen$,
   );
+  if (sidebar && signals.threadId && !signals.editor.forwardComposer) {
+    return downloadDialogOpen ? (
+      <ComputerUseDownloadDialog
+        downloadUrl={OKOU_DESKTOP_DOWNLOAD_URL}
+        open={downloadDialogOpen}
+        onOpenChange={setDownloadDialogOpen}
+      />
+    ) : null;
+  }
   return (
     <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
       <TooltipProvider delay={300}>
@@ -2080,21 +1977,12 @@ function ConnectorsPopoverButton({
           return $.chat.connectors.title;
         })}
         collisionAvoidance={{ fallbackAxisSide: "none" }}
-        positionerClassName={
-          deviceMode
-            ? "max-sm:inset-x-2! max-sm:top-auto! max-sm:bottom-[max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px))]! max-sm:transform-none!"
-            : undefined
-        }
-        className={cn(
-          "flex max-h-[var(--available-height)] w-72 flex-col overflow-hidden p-0",
-          deviceMode &&
-            "h-96 w-80 max-w-[var(--available-width)] max-sm:max-h-[calc(100dvh-.5rem-max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px)))] max-sm:w-full max-sm:max-w-none",
-        )}
+        positionerClassName="max-sm:inset-x-2! max-sm:top-auto! max-sm:bottom-[max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px))]! max-sm:transform-none!"
+        className="flex h-96 max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] flex-col overflow-hidden p-0 max-sm:max-h-[calc(100dvh-.5rem-max(.5rem,var(--okou-safe-b,0px),var(--okou-keyboard-scroll-reserve,0px)))] max-sm:w-full max-sm:max-w-none"
       >
         {popoverOpen && (
-          <ChatConnectorsPopoverBody
+          <ComposerRemoteDevicesMenu
             key={session}
-            deviceMode={deviceMode}
             signals={signals}
             onOpenAddDialog={onOpenAddDialog}
           />
@@ -2110,34 +1998,7 @@ function ConnectorsPopoverButton({
           }}
         />
       )}
-      {phoneUseSetupOpen && <PhoneUseSetupDialog signals={signals.connector} />}
     </Popover>
-  );
-}
-
-function ChatConnectorsPopoverBody({
-  signals,
-  deviceMode,
-  onOpenAddDialog,
-}: {
-  signals: ComposerSignals;
-  deviceMode: boolean;
-  onOpenAddDialog: () => void;
-}) {
-  if (deviceMode) {
-    return (
-      <ComposerRemoteDevicesMenu
-        signals={signals}
-        onOpenAddDialog={onOpenAddDialog}
-      />
-    );
-  }
-  return (
-    <ChatConnectorMenu
-      signals={signals}
-      onOpenAddDialog={onOpenAddDialog}
-      footer={<ComposerRemoteAccessMenu signals={signals} />}
-    />
   );
 }
 
@@ -2254,7 +2115,9 @@ function formatVoiceMessageClock(elapsedTime: number): ReactNode {
     ($) => {
       return $.chat.voice.timeLeft;
     },
-    { time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))) },
+    {
+      time: formatVoiceClock(Math.max(0, Math.ceil(remaining / 1000))),
+    },
   );
   return remaining <= VOICE_MESSAGE_TIME_LEFT_WARNING_MS ? (
     <span className="text-destructive">{timeLeft}</span>
@@ -2352,22 +2215,18 @@ function VoiceDraftActionButtons({
 
 function VoiceDraftRecordedTray({
   recordingAvailable,
-  voiceMessagesEnabled,
   voiceMessage,
   textActionFailed,
   onDiscard,
   onFinishVoice,
   onFinishText,
-  onFinishDefault,
 }: {
   recordingAvailable: boolean;
-  voiceMessagesEnabled: boolean;
   voiceMessage: string | undefined;
   textActionFailed: boolean;
   onDiscard: () => void;
   onFinishVoice: () => void;
   onFinishText: () => void;
-  onFinishDefault: () => void;
 }) {
   const { t } = useTranslation();
   const textDisabled =
@@ -2406,28 +2265,12 @@ function VoiceDraftRecordedTray({
           <Trash2 size={16} />
         </Button>
       )}
-      {voiceMessagesEnabled ? (
-        <VoiceDraftActionButtons
-          voiceDisabled={!recordingAvailable}
-          textDisabled={textDisabled}
-          onVoice={onFinishVoice}
-          onText={onFinishText}
-        />
-      ) : (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="min-w-14 shrink-0 bg-background"
-          data-composer-voice-toggle
-          disabled={textDisabled}
-          onClick={onFinishDefault}
-        >
-          {t(($) => {
-            return $.chat.voice.useRecording;
-          })}
-        </Button>
-      )}
+      <VoiceDraftActionButtons
+        voiceDisabled={!recordingAvailable}
+        textDisabled={textDisabled}
+        onVoice={onFinishVoice}
+        onText={onFinishText}
+      />
     </div>
   );
 }
@@ -2473,11 +2316,9 @@ function VoiceDraftLiveTray({
   startedAt,
   recordedDurationMs,
   samples,
-  voiceMessagesEnabled,
   onDiscard,
   onFinishVoice,
   onFinishText,
-  onStop,
 }: {
   phase: VoiceDraftLivePhase;
   /** The live clock's origin; null until the microphone delivers audio. */
@@ -2485,11 +2326,9 @@ function VoiceDraftLiveTray({
   /** What the clock holds once recording has stopped. */
   recordedDurationMs: number;
   samples: readonly VoiceLevelSample[];
-  voiceMessagesEnabled: boolean;
   onDiscard: () => void;
   onFinishVoice: () => void;
   onFinishText: () => void;
-  onStop: () => void;
 }) {
   const { t } = useTranslation();
   const recording = phase === "recording";
@@ -2550,9 +2389,7 @@ function VoiceDraftLiveTray({
       />
       {recording && startedAt !== null ? (
         <ElapsedTime startTime={startedAt} className={clockClassName}>
-          {voiceMessagesEnabled
-            ? formatVoiceMessageClock
-            : formatVoiceRecordingDuration}
+          {formatVoiceMessageClock}
         </ElapsedTime>
       ) : (
         <time
@@ -2579,32 +2416,12 @@ function VoiceDraftLiveTray({
           )}
           inert={handling}
         >
-          {voiceMessagesEnabled ? (
-            <VoiceDraftActionButtons
-              voiceDisabled={!recording}
-              textDisabled={!recording}
-              onVoice={onFinishVoice}
-              onText={onFinishText}
-            />
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-w-14 shrink-0 bg-background"
-              aria-label={t(($) => {
-                return $.chat.voice.stopRecording;
-              })}
-              data-composer-voice-toggle
-              aria-keyshortcuts={COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS}
-              disabled={!recording}
-              onClick={onStop}
-            >
-              {t(($) => {
-                return $.chat.voice.confirmRecording;
-              })}
-            </Button>
-          )}
+          <VoiceDraftActionButtons
+            voiceDisabled={!recording}
+            textDisabled={!recording}
+            onVoice={onFinishVoice}
+            onText={onFinishText}
+          />
         </div>
         <div
           role="status"
@@ -2655,8 +2472,6 @@ function VoiceDraftFooter({
 }) {
   const capture = useGet(signals.voice.capture$);
   const pendingAction = useGet(signals.voice.pendingAction$);
-  const voiceMessagesEnabled =
-    useLastResolved(composerVoiceMessagesEnabled$) ?? false;
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const status = operation.state === "loading" ? "transcribing" : draftStatus;
 
@@ -2670,7 +2485,6 @@ function VoiceDraftFooter({
     return (
       <VoiceDraftRecordedTray
         recordingAvailable={recordingAvailable}
-        voiceMessagesEnabled={voiceMessagesEnabled}
         voiceMessage={voiceMessage}
         textActionFailed={
           operation.state === "hasError" && pendingAction === "transcribing"
@@ -2684,9 +2498,6 @@ function VoiceDraftFooter({
         onFinishText={() => {
           detach(runVoice("finish-text", signal), Reason.DomCallback);
         }}
-        onFinishDefault={() => {
-          detach(runVoice("finish", signal), Reason.DomCallback);
-        }}
       />
     );
   }
@@ -2697,7 +2508,6 @@ function VoiceDraftFooter({
       startedAt={capture?.startedAt ?? null}
       recordedDurationMs={recordedDurationMs}
       samples={voiceLevelSamples}
-      voiceMessagesEnabled={voiceMessagesEnabled}
       onDiscard={() => {
         detach(runVoice("discard", signal), Reason.DomCallback);
       }}
@@ -2706,9 +2516,6 @@ function VoiceDraftFooter({
       }}
       onFinishText={() => {
         detach(runVoice("finish-text", signal), Reason.DomCallback);
-      }}
-      onStop={() => {
-        detach(runVoice("toggle", signal), Reason.DomCallback);
       }}
     />
   );
@@ -2770,7 +2577,7 @@ function useComposerAddMenuGroups(
 
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
-  const preparePicker = useSet(signals.googleDrivePicker.prepare$);
+  const openPicker = useSet(signals.googleDrivePicker.open$);
   const pageSignal = useGet(pageSignal$);
   return (
     <>
@@ -2778,8 +2585,9 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         signals={signals.addMenu}
         groups={groups}
         onOpen={() => {
-          // Preload Google SDKs so the item click can open authorization.
-          detach(preparePicker(pageSignal), Reason.DomCallback);
+          // Load Drive accounts and Google SDKs once the menu can show them,
+          // so the item click can still open authorization.
+          detach(openPicker(pageSignal), Reason.DomCallback);
         }}
       />
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
@@ -3717,7 +3525,7 @@ function ComposerConnectorsSlot({
       <ChatConnectorAccountDialogs signals={signals} />
       {permissions && permissionSignals && (
         <ConnectorPermissionsDialog
-          finalFocus={triggerElement}
+          finalFocus={permissions.trigger ?? triggerElement}
           entry={permissions}
           signals={permissionSignals}
         />
@@ -3933,16 +3741,16 @@ function ComposerIdleControls({
     imageModelPicker.state === "hasData" && imageModelPicker.data;
   return (
     <>
-      <div className="flex min-w-0 items-center gap-1 text-muted-foreground composer-wide:gap-1.5">
+      {/* A narrow composer lays these out as the footer's own items, at the
+          footer's 4px gap, so the task row can order itself above them. */}
+      <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
         <ComposerProjectControl signals={signals} />
-        <ComposerTaskControls
-          signals={signals}
-          showImageModel={showImageModel}
-        />
-        <ComposerTools signals={signals} />
+        <ComposerTaskControls signals={signals} showImageModel={showImageModel}>
+          <ComposerTools signals={signals} />
+        </ComposerTaskControls>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2">
         <ComposerModelPickerSlot signals={signals} iconOnly={showImageModel} />
@@ -4122,9 +3930,6 @@ export function ChatComposer({
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
   return (
     <>
-      {(!signals.threadId || signals.editor.forwardComposer) && (
-        <ThreadRemoteAccessDialog signals={signals} />
-      )}
       {/* The composer group's width, named once. The card is not the container
           itself: the model-scope notice and the pending-items strip are its
           siblings at exactly this width, and a control that reads a width it is

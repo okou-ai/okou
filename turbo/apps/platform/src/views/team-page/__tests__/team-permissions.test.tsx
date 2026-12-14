@@ -228,3 +228,90 @@ test.each([
     ]);
   },
 );
+
+test("restoring Cloudflare rules and editing them replaces old grants with only the new exceptions", async () => {
+  mockNow(new Date(policyTime), context.signal);
+  const metadata = permissionMetadataFixture(
+    "cloudflare",
+    "Cloudflare",
+    ["zones.read", "zones.edit"],
+    { permissionDefault: "allow", unknownPolicy: "deny" },
+  );
+  const applied = mockConnectorPermissionRules(context, metadata, [
+    { permission: "zones.edit", action: "deny", expiresAt: null },
+    { permission: "__unknown__", action: "allow", expiresAt: null },
+  ]);
+  const dialog = await openConnectorPermissions(context, "Cloudflare");
+  click(dialogAction(dialog, "Restore"));
+  const edit = permissionRow(dialog, "zones.edit");
+  expect(policyButton(edit, "Allow")).toHaveAttribute("aria-pressed", "true");
+  expect(policyButton(otherEndpoints(dialog), "Deny")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  click(policyButton(edit, "Deny"));
+  await chooseAllowDuration(
+    permissionRow(dialog, "zones.read"),
+    "zones.read",
+    "Allow for 1h",
+  );
+  click(dialogAction(dialog, "Apply"));
+  await waitFor(() => {
+    return expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  expect(applied).toStrictEqual([
+    {
+      target: { kind: "builtin", connectorSlug: "cloudflare" },
+      mode: "replace",
+      grants: [
+        { permission: "zones.edit", action: "deny" },
+        { permission: "zones.read", action: "allow", expiresIn: "1h" },
+      ],
+    },
+  ]);
+});
+
+test("Apply turns off when edits after Restore recreate all saved connector rules", async () => {
+  const metadata = permissionMetadataFixture(
+    "cloudflare",
+    "Cloudflare",
+    ["zones.edit"],
+    { permissionDefault: "allow", unknownPolicy: "deny" },
+  );
+  mockConnectorPermissionRules(context, metadata, [
+    { permission: "__unknown__", action: "allow", expiresAt: null },
+    { permission: "zones.edit", action: "deny", expiresAt: null },
+  ]);
+  const dialog = await openConnectorPermissions(context, "Cloudflare");
+  const apply = dialogAction(dialog, "Apply");
+  click(dialogAction(dialog, "Restore"));
+  expect(apply).toBeEnabled();
+  click(policyButton(permissionRow(dialog, "zones.edit"), "Deny"));
+  expect(apply).toBeEnabled();
+  click(policyButton(otherEndpoints(dialog), "Allow"));
+  expect(apply).toBeDisabled();
+});
+
+test("restoring a timed allow as permanent enables Apply until the member cancels", async () => {
+  mockNow(new Date(policyTime), context.signal);
+  const metadata = permissionMetadataFixture("axiom", "Axiom", [annotation]);
+  memberPolicies(context, metadata, [
+    { permission: annotation, action: "allow", expiresAt: expiresInHours(1) },
+  ]);
+  const dialog = await openConnectorPermissions(context, "Axiom");
+  click(dialogAction(dialog, "Restore"));
+  const row = permissionRow(dialog, annotation);
+  click(policyButton(row, "Allow"));
+  expect(allowDuration(row, annotation)).toHaveTextContent("Always");
+  expect(dialogAction(dialog, "Apply")).toBeEnabled();
+
+  click(dialogAction(dialog, "Cancel"));
+  await waitFor(() => {
+    return expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  const reopened = await showPermissionsDialog("Axiom");
+  expect(
+    allowDuration(permissionRow(reopened, annotation), annotation),
+  ).toHaveTextContent("1 hour");
+  expect(dialogAction(reopened, "Apply")).toBeDisabled();
+});

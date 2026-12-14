@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   isChatRunReference,
   type ChatRunReference,
@@ -84,6 +85,7 @@ type UserMessageNonContentPart = Extract<
 >;
 
 export interface ChatRunSourceAnnotation {
+  readonly eventId?: string;
   readonly runId: string;
   readonly threadId: string;
   readonly titleSnapshot: string;
@@ -109,6 +111,7 @@ export function chatRunSourceAnnotation(
     if (isChatRunReference(part)) {
       return {
         runId: part.runId,
+        ...(part.type === "chat_fork" ? { eventId: part.eventId } : {}),
         threadId: part.threadId,
         titleSnapshot: part.titleSnapshot,
       };
@@ -225,7 +228,7 @@ export function userMessageReferences(
 export function hasChatRunSourceAnnotation(
   document: UserMessageDocument,
 ): boolean {
-  return chatRunSourceAnnotation(document) !== null;
+  return document.parts.some(isChatRunReference);
 }
 
 /** Keep the single provenance slot authoritative for server-attributed sends. */
@@ -261,12 +264,13 @@ export function withChatRunSourceAnnotation(
   document: UserMessageDocument,
   source: ChatRunSourceAnnotation,
 ): UserMessageDocument {
-  return withServerSourceAnnotation(document, {
-    type: "chat_thread",
-    runId: source.runId,
-    threadId: source.threadId,
-    titleSnapshot: source.titleSnapshot,
-  });
+  const { eventId, ...run } = source;
+  return withServerSourceAnnotation(
+    document,
+    eventId
+      ? { type: "chat_fork", eventId, ...run }
+      : { type: "chat_thread", ...run },
+  );
 }
 
 /** Replace any prior run-model annotation with the model persisted for the run. */
@@ -701,13 +705,23 @@ function isIgnoredProjectionPart(
   );
 }
 
-function projectLeadingVoice(document: UserMessageDocument) {
+export function projectLeadingVoice(document: UserMessageDocument) {
   const voiceClips = document.parts.flatMap((part) => {
     return part.type === "voice" ? part.clips : [];
   });
-  return voiceClips.length > 0
-    ? projectAttachment({ type: "voice", clips: voiceClips })
-    : null;
+  if (!voiceClips.length) {
+    return null;
+  }
+  const attachment = projectAttachment({ type: "voice", clips: voiceClips });
+  return {
+    ...attachment,
+    voice: {
+      fileIds: voiceClips.map((clip) => {
+        return clip.fileId;
+      }),
+      transcribePrompt: attachment.prompt,
+    },
+  };
 }
 
 /**
@@ -851,6 +865,12 @@ export function projectUserMessage(
   };
 }
 
+/** Scannable prose followed by its literal label, empty after the last label. */
+export interface PublicShareSegment {
+  readonly text: string;
+  readonly workspaceLabel: string;
+}
+
 /**
  * Project a user message into static public text. User-visible snapshots are
  * retained while internal IDs, source links, and mail/artifact identities are omitted.
@@ -858,7 +878,31 @@ export function projectUserMessage(
  */
 export function projectUserMessageForPublicShare(
   document: UserMessageDocument,
-): string {
+): {
+  readonly content: string;
+  readonly segments?: readonly PublicShareSegment[];
+} {
+  // Carry each literal through the existing block and feedback formatter.
+  // Matching labels by value afterward would also hide real links in prose.
+  let separator: string | undefined;
+  const labels: string[] = [];
+  function workspaceLabel(
+    part: Extract<
+      FeedbackNotePart,
+      { type: "workspace_file" | "workspace_skill" }
+    >,
+  ) {
+    separator ??= randomUUID();
+    const label = projectInlineReference(part).displayText;
+    const literal = label.trimEnd();
+    labels.push(literal);
+    // Leave trailing whitespace subject to the formatter's normal trimming.
+    return {
+      type: "text" as const,
+      text: separator + label.slice(literal.length),
+    };
+  }
+
   const sanitizedDocument: UserMessageDocument = {
     version: 1,
     parts: document.parts
@@ -869,11 +913,8 @@ export function projectUserMessageForPublicShare(
         if (part.type === "artifact") {
           return { type: "text", text: `[Artifact: ${part.titleSnapshot}]` };
         }
-        if (part.type === "workspace_file") {
-          return { type: "text", text: `@${part.path}` };
-        }
-        if (part.type === "workspace_skill") {
-          return { type: "text", text: `/${part.name}` };
+        if (part.type === "workspace_file" || part.type === "workspace_skill") {
+          return workspaceLabel(part);
         }
         if (part.type !== "feedback") {
           return part;
@@ -894,17 +935,11 @@ export function projectUserMessageForPublicShare(
                 text: `[Artifact: ${notePart.titleSnapshot}]`,
               };
             }
-            if (notePart.type === "workspace_file") {
-              return {
-                type: "text",
-                text: `@${notePart.path}`,
-              };
-            }
-            if (notePart.type === "workspace_skill") {
-              return {
-                type: "text",
-                text: `/${notePart.name}`,
-              };
+            if (
+              notePart.type === "workspace_file" ||
+              notePart.type === "workspace_skill"
+            ) {
+              return workspaceLabel(notePart);
             }
             if (notePart.type === "chat_thread") {
               return {
@@ -927,15 +962,31 @@ export function projectUserMessageForPublicShare(
       }),
   };
   const displayText = projectUserMessage(sanitizedDocument).displayText.trim();
+  if (separator !== undefined) {
+    const segments = displayText.split(separator).map((text, index) => {
+      return { text, workspaceLabel: labels[index] ?? "" };
+    });
+    if (segments.length !== labels.length + 1) {
+      throw new Error("Public message lost workspace label boundaries");
+    }
+    const content = segments
+      .map(({ text, workspaceLabel }) => {
+        return text + workspaceLabel;
+      })
+      .join("");
+    return { content, segments };
+  }
   if (displayText.length > 0) {
-    return displayText;
+    return { content: displayText };
   }
   const automation = document.parts.find((part) => {
     return part.type === "automation";
   });
   if (!automation || automation.type !== "automation") {
-    return "";
+    return { content: "" };
   }
   const brief = automation.automationBrief?.trim();
-  return brief && brief.length > 0 ? brief : automation.workflowName.trim();
+  return {
+    content: brief && brief.length > 0 ? brief : automation.workflowName.trim(),
+  };
 }

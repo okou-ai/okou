@@ -27,8 +27,6 @@ import {
 } from "../contracts/webhooks";
 import { browserTypeBindings } from "./browser-types";
 import { ephemeralTaskTypeBindings } from "./ephemeral-task-types";
-import { sshTypeBindings } from "./ssh-types";
-import { vncTypeBindings } from "./vnc-types";
 
 export interface RustTypeBinding {
   readonly schema: ZodType;
@@ -71,14 +69,6 @@ export const rustTypeModuleDocs = [
   {
     rustModulePath: ["runners", "browser"],
     rustDoc: ["Private official Runner Browser authority DTOs."],
-  },
-  {
-    rustModulePath: ["runners", "ssh"],
-    rustDoc: ["Private Runner SSH authority DTOs."],
-  },
-  {
-    rustModulePath: ["runners", "vnc"],
-    rustDoc: ["Private Runner VNC credentials and current authorization DTOs."],
   },
   {
     rustModulePath: ["runners", "ephemeral_tasks"],
@@ -248,8 +238,6 @@ export const rustTypeBindings = [
   },
   ...browserTypeBindings,
   ...ephemeralTaskTypeBindings,
-  ...sshTypeBindings,
-  ...vncTypeBindings,
   {
     schema: modelProviderCodexRuntimeConfigSchema,
     rustModulePath: ["runners", "runs"],
@@ -534,6 +522,17 @@ export const rustTypeBindings = [
         fields: {
           eventId: ["Source chat-event identity to declare steered."],
           prompt: ["Materialized prompt sent to the active Guest."],
+          voice: ["Ordered voice attachment metadata for native audio input."],
+        },
+      },
+      {
+        rustTypeName: "ResponseInputVoice",
+        rustDoc: ["Voice attachment metadata for one user input."],
+        fields: {
+          fileIds: ["Private voice clip IDs in recording order."],
+          transcribePrompt: [
+            "Exact generated block replaced when audio is attached.",
+          ],
         },
       },
     ],
@@ -685,6 +684,7 @@ export const rustTypeBindings = [
       exitCode: "i32",
       failureReason: "String",
       lastEventSequence: "u32",
+      diagnostics: "serde_json::Value",
     },
     declarations: [
       {
@@ -749,6 +749,7 @@ export const rustTypeBindings = [
             "Highest contiguous agent event sequence delivered before completion.",
           ],
           sandboxId: ["Optional sandbox identifier used by the run."],
+          diagnostics: ["Optional aggregate counters for the completed run."],
           completion: [
             "Native history and published file outputs saved with completion.",
           ],

@@ -59,8 +59,18 @@ test("chat-composer-model-catalog-002 shows the canonical Auto preference beside
         selectedImageModel: null,
       },
       models: [
-        { id: AUTO_SELECTED_MODEL, name: "Okou", provider: "built-in" },
-        { id: luna, name: "GPT 6 Luna", provider: "codex" },
+        {
+          id: AUTO_SELECTED_MODEL,
+          name: "Okou",
+          shortName: "Okou",
+          provider: "built-in",
+        },
+        {
+          id: luna,
+          name: "GPT 6 Luna",
+          shortName: "GPT 6 Luna",
+          provider: "codex",
+        },
       ],
     });
   });

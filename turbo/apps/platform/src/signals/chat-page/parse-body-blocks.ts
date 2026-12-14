@@ -8,7 +8,6 @@ import {
   type ConnectorActionDescriptor,
 } from "./connector-action-block.ts";
 import {
-  connectorAccountActionResourceKey,
   parseConnectorAccountActionUrl,
   type ConnectorAccountActionDescriptor,
 } from "./connector-account-action-block.ts";
@@ -16,19 +15,19 @@ import {
   parseRemoteDeviceApprovalUrl,
   type RemoteDeviceApprovalDescriptor,
 } from "./remote-device-approval-block.ts";
-import type { ChatActionContext } from "./chat-action-context.ts";
+import type {
+  ChatActionContext,
+  ChatActionParseResult,
+} from "./chat-action-context.ts";
 import {
   parsePermissionBatchActionUrl,
-  permissionBatchActionResourceKey,
   type PermissionBatchActionDescriptor,
 } from "./permission-batch-action-block.ts";
 import {
   parsePermissionActionUrl,
-  permissionActionResourceKey,
   type PermissionActionDescriptor,
 } from "./permission-action-block.ts";
 import {
-  bankingActionResourceKey,
   parseBankingActionUrl,
   type BankingActionDescriptor,
 } from "./banking-action-block.ts";
@@ -37,21 +36,9 @@ import {
   type WalletActionDescriptor,
 } from "./wallet-action-block.ts";
 import {
-  parseComputerUseAuthorizationUrl,
-  type ComputerUseAuthorizationDescriptor,
-} from "./computer-use-authorization-block.ts";
-import {
   parseBrowserAuthorizationUrl,
   type BrowserAuthorizationDescriptor,
 } from "./browser-authorization-block.ts";
-import {
-  parseHostAuthorizationUrl,
-  type HostAuthorizationDescriptor,
-} from "./host-authorization-block.ts";
-import {
-  parseDesktopShellAuthorizationUrl,
-  type DesktopShellAuthorizationDescriptor,
-} from "./desktop-shell-authorization-block.ts";
 import {
   parsePlanUpgradeUrl,
   type PlanUpgradeDescriptor,
@@ -67,22 +54,23 @@ import {
   type BrowserSessionDescriptor,
 } from "./browser-session-block.ts";
 import {
-  browserUserActionResourceKey,
   parseBrowserUserActionUrl,
   type BrowserUserActionDescriptor,
 } from "./browser-user-action-block.ts";
-import { isTrustedPlatformHostname } from "./trusted-platform-url.ts";
+import {
+  isTrustedPlatformHostname,
+  parseTrustedPlatformLink,
+  type TrustedPlatformLink,
+} from "./trusted-platform-url.ts";
 import {
   isOfficialTemplatePreviewUrl,
   officialTemplatePreviewContentType,
 } from "@okouai/core/official-template-preview";
 import {
   parseSubscriptionResetUrl,
-  subscriptionResetResourceKey,
   type SubscriptionResetDescriptor,
 } from "./subscription-reset-block.ts";
 import {
-  elicitationActionResourceKey,
   parseElicitationActionUrl,
   type ElicitationActionDescriptor,
 } from "./elicitation-action-block.ts";
@@ -98,102 +86,65 @@ import {
 
 export type BodyPreviewKind = ArtifactKind;
 
-export interface ParsedMarkdownBlock {
-  type: "markdown";
-  id: string;
-  content: string;
-}
-
-export type ParsedBodyBlock =
-  | ParsedMarkdownBlock
+export type CardDescriptorBlock =
   | {
       type: "subscription-reset";
-      resourceKey: string;
       descriptor: SubscriptionResetDescriptor;
     }
   | {
       type: "connector-action";
-      resourceKey: string;
       descriptor: ConnectorActionDescriptor;
     }
   | {
       type: "connector-account-action";
-      resourceKey: string;
       descriptor: ConnectorAccountActionDescriptor;
     }
   | {
       type: "remote-device-approval";
-      resourceKey: string;
       descriptor: RemoteDeviceApprovalDescriptor;
     }
   | {
       type: "permission-action";
-      resourceKey: string;
       descriptor: PermissionActionDescriptor;
     }
   | {
       type: "permission-batch-action";
-      resourceKey: string;
       descriptor: PermissionBatchActionDescriptor;
     }
   | {
       type: "banking-action";
-      resourceKey: string;
       descriptor: BankingActionDescriptor;
     }
   | {
       type: "wallet-action";
-      resourceKey: string;
       descriptor: WalletActionDescriptor;
     }
   | {
       type: "unavailable-action";
-      resourceKey: string;
       descriptor: { readonly originalUrl: string };
     }
   | {
       type: "browser-authorization";
-      resourceKey: string;
       descriptor: BrowserAuthorizationDescriptor;
     }
   | {
-      type: "computer-use-authorization";
-      resourceKey: string;
-      descriptor: ComputerUseAuthorizationDescriptor;
-    }
-  | {
-      type: "ssh-authorization" | "vnc-authorization";
-      resourceKey: string;
-      descriptor: HostAuthorizationDescriptor;
-    }
-  | {
-      type: "desktop-shell-authorization";
-      resourceKey: string;
-      descriptor: DesktopShellAuthorizationDescriptor;
-    }
-  | {
       type: "plan-upgrade";
-      resourceKey: string;
       descriptor: PlanUpgradeDescriptor;
     }
   | {
       type: "mail-draft";
-      resourceKey: string;
       descriptor: MailDraftDescriptor;
     }
   | {
       type: "browser-session";
-      resourceKey: string;
       descriptor: BrowserSessionDescriptor;
     }
   | {
       type: "browser-user-action";
-      resourceKey: string;
       descriptor: BrowserUserActionDescriptor;
     }
   | {
       type: "elicitation-action";
-      resourceKey: string;
       descriptor: ElicitationActionDescriptor;
     };
 
@@ -210,8 +161,7 @@ type OpenMarkdownFence = {
   length: number;
 };
 
-interface ParseBodyBlocksOptions {
-  readonly previews?: boolean;
+interface EventBodyPlanOptions {
   /** A streaming bare URL needs a following boundary before becoming a card. */
   readonly requireUrlTerminator?: boolean;
   readonly chatActionContext?: ChatActionContext;
@@ -238,7 +188,7 @@ const PLATFORM_FILE_CDN_HOSTS = [
   "cdn.vm7.io",
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
-const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers|computer-use)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
+const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
 const URL_TOKEN_TYPOGRAPHIC_DELIMITER_PATTERN =
   /^[\p{Pd}\p{Pe}\p{Pf}\p{Pi}\p{Po}\p{Ps}\p{Sm}\p{So}]$/u;
 const URL_TOKEN_EMBEDDING_DELIMITER_PATTERN = /^[-./\\_*;~=&%+@#?]$/u;
@@ -598,63 +548,12 @@ function hasUrlTokenBoundary(value: string, index: number): boolean {
   );
 }
 
-function createBrowserUserActionBlock(
-  url: string,
-  chatActionContext: ChatActionContext | undefined,
-): Extract<
-  ParsedBodyBlock,
-  { type: "browser-user-action" | "unavailable-action" }
-> | null {
-  const result = parseBrowserUserActionUrl(url, chatActionContext);
-  if (result.status === "valid") {
-    return {
-      type: "browser-user-action",
-      resourceKey: browserUserActionResourceKey(result.descriptor),
-      descriptor: result.descriptor,
-    };
-  }
-  if (result.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: result.originalUrl,
-      descriptor: { originalUrl: result.originalUrl },
-    };
-  }
-  return null;
-}
-
-function createElicitationActionBlock(
-  url: string,
-  chatActionContext: ChatActionContext | undefined,
-): Extract<
-  ParsedBodyBlock,
-  { type: "elicitation-action" | "unavailable-action" }
-> | null {
-  const result = parseElicitationActionUrl(url, chatActionContext);
-  if (result.status === "valid") {
-    return {
-      type: "elicitation-action",
-      resourceKey: elicitationActionResourceKey(result.descriptor),
-      descriptor: result.descriptor,
-    };
-  }
-  if (result.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: result.originalUrl,
-      descriptor: { originalUrl: result.originalUrl },
-    };
-  }
-  return null;
-}
-
 function createWalletActionBlock(url: string): CardDescriptorBlock | null {
   const parsedUrl = tryParseUrl(url);
   const walletAction = parsedUrl ? parseWalletActionUrl(parsedUrl, url) : null;
   if (walletAction) {
     return {
       type: "wallet-action",
-      resourceKey: walletAction.originalUrl,
       descriptor: walletAction,
     };
   }
@@ -680,260 +579,81 @@ class WalletActionTokenizer extends Tokenizer {
   }
 }
 
-function createComputerAuthorizationBlock(
-  url: string,
-): CardDescriptorBlock | null {
-  const browserAuthorization = parseBrowserAuthorizationUrl(url);
-  if (browserAuthorization) {
+function actionCard<Kind extends string, Descriptor>(
+  type: Kind,
+  result: ChatActionParseResult<Descriptor>,
+) {
+  if (result.status === "invalid") {
     return {
-      type: "browser-authorization",
-      resourceKey: browserAuthorization.originalUrl,
-      descriptor: browserAuthorization,
+      type: "unavailable-action" as const,
+      descriptor: { originalUrl: result.originalUrl },
     };
   }
-
-  const vncAuthorization = parseHostAuthorizationUrl("vnc", url);
-  if (vncAuthorization) {
-    return {
-      type: "vnc-authorization",
-      resourceKey: vncAuthorization.id,
-      descriptor: vncAuthorization,
-    };
-  }
-  const sshAuthorization = parseHostAuthorizationUrl("ssh", url);
-  if (sshAuthorization) {
-    return {
-      type: "ssh-authorization",
-      resourceKey: sshAuthorization.id,
-      descriptor: sshAuthorization,
-    };
-  }
-  const desktopShellAuthorization = parseDesktopShellAuthorizationUrl(url);
-  if (desktopShellAuthorization) {
-    return {
-      type: "desktop-shell-authorization",
-      resourceKey: desktopShellAuthorization.originalUrl,
-      descriptor: desktopShellAuthorization,
-    };
-  }
-
-  const computerUseAuthorization = parseComputerUseAuthorizationUrl(url);
-  if (computerUseAuthorization) {
-    return {
-      type: "computer-use-authorization",
-      resourceKey: computerUseAuthorization.href,
-      descriptor: computerUseAuthorization,
-    };
-  }
-
-  return null;
+  return result.status === "valid"
+    ? { type, descriptor: result.descriptor }
+    : null;
 }
 
-function createPermissionActionBlock(
-  url: string,
-  chatActionContext: ChatActionContext | undefined,
-): CardDescriptorBlock | null {
-  const batch = parsePermissionBatchActionUrl(url, chatActionContext);
-  if (batch.status === "valid") {
-    return {
-      type: "permission-batch-action",
-      resourceKey: permissionBatchActionResourceKey(batch.descriptor),
-      descriptor: batch.descriptor,
-    };
-  }
-  if (batch.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: batch.originalUrl,
-      descriptor: { originalUrl: batch.originalUrl },
-    };
-  }
-
-  const permissionAction = parsePermissionActionUrl(url, chatActionContext);
-  if (permissionAction.status === "valid") {
-    return {
-      type: "permission-action",
-      resourceKey: permissionActionResourceKey(permissionAction.descriptor),
-      descriptor: permissionAction.descriptor,
-    };
-  }
-  if (permissionAction.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: permissionAction.originalUrl,
-      descriptor: { originalUrl: permissionAction.originalUrl },
-    };
-  }
-  return null;
-}
-
-function createRemoteDeviceApprovalBlock(
-  url: string,
+function platformCard(
+  link: TrustedPlatformLink,
   context: ChatActionContext | undefined,
 ): CardDescriptorBlock | null {
-  const approval = parseRemoteDeviceApprovalUrl(url, context);
-  if (approval.status === "valid") {
-    return {
-      type: "remote-device-approval",
-      resourceKey: url,
-      descriptor: approval.descriptor,
-    };
+  const action =
+    actionCard(
+      "connector-account-action",
+      parseConnectorAccountActionUrl(link, context),
+    ) ??
+    actionCard(
+      "remote-device-approval",
+      parseRemoteDeviceApprovalUrl(link, context),
+    ) ??
+    actionCard(
+      "permission-batch-action",
+      parsePermissionBatchActionUrl(link, context),
+    ) ??
+    actionCard("permission-action", parsePermissionActionUrl(link, context)) ??
+    actionCard("banking-action", parseBankingActionUrl(link, context)) ??
+    actionCard(
+      "browser-user-action",
+      parseBrowserUserActionUrl(link, context),
+    ) ??
+    actionCard("elicitation-action", parseElicitationActionUrl(link, context));
+  if (action) {
+    return action;
   }
-  if (approval.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: url,
-      descriptor: { originalUrl: url },
-    };
+  const authorization = parseBrowserAuthorizationUrl(link);
+  if (authorization) {
+    return { type: "browser-authorization", descriptor: authorization };
   }
-  return null;
-}
-
-function createMailDraftActionBlock(url: string): CardDescriptorBlock | null {
-  const mailDraft = parseMailDraftUrl(url);
-  if (mailDraft) {
-    return {
-      type: "mail-draft",
-      resourceKey: mailDraft.mailDraftId,
-      descriptor: mailDraft,
-    };
+  const upgrade = parsePlanUpgradeUrl(link);
+  if (upgrade) {
+    return { type: "plan-upgrade", descriptor: upgrade };
+  }
+  const mail = parseMailDraftUrl(link);
+  if (mail) {
+    return { type: "mail-draft", descriptor: mail };
+  }
+  const session = parseBrowserSessionUrl(link);
+  if (session && session.threadId === context?.threadId) {
+    return { type: "browser-session", descriptor: session };
   }
   return null;
 }
 
 function createActionBlockFromUrl(
-  url: string,
-  chatActionContext: ChatActionContext | undefined,
+  value: string,
+  context: ChatActionContext | undefined,
 ): CardDescriptorBlock | null {
-  const subscriptionReset = parseSubscriptionResetUrl(url);
-  if (subscriptionReset.status === "valid") {
-    return {
-      type: "subscription-reset",
-      resourceKey: subscriptionResetResourceKey(subscriptionReset.descriptor),
-      descriptor: subscriptionReset.descriptor,
-    };
-  }
-  if (subscriptionReset.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: subscriptionReset.originalUrl,
-      descriptor: { originalUrl: subscriptionReset.originalUrl },
-    };
-  }
-  const connectorAction = parseConnectorActionUrl(url, chatActionContext);
-  if (connectorAction.status === "valid") {
-    return {
-      type: "connector-action",
-      resourceKey: connectorAction.descriptor.originalUrl,
-      descriptor: connectorAction.descriptor,
-    };
-  }
-  if (connectorAction.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: connectorAction.originalUrl,
-      descriptor: { originalUrl: connectorAction.originalUrl },
-    };
-  }
-
-  const connectorAccountAction = parseConnectorAccountActionUrl(
-    url,
-    chatActionContext,
+  // Connectors and wallet links have their own origin policies. Only the
+  // platform recognizers share the decision for this particular candidate.
+  const link = parseTrustedPlatformLink(value);
+  return (
+    (link &&
+      actionCard("subscription-reset", parseSubscriptionResetUrl(link))) ??
+    actionCard("connector-action", parseConnectorActionUrl(value, context)) ??
+    (link && platformCard(link, context)) ??
+    createWalletActionBlock(value)
   );
-  if (connectorAccountAction.status === "valid") {
-    return {
-      type: "connector-account-action",
-      resourceKey: connectorAccountActionResourceKey(
-        connectorAccountAction.descriptor,
-      ),
-      descriptor: connectorAccountAction.descriptor,
-    };
-  }
-  if (connectorAccountAction.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: connectorAccountAction.originalUrl,
-      descriptor: { originalUrl: connectorAccountAction.originalUrl },
-    };
-  }
-
-  const remoteDeviceApproval = createRemoteDeviceApprovalBlock(
-    url,
-    chatActionContext,
-  );
-  if (remoteDeviceApproval) {
-    return remoteDeviceApproval;
-  }
-
-  const permissionAction = createPermissionActionBlock(url, chatActionContext);
-  if (permissionAction) {
-    return permissionAction;
-  }
-
-  const bankingAction = parseBankingActionUrl(url, chatActionContext);
-  if (bankingAction.status === "valid") {
-    return {
-      type: "banking-action",
-      resourceKey: bankingActionResourceKey(bankingAction.descriptor),
-      descriptor: bankingAction.descriptor,
-    };
-  }
-  if (bankingAction.status === "invalid") {
-    return {
-      type: "unavailable-action",
-      resourceKey: bankingAction.originalUrl,
-      descriptor: { originalUrl: bankingAction.originalUrl },
-    };
-  }
-
-  const browserUserAction = createBrowserUserActionBlock(
-    url,
-    chatActionContext,
-  );
-  if (browserUserAction) {
-    return browserUserAction;
-  }
-
-  const elicitationAction = createElicitationActionBlock(
-    url,
-    chatActionContext,
-  );
-  if (elicitationAction) {
-    return elicitationAction;
-  }
-
-  const computerAuthorization = createComputerAuthorizationBlock(url);
-  if (computerAuthorization) {
-    return computerAuthorization;
-  }
-
-  const planUpgrade = parsePlanUpgradeUrl(url);
-  if (planUpgrade) {
-    return {
-      type: "plan-upgrade",
-      resourceKey: planUpgrade.presentationRunId ?? planUpgrade.href,
-      descriptor: planUpgrade,
-    };
-  }
-
-  const mailDraft = createMailDraftActionBlock(url);
-  if (mailDraft) {
-    return mailDraft;
-  }
-
-  const browserSession = parseBrowserSessionUrl(url);
-  if (
-    browserSession &&
-    browserSession.threadId === chatActionContext?.threadId
-  ) {
-    return {
-      type: "browser-session",
-      resourceKey: browserSession.href,
-      descriptor: browserSession,
-    };
-  }
-
-  return createWalletActionBlock(url);
 }
 
 interface ActionLinkMatch {
@@ -1358,7 +1078,8 @@ function standaloneMailDraftRows(content: string): ReadonlySet<number> {
           : child?.type === "text"
             ? child.text.trim()
             : undefined;
-      if (url && parseMailDraftUrl(url)) {
+      const link = url && parseTrustedPlatformLink(url);
+      if (link && parseMailDraftUrl(link)) {
         rows.add(row);
       }
     }
@@ -1556,128 +1277,6 @@ function markdownTableRowIndexes(lines: string[]): Set<number> {
 // Block parsing
 // ---------------------------------------------------------------------------
 
-function parseBodyBlocks(
-  content: string,
-  options: ParseBodyBlocksOptions = {},
-): {
-  cleanContent: string;
-  blocks: ParsedBodyBlock[];
-} {
-  const previews = options.previews ?? true;
-  const blocks: ParsedBodyBlock[] = [];
-  const lines = content.split("\n");
-  const tableRowIndexes = markdownTableRowIndexes(lines);
-  const codeBoundaries = markdownCodeBoundaries(content);
-  const mailDraftRows = standaloneMailDraftRows(content);
-  const keptLines: string[] = [];
-  const markdownBuffer: string[] = [];
-  let firstMarkdownLineIsCode: boolean | null = null;
-  let blockSequence = 0;
-  let openFence: OpenMarkdownFence | null = null;
-  const nextMarkdownBlockId = () => {
-    blockSequence += 1;
-    return `markdown-${blockSequence}`;
-  };
-
-  const flushMarkdownBuffer = () => {
-    const source = markdownBuffer.join("\n");
-    // Code must keep its indentation. Retained list prose starts a new
-    // Markdown fragment after a card and keeps the existing dedenting behavior.
-    const joined = firstMarkdownLineIsCode
-      ? source.replace(/^(?:[ \t]*\r?\n)+/u, "").trimEnd()
-      : source.trim();
-    if (joined) {
-      blocks.push({
-        type: "markdown",
-        id: nextMarkdownBlockId(),
-        content: joined,
-      });
-    }
-    markdownBuffer.length = 0;
-    firstMarkdownLineIsCode = null;
-  };
-
-  const pushMarkdownLines = (nextLines: readonly string[], isCode = false) => {
-    if (
-      firstMarkdownLineIsCode === null &&
-      nextLines.some((line) => {
-        return /\S/u.test(line);
-      })
-    ) {
-      firstMarkdownLineIsCode = isCode;
-    }
-    markdownBuffer.push(...nextLines);
-    keptLines.push(...nextLines);
-  };
-
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const line = lines[lineIndex]!;
-    if (codeBoundaries.rows.has(lineIndex)) {
-      pushMarkdownLines([line], true);
-      continue;
-    }
-    const nextFence = nextMarkdownFence(line, openFence);
-    if (openFence !== null || nextFence !== null) {
-      openFence = nextFence;
-      pushMarkdownLines([line]);
-      continue;
-    }
-
-    const inlineBlockEnd = codeBoundaries.inlineBlockEndRows.get(lineIndex);
-    if (inlineBlockEnd === undefined && tableRowIndexes.has(lineIndex)) {
-      pushMarkdownLines([line]);
-      continue;
-    }
-
-    const actionSource =
-      inlineBlockEnd === undefined
-        ? line
-        : lines.slice(lineIndex, inlineBlockEnd + 1).join("\n");
-    if (inlineBlockEnd !== undefined) {
-      lineIndex = inlineBlockEnd;
-    }
-    const actionLine = previews
-      ? actionLinksFromMarkdown(actionSource, options.chatActionContext, {
-          requireUrlTerminator:
-            options.requireUrlTerminator === true &&
-            lineIndex === lines.length - 1,
-          allowMailDraftCard: mailDraftRows.has(lineIndex),
-          mailDraftBatchEnabled: options.mailDraftBatchEnabled === true,
-        })
-      : null;
-    if (actionLine && actionLine.matches.length > 0) {
-      const retainedMarkdown = retainedActionMarkdown(actionSource, actionLine);
-      if (retainedMarkdown) {
-        pushMarkdownLines([retainedMarkdown]);
-      }
-      flushMarkdownBuffer();
-      blocks.push(
-        ...actionLine.matches.map((match) => {
-          return match.block;
-        }),
-      );
-      continue;
-    }
-
-    pushMarkdownLines([actionLine?.markdown ?? actionSource]);
-  }
-
-  flushMarkdownBuffer();
-
-  const cleanContent = keptLines.join("\n").trim();
-
-  return {
-    cleanContent,
-    blocks,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Event body plan
-// ---------------------------------------------------------------------------
-
-export type CardDescriptorBlock = Exclude<ParsedBodyBlock, ParsedMarkdownBlock>;
-
 /** The URL a card's slot stands on, and the key its signals are looked up by. */
 export function cardSlotUrl(block: CardDescriptorBlock): string {
   if (block.type === "plan-upgrade" || block.type === "browser-session") {
@@ -1705,23 +1304,95 @@ interface EventBodyPlan {
   readonly descriptors: readonly CardDescriptorBlock[];
 }
 
-/**
- * Plans one event body. The line scanner in `parseBodyBlocks` stays the sole
- * authority on action-card slots. Artifact links and images stay in the
- * original Markdown; their resources are registered on the parsed nodes.
- */
+/** Plan the Markdown and its card slots together, preserving source order. */
 export function eventBodyPlan(
   content: string,
-  options: ParseBodyBlocksOptions = {},
+  options: EventBodyPlanOptions = {},
 ): EventBodyPlan {
-  const { blocks } = parseBodyBlocks(content, options);
   const descriptors: CardDescriptorBlock[] = [];
-  const parts = blocks.map((block) => {
-    if (block.type === "markdown") {
-      return block.content;
+  const parts: string[] = [];
+  const lines = content.split("\n");
+  const tableRowIndexes = markdownTableRowIndexes(lines);
+  const codeBoundaries = markdownCodeBoundaries(content);
+  const mailDraftRows = standaloneMailDraftRows(content);
+  const markdownBuffer: string[] = [];
+  let firstMarkdownLineIsCode: boolean | null = null;
+  let openFence: OpenMarkdownFence | null = null;
+  const flushMarkdownBuffer = () => {
+    const source = markdownBuffer.join("\n");
+    // Code must keep its indentation. Retained list prose starts a new
+    // Markdown fragment after a card and keeps the existing dedenting behavior.
+    const joined = firstMarkdownLineIsCode
+      ? source.replace(/^(?:[ \t]*\r?\n)+/u, "").trimEnd()
+      : source.trim();
+    if (joined) {
+      parts.push(joined);
     }
-    descriptors.push(block);
-    return cardSlotMarkdown(cardSlotUrl(block));
-  });
+    markdownBuffer.length = 0;
+    firstMarkdownLineIsCode = null;
+  };
+
+  const pushMarkdownLine = (line: string, isCode = false) => {
+    if (firstMarkdownLineIsCode === null && /\S/u.test(line)) {
+      firstMarkdownLineIsCode = isCode;
+    }
+    markdownBuffer.push(line);
+  };
+
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const line = lines[lineIndex]!;
+    if (codeBoundaries.rows.has(lineIndex)) {
+      pushMarkdownLine(line, true);
+      continue;
+    }
+    const nextFence = nextMarkdownFence(line, openFence);
+    if (openFence !== null || nextFence !== null) {
+      openFence = nextFence;
+      pushMarkdownLine(line);
+      continue;
+    }
+
+    const inlineBlockEnd = codeBoundaries.inlineBlockEndRows.get(lineIndex);
+    if (inlineBlockEnd === undefined && tableRowIndexes.has(lineIndex)) {
+      pushMarkdownLine(line);
+      continue;
+    }
+
+    const actionSource =
+      inlineBlockEnd === undefined
+        ? line
+        : lines.slice(lineIndex, inlineBlockEnd + 1).join("\n");
+    if (inlineBlockEnd !== undefined) {
+      lineIndex = inlineBlockEnd;
+    }
+    const actionLine = actionLinksFromMarkdown(
+      actionSource,
+      options.chatActionContext,
+      {
+        requireUrlTerminator:
+          options.requireUrlTerminator === true &&
+          lineIndex === lines.length - 1,
+        allowMailDraftCard: mailDraftRows.has(lineIndex),
+        mailDraftBatchEnabled: options.mailDraftBatchEnabled === true,
+      },
+    );
+    if (actionLine.matches.length > 0) {
+      const retainedMarkdown = retainedActionMarkdown(actionSource, actionLine);
+      if (retainedMarkdown) {
+        pushMarkdownLine(retainedMarkdown);
+      }
+      flushMarkdownBuffer();
+      for (const { block } of actionLine.matches) {
+        descriptors.push(block);
+        parts.push(cardSlotMarkdown(cardSlotUrl(block)));
+      }
+      continue;
+    }
+
+    pushMarkdownLine(actionLine.markdown);
+  }
+
+  flushMarkdownBuffer();
+
   return { treeSource: parts.join("\n\n"), descriptors };
 }

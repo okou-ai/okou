@@ -2,16 +2,6 @@ import SwiftUI
 import XCTest
 
 @MainActor
-func enclosingCell(_ view: UIView) -> UICollectionViewCell? {
-  var ancestor = view.superview
-  while let parent = ancestor {
-    if let cell = parent as? UICollectionViewCell { return cell }
-    ancestor = parent.superview
-  }
-  return nil
-}
-
-@MainActor
 func unmount(_ window: UIWindow) {
   window.endEditing(true)
   window.isHidden = true

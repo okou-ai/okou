@@ -10,6 +10,23 @@
     <string name="mail_review_sending">正在发送…</string>
     <string name="mail_review_sent">已发送</string>
     <string name="mail_review_bounced">已退信</string>
+    <string name="mail_review_bounce_address_not_found">地址不存在</string>
+    <string name="mail_review_bounce_domain_not_found">域名不存在</string>
+    <string name="mail_review_bounce_mailbox_full">对方邮箱已满</string>
+    <string name="mail_review_bounce_rejected">被对方服务器拒收</string>
+    <string name="mail_review_bounce_sending_limit">已达发送上限</string>
+    <string name="mail_review_bounce_undeliverable">无法投递</string>
+    <string name="mail_review_bounce_show_addresses">查看地址</string>
+    <string name="mail_review_bounce_show_less">收起</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="other">已退信 %d 封</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="other">全部 %d 个收件人退信</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="other">另外 %d 个地址退信</item>
+    </plurals>
     <string name="mail_review_deleted">已删除</string>
     <string name="mail_review_unavailable">邮件草稿不可用</string>
     <string name="mail_review_read_failed">无法加载此草稿。</string>

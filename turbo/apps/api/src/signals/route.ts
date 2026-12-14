@@ -1,4 +1,4 @@
-import { runnerRemoteAuditRoutes } from "./routes/runner-remote-audit";
+import { retiredHostRoutes } from "./routes/retired-hosts";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
 import { larkOfficialReadRoutes } from "./routes/lark-official-read";
@@ -38,26 +38,23 @@ import { billingFeedbackRoutes } from "./routes/billing-feedback";
 import { billingRestoreRoutes } from "./routes/billing-restore";
 import { billingStatusRoutes } from "./routes/billing-status";
 import { billingUsagePackCreditsRoutes } from "./routes/billing-usage-pack-credits";
-import { tailscaleRoutes } from "./routes/tailscale";
 import { browserRoutes } from "./routes/browser";
 import { browserAuthorizationRoutes } from "./routes/browser-authorization";
 import { browserUserActionRoutes } from "./routes/browser-user-actions";
 import { buildInfoRoutes } from "./routes/build-info";
 import { builtInGenerationRoutes } from "./routes/built-in-generation";
 import { chatEventsRoutes } from "./routes/chat-events";
-import { chatRemoteAccessRoutes } from "./routes/chat-remote-access";
 import { projectChatRoutes } from "./routes/project-chat";
 import { projectRoutes } from "./routes/projects";
 import { chatThreadRoutes } from "./routes/chat-threads";
-import { antigravityDeviceAuthRoutes } from "./routes/antigravity-device-auth";
-import { claudeCodeDeviceAuthRoutes } from "./routes/claude-code-device-auth";
+import {
+  antigravityDeviceAuthRoutes,
+  claudeCodeDeviceAuthRoutes,
+  codexDeviceAuthRoutes,
+} from "./routes/model-provider-device-auth";
 import { cliAuthRoutes } from "./routes/cli-auth";
-import { cloudflareAccessRoutes } from "./routes/cloudflare-access";
-import { codexDeviceAuthRoutes } from "./routes/codex-device-auth";
 import { computerUseRoutes } from "./routes/computer-use";
-import { computerUseAuthorizationRoutes } from "./routes/computer-use-authorization";
-import { vncAuthorizationRoutes } from "./routes/vnc-authorization";
-import { sshAuthorizationRoutes } from "./routes/ssh-authorization";
+import { nodeTunnelRoutes } from "./routes/node-tunnel";
 import { desktopShellAuthorizationRoutes } from "./routes/desktop-shell-authorization";
 import { connectorAccountRoutes } from "./routes/connector-accounts";
 import { chatConnectorAccessRoutes } from "./routes/chat-connector-access";
@@ -79,7 +76,7 @@ import { cronCleanupSandboxesRoutes } from "./routes/cron-cleanup-sandboxes";
 import { cronCleanupXResourceReadsRoutes } from "./routes/cron-cleanup-x-resource-reads";
 import { cronCompactChatThreadSnapshotsRoutes } from "./routes/cron-compact-chat-thread-snapshots";
 import { cronCompactUsageEventsRoutes } from "./routes/cron-compact-usage-events";
-import { cronComputerUseScreenshotCleanupRoutes } from "./routes/cron-computer-use-screenshot-cleanup";
+import { cronPhoneUseCleanupRoutes } from "./routes/cron-phone-use-cleanup";
 import { cronConnectorCatalogRoutes } from "./routes/cron-connector-catalog";
 import { cronConnectorOauthStateCleanupRoutes } from "./routes/cron-connector-oauth-state-cleanup";
 import { cronCleanupSuggestionsRoutes } from "./routes/cron-cleanup-suggestions";
@@ -207,8 +204,6 @@ import { runModelsRoutes } from "./routes/run-models";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
 import { runnerBrowserRoutes } from "./routes/runner-browser";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
-import { runnerSshRoutes } from "./routes/runner-ssh";
-import { runnerVncRoutes } from "./routes/runner-vnc";
 import { runnersRoutes } from "./routes/runners";
 import { runsRoutes } from "./routes/runs";
 import { runsCancelRoutes } from "./routes/runs-cancel";
@@ -221,8 +216,6 @@ import { slackConnectRoutes } from "./routes/slack-connect";
 import { slackEventsRoutes } from "./routes/slack-events";
 import { slackInteractiveRoutes } from "./routes/slack-interactive";
 import { slackOauthRoutes } from "./routes/slack-oauth";
-import { sshAccessRoutes } from "./routes/ssh-access";
-import { sshConnectionsRoutes } from "./routes/ssh-connections";
 import { teamsBotRoutes } from "./routes/teams-bot";
 import { teamsBrowserConnectRoutes } from "./routes/teams-browser-connect";
 import { teamsConnectRoutes } from "./routes/teams-connect";
@@ -237,8 +230,6 @@ import { userExportRoutes } from "./routes/user-export";
 import { userModelPreferenceRoutes } from "./routes/user-model-preference";
 import { userPreferencesRoutes } from "./routes/user-preferences";
 import { userTemplatesRoutes } from "./routes/user-templates";
-import { vncAccessRoutes } from "./routes/vnc-access";
-import { vncConnectionsRoutes } from "./routes/vnc-connections";
 import { voiceIoPolishRoutes } from "./routes/voice-io-polish";
 import { voiceIoQuotaRoutes } from "./routes/voice-io-quota";
 import { transcribeRoutes } from "./routes/transcribe";
@@ -337,7 +328,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronRefreshCodexTokensRoutes,
   ...cronPruneStoragePresignedUrlsRoutes,
   ...cronPruneMemoryVersionsRoutes,
-  ...cronComputerUseScreenshotCleanupRoutes,
+  ...cronPhoneUseCleanupRoutes,
   ...cronBrowserReconcileRoutes,
   ...cronSteerRunTimeBudgetRoutes,
   ...cronSyncSkillsRoutes,
@@ -371,11 +362,9 @@ export const ROUTES: readonly RouteEntry[] = [
   ...chatThreadPdfFilenameRoutes,
   ...antigravityDeviceAuthRoutes,
   ...claudeCodeDeviceAuthRoutes,
-  ...computerUseAuthorizationRoutes,
   ...desktopShellAuthorizationRoutes,
-  ...sshAuthorizationRoutes,
-  ...vncAuthorizationRoutes,
   ...computerUseRoutes,
+  ...nodeTunnelRoutes,
   ...phoneUseRoutes,
   ...codexDeviceAuthRoutes,
   ...connectorCatalogRoutes,
@@ -389,9 +378,9 @@ export const ROUTES: readonly RouteEntry[] = [
   ...chatConnectorAccessRoutes,
   ...runConnectorAccountRoutes,
   ...remoteDevicesRoutes,
+  ...retiredHostRoutes,
   ...workspacesRoutes,
   ...auditEventsRoutes,
-  ...runnerRemoteAuditRoutes,
   ...connectorPermissionsRoutes,
   ...customConnectorsRoutes,
   ...emailInboundRoutes,
@@ -411,15 +400,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...mcpConnectorsRoutes,
   ...mcpOAuthClientMetadataRoutes,
   ...mcpServerRoutes,
-  ...sshConnectionsRoutes,
-  ...vncConnectionsRoutes,
-  ...chatRemoteAccessRoutes,
-  ...vncAccessRoutes,
-  ...runnerVncRoutes,
-  ...cloudflareAccessRoutes,
-  ...tailscaleRoutes,
-  ...sshAccessRoutes,
-  ...runnerSshRoutes,
   ...runnerBrowserRoutes,
   ...browserRoutes,
   ...browserAuthorizationRoutes,

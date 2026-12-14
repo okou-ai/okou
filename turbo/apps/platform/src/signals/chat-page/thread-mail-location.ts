@@ -1,3 +1,4 @@
+import { parseTrustedPlatformLink } from "./trusted-platform-url.ts";
 import { command, computed } from "ccstate";
 import { uuid } from "zod";
 
@@ -113,9 +114,10 @@ export const threadMailLocation$ = computed(
     if (params.get("mailView") !== "detail") {
       return null;
     }
-    const descriptor = parseMailDraftUrl(
+    const link = parseTrustedPlatformLink(
       `/mail/drafts/${params.get("mailId") ?? ""}`,
     );
+    const descriptor = link && parseMailDraftUrl(link);
     if (!descriptor) {
       return null;
     }

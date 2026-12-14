@@ -10,7 +10,7 @@ import { resetPersonalCodexAccountSubscriptionUsage$ } from "../external/persona
 import { personalModelProviderAccountRevision$ } from "../external/third-party-subscriptions.ts";
 import type { ChatActionParseResult } from "./chat-action-context.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
-import { parseTrustedPlatformUrl } from "./trusted-platform-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface SubscriptionResetDescriptor {
   readonly accountId: string;
@@ -30,12 +30,12 @@ export interface SubscriptionResetSignals extends SubscriptionResetDescriptor {
   readonly confirm$: Command<Promise<ResetOutcome>, [AbortSignal]>;
 }
 
-export function parseSubscriptionResetUrl(
-  value: string,
-): ChatActionParseResult<SubscriptionResetDescriptor> {
-  const url = parseTrustedPlatformUrl(value);
-  const match = url?.pathname.match(/^\/subscriptions\/([^/]+)\/reset$/u);
-  if (!url || !match) {
+export function parseSubscriptionResetUrl({
+  url,
+  value,
+}: TrustedPlatformLink): ChatActionParseResult<SubscriptionResetDescriptor> {
+  const match = url.pathname.match(/^\/subscriptions\/([^/]+)\/reset$/u);
+  if (!match) {
     return { status: "unrelated" };
   }
   const accountId = uuid().safeParse(match[1]);
@@ -59,7 +59,7 @@ export function parseSubscriptionResetUrl(
   };
 }
 
-export function subscriptionResetResourceKey(
+function subscriptionResetResourceKey(
   descriptor: SubscriptionResetDescriptor,
 ): string {
   return `/subscriptions/${descriptor.accountId}/reset?idempotencyKey=${descriptor.idempotencyKey}`;

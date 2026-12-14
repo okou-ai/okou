@@ -12,18 +12,18 @@ import {
   chatActionIdMatches,
   type ChatActionContext,
 } from "./chat-action-context.ts";
-import { parseTrustedPlatformActionUrl } from "./platform-action-url.ts";
+import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface BrowserAuthorizationDescriptor {
   readonly requestToken: string;
   readonly originalUrl: string;
 }
 
-export function parseBrowserAuthorizationUrl(
-  value: string,
-): BrowserAuthorizationDescriptor | null {
-  const url = parseTrustedPlatformActionUrl(value);
-  const requestToken = url?.pathname.match(
+export function parseBrowserAuthorizationUrl({
+  url,
+  value,
+}: TrustedPlatformLink): BrowserAuthorizationDescriptor | null {
+  const requestToken = url.pathname.match(
     /^\/browser\/authorize\/([^/]+)$/u,
   )?.[1];
   return requestToken ? { requestToken, originalUrl: value } : null;

@@ -6,10 +6,6 @@ import { useTranslation } from "react-i18next";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import {
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetFooter,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -97,10 +93,7 @@ interface PermissionsDrawerProps {
   session: PermissionDrawerSession;
 }
 
-type PermissionsSurface = "sheet" | "dialog";
-
 interface PermissionsDrawerFooterProps {
-  readonly surface: PermissionsSurface;
   readonly readOnly?: boolean;
   readonly resetAvailable: boolean;
   readonly saving: boolean;
@@ -119,7 +112,6 @@ interface LoadedPermissionsDrawerContentProps {
   readonly session: PermissionDrawerSession;
   readonly initialPolicies: FirewallPolicies;
   readonly readOnly: boolean;
-  readonly surface: PermissionsSurface;
   readonly metadata: PlatformConnectorPermissionMetadata;
   readonly initialState: InitialPermissionDrawerState;
 }
@@ -148,10 +140,8 @@ function buildInitialPermissionDrawerState({
 function PermissionsDrawerHeader({
   icon,
   connectorLabel,
-  surface,
 }: Pick<PermissionsDrawerProps, "connectorLabel"> & {
   readonly icon: PublicConnectorCatalogIcon | undefined;
-  readonly surface: PermissionsSurface;
 }) {
   const { t } = useTranslation();
   const title = t(
@@ -164,28 +154,16 @@ function PermissionsDrawerHeader({
     return $.connectorChatAccess.permissionsDescription;
   });
 
-  if (surface === "dialog") {
-    return (
-      <DialogHeader className="min-w-0 pr-8 text-left">
-        <div className="flex items-center gap-3">
-          <ConnectorIcon icon={icon} size={24} />
-          <DialogTitle className="min-w-0 break-words text-base leading-snug">
-            {title}
-          </DialogTitle>
-        </div>
-        <DialogDescription>{description}</DialogDescription>
-      </DialogHeader>
-    );
-  }
-
   return (
-    <SheetHeader>
+    <DialogHeader className="min-w-0 pr-8 text-left">
       <div className="flex items-center gap-3">
         <ConnectorIcon icon={icon} size={24} />
-        <SheetTitle className="text-base">{title}</SheetTitle>
+        <DialogTitle className="min-w-0 break-words text-base leading-snug">
+          {title}
+        </DialogTitle>
       </div>
-      <SheetDescription>{description}</SheetDescription>
-    </SheetHeader>
+      <DialogDescription>{description}</DialogDescription>
+    </DialogHeader>
   );
 }
 
@@ -348,7 +326,7 @@ function UnknownEndpointsToggle({
   );
 }
 
-function permissionDurationLabel({
+export function permissionDurationLabel({
   expiresAt,
   selected,
 }: {
@@ -444,7 +422,7 @@ function menuOptionExpiresIn(
   return value;
 }
 
-function PermissionAllowDurationDropdown({
+export function PermissionAllowDurationDropdown({
   permission,
   label,
   selected,
@@ -984,23 +962,7 @@ function PermissionRow({
   );
 }
 
-function PermissionsFooterShell({
-  surface,
-  className,
-  children,
-}: {
-  readonly surface: PermissionsSurface;
-  readonly className?: string;
-  readonly children: ReactNode;
-}) {
-  if (surface === "dialog") {
-    return <DialogFooter className={className}>{children}</DialogFooter>;
-  }
-  return <SheetFooter className={className}>{children}</SheetFooter>;
-}
-
 function PermissionsDrawerFooter({
-  surface,
   readOnly,
   resetAvailable,
   saving,
@@ -1013,21 +975,18 @@ function PermissionsDrawerFooter({
 
   if (readOnly) {
     return (
-      <PermissionsFooterShell surface={surface}>
+      <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           {t(($) => {
             return $.connectors.actions.close;
           })}
         </Button>
-      </PermissionsFooterShell>
+      </DialogFooter>
     );
   }
 
   return (
-    <PermissionsFooterShell
-      surface={surface}
-      className="gap-2 sm:justify-between sm:space-x-0"
-    >
+    <DialogFooter className="gap-2 sm:justify-between sm:space-x-0">
       <div>
         <Button
           variant="outline"
@@ -1055,7 +1014,7 @@ function PermissionsDrawerFooter({
               })}
         </Button>
       </div>
-    </PermissionsFooterShell>
+    </DialogFooter>
   );
 }
 
@@ -1063,7 +1022,6 @@ function LoadedPermissionsDrawerContent({
   session,
   initialPolicies,
   readOnly,
-  surface,
   metadata,
   initialState,
 }: LoadedPermissionsDrawerContentProps) {
@@ -1391,7 +1349,6 @@ function LoadedPermissionsDrawerContent({
       </div>
 
       <PermissionsDrawerFooter
-        surface={surface}
         readOnly={readOnly}
         resetAvailable={resetAvailable}
         saving={saving}
@@ -1406,11 +1363,9 @@ function LoadedPermissionsDrawerContent({
 
 function PermissionsContent({
   props,
-  surface,
   onClose,
 }: {
   readonly props: PermissionsDrawerProps;
-  readonly surface: PermissionsSurface;
   readonly onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -1457,7 +1412,6 @@ function PermissionsContent({
       <PermissionsDrawerHeader
         icon={loadedMetadata?.icon}
         connectorLabel={props.connectorLabel}
-        surface={surface}
       />
 
       {loadedMetadata && loadedInitialState ? (
@@ -1466,7 +1420,6 @@ function PermissionsContent({
           session={props.session}
           initialPolicies={initialPolicies}
           readOnly={readOnly}
-          surface={surface}
           metadata={loadedMetadata}
           initialState={loadedInitialState}
         />
@@ -1485,7 +1438,7 @@ function PermissionsContent({
             )}
           </div>
 
-          <PermissionsFooterShell surface={surface}>
+          <DialogFooter>
             <Button variant="outline" onClick={onClose}>
               {readOnly
                 ? t(($) => {
@@ -1495,7 +1448,7 @@ function PermissionsContent({
                     return $.connectors.actions.cancel;
                   })}
             </Button>
-          </PermissionsFooterShell>
+          </DialogFooter>
         </>
       )}
     </>
@@ -1523,11 +1476,7 @@ export function PermissionsDialog(props: PermissionsDrawerProps) {
         height={720}
         contentClassName="flex flex-col overflow-hidden"
       >
-        <PermissionsContent
-          props={props}
-          surface="dialog"
-          onClose={handleClose}
-        />
+        <PermissionsContent props={props} onClose={handleClose} />
       </DialogContent>
     </Dialog>
   );

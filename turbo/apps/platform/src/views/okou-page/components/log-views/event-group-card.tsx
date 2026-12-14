@@ -13,6 +13,7 @@ import {
   formatEventTime,
 } from "./event-card.tsx";
 import { StatusDot } from "./status-dot.tsx";
+import { isNonArrayRecord } from "../../../../signals/utils.ts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../../../i18n/index.ts";
 import { useGet } from "ccstate-react";
@@ -25,8 +26,6 @@ import {
 interface EventGroupCardProps {
   group: EventGroup;
   searchTerm?: string;
-  currentMatchIndex?: number;
-  matchStartIndex?: number;
   showConnector?: boolean;
   startedAt?: string | null;
 }
@@ -40,10 +39,6 @@ function MarkdownContent({ text }: { text: string }) {
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isFailedTaskStatus(status: string | undefined): boolean {
@@ -105,13 +100,11 @@ function ThinkingSummary({
   searchTerm,
   timestamp,
   showConnector,
-  isDashed,
 }: {
   text: string;
   searchTerm?: string;
   timestamp: string;
   showConnector: boolean;
-  isDashed: boolean;
 }) {
   const { t } = useTranslation();
   const hasSearchMatch = Boolean(
@@ -122,7 +115,7 @@ function ThinkingSummary({
 
   return (
     <div className={`${GROUP_SPACING} relative`}>
-      {showConnector && <Connector isDashed={isDashed} />}
+      {showConnector && <Connector />}
       <details className="group" open={hasSearchMatch}>
         <summary className="cursor-default list-none w-full text-left">
           <div className="flex items-center gap-2">
@@ -157,16 +150,14 @@ function AssistantSection({
   children,
   timestamp,
   showConnector,
-  isDashed,
 }: {
   children: React.ReactNode;
   timestamp?: string;
   showConnector: boolean;
-  isDashed: boolean;
 }) {
   return (
     <div className={`${GROUP_SPACING} relative`}>
-      {showConnector && <Connector isDashed={isDashed} />}
+      {showConnector && <Connector />}
       <div className="flex gap-2 items-start relative">
         <StatusDot variant="neutral" className="mt-1.5" />
         <div className="flex-1 min-w-0">{children}</div>
@@ -188,8 +179,6 @@ function AssistantSection({
 export function EventGroupCard({
   group,
   searchTerm,
-  currentMatchIndex,
-  matchStartIndex = 0,
   showConnector = false,
   startedAt,
 }: EventGroupCardProps) {
@@ -233,8 +222,6 @@ export function EventGroupCard({
     <AssistantEventGroupCard
       group={group}
       searchTerm={searchTerm}
-      currentMatchIndex={currentMatchIndex}
-      matchStartIndex={matchStartIndex}
       showConnector={showConnector}
       startedAt={startedAt}
     />
@@ -246,8 +233,10 @@ function TaskEventGroupCard({
   searchTerm,
   showConnector = false,
   startedAt,
+  timestamp,
 }: {
   group: EventGroup;
+  timestamp: string;
   searchTerm?: string;
   showConnector?: boolean;
   startedAt?: string | null;
@@ -262,7 +251,6 @@ function TaskEventGroupCard({
   const isFailed = isFailedTaskStatus(taskStatus);
   const isRunning = !taskStatus;
   const numberFormat = useGet(numberFormat$);
-  const timestamp = useEventTimestamp(group.createdAt, startedAt);
   const children = group.childGroups ?? [];
   const hasChildren = children.length > 0;
 
@@ -271,90 +259,73 @@ function TaskEventGroupCard({
     return sum + (child.toolOperations?.length ?? 0);
   }, 0);
 
+  const header = (
+    <>
+      <div
+        className={
+          hasChildren
+            ? "flex gap-2 items-center"
+            : "flex gap-2 items-center relative"
+        }
+      >
+        {isRunning ? (
+          <Loader className="h-3 w-3 text-yellow-600 animate-spin shrink-0" />
+        ) : (
+          <StatusDot variant={isFailed ? "error" : "success"} />
+        )}
+        <span className="font-semibold text-sm text-foreground shrink-0">
+          {t(($) => {
+            return $.activity.events.task;
+          })}
+        </span>
+        {description && (
+          <span
+            className={
+              hasChildren
+                ? "text-sm text-muted-foreground truncate min-w-0"
+                : "text-sm text-muted-foreground truncate"
+            }
+          >
+            {description}
+          </span>
+        )}
+        {toolCount > 0 && (
+          <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground shrink-0">
+            {t(
+              ($) => {
+                return $.activity.events.steps;
+              },
+              {
+                count: toolCount,
+                formattedCount: numberFormat.format(toolCount),
+              },
+            )}
+          </span>
+        )}
+        <span className="flex-1" />
+        <span className="text-xs text-muted-foreground shrink-0 ml-4 whitespace-nowrap hidden sm:inline">
+          {timestamp}
+        </span>
+      </div>
+      <div className="text-xs text-muted-foreground pl-5 mt-1 sm:hidden">
+        {timestamp}
+      </div>
+    </>
+  );
   if (!hasChildren) {
     return (
       <div className={`${GROUP_SPACING} relative`}>
-        {showConnector && (
-          <div
-            className="absolute left-[3px] top-6 bottom-[-8px] w-[1px] bg-divider/70"
-            aria-hidden="true"
-          />
-        )}
-        <div className="flex gap-2 items-center relative">
-          {isRunning ? (
-            <Loader className="h-3 w-3 text-yellow-600 animate-spin shrink-0" />
-          ) : (
-            <StatusDot variant={isFailed ? "error" : "success"} />
-          )}
-          <span className="font-semibold text-sm text-foreground shrink-0">
-            {t(($) => {
-              return $.activity.events.task;
-            })}
-          </span>
-          {description && (
-            <span className="text-sm text-muted-foreground truncate">
-              {description}
-            </span>
-          )}
-          <span className="flex-1" />
-          <span className="text-xs text-muted-foreground shrink-0 ml-4 whitespace-nowrap hidden sm:inline">
-            {timestamp}
-          </span>
-        </div>
-        <div className="text-xs text-muted-foreground pl-5 mt-1 sm:hidden">
-          {timestamp}
-        </div>
+        {showConnector && <Connector />}
+        {header}
       </div>
     );
   }
-
   return (
     <div className="relative">
-      {showConnector && (
-        <div
-          className="absolute left-[3px] top-6 bottom-[-8px] w-[1px] bg-divider/70"
-          aria-hidden="true"
-        />
-      )}
+      {showConnector && <Connector />}
       <details className="group relative">
         <summary className="cursor-default list-none relative py-2">
-          <div className="flex gap-2 items-center">
-            {isRunning ? (
-              <Loader className="h-3 w-3 text-yellow-600 animate-spin shrink-0" />
-            ) : (
-              <StatusDot variant={isFailed ? "error" : "success"} />
-            )}
-            <span className="font-semibold text-sm text-foreground shrink-0">
-              {t(($) => {
-                return $.activity.events.task;
-              })}
-            </span>
-            {description && (
-              <span className="text-sm text-muted-foreground truncate min-w-0">
-                {description}
-              </span>
-            )}
-            {toolCount > 0 && (
-              <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground shrink-0">
-                {t(
-                  ($) => {
-                    return $.activity.events.steps;
-                  },
-                  {
-                    count: toolCount,
-                    formattedCount: numberFormat.format(toolCount),
-                  },
-                )}
-              </span>
-            )}
-            <span className="flex-1" />
-            <span className="text-xs text-muted-foreground shrink-0 ml-4 whitespace-nowrap hidden sm:inline">
-              {timestamp}
-            </span>
-          </div>
-          <div className="text-xs text-muted-foreground pl-5 mt-1 sm:hidden">
-            {timestamp}
-          </div>
+          {header}
         </summary>
         <div className="mt-1">
           {children.map((child, i) => {
@@ -446,12 +417,7 @@ function CodexSystemEventGroupCard({
 
   return (
     <div className={`${GROUP_SPACING} relative`}>
-      {showConnector && (
-        <div
-          className="absolute left-[3px] top-6 bottom-[-8px] w-[1px] bg-divider/70"
-          aria-hidden="true"
-        />
-      )}
+      {showConnector && <Connector />}
       <div className="flex gap-2 items-center relative">
         <StatusDot variant={statusVariant} />
         <span className="font-semibold text-sm text-foreground shrink-0">
@@ -487,7 +453,7 @@ function SystemEventGroupCard({
 }) {
   const { t } = useTranslation();
   const timestamp = useEventTimestamp(group.createdAt, startedAt);
-  const eventData = isRecord(group.eventData) ? group.eventData : {};
+  const eventData = isNonArrayRecord(group.eventData) ? group.eventData : {};
   const subtype =
     typeof eventData.subtype === "string" ? eventData.subtype : undefined;
 
@@ -495,6 +461,7 @@ function SystemEventGroupCard({
   if (subtype === "task_started" || subtype === "task_notification") {
     return (
       <TaskEventGroupCard
+        timestamp={timestamp}
         group={group}
         searchTerm={searchTerm}
         showConnector={showConnector}
@@ -531,12 +498,7 @@ function SystemEventGroupCard({
 
   return (
     <div className={`${GROUP_SPACING} relative`}>
-      {showConnector && (
-        <div
-          className="absolute left-[3px] top-6 bottom-[-8px] w-[1px] bg-divider/70"
-          aria-hidden="true"
-        />
-      )}
+      {showConnector && <Connector />}
       <div className="flex gap-2 items-center relative">
         <StatusDot variant="neutral" />
         <span className="font-semibold text-sm text-foreground">
@@ -570,17 +532,12 @@ function ResultEventGroupCard({
   startedAt?: string | null;
 }) {
   const { t } = useTranslation();
-  const eventData = isRecord(group.eventData) ? group.eventData : {};
+  const eventData = isNonArrayRecord(group.eventData) ? group.eventData : {};
   const timestamp = useEventTimestamp(group.createdAt, startedAt);
   const isError = eventData.is_error === true || eventData.success === false;
   return (
     <div className="relative">
-      {showConnector && (
-        <div
-          className="absolute left-[3px] top-6 bottom-[-8px] w-[1px] bg-divider/70"
-          aria-hidden="true"
-        />
-      )}
+      {showConnector && <Connector />}
       <details className="group relative" open>
         <summary className="cursor-default list-none relative py-2">
           <div className="flex gap-2 items-center">
@@ -636,33 +593,6 @@ function isSubtask(content: string): boolean {
   return /^\s{2,}|^\s*[-*]\s/.test(content);
 }
 
-function getTodoOperationErrors(group: EventGroup): {
-  content: string;
-  key: string;
-}[] {
-  const keyCounts = new Map<string, number>();
-  return (group.toolOperations ?? []).flatMap((operation) => {
-    if (!operation.result?.isError) {
-      return [];
-    }
-
-    const content =
-      operation.result.content.trim() ||
-      i18n.t(
-        ($) => {
-          return $.activity.events.toolFailed;
-        },
-        { toolName: operation.toolName },
-      );
-    return [
-      {
-        content,
-        key: nextOccurrenceKey(keyCounts, `todo-error-${operation.toolUseId}`),
-      },
-    ];
-  });
-}
-
 function TodoCard({
   group,
   searchTerm,
@@ -677,7 +607,17 @@ function TodoCard({
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const todoItems = group.todoState ?? [];
-  const operationErrors = getTodoOperationErrors(group);
+  // Each TodoWrite snapshot has one operation and, at most, one failure.
+  const operation = group.toolOperations?.[0];
+  const error = operation?.result?.isError
+    ? operation.result.content.trim() ||
+      i18n.t(
+        ($) => {
+          return $.activity.events.toolFailed;
+        },
+        { toolName: operation.toolName },
+      )
+    : undefined;
   // Filter out subtasks for count - only count top-level tasks
   const topLevelTodos = todoItems.filter((t) => {
     return !isSubtask(t.content);
@@ -697,21 +637,14 @@ function TodoCard({
     (todoItems.some((t) => {
       return t.content.toLowerCase().includes(normalizedSearchTerm);
     }) ||
-      operationErrors.some((error) => {
-        return error.content.toLowerCase().includes(normalizedSearchTerm);
-      })),
+      error?.toLowerCase().includes(normalizedSearchTerm)),
   );
 
   const timestamp = useEventTimestamp(group.createdAt, startedAt);
   const todoKeyCounts = new Map<string, number>();
   return (
     <div className={`${GROUP_SPACING} relative`}>
-      {showConnector && (
-        <div
-          className="absolute left-[3px] top-6 bottom-[-8px] w-[1px] bg-divider/70"
-          aria-hidden="true"
-        />
-      )}
+      {showConnector && <Connector />}
       <details className="group" open={hasSearchMatch}>
         <summary className="cursor-default list-none relative">
           <div className="flex gap-2 items-center">
@@ -771,18 +704,11 @@ function TodoCard({
             );
           })}
         </div>
-        {operationErrors.length > 0 && (
+        {error !== undefined && (
           <div className="mt-2 space-y-1.5 ml-[18px]">
-            {operationErrors.map((error) => {
-              return (
-                <div
-                  key={error.key}
-                  className="rounded-md border border-destructive/20 bg-destructive/10 px-2 py-1 text-xs text-destructive whitespace-pre-wrap break-words"
-                >
-                  {error.content}
-                </div>
-              );
-            })}
+            <div className="rounded-md border border-destructive/20 bg-destructive/10 px-2 py-1 text-xs text-destructive whitespace-pre-wrap break-words">
+              {error}
+            </div>
           </div>
         )}
       </details>
@@ -790,56 +716,13 @@ function TodoCard({
   );
 }
 
-/**
- * Determine if a connector should be shown for an element within an assistant group.
- * Returns an object with showConnector and isDashed properties.
- */
-function shouldShowAssistantConnector(params: {
-  isLastElementInGroup: boolean;
-  showConnectorToNextGroup: boolean;
-}): { showConnector: boolean; isDashed: boolean } {
-  const { isLastElementInGroup, showConnectorToNextGroup } = params;
-  const showConnector = !isLastElementInGroup || showConnectorToNextGroup;
-  // Default to solid lines - dashed lines only for same tool types
-  const isDashed = false;
-  return { showConnector, isDashed };
-}
-
-/**
- * Render a connector line between elements.
- */
-function Connector({ isDashed }: { isDashed: boolean }) {
+function Connector() {
   return (
     <div
-      className={`absolute left-[3px] top-6 bottom-[-8px] w-[1px] ${
-        isDashed
-          ? "border-l border-dashed border-border/70 bg-transparent"
-          : "bg-divider/70"
-      }`}
+      className="absolute left-[3px] top-6 bottom-[-8px] w-[1px] bg-divider/70"
       aria-hidden="true"
     />
   );
-}
-
-function countMatches(text: string | undefined, searchTerm?: string): number {
-  if (!searchTerm || !text) {
-    return 0;
-  }
-
-  const normalizedText = text.toLowerCase();
-  const normalizedSearch = searchTerm.toLowerCase();
-  let count = 0;
-  let index = normalizedText.indexOf(normalizedSearch);
-
-  while (index !== -1) {
-    count++;
-    index = normalizedText.indexOf(
-      normalizedSearch,
-      index + normalizedSearch.length,
-    );
-  }
-
-  return count;
 }
 
 interface ToolGroup {
@@ -867,19 +750,13 @@ function groupConsecutiveTools(operations: ToolOperation[]): ToolGroup[] {
 function CollapsedToolGroup({
   group,
   searchTerm,
-  currentMatchIndex,
-  matchStartIndex,
   timestamp,
   showConnector,
-  isDashed,
 }: {
   group: ToolGroup;
   searchTerm?: string;
-  currentMatchIndex?: number;
-  matchStartIndex?: number;
   timestamp: string;
   showConnector: boolean;
-  isDashed: boolean;
 }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -918,7 +795,7 @@ function CollapsedToolGroup({
 
   return (
     <div className={`${GROUP_SPACING} relative`}>
-      {showConnector && <Connector isDashed={isDashed} />}
+      {showConnector && <Connector />}
       <div className="relative">
         <details className="group">
           <summary className="cursor-default list-none w-full text-left">
@@ -947,8 +824,6 @@ function CollapsedToolGroup({
                   )}
                   operation={op}
                   searchTerm={searchTerm}
-                  currentMatchIndex={currentMatchIndex}
-                  matchStartIndex={matchStartIndex}
                 />
               );
             })}
@@ -961,37 +836,18 @@ function CollapsedToolGroup({
 
 function renderToolElements(params: {
   toolOperations: ToolOperation[];
-  textAfter?: string;
-  toolMatchStart: number;
-  currentMatchIndex?: number;
   searchTerm?: string;
   showConnector: boolean;
   timestamp: string;
 }): React.ReactNode[] {
-  const {
-    toolOperations,
-    textAfter,
-    toolMatchStart,
-    currentMatchIndex,
-    searchTerm,
-    showConnector,
-    timestamp,
-  } = params;
+  const { toolOperations, searchTerm, showConnector, timestamp } = params;
   const elements: React.ReactNode[] = [];
   const toolGroups = groupConsecutiveTools(toolOperations);
   const elementKeyCounts = new Map<string, number>();
 
   for (let gi = 0; gi < toolGroups.length; gi++) {
     const group = toolGroups[gi]!;
-    const isLastGroup = gi === toolGroups.length - 1;
-    const isLastElement = isLastGroup && !textAfter;
-    const { showConnector: showConnectorHere } = shouldShowAssistantConnector({
-      isLastElementInGroup: isLastElement,
-      showConnectorToNextGroup: showConnector,
-    });
-    const nextGroup = toolGroups[gi + 1];
-    const isDashed = nextGroup ? nextGroup.toolName === group.toolName : false;
-
+    const showConnectorHere = gi < toolGroups.length - 1 || showConnector;
     if (group.operations.length === 1) {
       const op = group.operations[0]!;
       elements.push(
@@ -999,13 +855,11 @@ function renderToolElements(params: {
           key={nextOccurrenceKey(elementKeyCounts, `tool-${op.toolUseId}`)}
           className={`${GROUP_SPACING} relative`}
         >
-          {showConnectorHere && <Connector isDashed={isDashed} />}
+          {showConnectorHere && <Connector />}
           <div className="relative">
             <ToolSummary
               operation={op}
               searchTerm={searchTerm}
-              currentMatchIndex={currentMatchIndex}
-              matchStartIndex={toolMatchStart}
               timestamp={timestamp}
             />
           </div>
@@ -1020,11 +874,8 @@ function renderToolElements(params: {
           )}
           group={group}
           searchTerm={searchTerm}
-          currentMatchIndex={currentMatchIndex}
-          matchStartIndex={toolMatchStart}
           timestamp={timestamp}
           showConnector={showConnectorHere}
-          isDashed={isDashed}
         />,
       );
     }
@@ -1036,61 +887,38 @@ function renderToolElements(params: {
 function AssistantEventGroupCard({
   group,
   searchTerm,
-  currentMatchIndex,
-  matchStartIndex,
   showConnector = false,
   startedAt,
 }: {
   group: EventGroup;
   searchTerm?: string;
-  currentMatchIndex?: number;
-  matchStartIndex?: number;
   showConnector?: boolean;
   startedAt?: string | null;
 }) {
-  const { thinkingBlocks, textBefore, textAfter, toolOperations } = group;
+  const { thinkingBlocks, textBefore, toolOperations } = group;
   const thinkingText = thinkingBlocks?.join("\n\n");
   const hasTools = toolOperations && toolOperations.length > 0;
-  const currentOffset = matchStartIndex ?? 0;
-  const textBeforeMatches = countMatches(textBefore, searchTerm);
-  const thinkingMatches = countMatches(thinkingText, searchTerm);
   const elements: React.ReactNode[] = [];
   const timestamp = useEventTimestamp(group.createdAt, startedAt);
 
   if (thinkingText) {
-    const isLastElement = !textBefore && !hasTools && !textAfter;
-    const { showConnector: showConnectorHere, isDashed } =
-      shouldShowAssistantConnector({
-        isLastElementInGroup: isLastElement,
-        showConnectorToNextGroup: showConnector,
-      });
-
     elements.push(
       <ThinkingSummary
         key="thinking"
         text={thinkingText}
         searchTerm={searchTerm}
         timestamp={timestamp}
-        showConnector={showConnectorHere}
-        isDashed={isDashed}
+        showConnector={Boolean(textBefore || hasTools || showConnector)}
       />,
     );
   }
 
   if (textBefore) {
-    const isLastElement = !hasTools && !textAfter;
-    const { showConnector: showConnectorHere, isDashed } =
-      shouldShowAssistantConnector({
-        isLastElementInGroup: isLastElement,
-        showConnectorToNextGroup: showConnector,
-      });
-
     elements.push(
       <AssistantSection
         key="text-before"
         timestamp={timestamp}
-        showConnector={showConnectorHere}
-        isDashed={isDashed}
+        showConnector={Boolean(hasTools || showConnector)}
       >
         <CollapsibleText text={textBefore} />
       </AssistantSection>,
@@ -1098,36 +926,13 @@ function AssistantEventGroupCard({
   }
 
   if (hasTools) {
-    const toolMatchStart = currentOffset + thinkingMatches + textBeforeMatches;
     elements.push(
       ...renderToolElements({
         toolOperations,
-        textAfter,
-        toolMatchStart,
-        currentMatchIndex,
         searchTerm,
         showConnector,
         timestamp,
       }),
-    );
-  }
-
-  if (textAfter) {
-    const isLastElement = true;
-    const { showConnector: showConnectorHere, isDashed } =
-      shouldShowAssistantConnector({
-        isLastElementInGroup: isLastElement,
-        showConnectorToNextGroup: showConnector,
-      });
-
-    elements.push(
-      <AssistantSection
-        key="text-after"
-        showConnector={showConnectorHere}
-        isDashed={isDashed}
-      >
-        <CollapsibleText text={textAfter} />
-      </AssistantSection>,
     );
   }
 

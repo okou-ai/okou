@@ -30,7 +30,6 @@ function manualTriggerContext(args: {
   return {
     workflowName: args.workflowName,
     eventType: "manual",
-    trigger: `manual run requested at ${requestedAt}.`,
     event: {
       automationId: args.automation.id,
       trigger: "manual",

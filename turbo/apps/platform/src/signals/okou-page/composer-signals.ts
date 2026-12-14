@@ -1,3 +1,4 @@
+import { createFolderAccess } from "../remote-devices.ts";
 import {
   createGoogleDrivePickerSignals,
   type GoogleDrivePickerSignals,
@@ -39,10 +40,6 @@ import {
   prepareRecentWorkflowUse$,
   recordRecentWorkflowUse$,
 } from "./recent-workflows.ts";
-import {
-  createPendingRemoteAccessSignals,
-  threadRemoteAccess$,
-} from "../remote-access.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import type { DraftSignals, ChatAttachment } from "./chat-draft.ts";
 import { createComposerFeedbackModel } from "./chat-feedback.ts";
@@ -101,8 +98,7 @@ import {
   type ImageAnnotationSignals,
 } from "./image-annotation.ts";
 import {
-  openImageLightbox$,
-  openVideoLightbox$,
+  openAttachmentLightbox$,
   type AnnotationImage,
 } from "./attachment-chips.ts";
 
@@ -200,7 +196,6 @@ export type ComposerPrimaryAction =
   ComposerSubmissionAction | "stop" | "disabled";
 
 export interface ComposerPendingEvent {
-  readonly kind: "message" | "automation";
   readonly id: string;
   readonly text: string;
 }
@@ -273,7 +268,6 @@ interface ComposerSubmissionSignals extends ReturnType<
 
 interface ComposerQueueSignals {
   readonly pendingEvents$: Computed<Promise<readonly ComposerPendingEvent[]>>;
-  readonly removeQueuedMessage$: Command<Promise<void>, [string, AbortSignal]>;
   readonly removeAutomationEvent$: Command<
     Promise<void>,
     [string, AbortSignal]
@@ -296,6 +290,7 @@ interface ComposerTemplateSignals
 }
 
 export interface ComposerSignals {
+  readonly folderAccess: ReturnType<typeof createFolderAccess>;
   readonly followup: ThreadFollowupSignals;
   readonly setup$: Command<void, [AbortSignal]>;
   readonly paidToolHints$: Computed<readonly AvailablePaidToolId[]>;
@@ -309,10 +304,6 @@ export interface ComposerSignals {
   readonly project?: ComposerProjectSignals;
   /** The active local-folder Project for this thread or new-chat composer, if any. */
   readonly localProject$: Computed<Project | null>;
-  readonly remoteAccess$: ReturnType<typeof threadRemoteAccess$>;
-  readonly pendingRemoteAccess: ReturnType<
-    typeof createPendingRemoteAccessSignals
-  >;
   readonly editor: ComposerEditorSignals;
   readonly voice: ComposerVoiceInputSignals;
   readonly feedback: WorkflowComposerSignals["feedback"];
@@ -357,9 +348,6 @@ interface CreateComposerSignalsOptions {
   readonly followup?: ThreadFollowupSignals;
   readonly threadId?: string;
   readonly project?: ComposerProjectSignals;
-  readonly pendingRemoteAccess?: ReturnType<
-    typeof createPendingRemoteAccessSignals
-  >;
   readonly voiceDraftTarget: string;
   readonly connector?: ComposerConnectorSignals;
   readonly singleLineOnMobile: boolean;
@@ -373,7 +361,6 @@ interface CreateComposerSignalsOptions {
     [ComposerSubmissionAction, ComposerSubmission, AbortSignal]
   >;
   readonly cancelRun$: Command<Promise<void>, [AbortSignal]>;
-  readonly removeQueuedMessage$: ComposerQueueSignals["removeQueuedMessage$"];
   readonly removeAutomationEvent$: ComposerQueueSignals["removeAutomationEvent$"];
 }
 
@@ -584,18 +571,6 @@ function composerTemplateSignals(
   };
 }
 
-function createRemoveQueuedMessage(
-  removeQueuedMessage$: CreateComposerSignalsOptions["removeQueuedMessage$"],
-  workflowComposer: WorkflowComposerSignals,
-): ComposerQueueSignals["removeQueuedMessage$"] {
-  return command(
-    async ({ set }, eventId: string, signal: AbortSignal): Promise<void> => {
-      await set(removeQueuedMessage$, eventId, signal);
-      set(workflowComposer.focus$);
-    },
-  );
-}
-
 function composerDraftSignals(
   options: CreateComposerSignalsOptions["draft"],
   fileInput: ReturnType<typeof createComposerFileInputSignals>,
@@ -685,20 +660,6 @@ function createPaidToolHints(
   });
 }
 
-function composerRemoteAccessSignals(
-  options: CreateComposerSignalsOptions,
-  connector: ComposerConnectorSignals,
-) {
-  return {
-    remoteAccess$: threadRemoteAccess$(
-      options.threadId ?? "",
-      connector.resources.openedVersion$,
-    ),
-    pendingRemoteAccess:
-      options.pendingRemoteAccess ?? createPendingRemoteAccessSignals(),
-  };
-}
-
 function createComposerMentionSources(
   options: CreateComposerSignalsOptions,
   localProject$: Computed<Project | null>,
@@ -762,8 +723,7 @@ export function createComposerSignals(
     { voice, create, taskChips },
   );
   const fileInput = createComposerFileInputSignals();
-  const connector =
-    options.connector ?? createComposerConnectorSignals(options.threadId);
+  const connector = options.connector ?? createComposerConnectorSignals();
   const draftSignals = composerDraftSignals(options.draft, fileInput);
   const annotation = createComposerAttachmentAnnotation(draft, draftSignals);
   const completion = createConnectorCompletion(connector);
@@ -775,6 +735,7 @@ export function createComposerSignals(
   return {
     threadId: options.threadId,
     localProject$,
+    folderAccess: createFolderAccess(),
     followup: options.followup ?? noThreadFollowup(),
     /** Starts the composer's owner-scoped work under its owner's signal. */
     setup$: command(({ set }, signal: AbortSignal) => {
@@ -785,7 +746,6 @@ export function createComposerSignals(
         set(subscribeProjectSkillsRealtime$, signal);
       }
     }),
-    ...composerRemoteAccessSignals(options, connector),
     paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
     create,
     addMenu: ui.addMenu,
@@ -822,10 +782,6 @@ export function createComposerSignals(
     },
     queue: {
       pendingEvents$: eventSignals.pendingEvents$,
-      removeQueuedMessage$: createRemoveQueuedMessage(
-        options.removeQueuedMessage$,
-        workflowComposer,
-      ),
       removeAutomationEvent$: options.removeAutomationEvent$,
     },
     template: {
@@ -857,7 +813,7 @@ export function createComposerSignals(
  * The annotation editor lives in this subtree; losing it must cancel uploads
  * rather than leave the restored draft permanently pending. Dialog and
  * in-place composers can also disappear without navigating, so their DOM
- * teardown must cancel Picker preparation and selection.
+ * teardown must cancel Picker selection.
  */
 function createComposerLifecycleRef(
   taskChips: ComposerTaskChipsSignals,
@@ -868,7 +824,6 @@ function createComposerLifecycleRef(
   return onRef<HTMLElement>(
     command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
       set(taskChips.home.layout.mount$, element, signal);
-      detach(set(googleDrivePicker.preload$, signal), Reason.DomCallback);
       signal.addEventListener(
         "abort",
         () => {
@@ -946,16 +901,15 @@ function createComposerAttachmentAnnotation(
         shareAvailable: false,
         splitViewAvailable: false,
       };
-      if (attachment.contentType.startsWith("video/")) {
-        set(openVideoLightbox$, input, signal);
-        return;
-      }
       set(
-        openImageLightbox$,
-        {
-          ...input,
-          annotationTarget: { attachment, annotate$: annotateAttachment$ },
-        },
+        openAttachmentLightbox$,
+        attachment.contentType.startsWith("video/")
+          ? { ...input, kind: "video" }
+          : {
+              ...input,
+              kind: "image",
+              annotationTarget: { attachment, annotate$: annotateAttachment$ },
+            },
         signal,
       );
     },
@@ -1006,19 +960,10 @@ function createComposerChatEventSignals(
     (get): Promise<readonly ComposerPendingEvent[]> => {
       return Promise.resolve(
         get(events.queuedEvents$).map((event) => {
-          return event.eventType === "input.automation"
-            ? {
-                kind: "automation" as const,
-                id: event.id,
-                text: pendingAutomationEventText(event.userMessage),
-              }
-            : {
-                kind: "message" as const,
-                id: event.id,
-                text: (
-                  messageDocumentToDisplayText(event.userMessage) ?? ""
-                ).trim(),
-              };
+          return {
+            id: event.id,
+            text: pendingAutomationEventText(event.userMessage),
+          };
         }),
       );
     },

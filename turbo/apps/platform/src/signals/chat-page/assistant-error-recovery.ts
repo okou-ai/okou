@@ -24,9 +24,8 @@ import { personalModelProviderAccountRevision$ } from "../external/third-party-s
 import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { resetPersonalCodexAccountSubscriptionUsage$ } from "../okou-page/settings/personal-model-providers.ts";
 import { textToMessageDocument } from "../okou-page/user-message-document-codec.ts";
-import { hasChatEventBodyContent } from "./chat-event-body-blocks.ts";
 import type { ChatEventSignals } from "./chat-event-signals.ts";
-import type { ChatEventGroup, EnrichedChatEvent } from "./chat-event.ts";
+import type { ChatEventGroup } from "./chat-event.ts";
 import { threadMeta } from "./chat-thread-event-sourcing.ts";
 import { runOptionsFromModelProviderSelection } from "./model-selection-request.ts";
 
@@ -44,7 +43,6 @@ type AssistantErrorRecoveryKind =
   | "safety-policy-refusal"
   | "execution-timeout"
   | "autonomy-budget-exhausted";
-type AssistantErrorRecoveryScope = "framework" | "model";
 type AssistantErrorRecoveryWindow =
   "five-hour" | "weekly" | "model" | "unknown";
 type SubscriptionResetWindow = Exclude<
@@ -64,30 +62,41 @@ interface CurrentPersonalSubscription {
   readonly framework: AssistantErrorRecoveryFramework;
 }
 
-interface ClassifiedAssistantError {
-  readonly sourceEventId: string;
-  readonly failureReason: KnownRunFailureReason | null;
-  readonly providerMessage: string;
-  readonly kind: AssistantErrorRecoveryKind;
+interface RecoveryDetails {
   readonly framework: AssistantErrorRecoveryFramework | null;
-  readonly scope: AssistantErrorRecoveryScope;
   readonly limitWindow: AssistantErrorRecoveryWindow | null;
   readonly retryLabel: string | null;
 }
+type LegacyClassification = RecoveryDetails & {
+  readonly kind:
+    | "usage-limit"
+    | "model-capacity"
+    | "model-unavailable"
+    | "execution-timeout"
+    | "autonomy-budget-exhausted"
+    | "subscription-error";
+};
+type ClassifiedAssistantError = {
+  readonly sourceEventId: string;
+  readonly providerMessage: string;
+} & (
+  | (LegacyClassification & { readonly failureReason: null })
+  | (RecoveryDetails & {
+      readonly failureReason: KnownRunFailureReason;
+      readonly kind: AssistantErrorRecoveryKind;
+    })
+);
 
 export type AssistantErrorRecovery = ClassifiedAssistantError & {
   /** Present when the current route is a personal subscription. */
   readonly personalSubscription: "connected" | "disconnected" | null;
   readonly accountLabel: string | null;
-  readonly retryAt: string | null;
   readonly resetWindows: readonly {
     readonly limitWindow: SubscriptionResetWindow;
     readonly resetAt: string | null;
   }[];
   readonly actions: {
-    readonly tryAgain: {
-      readonly notBefore: string | null;
-    } | null;
+    readonly tryAgain: boolean;
     readonly resetAndTryAgain: {
       readonly resetsRemaining: number;
       readonly accountId: string;
@@ -132,6 +141,14 @@ function isClaudeUsageLimit(error: string): boolean {
   );
 }
 
+function isCodexUsageLimit(error: string): boolean {
+  return /you(?:'|’)ve hit your usage limit\b/iu.test(error);
+}
+
+export function isLegacyUsageLimitError(error: string): boolean {
+  return isCodexUsageLimit(error) || isClaudeUsageLimit(error);
+}
+
 function isCodexModelCapacity(error: string): boolean {
   return /selected model is at capacity\.? please try a different model/iu.test(
     error,
@@ -146,117 +163,44 @@ function isClaudeModelCapacity(error: string): boolean {
   );
 }
 
-function classifyExecutionTimeout(
-  event: EnrichedChatEvent,
-  error: string,
-): ClassifiedAssistantError {
-  return {
-    sourceEventId: event.id,
-    failureReason:
-      event.eventType === "run.failed" &&
-      event.failureReason === "execution_timeout"
-        ? event.failureReason
-        : null,
-    providerMessage: error,
-    kind: "execution-timeout",
-    framework: null,
-    scope: "framework",
-    limitWindow: null,
-    retryLabel: null,
-  };
-}
-
 function classifyAssistantErrorFromText(
-  event: EnrichedChatEvent,
   error: string,
-): ClassifiedAssistantError | null {
+): LegacyClassification | null {
   const normalized = normalizedProviderMessage(error);
-  const retryLabel = resetLabelFromProviderMessage(normalized);
-
+  const plain = { framework: null, limitWindow: null, retryLabel: null };
   if (isAgentExecutionTimeoutRunError(normalized)) {
-    return classifyExecutionTimeout(event, error);
+    return { ...plain, kind: "execution-timeout" };
   }
-
   if (normalized.toUpperCase() === "AUTONOMY_BUDGET_EXHAUSTED") {
-    return {
-      sourceEventId: event.id,
-      failureReason: null,
-      providerMessage: error,
-      kind: "autonomy-budget-exhausted",
-      framework: null,
-      scope: "framework",
-      limitWindow: null,
-      retryLabel: null,
-    };
+    return { ...plain, kind: "autonomy-budget-exhausted" };
   }
-
   if (getCodexChatGptAccountUnsupportedModel(error) !== undefined) {
-    return {
-      sourceEventId: event.id,
-      failureReason: null,
-      providerMessage: error,
-      kind: "model-unavailable",
-      framework: "codex",
-      scope: "model",
-      limitWindow: null,
-      retryLabel: null,
-    };
+    return { ...plain, kind: "model-unavailable", framework: "codex" };
   }
-
   if (isCodexModelCapacity(normalized)) {
-    return {
-      sourceEventId: event.id,
-      failureReason: null,
-      providerMessage: error,
-      kind: "model-capacity",
-      framework: "codex",
-      scope: "model",
-      limitWindow: null,
-      retryLabel: null,
-    };
+    return { ...plain, kind: "model-capacity", framework: "codex" };
   }
-
   if (isClaudeModelCapacity(normalized)) {
-    return {
-      sourceEventId: event.id,
-      failureReason: null,
-      providerMessage: error,
-      kind: "model-capacity",
-      framework: "claude-code",
-      scope: "model",
-      limitWindow: null,
-      retryLabel: null,
-    };
+    return { ...plain, kind: "model-capacity", framework: "claude-code" };
   }
-
-  if (/you(?:'|’)ve hit your usage limit\b/iu.test(normalized)) {
-    const modelScoped = /\busage limit for\b/iu.test(normalized);
+  if (isCodexUsageLimit(normalized)) {
     return {
-      sourceEventId: event.id,
-      failureReason: null,
-      providerMessage: error,
       kind: "usage-limit",
       framework: "codex",
-      scope: modelScoped ? "model" : "framework",
-      limitWindow: modelScoped ? "model" : "unknown",
-      retryLabel,
+      limitWindow: /\busage limit for\b/iu.test(normalized)
+        ? "model"
+        : "unknown",
+      retryLabel: resetLabelFromProviderMessage(normalized),
     };
   }
-
   if (isClaudeUsageLimit(normalized)) {
-    const limitWindow = claudeLimitWindow(normalized) ?? "unknown";
     return {
-      sourceEventId: event.id,
-      failureReason: null,
-      providerMessage: error,
       kind: "usage-limit",
       framework: "claude-code",
-      scope: limitWindow === "model" ? "model" : "framework",
-      limitWindow,
-      retryLabel,
+      limitWindow: claudeLimitWindow(normalized) ?? "unknown",
+      retryLabel: resetLabelFromProviderMessage(normalized),
     };
   }
-
   return null;
 }
 
@@ -296,64 +240,35 @@ const STRUCTURED_RECOVERY_KIND = Object.freeze({
   usage_limit: "usage-limit",
 } satisfies Record<KnownRunFailureReason, AssistantErrorRecoveryKind | null>);
 
-interface StructuredRecovery {
-  readonly failureReason: KnownRunFailureReason;
-  readonly kind: AssistantErrorRecoveryKind | null;
+export function structuredFailureHasActions(
+  reason: KnownRunFailureReason,
+): boolean {
+  const kind = STRUCTURED_RECOVERY_KIND[reason];
+  return kind !== null && kind !== "input-too-large";
 }
 
-function structuredRecoveryKind(
-  event: EnrichedChatEvent,
-): StructuredRecovery | undefined {
-  if (event.eventType !== "run.failed") {
-    return undefined;
-  }
-
-  const reason = normalizeRunFailureReason(event.failureReason);
-  return {
-    failureReason: reason,
-    kind: STRUCTURED_RECOVERY_KIND[reason],
-  };
-}
-
-function isRenderableAssistantEvent(event: EnrichedChatEvent): boolean {
-  return (
-    (isChatEventContentTextType(event.eventType) && Boolean(event.content)) ||
-    hasChatEventBodyContent(event) ||
-    event.eventType === "input.rejected" ||
-    event.eventType === "output.error" ||
-    event.eventType === "run.failed" ||
-    event.eventType === "run.cancelled"
-  );
-}
-
-function latestAssistantErrorCandidate(groups: readonly ChatEventGroup[]): {
-  readonly event: EnrichedChatEvent;
-  readonly error: string;
-} | null {
+function latestAssistantErrorCandidate(groups: readonly ChatEventGroup[]) {
   const group = groups.at(-1);
   if (group?.role !== "assistant") {
     return null;
   }
-
-  let event: EnrichedChatEvent | undefined;
-  for (let index = group.events.length - 1; index >= 0; index -= 1) {
-    const candidate = group.events[index];
-    if (candidate && isRenderableAssistantEvent(candidate)) {
-      event = candidate;
-      break;
+  for (let index = group.events.length - 1; index >= 0; index--) {
+    const event = group.events[index]!;
+    if (event.eventType === "run.failed") {
+      return event;
+    }
+    if (event.eventType === "output.error") {
+      return event.error ? event : null;
+    }
+    if (
+      event.eventType === "run.cancelled" ||
+      event.eventType === "input.rejected" ||
+      (isChatEventContentTextType(event.eventType) && event.content)
+    ) {
+      return null;
     }
   }
-  if (
-    event === undefined ||
-    (event.eventType !== "output.error" && event.eventType !== "run.failed") ||
-    (event.eventType === "output.error" && !event.error)
-  ) {
-    return null;
-  }
-  return {
-    event,
-    error: event.eventType === "output.error" ? event.error : "",
-  };
+  return null;
 }
 
 function exhaustedUsageWindows(
@@ -383,39 +298,12 @@ function providerSubscriptionResets(
   if (!provider) {
     return [];
   }
-  if (limitWindow === "five-hour") {
-    return [
-      {
-        limitWindow,
-        resetAt: provider.subscriptionUsage?.fiveHour?.resetAt ?? null,
-      },
-    ];
-  }
-  if (limitWindow === "weekly") {
-    return [
-      {
-        limitWindow,
-        resetAt: provider.subscriptionUsage?.weekly?.resetAt ?? null,
-      },
-    ];
+  if (limitWindow === "five-hour" || limitWindow === "weekly") {
+    const usage = provider.subscriptionUsage;
+    const window = limitWindow === "weekly" ? usage?.weekly : usage?.fiveHour;
+    return [{ limitWindow, resetAt: window?.resetAt ?? null }];
   }
   return limitWindow === "unknown" ? exhaustedUsageWindows(provider) : [];
-}
-
-function latestKnownResetAt(
-  resets: readonly SubscriptionReset[],
-): string | null {
-  let latest: { readonly value: string; readonly time: number } | null = null;
-  for (const reset of resets) {
-    if (!reset.resetAt) {
-      continue;
-    }
-    const time = new Date(reset.resetAt).getTime();
-    if (!Number.isNaN(time) && (latest === null || time > latest.time)) {
-      latest = { value: reset.resetAt, time };
-    }
-  }
-  return latest?.value ?? null;
 }
 
 function recoveryFrameworkForProviderType(
@@ -459,98 +347,66 @@ function createCurrentPersonalSubscriptionComputed(
 }
 
 /** Output errors retain their separate subscription recovery contract. */
-function maySubscriptionFail(error: string): boolean {
-  return !["insufficient_credits", "pro_required"].includes(
-    error.trim().toLowerCase(),
-  );
+export function isBillingRecoveryError(error: string): boolean {
+  const normalized = error.trim().toLowerCase();
+  return normalized === "insufficient_credits" || normalized === "pro_required";
 }
 
-function subscriptionError(
-  event: EnrichedChatEvent,
-  error: string,
-  subscription: CurrentPersonalSubscription,
-): ClassifiedAssistantError {
-  return {
-    sourceEventId: event.id,
-    failureReason: null,
-    kind: "subscription-error",
-    providerMessage: error,
-    framework: subscription.framework,
-    scope: "framework",
-    limitWindow: null,
-    retryLabel: null,
-  };
-}
+type ErrorCandidate = ReturnType<typeof latestAssistantErrorCandidate>;
 
-function classifyCandidate(
-  candidate: { readonly event: EnrichedChatEvent; readonly error: string },
-  structuredKind: StructuredRecovery | undefined,
-): ClassifiedAssistantError | null {
-  if (structuredKind === undefined) {
-    return classifyAssistantErrorFromText(candidate.event, candidate.error);
-  }
-  if (structuredKind.kind === null) {
-    return null;
-  }
-  if (structuredKind.kind === "execution-timeout") {
-    return classifyExecutionTimeout(candidate.event, candidate.error);
-  }
-  return {
-    sourceEventId: candidate.event.id,
-    failureReason: structuredKind.failureReason,
-    providerMessage: "",
-    kind: structuredKind.kind,
-    framework: null,
-    scope:
-      structuredKind.kind === "model-unavailable" ||
-      structuredKind.kind === "model-capacity"
-        ? "model"
-        : "framework",
-    limitWindow: structuredKind.kind === "usage-limit" ? "unknown" : null,
-    retryLabel: null,
-  };
-}
-
-/**
- * Classification reads the failure event itself. Only the fallbacks that ask
- * whether the thread routes through a personal subscription read the current
- * route, and never the failed run's details.
- */
+/** Structured failures never consult legacy provider text. */
 function createClassifiedAssistantErrorComputed(
-  visibleRenderedChatGroups$: Computed<Promise<ChatEventGroup[]>>,
+  candidate$: Computed<Promise<ErrorCandidate>>,
   currentPersonalSubscription$: Computed<
     Promise<CurrentPersonalSubscription | null>
   >,
 ): Computed<Promise<ClassifiedAssistantError | null>> {
   return computed(async (get): Promise<ClassifiedAssistantError | null> => {
-    const candidate = latestAssistantErrorCandidate(
-      await get(visibleRenderedChatGroups$),
-    );
-    if (candidate === null) {
+    const event = await get(candidate$);
+    if (!event) {
       return null;
     }
-
-    const structuredKind = structuredRecoveryKind(candidate.event);
-    const classified = classifyCandidate(candidate, structuredKind);
-    if (classified === null) {
-      if (candidate.event.eventType === "run.failed") {
+    if (event.eventType === "run.failed") {
+      const failureReason = normalizeRunFailureReason(event.failureReason);
+      const kind = STRUCTURED_RECOVERY_KIND[failureReason];
+      if (!kind) {
         return null;
       }
-      if (!maySubscriptionFail(candidate.error)) {
-        return null;
-      }
-      const subscription = await get(currentPersonalSubscription$);
-      return subscription
-        ? subscriptionError(candidate.event, candidate.error, subscription)
-        : null;
+      const limit = kind === "usage-limit";
+      return {
+        sourceEventId: event.id,
+        failureReason,
+        providerMessage: "",
+        kind,
+        framework: limit
+          ? ((await get(currentPersonalSubscription$))?.framework ?? null)
+          : null,
+        limitWindow: limit ? "unknown" : null,
+        retryLabel: null,
+      };
     }
-    if (classified.kind === "usage-limit" && classified.framework === null) {
-      const subscription = await get(currentPersonalSubscription$);
-      return subscription
-        ? { ...classified, framework: subscription.framework }
-        : classified;
+    const source = {
+      sourceEventId: event.id,
+      failureReason: null,
+      providerMessage: event.error,
+    };
+    const classification = classifyAssistantErrorFromText(event.error);
+    if (classification) {
+      return { ...source, ...classification };
     }
-    return classified;
+    if (isBillingRecoveryError(event.error)) {
+      return null;
+    }
+    const subscription = await get(currentPersonalSubscription$);
+    return subscription
+      ? {
+          ...source,
+          kind: "subscription-error",
+          framework: subscription.framework,
+          limitWindow: null,
+          retryLabel: null,
+        }
+      : null;
   });
 }
 
@@ -634,69 +490,44 @@ function createPersonalSubscriptionRecoveryComputed(
   });
 }
 
+/** Only usage-limit failures can resolve an account. A model limit cannot spend its reset. */
 function recoveryForAccount(
   classified: ClassifiedAssistantError,
-  provider: ModelProviderResponse | undefined,
-): Pick<
-  AssistantErrorRecovery,
-  "accountLabel" | "limitWindow" | "resetWindows" | "retryAt"
-> &
-  Pick<AssistantErrorRecovery["actions"], "resetAndTryAgain"> {
-  const resetWindows = providerSubscriptionResets(
-    provider,
-    classified.limitWindow,
-  );
+  { personalSubscription, provider }: PersonalSubscriptionRecovery,
+): AssistantErrorRecovery {
   const resetsRemaining = provider?.subscriptionResetCredits ?? 0;
-  const resetAndTryAgain =
-    classified.framework === "codex" &&
-    classified.scope === "framework" &&
-    provider &&
-    resetsRemaining > 0
-      ? { resetsRemaining, accountId: provider.id }
-      : null;
+  const { kind } = classified;
   return {
+    ...classified,
+    personalSubscription,
     accountLabel: provider?.accountEmail ?? provider?.workspaceName ?? null,
-    retryAt: latestKnownResetAt(resetWindows),
-    resetWindows,
-    limitWindow:
-      resetWindows.length === 1
-        ? resetWindows[0].limitWindow
-        : classified.limitWindow,
-    resetAndTryAgain,
+    resetWindows: providerSubscriptionResets(provider, classified.limitWindow),
+    actions: {
+      tryAgain:
+        kind !== "provider-settings" &&
+        kind !== "new-chat-required" &&
+        kind !== "input-too-large" &&
+        kind !== "terms-acceptance-required",
+      resetAndTryAgain:
+        classified.framework === "codex" &&
+        classified.limitWindow !== "model" &&
+        provider &&
+        resetsRemaining > 0
+          ? { resetsRemaining, accountId: provider.id }
+          : null,
+    },
   };
 }
 
-/**
- * Failures requiring settings changes, a new chat, smaller input, or terms
- * acceptance never offer a blind retry. Every other failure retries on the
- * thread's current selection, which the card's model picker writes; the
- * card does not track which model failed, so switching models is the user's
- * call. A usage limit keeps its retry and shows when each window resets.
- */
-function tryAgainAction(
-  classified: ClassifiedAssistantError,
-  retryAt: string | null,
-): AssistantErrorRecovery["actions"]["tryAgain"] {
-  if (
-    classified.kind === "provider-settings" ||
-    classified.kind === "new-chat-required" ||
-    classified.kind === "input-too-large" ||
-    classified.kind === "terms-acceptance-required"
-  ) {
-    return null;
-  }
-  return { notBefore: retryAt };
-}
-
 function createAssistantErrorRecoveryComputed(
-  visibleRenderedChatGroups$: Computed<Promise<ChatEventGroup[]>>,
+  candidate$: Computed<Promise<ErrorCandidate>>,
   chatEvents$: ChatEventSignals["chatEvents$"],
   selectedModel$: Computed<string | null>,
 ) {
   const currentPersonalSubscription$ =
     createCurrentPersonalSubscriptionComputed(selectedModel$);
   const classifiedAssistantError$ = createClassifiedAssistantErrorComputed(
-    visibleRenderedChatGroups$,
+    candidate$,
     currentPersonalSubscription$,
   );
   const personalSubscriptionRecovery$ =
@@ -712,22 +543,10 @@ function createAssistantErrorRecoveryComputed(
     if (classified === null) {
       return null;
     }
-    const { personalSubscription, provider } = await get(
-      personalSubscriptionRecovery$,
+    return recoveryForAccount(
+      classified,
+      await get(personalSubscriptionRecovery$),
     );
-    const recovery = recoveryForAccount(classified, provider);
-    return {
-      ...classified,
-      personalSubscription,
-      accountLabel: recovery.accountLabel,
-      limitWindow: recovery.limitWindow,
-      retryAt: recovery.retryAt,
-      resetWindows: recovery.resetWindows,
-      actions: {
-        tryAgain: tryAgainAction(classified, recovery.retryAt),
-        resetAndTryAgain: recovery.resetAndTryAgain,
-      },
-    };
   });
 }
 
@@ -746,8 +565,13 @@ export function createAssistantErrorRecoverySignals(deps: {
   const selectedModel$ = computed((get): string | null => {
     return get(threadMeta$)?.selectedModel ?? null;
   });
+  const candidate$ = computed(async (get) => {
+    return latestAssistantErrorCandidate(
+      await get(deps.visibleRenderedChatGroups$),
+    );
+  });
   const assistantErrorRecovery$ = createAssistantErrorRecoveryComputed(
-    deps.visibleRenderedChatGroups$,
+    candidate$,
     deps.chatEvents.chatEvents$,
     selectedModel$,
   );
@@ -760,10 +584,7 @@ export function createAssistantErrorRecoverySignals(deps: {
    */
   const assistantErrorRecoveryEventId$ = computed(
     async (get): Promise<string | null> => {
-      const candidate = latestAssistantErrorCandidate(
-        await get(deps.visibleRenderedChatGroups$),
-      );
-      return candidate?.event.id ?? null;
+      return (await get(candidate$))?.id ?? null;
     },
   );
   const sendContinueMessage$ = command(

@@ -99,15 +99,6 @@ Types and authentication:
   automatic: MCP-only discovery of no-auth or OAuth during connection/reconnect.
     Use empty fields and injections, without static OAuth configuration.
 
-Cloudflare Access:
-  Add "networkBinding": {"type":"cloudflare_access","configId":"<configuration-uuid>"}
-  to use an existing organization-scoped configuration from the same organization.
-  Every allowed request matching the connector firewall uses this network layer,
-  independently of application authentication. Targets must use HTTPS.
-  Cloudflare Access owns CF-Access-Client-Id and CF-Access-Client-Secret; do not
-  add those headers as application injections or copy the service token into JSON.
-  Omit networkBinding for no Cloudflare requirement when creating a connector.
-
 Icon:
   --icon reads a local PNG, JPG or WebP image up to 2 MiB and 32–4096 px per
   side. It fits the complete image into a transparent 256 × 256 PNG, capped
@@ -115,7 +106,7 @@ Icon:
 
 Definition file:
   Describe only the connector metadata, Header/Query injection templates, and
-  OAuth app configuration and an optional network configuration reference.
+  OAuth app configuration.
   Never include an API token,
   end-user OAuth token, or values array. Creating the definition is separate
   from connecting a member account, including for none and automatic modes.

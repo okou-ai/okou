@@ -14,6 +14,7 @@
 //! policy. This module also owns the stable closed-lifecycle diagnostic that
 //! survives the generic process-control rejection boundary.
 
+use crate::env::VoiceInput;
 use std::fmt;
 use std::io::{self, Write};
 
@@ -35,6 +36,8 @@ struct ActiveInputEncodeWire<'a> {
     #[serde(rename = "eventId")]
     event_id: &'a str,
     text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    voice: Option<&'a VoiceInput>,
 }
 
 impl<'a> ActiveInputEncodeWire<'a> {
@@ -43,6 +46,7 @@ impl<'a> ActiveInputEncodeWire<'a> {
             payload_type: ACTIVE_INPUT_TYPE,
             event_id,
             text,
+            voice: None,
         }
     }
 }
@@ -54,6 +58,7 @@ struct ActiveInputDecodeWire {
     #[serde(rename = "eventId")]
     event_id: String,
     text: String,
+    voice: Option<VoiceInput>,
 }
 
 /// Owned active-input fields after shared wire validation.
@@ -61,9 +66,15 @@ struct ActiveInputDecodeWire {
 pub struct DecodedActiveInput {
     event_id: String,
     text: String,
+    voice: Option<VoiceInput>,
 }
 
 impl DecodedActiveInput {
+    /// Take the optional audio before consuming the text.
+    pub fn take_voice(&mut self) -> Option<VoiceInput> {
+        self.voice.take()
+    }
+
     /// Consume the decoded payload and return its event ID and text.
     pub fn into_parts(self) -> (String, String) {
         (self.event_id, self.text)
@@ -111,7 +122,18 @@ impl std::error::Error for ActiveInputDecodeError {}
 /// its admission check. Use [`decode_active_input`] at the consumer trust
 /// boundary to validate the fields.
 pub fn encode_active_input(event_id: &str, text: &str) -> Result<Vec<u8>, serde_json::Error> {
-    serde_json::to_vec(&ActiveInputEncodeWire::new(event_id, text))
+    encode_active_input_with_voice(event_id, text, None)
+}
+
+/// Encode a follow-up including its optional ordered audio attachments.
+pub fn encode_active_input_with_voice(
+    event_id: &str,
+    text: &str,
+    voice: Option<&VoiceInput>,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let mut wire = ActiveInputEncodeWire::new(event_id, text);
+    wire.voice = voice;
+    serde_json::to_vec(&wire)
 }
 
 #[derive(Default)]
@@ -169,5 +191,6 @@ pub fn decode_active_input(bytes: &[u8]) -> Result<DecodedActiveInput, ActiveInp
     Ok(DecodedActiveInput {
         event_id: wire.event_id,
         text: wire.text,
+        voice: wire.voice,
     })
 }

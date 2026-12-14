@@ -19,6 +19,7 @@ use crate::helper_exec::{format_helper_exec_failure, helper_exec_succeeded};
 use crate::home_image_cache::timing::{HomePhase, HomePhaseTimer};
 use crate::home_image_cache::{
     HomeCacheTerminalStatus, HomeImagePromotionContext, HomeImagePromotionOutcome,
+    HomeReclamationGuard,
 };
 use crate::home_mount::{ensure_home_drive_mounted, freeze_home_drive};
 
@@ -35,7 +36,9 @@ enum HomePromotionAction {
 /// Callers must never thaw, resume, hand off or return this sandbox to an idle pool.
 #[must_use = "terminate the sandbox, then publish or abandon the prepared home"]
 pub struct PreparedHomeImagePromotion {
+    // Retire lock custody before announcing that reclamation stopped.
     promotion: HomeImagePromotionContext,
+    _reclamation: Option<HomeReclamationGuard>,
     reason: &'static str,
 }
 
@@ -57,7 +60,20 @@ pub async fn prepare_home_image_from_active_sandbox(
     promotion: Option<HomeImagePromotionContext>,
     reason: &'static str,
 ) -> Option<PreparedHomeImagePromotion> {
-    let mut promotion = promotion?;
+    let promotion = promotion?;
+    let reclamation = promotion.begin_reclamation();
+    prepare_terminal_home(sandbox, promotion, reclamation, reason).await
+}
+
+async fn prepare_terminal_home(
+    sandbox: &dyn Sandbox,
+    promotion: HomeImagePromotionContext,
+    reclamation: Option<HomeReclamationGuard>,
+    reason: &'static str,
+) -> Option<PreparedHomeImagePromotion> {
+    // Drop the promotion before its marker if preparation is cancelled.
+    let _reclamation = reclamation;
+    let mut promotion = promotion;
     // Existing terminal callers have finished finalization/identity/log readers
     // and own the sandbox exclusively. The helper captures a proof, cleans all
     // managed private namespaces, and returns before freeze. No body is copied.
@@ -89,7 +105,11 @@ pub async fn prepare_home_image_from_active_sandbox(
     .catch_unwind()
     .await;
     match result {
-        Ok(Ok(true)) => Some(PreparedHomeImagePromotion { promotion, reason }),
+        Ok(Ok(true)) => Some(PreparedHomeImagePromotion {
+            promotion,
+            _reclamation,
+            reason,
+        }),
         Ok(Ok(false)) => {
             abandon_unpublished_home_promotion(Some(promotion), reason).await;
             None
@@ -237,7 +257,15 @@ impl PreparedHomeImagePromotion {
     /// The caller has completed required preparation and freeze, retaining the
     /// context on every error. This does not prove backing exit or publication.
     pub(crate) fn required(promotion: HomeImagePromotionContext, reason: &'static str) -> Self {
-        Self { promotion, reason }
+        Self {
+            promotion,
+            _reclamation: None,
+            reason,
+        }
+    }
+
+    pub(crate) fn begin_reclamation(&self) -> Option<HomeReclamationGuard> {
+        self.promotion.begin_reclamation()
     }
 
     /// Required saving never abandons the original context on publication error.
@@ -297,7 +325,9 @@ pub async fn prepare_home_image_from_parked_sandbox(
     promotion: Option<HomeImagePromotionContext>,
     reason: &'static str,
 ) -> Option<PreparedHomeImagePromotion> {
-    let promotion = promotion?;
+    let context = promotion?;
+    let reclamation = context.begin_reclamation();
+    let promotion = context;
     let timing = promotion.start_timing(HomePhase::TerminalUnpark);
     let result = AssertUnwindSafe(sandbox.unpark_for_terminal_operations())
         .catch_unwind()
@@ -308,9 +338,7 @@ pub async fn prepare_home_image_from_parked_sandbox(
         Err(_) => HomeObservationOutcome::Incomplete,
     });
     match result {
-        Ok(Ok(())) => {
-            prepare_home_image_from_active_sandbox(sandbox, Some(promotion), reason).await
-        }
+        Ok(Ok(())) => prepare_terminal_home(sandbox, promotion, reclamation, reason).await,
         Ok(Err(_)) | Err(_) => {
             promotion.observe_publication(
                 HomeObservationOutcome::Failed,

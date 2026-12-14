@@ -1,11 +1,11 @@
+import * as phoneUseRuntime from "./runtime/phone-use";
 import * as auditEventSchema from "./schema/audit-event";
 import * as fileSchema from "./schema/file";
 import * as workspaceSchema from "./schema/workspace";
 import * as voiceTranscriptionSchema from "./schema/voice-transcription";
 import * as hostedSiteShareRateLimitSchema from "./schema/hosted-site-share-rate-limit";
 import * as larkOfficialAppTicketSchema from "./schema/lark-official-app-ticket";
-import * as remoteDeviceSchema from "./schema/remote-device";
-import * as phoneUseSchema from "./schema/phone-use";
+import { phoneUseOperations } from "./schema/phone-use";
 import * as marketingContentGrantSchema from "./schema/marketing-content-grant";
 import * as projectSchema from "./schema/project";
 import * as projectEventSchema from "./schema/project-event";
@@ -22,6 +22,7 @@ import * as getStartedClaimSchema from "./schema/get-started-claim";
 import * as friendReferralSchema from "./schema/friend-referral";
 import * as userNotificationSchema from "./schema/user-notification";
 import * as mailNotificationSchema from "./schema/mail-notification";
+import * as sandboxNodeSchema from "./schema/sandbox-node";
 import * as activeAgentRunSchema from "./schema/active-agent-run";
 import * as proactiveScheduleSchema from "./schema/proactive-schedule";
 import * as agentSuggestionSchema from "./schema/feed-item";
@@ -32,7 +33,6 @@ import * as featureGuideSchema from "./schema/feature-guide";
 import * as deviceCodesSchema from "./schema/device-codes";
 import * as cliTokensSchema from "./schema/cli-tokens";
 import * as instructionsSchema from "./schema/instructions";
-import * as agentRunSchema from "./runtime/agent-run";
 import * as agentRunConnectorDiagnosticRegistrationSchema from "./schema/agent-run-connector-diagnostic-registration";
 import * as memberMemorySchema from "./schema/member-memory";
 import * as registryResourceArchiveSchema from "./schema/registry-resource-archive";
@@ -59,8 +59,6 @@ import * as variableSchema from "./schema/variable";
 import * as connectorSchema from "./runtime/connector";
 import * as chatThreadConnectorSelectionSchema from "./schema/chat-thread-connector-selection";
 import * as connectorPermissionGrantSchema from "./schema/connector-permission-grant";
-import * as chatThreadSshAccessOverrideSchema from "./schema/chat-thread-ssh-access-override";
-import * as chatThreadVncAccessOverrideSchema from "./schema/chat-thread-vnc-access-override";
 import * as builtinConnectorExternalCodeSessionSchema from "./schema/connector-external-code-session";
 import * as modelProviderAuthSessionSchema from "./schema/model-provider-auth-session";
 import * as builtinConnectorOauthDeviceAuthorizationSessionSchema from "./schema/connector-oauth-device-authorization-session";
@@ -124,9 +122,6 @@ import * as builtInModelKeySchema from "./schema/built-in-model-key";
 import * as workflowSchema from "./schema/workflow";
 import * as workflowAutomationRuntime from "./runtime/workflow-automation";
 import * as workflowScheduleSkipSchema from "./schema/workflow-schedule-skip";
-import * as computerUseHostSchema from "./schema/computer-use-host";
-import * as vncAuthorizationSchema from "./schema/vnc-authorization";
-import * as sshAuthorizationSchema from "./schema/ssh-authorization";
 import * as desktopShellAuthorizationSchema from "./schema/desktop-shell-authorization";
 import * as computerUseHostRuntime from "./runtime/computer-use-host";
 import * as userFeatureSwitchesSchema from "./schema/user-feature-switches";
@@ -144,9 +139,7 @@ import * as chatEventSnapshotSchema from "./schema/chat-event-snapshot";
 import * as chatThreadEventSchema from "./schema/chat-thread-event";
 import * as chatThreadSnapshotSchema from "./schema/chat-thread-snapshot";
 import * as lastThreadRunMetaSchema from "./schema/last-thread-run-meta";
-import * as runOutputMaterializationSchema from "./schema/run-output-materialization";
 import * as orgCustomConnectorSchema from "./schema/org-custom-connector";
-import * as orgCustomConnectorCloudflareBindingSchema from "./schema/org-custom-connector-cloudflare-binding";
 import * as orgCustomConnectorOauthConfigSchema from "./schema/org-custom-connector-oauth-config";
 import * as orgCustomConnectorDcrRegistrationSchema from "./schema/org-custom-connector-dcr-registration";
 import * as customConnectorAccountOauthBindingSchema from "./schema/custom-connector-account-oauth-binding";
@@ -175,18 +168,12 @@ import * as browserOwnerSchema from "./schema/browser-owner";
 import * as browserChatSessionSchema from "./schema/browser-chat-session";
 import * as presentationTemplateSchema from "./schema/presentation-template";
 import * as userTemplateSchema from "./schema/user-template";
-import * as sshConnectionSchema from "./runtime/ssh-connection";
-import * as sshCredentialSchema from "./schema/ssh-credential";
-import * as vncCredentialSchema from "./schema/vnc-credential";
-import * as vncConnectionSchema from "./schema/vnc-connection";
-import * as cloudflareAccessConfigSchema from "./schema/cloudflare-access-config";
-import * as tailscaleConfigSchema from "./schema/tailscale-config";
 
 export const schema = {
   ...auditEventSchema,
   ...larkOfficialAppTicketSchema,
-  ...phoneUseSchema,
-  ...remoteDeviceSchema,
+  phoneUseOperations,
+  ...phoneUseRuntime,
   ...marketingContentGrantSchema,
   ...projectSchema,
   ...projectEventSchema,
@@ -202,6 +189,7 @@ export const schema = {
   ...getStartedTaskSchema,
   ...friendReferralSchema,
   ...userNotificationSchema,
+  ...sandboxNodeSchema,
   ...activeAgentRunSchema,
   ...agentSuggestionSchema,
   ...proactiveScheduleSchema,
@@ -212,7 +200,6 @@ export const schema = {
   ...deviceCodesSchema,
   ...cliTokensSchema,
   ...instructionsSchema,
-  ...agentRunSchema,
   ...agentRunConnectorDiagnosticRegistrationSchema,
   ...memberMemorySchema,
   ...registryResourceArchiveSchema,
@@ -258,8 +245,6 @@ export const schema = {
   ...connectorSchema,
   ...chatThreadConnectorSelectionSchema,
   ...connectorPermissionGrantSchema,
-  ...chatThreadSshAccessOverrideSchema,
-  ...chatThreadVncAccessOverrideSchema,
   ...builtinConnectorExternalCodeSessionSchema,
   ...modelProviderAuthSessionSchema,
   ...builtinConnectorOauthDeviceAuthorizationSessionSchema,
@@ -306,11 +291,8 @@ export const schema = {
   ...workflowSchema,
   ...workflowAutomationRuntime,
   ...workflowScheduleSkipSchema,
-  ...computerUseHostSchema,
   ...workspaceSchema,
   ...desktopShellAuthorizationSchema,
-  ...sshAuthorizationSchema,
-  ...vncAuthorizationSchema,
   ...computerUseHostRuntime,
   ...userFeatureSwitchesSchema,
   ...userDisabledPaidToolsSchema,
@@ -327,7 +309,6 @@ export const schema = {
   ...chatThreadEventSchema,
   ...chatThreadSnapshotSchema,
   ...lastThreadRunMetaSchema,
-  ...runOutputMaterializationSchema,
   ...orgCustomConnectorSchema,
   ...orgCustomConnectorOauthConfigSchema,
   ...orgCustomConnectorDcrRegistrationSchema,
@@ -359,13 +340,6 @@ export const schema = {
   ...browserChatSessionSchema,
   ...presentationTemplateSchema,
   ...userTemplateSchema,
-  ...sshConnectionSchema,
-  ...sshCredentialSchema,
-  ...vncCredentialSchema,
-  ...vncConnectionSchema,
-  ...cloudflareAccessConfigSchema,
-  ...orgCustomConnectorCloudflareBindingSchema,
-  ...tailscaleConfigSchema,
 };
 
 export type DatabaseSchema = typeof schema;

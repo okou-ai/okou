@@ -77,6 +77,23 @@ final class CommandLogEntryTests: XCTestCase {
       .output(text: "hello stdout\n", errorText: "warn stderr\n", truncatedPath: stdoutURL.path))
   }
 
+  func testRemoteActivityReaderShowsACancelledTunnelCommandAsFailed() throws {
+    let dir = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let lines = [
+      #"{"id":"exec-c","kind":"exec","status":"running","command":"sleep 30","cwd":"/Users/ethan","pid":4200,"startedAt":"2026-12-10T07:00:00Z"}"#,
+      #"{"id":"exec-c","kind":"exec","status":"cancelled","command":"sleep 30","cwd":"/Users/ethan","pid":4200,"startedAt":"2026-12-10T07:00:00Z","finishedAt":"2026-12-10T07:00:05Z","stdoutTruncated":false,"stderrTruncated":false}"#,
+    ]
+    let logURL = dir.appendingPathComponent("activity.jsonl")
+    try (lines.joined(separator: "\n") + "\n").write(to: logURL, atomically: true, encoding: .utf8)
+
+    let entries = RemoteActivityReader.load(from: logURL, homePath: "/Users/ethan")
+
+    XCTAssertEqual(entries.map(\.id), ["exec-c"])
+    XCTAssertEqual(entries[0].status, .failed)
+  }
+
   func testTimelineSortsRemoteEntriesNewestFirstAndAppliesLimit() {
     let t0 = Date(timeIntervalSince1970: 1_765_351_000)
     let older = CommandLogEntry(

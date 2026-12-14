@@ -22,7 +22,7 @@
     <string name="connector_connect">Connect account</string>
     <string name="connector_add">Add account</string>
     <string name="connector_permissions">Permissions</string>
-    <string name="connector_permissions_scope">These permissions apply to all your accounts and chats for this connector in this workspace.</string>
+    <string name="connector_permissions_scope">Applies to all accounts and chats for this connector in this workspace.</string>
     <string name="connector_permissions_read_only">Connect an account to edit these permissions.</string>
     <string name="connector_permissions_search">Search permissions</string>
     <string name="connector_permissions_other">Other</string>
@@ -38,7 +38,7 @@
     <string name="connector_permissions_group_actions">Change policies for %1$s</string>
     <string name="connector_permissions_reset">Reset to defaults</string>
     <string name="connector_permissions_apply">Apply</string>
-    <string name="connector_permissions_save_failed">Couldn’t save permissions. Your changes are kept.</string>
+    <string name="connector_permissions_save_failed">Couldn’t confirm permissions. Your changes are kept.</string>
     <string name="connector_permissions_catalog_changed">The available permissions changed. Review your changes and try again.</string>
     <string name="connector_account_connected">Connected</string>
     <string name="connector_account_unknown">Saved account</string>
@@ -135,7 +135,7 @@
     <string name="connector_access_allow_week">Allow for 7d</string>
     <string name="chat_connector_manage">Manage connectors</string>
     <string name="chat_connector_policies_failed">Couldn’t load access policies.</string>
-    <string name="chat_connector_save_failed">Couldn’t save the access policy. Restored the previous policy.</string>
+    <string name="chat_connector_save_failed">Couldn’t confirm the access policy change.</string>
     <string name="connector_device_denied">The provider denied authorization.</string>
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>
     <string name="connector_device_failed">Couldn’t complete device authorization.</string>

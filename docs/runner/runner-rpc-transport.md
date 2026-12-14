@@ -1,15 +1,11 @@
 # Guest-to-Runner RPC
 
 The shared Runner-side owner lives in `crates/runner-remote/src/guest_rpc` and
-serves authorized consumers for official API-backed Runs. The SSH dispatcher
-(`crates/runner-remote/src/ssh`) owns only its business handlers and run-local
-authority/session state. The generic transport itself has no API
+serves browser and usage consumers for official API-backed Runs. The transport has no API
 calls or business validators. Local and default mock sandboxes expose no capability.
 Guest RPC uses its own **52001 listener**, with one-operation lifetimes and
 bounded admission under the sandbox assignment and authoritative
 normal-operation reservation.
-SSH consumers require current API authority; the transport itself does not
-grant SSH access.
 
 ## Choosing a Guest/Runner transport for new work
 
@@ -30,7 +26,7 @@ Apply these questions in order:
 3. **Does a Guest program or CLI ask for a Runner-owned service on the current
    assignment, with a bounded request/result?** Use the one-request-per-connection
    RPC on port **52001**. Add an explicitly authorized method/consumer, not a
-   new port. `run.usage`, `ssh.*`, `vnc.*`, and the `browser.*` control operations
+   new port. `run.usage` and the `browser.*` control operations
    belong here. File methods use the existing opt-in binary stream contract.
 4. **Does the Guest need a long-lived stream to the Runner's Browser CDP
    proxy?** Use port **52002** (`BROWSER_CDP_VSOCK_PORT`). It has its own lazy
@@ -61,7 +57,7 @@ normal-operation tracker and the host's current Run assignment. See the
 
 **Before changing control/RPC placement:** a smaller socket count is not evidence
 of lower latency or simpler maintenance. Moving only `run.usage` to 52000 would leave
-SSH/VNC on 52001 while adding a reverse-request bridge; it would not remove the
+browser operations on 52001 while adding a reverse-request bridge; it would not remove the
 52001 listener. A full consolidation must preserve the existing RPC terminal
 plus EOF, file streaming, deadlines, no-replay and exact-Run/park semantics,
 while proving bounded control latency under congested Guest-origin traffic and
@@ -97,20 +93,16 @@ terminated by EOF:
 ```json
 {
   "version": 1,
-  "method": "ssh.exec",
-  "params": {
-    "sshConnectionId": "ad729daa-0606-4113-ae6e-a8c553260f9d",
-    "command": "uname -s"
-  }
+  "method": "run.usage",
+  "params": {}
 }
 ```
 
-This is the SSH adapter's request; availability still depends on current API authority.
 Transport validates version 1, a nonempty method of at most 64 ASCII letters,
 digits, dots, underscores or hyphens, and object-valued params. Unknown envelope
 fields, duplicate envelope keys, invalid types and extra JSON within the request
 frame fail. The helper also rejects extra JSON on its stdin.
-Transport does not interpret params or validate SSH UUIDs/commands. Raw JSON
+The transport leaves parameter validation to each method. Raw JSON
 preserves nested fields, duplicate business keys and numeric tokens without
 rounding; the method schema decides whether those values are acceptable.
 
@@ -210,41 +202,8 @@ The executor installs one assignment-bound guest RPC dispatcher before starting
 Agent work and shuts it down before sandbox cleanup, for both fresh and reused
 sandboxes. Startup retains the existing official API-backed eligibility; this
 ownership extraction does not enable local/PAT execution or a new public method.
-The runtime can operate without an SSH consumer: generic framing and bounded
-admission still apply, unknown methods fail before business work, and unavailable
-SSH handlers return `unavailable` with `not_dispatched`.
-
-The shared owner admits at most eight requests per Run and moves each stream and
-capacity permit into its consumer. Request reading has the existing 60-second
-setup budget; validated SSH file methods retain their longer method-owned budget.
-SSH authorization, session pruning, retained host-work capacity, and diagnostic
-reporting remain with SSH. Run cancellation/Drop synchronously closes its consumers;
-normal shutdown joins dispatched requests before session cleanup. A common native
-owner is registered before SSH/VNC consumers and retains the host node budget,
-assignment replacement identity, provisioning journals and physical cleanup receipts.
-Consumers keep their own host/route authority and node/stream/capacity leases.
-Evicting or closing one consumer releases only its leases; it cannot close another
-consumer's shared configuration node. Required native cleanup operates even
-without an SSH consumer and joins the owned SDK resources, control and relay
-IO, runtime and worker thread. Its capacity remains reserved until physical
-retirement completes. A five-second cleanup deadline reports failure while the
-independent cleanup owner retains unfinished work. The dispatcher propagates
-that failure to the executor, which denies sandbox reuse with
-`PostJobCleanupFailure`; closing a guest stream is not cleanup confirmation.
-The shared native transport lives in `runner_remote::tailscale`, independently
-of SSH. It owns node configuration, provisioning, control HTTP, DERP, TCP, and
-diagnostic isolation. SSH converts its private resolved authority into the
-transport's validated configuration and retains host capacity through an opaque
-lease until physical transport retirement. The transport does not depend on SSH
-response types or session ownership, so later consumers can use the same core.
-The shared Cloudflare carrier likewise accepts generic owned byte IO and exposes
-bounded provider failures; each consumer adapts its own authority and diagnostics.
-Gateway destination policy, certificate validation and bounded WSS framing remain
-independent of the consumer's application authentication.
-TLS clients share a consumer-independent WebPKI policy with an explicit crypto
-provider. The official Tailscale SDK remains unchanged.
-The current-run usage consumer described below shares this owner without
-changing helper framing, version or retry behavior.
+The dispatcher owns admission and cancellation. Each consumer validates its
+parameters and releases its resources on shutdown.
 
 `Sandbox::guest_rpc(expected_run_id)` returns an assignment-bound
 `GuestRpcAcceptor`. `AcceptedGuestRpc` supplies a host-derived sandbox ID,
@@ -299,8 +258,7 @@ process control/placement IPC, not this cross-VM transport.
 object `{}`. Any guest-supplied Run ID, host path, endpoint, addon generation or
 source total is an `invalid_request` rejected before dispatch. The host selects
 the Run from the current assignment and reads one generation-frozen MITM
-snapshot. The method requires no SSH
-consumer, credential or capability grant.
+snapshot. The method requires no separate credentials.
 
 During independent artifact promotion, a Runner that knows the method but did
 not install the usage consumer returns `unavailable` with `not_dispatched`. An
@@ -321,11 +279,6 @@ Runner's assignment-bound usage handler and its protocol tests.
 ## Opt-in binary streaming foundation
 
 `/usr/local/bin/runner-rpc-client --stream` provides bounded binary transport.
-The `ssh.file.upload` / `ssh.file.download` consumers own Runner-side SFTP and
-CLI file semantics.
-Only validated file methods extend the Runner request lifetime; unknown methods
-are rejected before resolving authority. Existing exec, session and no-argument
-helper contracts are unchanged.
 
 Streaming stdin starts with one length-delimited, ordinary version-1 Request
 frame, followed by binary frames. The helper rejects caller-supplied
@@ -401,50 +354,7 @@ frames and terminal/EOF failure. The native test also invokes the packaged
 streaming helper in fresh/restored/reassigned Firecracker sandboxes; compile-only
 checks are not a claim that this metal-host test ran locally.
 
-## SSH consumer ownership and delivery
-
-Managed `ssh.session.*` methods use the same opaque version-1 transport and one
-terminal result per bounded request. Session IDs, cursor reads, stdin/EOF, signals,
-PTY and retained process state belong to the SSH consumer, not this protocol.
-The Runner-owned session task never retains the initiating guest stream or its
-park reservation. A bounded waiting read owns its own stream/reservation until
-that request finishes; it is not attached to the retained session task. No helper
-negotiation, method fallback or automatic replay is added. The SSH reader requires
-its business parameters without a legacy read payload path; the opaque version-1
-framing and helper invocation are unchanged. The SSH consumer owns its session
-implementation and business contracts.
-
-The SSH consumer owns explicit `ssh.exec` dispatch, strict business schemas,
-dynamic JIT authorization, credentials, TOFU and execution. Generic events wrap SSH
-accepted/stdout/stderr data; a generic result wraps SSH finished/error data.
-Exec acceptance, remote exit/signal, base64 decoding, independent 1 MiB output
-caps, truncation and execution effects are SSH semantics, not transport types.
-
-The native Tailscale carrier uses the private JIT response for one exact Run
-registration and configuration generation. It retains unmodified official SDK
-components behind bounded control HTTP and one private TCP stack per physical
-SSH connection. Only an authenticated map's exact peer name or assigned address
-can become that connection's destination. The carrier enters the same russh
-server-proof, TOFU, independent login and connection-pool path as ordinary SSH;
-exec, Sessions, file transfers and forwarding keep their existing contracts.
-Targeted host invalidation retires that host's connections while another host
-sharing the native configuration retains its original live connection.
-
-The CLI adapter owns strict SSH event/result ordering and exit-code
-mapping. Both streams' full output, encoded in bounded chunks, must fit the
-transport budget with terminal capacity; transport exhaustion must not be
-reported as successful complete output.
-
-Opaque transport cannot promise arbitrary user data contains no hostnames or
-credential-looking strings. SSH DTOs/handlers/adapter and leak-canary tests must
-prevent trusted credentials or JIT configuration from being supplied to the
-guest. Authorized inventory summaries are a separate non-secret data class.
-
-Cargo/release configuration, the manifest, release SHA/tag projections, canonical
-guest inventory, generated bundle inputs, Runner build options and rootfs
-verification use the generic helper identity. Runner and bundled guest binaries
-ship together, without an SSH-specific compatibility alias. API and
-control-channel contracts are unchanged.
+## Deployment and verification
 
 API and UI deploy independently of Runner/rootfs and its bundled Okou CLI. See
 [CLI deployment compatibility](../deployment-compatibility.md#runner-guest-and-cli-artifacts)
@@ -464,13 +374,11 @@ selected-target outputs do not supply the complete matrix. The suite covers a
 generic echo result, unknown-method rejection, response EOF, the admitted
 application peer and readonly filesystem policy, and park/reassignment in fresh
 and snapshot-restored guests. Its test-only consumer does not enable methods in
-local/PAT Runners or establish SSH authorization. Unix parser/helper and actual
+local/PAT Runners. Unix parser/helper and actual
 Runner dispatcher tests separately protect bounds, corruption handling and one
 execution even when more request frames arrive.
 
 Runner and bundled helper remain one artifact; guest binary bytes participate in
 rootfs identity and the snapshot identity includes that rootfs. There is no
 cross-version helper negotiation, fallback or replay. CLI stdin/stdout and API
-contracts are unchanged. Business SSH acceptance through snapshot restore/reuse
-is distinct from generic native transport coverage and must identify the artifacts
-exercised.
+contracts are unchanged.

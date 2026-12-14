@@ -40,7 +40,7 @@ fn complete_publication_preserves_canonical_execution_inputs() {
     assert_eq!(skill.name, "fixture-skill");
     assert_eq!(skill.vas_version_id, "b".repeat(64));
     assert_eq!(skill.archive_size, Some(256));
-    assert_eq!(skill.mount_path, "/home/user/.codex/skills/fixture-skill");
+    assert_eq!(skill.mount_path, "/home/user/.agents/skills/fixture-skill");
     assert_eq!(
         context.append_system_prompt.as_deref(),
         Some("Use the shared contract fixture")
@@ -175,31 +175,60 @@ fn complete_publication_rejects_invalid_bundles_and_conflicting_mounts() {
 }
 
 #[test]
+fn switching_from_antigravity_to_codex_retains_only_unchanged_skill_fingerprints() {
+    use runner_types::storage_fingerprints::StorageFingerprints;
+
+    let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
+    body["cliAgentType"] = serde_json::json!("antigravity");
+    let skills = &mut body["startupInputs"]["contentBundles"]["skills"];
+    let fixture = skills[0].clone();
+    *skills = Value::Array(
+        (0..337)
+            .map(|i| {
+                let mut skill = fixture.clone();
+                skill["name"] = serde_json::json!(format!("skill-{i}"));
+                skill
+            })
+            .collect(),
+    );
+    let fingerprints = |input: &Value| {
+        let mut manifest = decode_execution_publication(&serde_json::to_vec(input).unwrap())
+            .unwrap()
+            .storage_manifest
+            .unwrap();
+        manifest
+            .storages
+            .retain(|entry| entry.vas_storage_name == "workflow");
+        StorageFingerprints::from_manifest(&manifest).storages
+    };
+    let previous = fingerprints(&body);
+    assert_eq!(previous.len(), 337);
+    body["cliAgentType"] = serde_json::json!("codex");
+    assert_eq!(fingerprints(&body), previous);
+    body["startupInputs"]["contentBundles"]["skills"][0]["bundle"]["sha256"] =
+        serde_json::json!("c".repeat(64));
+    let changed: Vec<_> = fingerprints(&body)
+        .into_iter()
+        .filter_map(|(path, fingerprint)| {
+            (previous.get(&path) != Some(&fingerprint)).then_some(path)
+        })
+        .collect();
+    assert_eq!(changed, ["/home/user/.agents/skills/skill-0"]);
+}
+
+#[test]
 fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
     use super::template_guidance::template;
     use guest_contracts::agent_instructions::instruction_paths;
     use std::path::Path;
 
     let claude_memory = "/home/user/.claude/projects/-home-user-workspace/memory";
-    for (framework, skill_root, memory_path) in [
-        ("claude-code", "/home/user/.claude/skills", claude_memory),
-        (
-            "codex",
-            "/home/user/.codex/skills",
-            "/home/user/.codex/memories",
-        ),
-        (
-            "pi",
-            "/home/user/.pi/agent/skills",
-            "/home/user/.pi/agent/memory",
-        ),
-        (
-            "antigravity",
-            "/home/user/.gemini/skills",
-            "/home/user/.gemini/memory",
-        ),
+    for (framework, memory_path) in [
+        ("claude-code", claude_memory),
+        ("codex", "/home/user/.codex/memories"),
+        ("pi", "/home/user/.pi/agent/memory"),
+        ("antigravity", "/home/user/.gemini/memory"),
     ] {
-        let skill_path = format!("{skill_root}/fixture-skill");
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
         body["cliAgentType"] = serde_json::json!(framework);
         let bundles = &mut body["startupInputs"]["contentBundles"];
@@ -221,7 +250,7 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
             manifest
                 .storages
                 .iter()
-                .any(|entry| entry.mount_path == skill_path)
+                .any(|entry| entry.mount_path == "/home/user/.agents/skills/fixture-skill")
         );
         let [memory] = manifest.artifacts.as_slice() else {
             panic!("expected one Member Memory writeback input for {framework}");
@@ -282,7 +311,7 @@ fn publication_normalizes_framework_paths_and_ignores_forged_application_metadat
         .unwrap()
         .storages
         .into_iter()
-        .find(|e| e.mount_path == "/home/user/.codex/skills/x")
+        .find(|e| e.mount_path == "/home/user/.agents/skills/x")
         .unwrap();
     assert_eq!(skill.vas_version_id, "b".repeat(64));
     assert_eq!(skill.archive_size, Some(256));

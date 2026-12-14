@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.Button
@@ -7,7 +8,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,7 +64,7 @@ internal fun ElicitationActionCard(
     val terminal =
         entry.receipt == ElicitationReceipt.Answered ||
             entry.receipt == ElicitationReceipt.Unavailable
-    LaunchedEffect(editor != null, canRestore, terminal) {
+    LaunchedWhenInteractive(editor != null, canRestore, terminal, returnFocus) {
         if (editor == null && returnFocus) {
             if (canRestore) {
                 if (inputMode.inputMode == InputMode.Keyboard) {

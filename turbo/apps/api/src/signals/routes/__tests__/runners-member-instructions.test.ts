@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { HttpResponse } from "msw";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { testContext, type TestContext } from "../../../__tests__/test-context";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { createDeferredPromise } from "../../utils";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -53,6 +53,11 @@ function capturePublishedBundles(context: TestContext): Map<string, Buffer> {
 
 describe("Published member instructions in direct Runs", () => {
   const context = testContext();
+
+  beforeEach(() => {
+    // The pool is shared by this file. Leave no spare client for speculative reads.
+    mockEnv("DB_POOL_MAX", 1);
+  });
 
   it(
     "runners-member-instructions-001 keeps each Run's published instruction bytes across later edits",
@@ -205,8 +210,6 @@ describe("Published member instructions in direct Runs", () => {
           releaseVerificationDeferred.resolve();
         }
       };
-      onTestFinished(releaseVerification);
-
       const chatStorage = fixture.chatCallbacks.acceptChatObjectStorage();
       fixture.api.acceptStorageDownloads();
       fixture.api.acceptTelemetryIngest();
@@ -216,6 +219,7 @@ describe("Published member instructions in direct Runs", () => {
 
       const runnerGroupPromise = fixture.api.configureRunnerGroup();
       const owner = publicRunOwner(context, actor);
+      onTestFinished(releaseVerification);
 
       const [runnerGroup] = await Promise.all([
         runnerGroupPromise,
@@ -301,20 +305,43 @@ describe("Published member instructions in direct Runs", () => {
       releaseVerification();
 
       const sent = await sendPromise;
-      expect(sent.status).toBe(201);
-
-      const execution =
-        await createRunsApi(context).nextReceivedExecution(runnerGroup);
-      owner.rememberExecution(execution.runId, execution.sandboxToken);
-      const bundleRef = execution.startupInputs.contentBundles.instructions;
-      if (!bundleRef) {
-        throw new Error("Expected Run instructions bundle");
+      if (sent.status !== 201) {
+        throw new Error("Expected the attachment send to create a chat");
       }
 
-      const files = readExecutionContentBundle(objects, bundleRef);
-      expect(files.get("instructions.md")?.toString("utf8")).toBe(
-        instructionsBefore,
-      );
+      const runs = createRunsApi(context);
+      async function readNextInstructions() {
+        const execution = await runs.nextReceivedExecution(runnerGroup);
+        owner.rememberExecution(execution.runId, execution.sandboxToken);
+        const bundleRef = execution.startupInputs.contentBundles.instructions;
+        if (!bundleRef) {
+          throw new Error("Expected Run instructions bundle");
+        }
+        const files = readExecutionContentBundle(objects, bundleRef);
+        return {
+          runId: execution.runId,
+          instructions: files.get("instructions.md")?.toString("utf8"),
+        };
+      }
+
+      const first = await readNextInstructions();
+      expect(first.instructions).toBe(instructionsBefore);
+      await owner.run(() => {
+        return fixture.cancelAndCompleteChatRun(actor, first.runId);
+      });
+      await owner.run(() => {
+        return fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId: sent.body.threadId,
+            prompt: "Summarize again with my updated instructions",
+            clientEventId: randomUUID(),
+          },
+          [201],
+        );
+      });
+      const second = await readNextInstructions();
+      expect(second.instructions).toBe(instructionsAfter);
     },
   );
 });

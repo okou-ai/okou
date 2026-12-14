@@ -54,10 +54,7 @@ describe("Okou CLI program", () => {
       "proactive",
       "model",
       "connector",
-      "remote-control",
       "mcp",
-      "ssh",
-      "vnc",
       "run",
       "mail",
       "notify",
@@ -176,24 +173,6 @@ describe("Okou CLI lazy command loading", () => {
             capability.startsWith("artifact:") || capability === "file:read"
           );
         }),
-      );
-    },
-  );
-
-  it.each([
-    [],
-    ["ssh:read"],
-    ["ssh:write"],
-    ["connector:read"],
-    ["connector:write"],
-  ])(
-    "shows SSH with an execution or management Run capability: %j",
-    (...capabilities) => {
-      vi.stubEnv("OKOU_TOKEN", buildOkouToken(capabilities));
-      const cli = new Command("okou");
-      registerCommands(cli);
-      expect(cli.helpInformation().includes("ssh")).toBe(
-        capabilities.length > 0,
       );
     },
   );

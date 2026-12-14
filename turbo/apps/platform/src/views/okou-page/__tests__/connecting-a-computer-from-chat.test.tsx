@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
@@ -13,12 +12,8 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 const context = testContext();
 
 test.each([
-  { name: "new chat", path: "/", remoteDevices: true },
-  {
-    name: "existing chat with the legacy device menu",
-    path: `/chats/${SCOUT_THREAD_ID}`,
-    remoteDevices: false,
-  },
+  { name: "new chat", path: "/" },
+  { name: "existing chat", path: `/chats/${SCOUT_THREAD_ID}` },
 ])("Connect a computer from the connector menu in $name", async (fixture) => {
   createComposerConnectorHelpers(context).installComposerConnectorFixture({
     threadId: SCOUT_THREAD_ID,
@@ -28,9 +23,6 @@ test.each([
   await setupPage({
     context,
     path: fixture.path,
-    featureSwitches: {
-      [FeatureSwitchKey.RemoteDevices]: fixture.remoteDevices,
-    },
   });
   const trigger = await findFastControl("button", "Connectors");
   click(trigger);

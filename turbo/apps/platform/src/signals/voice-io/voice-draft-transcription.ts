@@ -184,86 +184,74 @@ function createSegmentPreparation(
   state: TranscriptionState,
 ) {
   const { session$, segments$, enqueue$ } = state;
-  // Persisted PCM schedules segment commands without waiting for their HTTP.
-  // Stop can therefore drain audio even while an earlier segment is pending.
-  const append$ = command(
-    async ({ get, set }, finished: boolean, signal: AbortSignal) => {
-      let session = get(session$);
-      if (!session) {
-        return;
+  const append$ = command(async ({ get, set }, signal: AbortSignal) => {
+    let session = get(session$);
+    if (!session) {
+      return;
+    }
+    const existing = get(segments$);
+    const last = existing.at(-1);
+    if (isFinalSegment(last)) {
+      return;
+    }
+    const recording = await readVoiceDraftRecording(session.recording.key);
+    signal.throwIfAborted();
+    session.signal.throwIfAborted();
+    if (get(session$) !== session) {
+      return;
+    }
+    if (recording?.id !== session.recording.recordingId) {
+      throw new Error("Voice recording changed during transcription");
+    }
+    if (!session.recording.context) {
+      session = {
+        ...session,
+        recording: {
+          ...session.recording,
+          context: set(options.readContext$),
+        },
+      };
+      set(session$, session);
+    }
+    if (get(segments$) !== existing) {
+      return;
+    }
+    const segments = [...existing];
+    let previousEndSample = last?.segment?.endSample ?? 0;
+    const totalDurationSeconds =
+      recording.sampleCount / VOICE_DRAFT_PCM_SAMPLE_RATE;
+    while (previousEndSample < recording.sampleCount) {
+      const segment = nextVoiceDraftSegment(
+        recording.sampleCount,
+        previousEndSample,
+      );
+      if (!segment) {
+        break;
       }
-      const existing = get(segments$);
-      const last = existing.at(-1);
-      if (isFinalSegment(last)) {
-        return;
-      }
-      const recording = await readVoiceDraftRecording(session.recording.key);
-      signal.throwIfAborted();
-      session.signal.throwIfAborted();
-      if (get(session$) !== session) {
-        return;
-      }
-      if (recording?.id !== session.recording.recordingId) {
-        throw new Error("Voice recording changed during transcription");
-      }
-      const startSample = last?.segment?.endSample ?? 0;
-      if (
-        !finished &&
-        !nextVoiceDraftSegment(recording.sampleCount, startSample, false)
-      ) {
-        return;
-      }
-      if (!session.recording.context) {
-        session = {
-          ...session,
-          recording: {
-            ...session.recording,
-            context: set(options.readContext$),
-          },
-        };
-        set(session$, session);
-      }
-      if (get(segments$) !== existing) {
-        return;
-      }
-      const segments = [...existing];
-      let previousEndSample = last?.segment?.endSample ?? 0;
-      const totalDurationSeconds =
-        recording.sampleCount / VOICE_DRAFT_PCM_SAMPLE_RATE;
-      while (previousEndSample < recording.sampleCount) {
-        const segment = nextVoiceDraftSegment(
-          recording.sampleCount,
-          previousEndSample,
-          finished,
-        );
-        if (!segment) {
-          break;
-        }
-        segments.push(
-          set(
-            enqueue$,
-            session.recording,
-            { segment, totalDurationSeconds },
-            segments.at(-1),
-            session.signal,
-          ),
-        );
-        previousEndSample = segment.endSample;
-      }
-      if (finished && !isFinalSegment(segments.at(-1))) {
-        segments.push(
-          set(
-            enqueue$,
-            session.recording,
-            { totalDurationSeconds },
-            segments.at(-1),
-            session.signal,
-          ),
-        );
-      }
-      set(segments$, segments);
-    },
-  );
+      segments.push(
+        set(
+          enqueue$,
+          session.recording,
+          { segment, totalDurationSeconds },
+          segments.at(-1),
+          session.signal,
+        ),
+      );
+      previousEndSample = segment.endSample;
+    }
+    if (!isFinalSegment(segments.at(-1))) {
+      segments.push(
+        set(
+          enqueue$,
+          session.recording,
+          { totalDurationSeconds },
+          segments.at(-1),
+          session.signal,
+        ),
+      );
+    }
+    set(segments$, segments);
+  });
 
   return append$;
 }
@@ -278,7 +266,7 @@ export function createVoiceDraftTranscriptionSignals(
   const append$ = createSegmentPreparation(options, state);
   const transcribe$ = command(async ({ get, set }, signal: AbortSignal) => {
     await set(initialize$, signal);
-    await set(append$, true, signal);
+    await set(append$, signal);
     let result = await get(segments$).at(-1)?.result;
     signal.throwIfAborted();
     if (!result) {
@@ -325,5 +313,5 @@ export function createVoiceDraftTranscriptionSignals(
     }
   });
 
-  return { initialize$, append$, transcribe$, cancel$ };
+  return { transcribe$, cancel$ };
 }

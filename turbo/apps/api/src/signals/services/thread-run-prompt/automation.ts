@@ -1,6 +1,5 @@
 import { computed, type Computed } from "ccstate";
 import {
-  storedWorkflowAutomationContext,
   workflowAutomationAgentPrompt,
   workflowAutomationEventTypeSchema,
 } from "../workflow-automation-context.service";
@@ -35,13 +34,11 @@ export function createAutomationThreadPrompt(
     return {
       userPromptVariables: {
         message: [
-          workflowAutomationAgentPrompt(
-            storedWorkflowAutomationContext({
-              workflowName,
-              eventType,
-              eventPayload,
-            }),
-          ),
+          workflowAutomationAgentPrompt({
+            workflowName,
+            eventType,
+            event: eventPayload,
+          }),
           "",
           "Automation identity:",
           JSON.stringify(

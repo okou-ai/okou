@@ -316,8 +316,7 @@ describe.each(cases)(
     it("preserves the message and unrelated fields in the frozen installed-reader shapes", () => {
       const original = structuredClone(current);
       for (const transform of transforms) {
-        const snapshots =
-          transform.client === "ios" ? [production, submitted] : [production];
+        const snapshots = [production, submitted];
         const transformed = transform.transform(current);
         expect(transformed).toStrictEqual(expected);
         for (const snapshot of snapshots) {

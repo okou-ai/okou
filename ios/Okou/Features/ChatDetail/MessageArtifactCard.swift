@@ -173,9 +173,14 @@ private struct MessageArtifactCardContent: View {
 }
 
 private struct ArtifactStackLayer: View {
+  // A visible layer keeps its retry identity across memory pressure.
+  private let read: MessageArtifactCardRead
   @LoadableValue private var card: Loadable<MessageArtifactStore.Card>
 
-  init(read: MessageArtifactCardRead) { _card = LoadableValue(task: read.value) }
+  init(read: MessageArtifactCardRead) {
+    self.read = read
+    _card = LoadableValue(task: read.value)
+  }
 
   var body: some View {
     if let image = card.data?.thumbnail.flatMap(UIImage.init(data:)) {

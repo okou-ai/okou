@@ -57,7 +57,7 @@ document-scan attachments where the device supports them. The native composer Co
 sheet supports service access, conversation account choices, permission grants, a
 Manus-style catalog (category chips, cards that connect with "+", connector detail
 pages) and
-connection, Cloud Browser, Computer Use, and SSH/VNC conversation access. Separate
+connection, Cloud Browser, and Computer Use. Separate
 setup/settings destinations open in Safari and refresh on return. An answer can be
 copied, shared as text, or shared as a workspace or public link to that exchange;
 artifact publishing remains on the web. Mail drafts and Desktop Shell authorizations
@@ -93,11 +93,6 @@ first message creates a conversation. Account overrides and current
 choices are saved before the first message; a failed initialization retains the
 draft for ordinary retry. An uncertain settings write requires fresh
 readback before another message can be sent.
-
-Debug and Staging builds accept `--ssh-access-cards` for on-demand native
-acceptance. This catalog renders the production transcript, SSH cards and detail
-sheet against an isolated `.invalid` HTTP fixture; it grants no real host access
-and bypasses authentication. The entry point is excluded from Release builds.
 
 ## Local setup
 
@@ -387,17 +382,28 @@ select the same Xcode version. Toolchain changes invalidate prior archive and
 test fingerprints, so the merge group must produce fresh matching evidence.
 The App build uses the system Git provider for locked package resolution and
 reports build timings. Formatting includes both package manifests, sources,
-and tests. Swift packages must match `Package.resolved`; CI checks that it
-remains unchanged.
+and tests. Swift packages must match `Package.resolved`. CI verifies that it
+remains unchanged. On an exact SwiftPM cache hit, the parallel producer checks
+every restored revision and tracked worktree before resolving the graph once
+in `build-for-testing`. Incomplete or mismatched checkouts require a separate
+locked resolution before compilation.
 
 On an initial or full run of an iOS pull request or a merge group with source
 changes, the package runner compiles the App for testing while the simulator
-runner boots the iPhone. The package runner uploads the complete Xcode products
-and runs the standalone ChatDomain and ChatData suites. The simulator runner
+runner boots the iPhone. The package runner transfers the test specification
+and linked products, then runs the standalone ChatDomain and ChatData suites.
+Top-level object files and Swift modules stay on the build runner. The transfer
+preserves complete bundles, frameworks and debug symbols. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
-results are required. A failed-job rerun can rebuild the App on the simulator
-runner without waiting for the package job.
+results are required. The simulator runner downloads during boot and waits
+for readiness before unpacking the products to avoid competing with startup
+for disk and memory. Both steps must succeed. A failed-job rerun can
+rebuild the App on the simulator runner without waiting for the package job.
+
+On PRs, native jobs and source preparation check out `ios/`, `.github/` and
+root files. Keep this selection in sync with native inputs. Merge groups retain
+the full checkout for historical evidence lookup.
 
 Manual runs and release-only groups that require fresh tests compile on the
 simulator runner before booting, with package tests on their own runner. App
@@ -418,6 +424,12 @@ or its summary; it contains `Okou-Staging.ipa`, the device archive, and a manife
 with both the PR head and actual checkout SHA, environment, version, and SHA-256
 checksums. Artifacts expire after seven days. These QA archives are separate from
 the canonical merge-group archives consumed by production publication.
+
+Staging takes the same pinned Git revisions as the simulator from this run.
+A partial rerun fetches its own locked revisions. Staging restores only native
+compiler entries in its own namespace. It always builds, validates and uploads
+a fresh IPA. An initial miss can seed subsequent builds of the same PR. See
+[Native build cache](ARCHIVE_PROMOTION.md#native-build-cache).
 
 The project's `Staging` configuration uses `Config/Staging.xcconfig` for the shared staging API, the deployed Web Worker
 preview, and the same Clerk TEST instance as Web. CI supplies the public
@@ -457,11 +469,11 @@ are separate milestones, so shell/Python startup is visible as well.
 `ios-build-cache.yml` refreshes shared caches after iOS changes reach main and
 after a same-repository iOS workflow actually starts its native `build-test`
 job, including failed or cancelled builds. A Linux check filters out workflows
-whose native job was skipped. Cache writers always check out the trusted main
-revision; they do not use PR code or artifacts. One Mac restores both caches,
-prepares dependencies before starting the simulator, and saves only missing
-entries. Exact hits skip rebuilding. Active writers finish before a newer
-request starts. Manual dispatch on main remains available for recovery.
+whose native job was skipped. Shared cache writers always check out the trusted
+main revision and consume no PR code or artifacts. The simulator warmer also
+seeds the Staging compiler cache on the same Mac. Exact hits skip rebuilding.
+Active writers finish before a newer request starts. Manual dispatch on main
+remains available for recovery.
 
 The `ci-gate-ios` check succeeds only after the required build/tests pass, or
 after change detection confirms they are unnecessary. Detection failures,
@@ -492,9 +504,10 @@ unknown HTTP origins locally instead of falling through to DNS, while preserving
 the loopback HTTP servers used by attachment integration tests.
 Production services, PR preview provisioning, and deployed end-to-end tests are
 outside this scope. Passing suites do not establish live-server contracts or
-physical-device visual acceptance. CI resolves locked dependencies before starting
-its configured simulator, then waits for system boot readiness before asset and
-App compilation. This keeps cold system-service startup out of asset-tool discovery.
+physical-device visual acceptance. When building and testing on the same Mac,
+CI resolves locked dependencies before starting the configured simulator,
+then waits for system boot readiness before asset and App compilation. This
+keeps cold system-service startup out of asset-tool discovery.
 When App test execution is required, `build-for-testing` produces the test
 specification and `test-without-building` runs the complete in-process App suite.
 Package suites execute separately. Test results and attachments remain in

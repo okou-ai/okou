@@ -228,6 +228,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
             cacheDir.resolve("artifact-image-reads").deleteRecursively()
             cacheDir.resolve("coil3_disk_cache").deleteRecursively()
+            chatCache.removeLegacyReadingAnchors()
         }
         startCrashReporting()
         authentication.initialize()

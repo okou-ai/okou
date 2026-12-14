@@ -77,7 +77,7 @@ async function verifyUnfundedLoopHeldUntilFunded(options: {
       [204, 404],
     );
     if (dispatchedRunId) {
-      await runs.requestCancelRun(actor, dispatchedRunId, [200, 400]);
+      await runs.requestCancelRun(actor, dispatchedRunId, [200, 404]);
     }
   });
 

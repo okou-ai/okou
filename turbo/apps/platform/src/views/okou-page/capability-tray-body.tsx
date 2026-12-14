@@ -21,26 +21,59 @@ import { cn, ScrollArea, ScrollBar } from "@okouai/ui";
  *
  * The window also bleeds through the tray's side padding and puts it back
  * inside, so the overlay scrollbar sits in the tray's gutter rather than over
- * the covers. The 4px at the top is the room a card's focus ring needs, kept
- * inside the clip, and the window keeps its scroll to itself at either end.
+ * the covers. It does the same with the 16px above it, the tray's top padding
+ * or the gap under a header line: a cover scrolled up runs to the tray's top
+ * edge, or to the foot of the line over it, instead of vanishing in a strip of
+ * empty tint short of that edge. At rest the covers keep their place, and the
+ * same 16px holds the focus ring of a card in the first row. The window keeps
+ * its scroll to itself at either end.
+ *
+ * A `fit` window takes its choices' height instead, up to the same window, for
+ * a tray that never switches to another set of choices and so has no height to
+ * keep: Find people's six cards need two rows on a wide tray, and a window
+ * sized for a catalog would leave a third row of empty tint under them. The
+ * root is a column, so the viewport's negative margin still carries it 40px
+ * past the root's foot, and the scrollbar still stops above the composer.
+ *
+ * Under the `title` line of a tray opened on one kind, the window starts at
+ * the line's foot and keeps only the 4px a focus ring needs: the line is
+ * taller than its name, so the room under the name already sets the covers
+ * apart, and the covers sit as close under it as a category line does.
  */
 export function CapabilityTrayBody({
   children,
   className,
+  fit = false,
+  under = "edge",
 }: {
   readonly children: ReactNode;
   readonly className?: string;
+  readonly fit?: boolean;
+  readonly under?: "edge" | "title";
 }) {
   return (
     <ScrollArea.Root
       className={cn(
-        "relative -mx-4 -mt-1 h-[var(--capability-tray-body,15.25rem)] sm:-mx-5",
+        "relative -mx-4 sm:-mx-5",
+        under === "title" ? "-mt-1" : "-mt-4",
+        fit && "flex flex-col",
+        fit
+          ? under === "title"
+            ? "max-h-[var(--capability-tray-body,15.25rem)]"
+            : "max-h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)]"
+          : under === "title"
+            ? "h-[var(--capability-tray-body,15.25rem)]"
+            : "h-[calc(var(--capability-tray-body,15.25rem)+0.75rem)]",
         className,
       )}
     >
       <ScrollArea.Viewport
         focusable={false}
-        className="h-[calc(100%+2.5rem)] overscroll-contain px-4 pt-1 pb-10 sm:px-5"
+        className={cn(
+          "overscroll-contain px-4 pb-10 sm:px-5",
+          under === "title" ? "pt-1" : "pt-4",
+          fit ? "-mb-10 min-h-0" : "h-[calc(100%+2.5rem)]",
+        )}
       >
         <ScrollArea.Content>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>

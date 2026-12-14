@@ -48,13 +48,4 @@ export const workspacesContract: ClientDescriptor<
       404: true,
     },
   },
-  localConnections: {
-    method: "GET",
-    path: "/api/workspaces/local-connections",
-    statuses: {
-      200: true,
-      401: true,
-      403: true,
-    },
-  },
 };

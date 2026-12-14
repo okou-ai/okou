@@ -9,36 +9,6 @@ import XCTest
 
 @testable import Okou
 
-struct VoiceFocusHarness: View {
-  let composer: ComposerDraftStore
-  let recordingPresented: XCTestExpectation
-
-  var body: some View {
-    StoreProvider(composer.store) {
-      MentionComposerHarness(state: composer)
-        .modifier(
-          RecordingPresentation(voice: composer.voice, recordingPresented: recordingPresented))
-    }
-  }
-}
-
-/// Fulfills when the composer graph reports recording, as the composer itself renders it.
-private struct RecordingPresentation: ViewModifier {
-  let recordingPresented: XCTestExpectation
-  @ResolvedValue private var phase: ComposerVoiceInputStore.Phase?
-
-  init(voice: ComposerVoiceInputStore?, recordingPresented: XCTestExpectation) {
-    self.recordingPresented = recordingPresented
-    _phase = ResolvedValue(voice?.phaseValue ?? ComposerVoiceInputStore.idlePhase)
-  }
-
-  func body(content: Content) -> some View {
-    content.onChange(of: phase) { _, phase in
-      if phase == .recording { recordingPresented.fulfill() }
-    }
-  }
-}
-
 @MainActor
 final class VoiceCaptureFixture: VoiceAudioCapture {
   var finalSeconds = 0
@@ -92,10 +62,8 @@ final class VoiceCaptureFixture: VoiceAudioCapture {
 final class VoiceComposerState: Sendable {
   struct State: Sendable {
     var remote = ComposerDraft()
-    var quotaFailure: ChatHTTPResponse?
     var quotaError: URLError?
     var quotaGate: VoiceResponseGate?
-    var recordAsMessage = false
     var quotaAllowed = true
     var quotaApproved = false
     var audioUploads = 0
@@ -120,7 +88,7 @@ final class VoiceComposerFixture: Sendable {
     self.state = state
     let recording = Bundle(for: VoiceComposerFixture.self).url(
       forResource: "voice-speech", withExtension: "wav")
-    http = ChatHTTPFixture { request in
+    http = ChatHTTPFixture.api { request in
       switch (request.httpMethod, request.url?.path, request.url?.query) {
       case ("PATCH", "/api/chat-drafts/composer", nil):
         let remote = try JSONDecoder().decode(ComposerDraft.self, from: chatRequestBody(request))
@@ -129,20 +97,15 @@ final class VoiceComposerFixture: Sendable {
       case ("GET", "/api/chat-drafts/composer", nil):
         let data = try JSONEncoder().encode(state.value.withLock { $0.remote })
         return ChatHTTPResponse(body: String(data: data, encoding: .utf8)!)
-      case ("GET", "/api/feature-switches/enabled", nil):
-        let enabled = state.value.withLock { $0.recordAsMessage }
-        return try ChatHTTPResponse(json: [
-          "enabled": enabled ? ["composerVoiceMessages"] : []
-        ])
       case ("POST", "/api/uploads/prepare/private", nil):
-        let uploadURL = try XCTUnwrap(request.url).deletingLastPathComponent()
-          .appendingPathComponent("voice-object")
+        let uploadURL = try XCTUnwrap(
+          URL(string: "/voice-object", relativeTo: request.url)?.absoluteURL)
         return try ChatHTTPResponse(json: [
           "id": MessageJSON.string(VoiceComposerFixture.voiceClipID),
           "filename": .string("Voice recording.wav"), "uploadHeaders": .object([:]),
           "contentType": .string("audio/wav"), "uploadUrl": .string(uploadURL.absoluteString)
         ])
-      case ("PUT", "/api/uploads/prepare/voice-object", nil):
+      case ("PUT", "/voice-object", nil):
         XCTAssertEqual(Data(chatRequestBody(request).prefix(4)), Data("RIFF".utf8))
         return ChatHTTPResponse(body: "")
       case ("POST", "/api/uploads/complete", nil):
@@ -170,18 +133,14 @@ final class VoiceComposerFixture: Sendable {
       case ("GET", "/api/voice-io/quota", nil):
         let quota = state.value.withLock { value in
           value.quotaApproved = false
-          return (value.quotaGate, value.quotaError, value.quotaFailure, value.quotaAllowed)
+          return (value.quotaGate, value.quotaError, value.quotaAllowed)
         }
         if let gate = quota.0 { await gate.wait() }
         if let failure = quota.1 { throw failure }
-        if let failure = quota.2 { return failure }
-        state.value.withLock { $0.quotaApproved = quota.3 }
-        return ChatHTTPResponse(body: "{\"allowed\":\(quota.3),\"count\":0,\"limit\":60}")
+        state.value.withLock { $0.quotaApproved = quota.2 }
+        return ChatHTTPResponse(body: "{\"allowed\":\(quota.2),\"count\":0,\"limit\":60}")
       case ("POST", "/api/voice-io/transcribe/segment", nil):
-        let body = try chatRequestBody(request)
-        let wav = try XCTUnwrap(body.range(of: Data("RIFF".utf8)))
-        let byteCount = body[(wav.lowerBound + 40)..<(wav.lowerBound + 44)]
-          .enumerated().reduce(0) { $0 | (Int($1.element) << ($1.offset * 8)) }
+        let byteCount = try FixtureVoiceSegment(request).audioByteCount
         let requested = state.value.withLock { value in
           value.audioUploads += 1
           value.uploadedAudioBytes.append(byteCount)
@@ -210,7 +169,7 @@ final class VoiceComposerFixture: Sendable {
 
   @MainActor func composer(
     root: URL, capture: VoiceCaptureFixture, target: ChatDraftTarget = .workspace,
-    syncDrafts: Bool = false,
+    syncDrafts: Bool = false, allowsVoiceMessages: Bool = false,
     didFail: @escaping @MainActor (Error) -> Void = { XCTFail($0.localizedDescription) }
   )
     -> ComposerDraftStore
@@ -225,7 +184,8 @@ final class VoiceComposerFixture: Sendable {
       commands: ChatCommands(client: client, sync: ChatSync(client: client)),
       graph: makeTestWorkspaceGraph(),
       repository: syncDrafts ? ChatDraftRepository(client: client) : nil,
-      storage: storage, didFail: didFail, voiceCapture: capture)
+      storage: storage, allowsVoiceMessages: allowsVoiceMessages,
+      didFail: didFail, voiceCapture: capture)
   }
 }
 

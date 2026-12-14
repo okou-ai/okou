@@ -7,7 +7,9 @@ import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedTransportRetryDelayMillis
+import ai.okou.android.api.generated.ImageToolOption
 import ai.okou.android.api.generated.defaultImageToolModel
+import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.httpRejection
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
@@ -44,11 +46,22 @@ internal data class BuiltInToolsState(
     val preferencesUnavailable: Boolean = false,
     val confirmedImage: String? = null,
     val imageUnavailable: Boolean = false,
+    val paidImageModelsAvailable: Boolean? = null,
+    val imagePlanUnavailable: Boolean = false,
     val pendingImage: PendingImageChoice? = null,
     val savingTools: Map<String, PendingToolChoice> = emptyMap(),
 ) {
     val displayedImage: String?
-        get() = pendingImage?.id ?: confirmedImage
+        get() {
+            val model = pendingImage?.id ?: confirmedImage
+            val option = imageToolOptions.firstOrNull { it.id == model }
+            return if (paidImageModelsAvailable == false && option?.requiresPaidPlan == true)
+                defaultImageToolModel
+            else model
+        }
+
+    fun canChooseImage(option: ImageToolOption): Boolean =
+        !option.requiresPaidPlan || paidImageModelsAvailable == true && !imagePlanUnavailable
 
     fun enabled(id: String): Boolean? = savingTools[id]?.enabled ?: disabled?.let { id !in it }
 }
@@ -147,6 +160,7 @@ internal class BuiltInToolsSettings(
                 catalogJob.start()
                 launch { refreshToolPreferences() }
                 launch { refreshImagePreference() }
+                launch { refreshImagePlan() }
             }
         read = parent
         parent.start()
@@ -285,6 +299,18 @@ internal class BuiltInToolsSettings(
         if (model != null) cacheImage(model)
     }
 
+    private suspend fun refreshImagePlan() {
+        val allowed = readResource(load = service::paidImageModelsAvailable)
+        currentCoroutineContext().ensureActive()
+        if (!authorized()) return
+        mutable.update {
+            it.copy(
+                paidImageModelsAvailable = allowed ?: it.paidImageModelsAvailable,
+                imagePlanUnavailable = allowed == null,
+            )
+        }
+    }
+
     private suspend fun <T : Any> readPreferenceAfterWrites(
         writing: (BuiltInToolsState) -> Boolean,
         revision: () -> Long,
@@ -396,12 +422,14 @@ internal class BuiltInToolsSettings(
 
     fun chooseImage(id: String) {
         val current = state.value
+        val option = imageToolOptions.firstOrNull { it.id == id } ?: return
         if (
             !visible ||
                 !authorized() ||
                 current.enabled(imageGenerationTool) != true ||
                 current.confirmedImage == null ||
-                current.displayedImage == id
+                current.displayedImage == id ||
+                !current.canChooseImage(option)
         )
             return
         val choice = PendingImageChoice(id, visit)

@@ -2083,6 +2083,7 @@ async fn execute_inner_writes_user_env_file_and_starts_agent_with_bootstrap_env_
         ),
     ]));
     ctx.platform_environment = HashMap::from([
+        ("OKOU_TOKEN".into(), "vm0_sandbox_header.run.signed".into()),
         (
             "OKOU_APP_URL".into(),
             "https://app.runner-env.example.test/path".into(),
@@ -2195,6 +2196,11 @@ async fn execute_inner_writes_user_env_file_and_starts_agent_with_bootstrap_env_
     assert_eq!(run_payload_write.path, expected_run_payload_file);
     let user_env: HashMap<String, String> =
         serde_json::from_slice(&user_env_write.content).unwrap();
+    assert_eq!(user_env["OKOU_TOKEN"], "vm0_sandbox_header.run.proxy");
+    assert!(!start_env.contains_key("OKOU_TOKEN"));
+    for file in &private_batches[0].files {
+        assert!(!String::from_utf8_lossy(&file.content).contains("vm0_sandbox_header.run.signed"));
+    }
     assert_eq!(user_env.get("CUSTOM_USER_ENV").unwrap(), "visible-to-cli");
     assert_eq!(
         user_env.get("LARGE_USER_ENV").unwrap().len(),

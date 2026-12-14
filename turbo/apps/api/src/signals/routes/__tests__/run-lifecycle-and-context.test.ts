@@ -31,6 +31,7 @@ import {
   mockAutomaticMcpOAuthProvider,
 } from "./helpers/api-bdd-connectors";
 import { createFirewallApi } from "./helpers/api-bdd-firewall";
+import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
@@ -1274,6 +1275,7 @@ describe("run lifecycle and context", () => {
         mockEnv("OKOU_DATA_TOKEN", appUrl);
 
         const actor = await prepareFastRunActor({ keyTag: "diag-1" });
+        await createBddIntegrationApi(context).enableOkouDebug(actor);
         const diagnostics = installRunContextDiagnosticCapture();
         const owner = publicRunOwner(context, actor);
 

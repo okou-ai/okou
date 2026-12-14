@@ -1,6 +1,5 @@
 import { command } from "ccstate";
 import { runnersRunStartupContract } from "@okouai/api-contracts/contracts/runner-startup";
-import { agentRuns } from "@okouai/db/runtime/agent-run";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNull, or } from "drizzle-orm";
 
@@ -28,60 +27,35 @@ const setStartup$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const { sandboxStartupPath } = bodyResult.data;
-  const ownedRun = and(
-    eq(agentRuns.id, runId),
-    eq(agentRuns.userId, auth.userId),
-    eq(agentRuns.orgId, auth.orgId),
-  );
   // The first actual resource is immutable; identical replay remains successful.
-  const db = set(writeDb$);
-  const updatedRun = db.$with("startup_updated_run").as(
-    db
-      .update(agentRuns)
-      .set({ sandboxStartupPath })
-      .where(
-        and(
-          ownedRun,
-          or(
-            isNull(agentRuns.sandboxStartupPath),
-            eq(agentRuns.sandboxStartupPath, sandboxStartupPath),
-          ),
-        ),
-      )
-      .returning({
-        id: agentRuns.id,
-        userId: agentRuns.userId,
-        orgId: agentRuns.orgId,
-      }),
+  const ownedActive = and(
+    eq(activeAgentRuns.runId, runId),
+    eq(activeAgentRuns.userId, auth.userId),
+    eq(activeAgentRuns.orgId, auth.orgId),
   );
-  const updatedActive = db.$with("startup_updated_active").as(
-    db
-      .update(activeAgentRuns)
-      .set({ sandboxStartupPath })
-      .from(updatedRun)
-      .where(
-        and(
-          eq(activeAgentRuns.runId, updatedRun.id),
-          eq(activeAgentRuns.userId, updatedRun.userId),
-          eq(activeAgentRuns.orgId, updatedRun.orgId),
+  // The active row alone decides the outcome.
+  const [updated] = await set(writeDb$)
+    .update(activeAgentRuns)
+    .set({ sandboxStartupPath })
+    .where(
+      and(
+        ownedActive,
+        or(
+          isNull(activeAgentRuns.sandboxStartupPath),
+          eq(activeAgentRuns.sandboxStartupPath, sandboxStartupPath),
         ),
-      )
-      .returning({ runId: activeAgentRuns.runId }),
-  );
-  const [updated] = await db
-    .with(updatedRun, updatedActive)
-    .select({ id: updatedRun.id })
-    .from(updatedRun)
-    .leftJoin(updatedActive, eq(updatedActive.runId, updatedRun.id));
+      ),
+    )
+    .returning({ id: activeAgentRuns.runId });
   signal.throwIfAborted();
   if (updated) {
     return { status: 204 as const, body: undefined };
   }
 
   const [run] = await get(db$)
-    .select({ id: agentRuns.id })
-    .from(agentRuns)
-    .where(ownedRun)
+    .select({ id: activeAgentRuns.runId })
+    .from(activeAgentRuns)
+    .where(ownedActive)
     .limit(1);
   signal.throwIfAborted();
   return run

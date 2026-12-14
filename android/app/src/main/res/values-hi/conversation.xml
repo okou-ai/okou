@@ -56,11 +56,15 @@
         <item quantity="other">%d मेल खाते मैसेज</item>
     </plurals>
     <string name="conversation_link_unavailable">यह बातचीत लिंक उपलब्ध नहीं है</string>
-    <string name="chat_model_save_failed">इस चैट का मॉडल सेव नहीं हो सका।</string>
+    <string name="chat_model_save_failed">इस चैट के मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
     <string name="conversation_code_generic">कोड</string>
     <string name="conversation_code_copy">कोड कॉपी करें</string>
     <string name="conversation_code_copied">कोड कॉपी हो गया</string>
     <string name="conversation_code_copy_failed">कोड कॉपी नहीं हो सका</string>
+    <string name="conversation_table">टेबल</string>
+    <string name="conversation_table_copy">टेबल कॉपी करें</string>
+    <string name="conversation_table_copied">टेबल कॉपी हो गई</string>
+    <string name="conversation_table_copy_failed">टेबल कॉपी नहीं हो सकी</string>
     <string name="conversation_mermaid_show_source">सोर्स देखें</string>
     <string name="conversation_mermaid_hide_source">सोर्स छिपाएं</string>
     <string name="conversation_mermaid_unavailable">इस डायग्राम को दिखाया नहीं जा सका</string>

@@ -312,3 +312,23 @@ test("org-switcher-actions-001 Committed creation consumes the quota after its o
   expect(mockedClerk.setActive).not.toHaveBeenCalled();
   expect(window.location.pathname).toBe("/workflows");
 });
+
+test("Workflows leaves the chat list folded when returning home even after the list shortcut", async () => {
+  context.mocks.browser.userAgent(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+  );
+  await setupPage({ context, path: "/" });
+  click(await screen.findByLabelText("Hide chat list"));
+  await screen.findByLabelText("Show chat list");
+  const rail = within(screen.getByTestId("labeled-nav-rail"));
+  click(rail.getByLabelText("Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(rail.queryByLabelText("Show chat list")).toBeNull();
+  expect(
+    screen.queryByRole("separator", { name: "Resize chat list" }),
+  ).toBeNull();
+  await userEvent.keyboard("{Meta>}b{/Meta}");
+  window.history.back();
+  click(await screen.findByLabelText("Show chat list"));
+  await expect(screen.findByLabelText("Hide chat list")).resolves.toBeVisible();
+});

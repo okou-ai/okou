@@ -5,7 +5,6 @@ import {
   type UserModelPreferenceResponse,
   userModelPreferenceContract,
 } from "@okouai/api-contracts/contracts/user-model-preference";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
@@ -24,13 +23,10 @@ import { closeModelPanel } from "./chat-model-panel-test-helpers.ts";
 const context = testContext();
 const chatModel = "GPT 5.6 Sol, Max";
 
-function openHome(enabled = true) {
+function openHome() {
   return setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageModelPicker]: enabled,
-    },
   });
 }
 
@@ -77,32 +73,19 @@ test("The Image picker keeps the chat model available as an icon until Image is 
   );
 });
 
-test("The composer retains its chat model label in Image mode when the switch is off", async () => {
-  configureChatModel();
-  await openHome(false);
-  click(await findFastControl("button", "Image"));
-  await findFastControl("button", "Remove Image");
-  expect(
-    screen.queryByRole("combobox", { name: "Image generation" }),
-  ).toBeNull();
-  await expect(composerModelTrigger(chatModel)).resolves.toHaveTextContent(
-    "5.6 Sol",
-  );
-});
-
-test("The composer lists available image models with descriptions by vendor priority", async () => {
+test("The composer lists available image models by vendor priority", async () => {
   const expectedOptions = [
-    ["GPT Image 2 $$$", "Text and image layouts"],
-    ["GPT Image 2.5 Flare $$$ Pro", "Quick everyday images"],
-    ["GPT Image 2.5 Sunburst $$$ Pro", "Precise edits to part of an image"],
-    ["GPT Image 2.6 Sunburst $$$ Pro", "Detailed, complex compositions"],
-    ["Nano Banana 2 Lite $$", "Drafts for fewer credits"],
-    ["Nano Banana 2.1 $$", "Keep subjects consistent across scenes"],
-    ["Nano Banana 3 $$", "Transparent assets and precise masked edits"],
-    ["Seedream 5.5 $$", "Images with transparent backgrounds"],
-    ["Recraft V4.1 Vector $$$ Pro", "Editable vector graphics"],
-    ["Qwen Image 3 $$", "Chinese and multilingual text"],
-    ["FLUX 3.1 Image $$", "Realistic 4K product shots"],
+    ["GPT Image 2 $$$", "OpenAI"],
+    ["GPT Image 2.5 Flare Pro $$$", "OpenAI"],
+    ["GPT Image 2.5 Sunburst Pro $$$", "OpenAI"],
+    ["GPT Image 2.6 Sunburst Pro $$$", "OpenAI"],
+    ["Nano Banana 2 Lite $$", "Google"],
+    ["Nano Banana 2.1 $$", "Google"],
+    ["Nano Banana 3 $$", "Google"],
+    ["Seedream 5.5 $$", "ByteDance"],
+    ["Recraft V4.1 Vector Pro $$$", "Recraft"],
+    ["Qwen Image 3 $$", "Alibaba"],
+    ["FLUX 3.1 Image $$", "Black Forest Labs"],
   ];
   configureChatModel();
   context.mocks.data.userModelPreference({
@@ -123,10 +106,11 @@ test("The composer lists available image models with descriptions by vendor prio
   click(picker);
   const options = await screen.findAllByRole("option");
   expect(options).toHaveLength(expectedOptions.length);
-  for (const [index, [name, description]] of expectedOptions.entries()) {
+  for (const [index, [name, vendor]] of expectedOptions.entries()) {
     expect(options[index]).toHaveAccessibleName(name);
-    expect(options[index]).toHaveAccessibleDescription(description);
-    expect(options[index]).toHaveTextContent(description);
+    expect(
+      options[index]?.querySelector('[data-slot="image-model-logo"]'),
+    ).toHaveAttribute("data-vendor", vendor);
   }
 });
 
@@ -315,9 +299,6 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
   await setupPage({
     context,
     path: "/",
-    featureSwitches: {
-      [FeatureSwitchKey.ComposerImageModelPicker]: true,
-    },
   });
   click(await findFastControl("button", "Image"));
   const picker = await imageModelPicker();

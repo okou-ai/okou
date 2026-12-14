@@ -133,6 +133,7 @@ export function piAgentStreamForConfig(
       start,
       fetch,
       configuredOptions.signal,
+      model.provider,
     );
   };
 }

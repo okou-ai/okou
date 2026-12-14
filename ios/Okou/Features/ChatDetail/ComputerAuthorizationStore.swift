@@ -6,9 +6,8 @@ import Foundation
 /// One conversation owns both the cached read and an explicit authorization attempt.
 @MainActor
 final class ComputerAuthorizationStore {
-  /// The computer choice and the explicit grant, denial or continuation attempt.
+  /// The explicit grant, denial or continuation attempt.
   struct Attempt: Equatable {
-    var chosenHostID: String?
     var isWorking = false
     var needsContinuation = false
     var hasContinued = false
@@ -44,7 +43,6 @@ final class ComputerAuthorizationStore {
   private var closed = false
 
   var isActive: Bool { value(of: active) }
-  var chosenHostID: String? { value(of: attempt).chosenHostID }
   var isWorking: Bool { value(of: attempt).isWorking }
   var needsContinuation: Bool { value(of: attempt).needsContinuation }
   var hasContinued: Bool { value(of: attempt).hasContinued }
@@ -122,29 +120,6 @@ final class ComputerAuthorizationStore {
     }
   }
 
-  func selectedHost(in request: ChatComputerAuthorizationRequest) -> String? {
-    Self.selectedHost(in: request, chosen: chosenHostID)
-  }
-
-  /// The user's choice or the request's preferred computer when online, else the only online one.
-  static func selectedHost(in request: ChatComputerAuthorizationRequest, chosen: String?)
-    -> String?
-  {
-    let hosts = request.hosts.filter { $0.status == "online" }
-    if let preferred = chosen ?? request.computerUseHostID,
-      hosts.contains(where: { $0.id == preferred })
-    {
-      return preferred
-    }
-    return chosen == nil && hosts.count == 1 ? hosts.first?.id : nil
-  }
-
-  func selectHost(_ id: String?) {
-    guard isActive, !closed, id != chosenHostID else { return }
-    update { $0.chosenHostID = id }
-    didRetainInteraction(self)
-  }
-
   func activate() {
     guard !closed, !isActive else { return }
     // Activation is a dependency of the read, so the next read revalidates the request.
@@ -192,13 +167,9 @@ final class ComputerAuthorizationStore {
             guard current.approvalBlockedReason == nil else {
               throw ChatError.invalidContract("This request cannot be approved right now.")
             }
-            let host = selectedHost(in: current)
-            if action.kind == .computerUse && host == nil {
-              throw ChatError.invalidContract("Choose an online computer before authorizing.")
-            }
             let continues = action.callbackPrompt != nil
             update { $0.needsContinuation = continues }
-            try await commands.approvalClient.applyComputerAuthorization(action, hostID: host)
+            try await commands.approvalClient.applyComputerAuthorization(action)
             try checkOwner(generation)
             invalidate()
             current = try await read()

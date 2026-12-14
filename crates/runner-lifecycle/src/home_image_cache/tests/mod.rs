@@ -12,6 +12,7 @@ mod pressure_discovery;
 mod promotion;
 mod publication_admission;
 mod publication_budget;
+mod reclamation_wait;
 mod routine_gc;
 mod state;
 mod storage;

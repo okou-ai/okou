@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
+  chatThreadByIdContract,
   chatThreadDraftContract,
   chatThreadRenameContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -34,6 +35,7 @@ import {
 } from "./chat-list-test-helpers.ts";
 import {
   composerDraftContract,
+  type ComposerDraftRequest,
   type ComposerDraftResponse,
 } from "@okouai/api-contracts/contracts/composer-draft";
 import { findAction } from "./connector-integrations-test-helpers.ts";
@@ -71,6 +73,56 @@ test("chat-continuity-drafts-004 returning from a neighboring chat restores the 
     ).toHaveTextContent("Unsent launch checklist");
   });
 });
+
+test("Editing a side chat leaves the main chat's pending draft save intact", async () => {
+  const main = continuityThread(766, 1, "Agenda");
+  const side = continuityThread(766, 2, "Minutes");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 766,
+    threads: [main, side],
+    drafts: new Map([
+      [main.id, textContinuityDraft("Initial agenda")],
+      [side.id, textContinuityDraft("Initial minutes")],
+    ]),
+  });
+  const pending = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const committed = new Map<string, string>();
+  context.mocks.api(
+    chatThreadByIdContract.patch,
+    async ({ body, params, request, respond }) => {
+      if (params.id === main.id) {
+        pending.resolve();
+        await release.promise;
+      }
+      if (!request.signal.aborted) {
+        committed.set(params.id, draftPlainText(body.draftUserMessage));
+      }
+      return respond(204);
+    },
+  );
+  await setupPage({
+    context,
+    path: "/chats/" + main.id + "?sidebar=" + side.id,
+    ...workspace.pageOptions,
+  });
+  const agenda = await screen.findByText("Initial agenda");
+  const minutes = await screen.findByText("Initial minutes");
+  try {
+    await fill(agenda, "Revised agenda");
+    await pending.promise;
+    await fill(minutes, "Revised minutes");
+    await waitFor(() => {
+      expect(committed.get(side.id)).toBe("Revised minutes");
+    });
+  } finally {
+    release.resolve();
+  }
+  await waitFor(() => {
+    expect(committed.get(main.id)).toBe("Revised agenda");
+  });
+});
+
 test("chat-continuity-drafts-003 removing one restored attachment preserves the ordered draft and reference", async () => {
   const first = continuityThread(763, 1, "Release planning"),
     reference = continuityThread(763, 2, "Research notes");
@@ -453,6 +505,43 @@ test("chat-whitespace-drafts-005 a pasted space retains the attached file and th
   });
   expect(editor).toHaveTextContent("Shipping notes");
   expect(screen.getByText("manifest.txt")).toBeInTheDocument();
+});
+
+test("Adding text to a file-only workspace draft keeps the referenced files in message order", async () => {
+  const brief = continuityAttachment(765, 1, "brief.txt");
+  const notes = continuityAttachment(765, 2, "notes.txt");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 765,
+    threads: [],
+  });
+  const saved = context.mocks.deferred<ComposerDraftRequest>();
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      ...textContinuityDraft("", [brief, notes]),
+      draftAttachments: [notes, continuityAttachment(765, 3, "old.txt"), brief],
+    });
+  });
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    saved.resolve(body);
+    return respond(204);
+  });
+
+  await setupPage({ context, path: "/", ...workspace.pageOptions });
+  await findFastControl("button", "Remove brief.txt");
+  await findFastControl("button", "Remove notes.txt");
+  const editor = await findComposerEditor();
+  expect(editor.textContent).toBe("");
+  await fill(editor, "Compare");
+  await expect(saved.promise).resolves.toMatchObject({
+    draftUserMessage: {
+      parts: [
+        { type: "file", fileId: brief.id },
+        { type: "file", fileId: notes.id },
+        { type: "text", text: "Compare" },
+      ],
+    },
+    draftAttachments: [brief, notes],
+  });
 });
 
 test("The member workspace saves a blank draft after whitespace-only input", async () => {

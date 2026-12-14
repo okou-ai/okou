@@ -222,9 +222,7 @@ class AndroidUpdateClient(
         }
         if (digest.digest().joinToString("") { "%02x".format(it) } != release.sha256)
             throw UpdateException(UpdateProblem.Integrity)
-        val flags =
-            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
-            else legacySignatureFlag()
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val installed = context.packageManager.getPackageInfo(context.packageName, flags)
         val archive =
             context.packageManager.getPackageArchiveInfo(file.path, flags)
@@ -242,14 +240,9 @@ class AndroidUpdateClient(
         }
     }
 
-    @Suppress("DEPRECATION") private fun legacySignatureFlag() = PackageManager.GET_SIGNATURES
-
-    @Suppress("DEPRECATION")
     private fun certificates(info: PackageInfo): Set<String> {
-        val signatures =
-            if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners
-            else info.signatures
-        return signatures
+        return info.signingInfo
+            ?.apkContentsSigners
             ?.map { signature ->
                 MessageDigest.getInstance("SHA-256").digest(signature.toByteArray()).joinToString(
                     "",

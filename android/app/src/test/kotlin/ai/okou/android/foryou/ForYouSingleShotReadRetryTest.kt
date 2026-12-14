@@ -14,6 +14,7 @@ import ai.okou.android.api.generated.ChatThreadMetadata
 import ai.okou.android.api.generated.ForYouCards
 import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
+import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
@@ -60,6 +61,8 @@ class ForYouSingleShotReadRetryTest {
         var summaryRead: suspend () -> Long = { 0L }
         var cardsRead: suspend () -> ForYouCards = { ForYouCards(emptyList()) }
         var sourceRead: suspend (String) -> ChatThreadMetadata? = { null }
+        var mark: suspend (String) -> Unit = {}
+        var feedbackWrite: suspend (ForYouFeedbackRequest) -> Unit = {}
         var summaryAttempts = 0
         val sourceAttempts = mutableMapOf<String, Int>()
         val consumedOptions = mutableListOf<Pair<String, String?>>()
@@ -71,7 +74,7 @@ class ForYouSingleShotReadRetryTest {
 
         override suspend fun cards(): ForYouCards = cardsRead()
 
-        override suspend fun markRead(id: String) = Unit
+        override suspend fun markRead(id: String) = mark(id)
 
         override suspend fun source(id: String): ChatThreadMetadata? {
             sourceAttempts[id] = (sourceAttempts[id] ?: 0) + 1
@@ -82,11 +85,103 @@ class ForYouSingleShotReadRetryTest {
             consumedOptions += id to request.optionId
         }
 
-        override suspend fun feedback(id: String, request: ForYouFeedbackRequest) = Unit
+        override suspend fun feedback(id: String, request: ForYouFeedbackRequest) =
+            feedbackWrite(request)
 
         override suspend fun dismissEvent(id: String) = Unit
 
         override suspend fun enableAutomation(id: String) = Unit
+    }
+
+    @Test
+    fun deckReloadKeepsAllLiveDraftSourcesAndClearsRemovedSourceMetadata() =
+        check { service, model ->
+            val live = setOf("option-a", "option-b", "draft-a", "draft-b", "custom", "custom-draft")
+            val gone = setOf("gone-option-a", "gone-draft-a")
+            service.cardsRead = { cards(suggestion("live"), suggestion("gone", "gone-")) }
+            service.sourceRead = { id ->
+                if (id == "gone-draft-a") throw ApiFailure.Http(403, null, null, null)
+                ChatThreadMetadata(id, "Title for $id")
+            }
+            model.foreground(true)
+            model.visible(true)
+            runCurrent()
+            (live + gone).forEach(model::checkSource)
+            runCurrent()
+            assertEquals(live + "gone-option-a", model.state.value.sourceTitles.keys)
+            assertEquals(setOf("gone-draft-a"), model.state.value.unavailableSources)
+
+            service.cardsRead = { cards(suggestion("live")) }
+            model.load()
+            runCurrent()
+            assertEquals(live, model.state.value.sourceTitles.keys)
+            assertTrue(model.state.value.unavailableSources.isEmpty())
+
+            service.cardsRead = { throw ApiFailure.Http(403, null, null, null) }
+            model.load()
+            runCurrent()
+            assertTrue(model.state.value.sourceTitles.isEmpty())
+
+            service.cardsRead = { cards(suggestion("live")) }
+            model.load()
+            runCurrent()
+            model.checkSource("option-a")
+            runCurrent()
+            assertEquals(2, service.sourceAttempts["option-a"])
+        }
+
+    @Test
+    fun removedCardDoesNotKeepLateReadOrPreviousFeedbackAttempt() = check { service, model ->
+        val readResponse = CompletableDeferred<Unit>()
+        val feedback = mutableListOf<String>()
+        var reads = 0
+        service.mark = { if (++reads == 1) readResponse.await() }
+        service.feedbackWrite = {
+            feedback += it.id
+            throw ApiFailure.Http(500, null, null, null)
+        }
+        service.cardsRead = { cards(suggestion("live")) }
+        model.foreground(true)
+        model.visible(true)
+        runCurrent()
+        model.shown("live")
+        runCurrent()
+        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, false, "first"))
+        runCurrent()
+        assertEquals(listOf("first"), feedback)
+
+        service.cardsRead = { cards() }
+        model.load()
+        runCurrent()
+        readResponse.complete(Unit)
+        runCurrent()
+        service.cardsRead = { cards(suggestion("live")) }
+        model.load()
+        runCurrent()
+        model.shown("live")
+        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, false, "second"))
+        runCurrent()
+        assertEquals(2, reads)
+        assertEquals(listOf("first", "second"), feedback)
+    }
+
+    private fun cards(vararg items: String): ForYouCards =
+        json.decodeFromString("""{"items":[${items.joinToString()}]}""")
+
+    private fun suggestion(id: String, sourcePrefix: String = ""): String {
+        fun draft(source: String) =
+            """{"draftUserMessage":{"version":1,"parts":[{"type":"chat_thread","threadId":"$sourcePrefix$source"}]},"draftAttachments":null}"""
+        return """
+            {"id":"$id","type":"suggestion","content":{
+              "title":"Follow-up","rationale":"Review the source chats.",
+              "options":[
+                {"id":"a","label":"A","description":"Continue","threadId":"${sourcePrefix}option-a","draft":${draft("draft-a")}},
+                {"id":"b","label":"B","description":"Continue","threadId":"${sourcePrefix}option-b","draft":${draft("draft-b")}}
+              ],
+              "customOption":{"threadId":"${sourcePrefix}custom","draft":${draft("custom-draft")}}
+            }}
+        """
+            .trimIndent()
     }
 
     private fun check(block: suspend TestScope.(Service, ForYouModel) -> Unit) = runTest {

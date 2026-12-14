@@ -33,6 +33,7 @@ import {
 import {
   markPersonalSubscriptionGrantRejected$,
   persistPersonalSubscriptionRefresh$,
+  runSubscriptionQuery$,
 } from "./personal-subscription-refresh-persistence.service";
 
 type AntigravityAccountUnavailableReason = "reconnect_required" | "missing";
@@ -226,11 +227,12 @@ const readAntigravityAccountCiphertexts$ = command(
       sourceId: args.accountId,
       ...(args.runId === undefined ? {} : { runId: args.runId }),
     });
-    const rows = await get(db$)
+    const read = get(db$)
       .select(plan.columns)
       .from(plan.from)
       .leftJoin(plan.join.table, plan.join.on)
       .where(plan.where);
+    const rows = await get(runSubscriptionQuery$)(read, signal);
     signal.throwIfAborted();
     return personalSubscriptionAccountCiphertextsFromRows(rows);
   },
@@ -251,7 +253,6 @@ interface AntigravityAccessGrant {
   readonly accessToken: string;
   readonly expiry: Date;
   readonly refreshed: boolean;
-  readonly accountUpdatedAt: Date;
 }
 
 async function resolveCachedAntigravityAccessToken(
@@ -286,7 +287,6 @@ async function resolveCachedAntigravityAccessToken(
     accessToken: cachedAccessToken,
     expiry: tokenExpiresAt,
     refreshed: false,
-    accountUpdatedAt: args.ciphertexts.account.updatedAt,
   };
 }
 
@@ -426,7 +426,6 @@ const executeAntigravityRefreshAndPublish$ = command(
       accessToken: refreshed.data.access_token,
       expiry,
       refreshed: true,
-      accountUpdatedAt: persisted.updatedAt,
     };
   },
 );

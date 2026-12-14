@@ -107,7 +107,7 @@ const usageCommand = new Command("usage")
   .addHelpText(
     "after",
     `
-This read-only query is bound to the current Sandbox assignment. It accepts no Run ID, endpoint or source input and requires no SSH access.
+This read-only query is bound to the current Sandbox assignment. It accepts no Run ID, endpoint or source input.
 
 Values are observations, not billing or settlement. Partial values are lower bounds. Source times are independent. The command never falls back to billing rows, logs or history and never retries automatically.`,
   )

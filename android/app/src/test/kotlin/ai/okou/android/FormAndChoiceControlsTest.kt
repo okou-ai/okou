@@ -65,6 +65,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -82,12 +84,15 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -575,73 +580,204 @@ class FormAndChoiceControlsTest {
             mutableStateOf(
                 WorkspaceSettingsState(accounts = SettingsRead(listOf(active, standby, reconnect))),
             )
+        val activations = mutableListOf<String>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    Column(Modifier.width(360.dp)) {
+                        ModelAccounts(
+                            "Workspace",
+                            state.value,
+                            600.dp,
+                            activateAccount = {
+                                activations += it
+                                state.value =
+                                    state.value.copy(
+                                        switching = mapOf(ModelAccountProvider.ChatGPT to it),
+                                    )
+                            },
+                            openOnWeb = {},
+                        )
+                    }
+                }
+            }
+
+            fun assertStatusStyle(label: String, expectedWeight: FontWeight) {
+                val style = textLayout(label).layoutInput.style
+                assertEquals(OkouTypography.bodyMedium.fontSize, style.fontSize)
+                assertEquals(OkouTypography.bodyMedium.lineHeight, style.lineHeight)
+                assertEquals(expectedWeight, style.fontWeight)
+            }
+
+            val activeRow = compose.onNodeWithText(activeEmail)
+            val standbyRow = compose.onNodeWithText("other@example.test")
+            activeRow
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertIsSelected()
+                .assertTextEquals(activeEmail, "Plus")
+            standbyRow
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertIsNotSelected()
+                .assertTextEquals("other@example.test")
+                .assertHeightIsEqualTo(56.dp)
+            assertStatusStyle("Plus", FontWeight.Normal)
+            val activePixels = activeRow.captureToImage().toPixelMap()
+            val standbyPixels = standbyRow.captureToImage().toPixelMap()
+            assertTrue(
+                sameColor(activePixels[activePixels.width / 2, 8], colors.surfaceContainerLow),
+            )
+            assertTrue(
+                sameColor(standbyPixels[standbyPixels.width / 2, 8], colors.surfaceContainerLow),
+            )
+            assertFalse(containsColor(activePixels, colors.secondaryContainer))
+            assertContainsColor(activePixels, colors.primary)
+            assertContainsColor(standbyPixels, colors.onSurfaceVariant)
+            assertFalse(containsColor(standbyPixels, colors.primary))
+            assertEquals(1, textLayout(activeEmail).lineCount)
+            val activeEmailBounds =
+                compose
+                    .onNodeWithText(activeEmail, useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            val quotaBounds =
+                compose
+                    .onAllNodesWithText("Quota temporarily unavailable")[0]
+                    .getUnclippedBoundsInRoot()
+            assertEquals(activeEmailBounds.left, quotaBounds.left)
+            assertTrue(quotaBounds.top >= activeRow.getUnclippedBoundsInRoot().bottom)
+
+            compose
+                .onNodeWithText("expired@example.test")
+                .assertIsNotEnabled()
+                .assertTextEquals("expired@example.test", "Reconnect required")
+            assertStatusStyle("Reconnect required", FontWeight.Normal)
+            compose.onNodeWithText("Reconnect on Web").assertIsEnabled()
+
+            standbyRow.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val standbyBoundsBefore = standbyRow.getUnclippedBoundsInRoot()
+            val standbyEmailBefore =
+                compose
+                    .onNodeWithText("other@example.test", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            standbyRow
+                .performClick()
+                .assertIsFocused()
+                .assertIsNotEnabled()
+                .assertTextEquals("other@example.test")
+            activeRow.assertIsNotEnabled().assertIsSelected()
+            val switchingIndicator =
+                compose.onNode(
+                    hasContentDescription("Switching…") and
+                        hasAnyAncestor(hasText("other@example.test")),
+                )
+            switchingIndicator
+                .assertIsDisplayed()
+                .assertWidthIsEqualTo(20.dp)
+                .assertHeightIsEqualTo(20.dp)
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.ProgressBarRangeInfo,
+                        ProgressBarRangeInfo.Indeterminate,
+                    ),
+                )
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+            val standbyBoundsAfter = standbyRow.getUnclippedBoundsInRoot()
+            val standbyEmailAfter =
+                compose
+                    .onNodeWithText("other@example.test", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            assertEquals(
+                standbyBoundsBefore.bottom - standbyBoundsBefore.top,
+                standbyBoundsAfter.bottom - standbyBoundsAfter.top,
+            )
+            assertEquals(
+                standbyEmailBefore.right - standbyEmailBefore.left,
+                standbyEmailAfter.right - standbyEmailAfter.left,
+            )
+            assertContainsColor(
+                switchingIndicator.captureToImage().toPixelMap(),
+                colors.primary,
+                label = "switching indicator",
+                step = 1,
+            )
+
+            standbyRow.performSemanticsAction(SemanticsActions.OnClick)
+            activeRow.performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle {
+                assertEquals(listOf("standby"), activations)
+                state.value =
+                    WorkspaceSettingsState(
+                        accounts =
+                            SettingsRead(
+                                listOf(
+                                    active.copy(isActive = false),
+                                    standby.copy(isActive = true),
+                                    reconnect,
+                                ),
+                            ),
+                    )
+            }
+            switchingIndicator.assertDoesNotExist()
+            standbyRow
+                .assertIsFocused()
+                .assertIsEnabled()
+                .assertIsSelected()
+                .assertTextEquals("other@example.test")
+            activeRow.assertIsEnabled().assertIsNotSelected().assertTextEquals(activeEmail, "Plus")
+            assertContainsColor(
+                standbyRow.captureToImage().toPixelMap(),
+                colors.primary,
+                label = "selected standby radio",
+            )
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun activeReconnectRequiredModelAccountShowsReconnectStatusAndKeepsSelectedRadio() {
+        val expiredActive =
+            RecoverySubscriptionsSubscriptionsItem(
+                id = "expired-active",
+                isActive = true,
+                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                createdAt = "2026-01-01T00:00:00Z",
+                updatedAt = "2026-01-01T00:00:00Z",
+                accountEmail = "active-expired@example.test",
+                planType = "pro",
+                needsReconnect = true,
+                lastRefreshErrorCode = null,
+            )
+        val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(expiredActive)))
         compose.setContent {
             OkouTheme(dark = false) {
                 Column(Modifier.width(360.dp)) {
                     ModelAccounts(
                         "Workspace",
-                        state.value,
+                        state,
                         600.dp,
-                        activateAccount = {
-                            state.value =
-                                state.value.copy(
-                                    switching = mapOf(ModelAccountProvider.ChatGPT to it),
-                                )
-                        },
+                        activateAccount = {},
                         openOnWeb = {},
                     )
                 }
             }
         }
 
-        fun assertStatusStyle(label: String, expectedWeight: FontWeight) {
-            val style = textLayout(label).layoutInput.style
-            assertEquals(OkouTypography.bodyMedium.fontSize, style.fontSize)
-            assertEquals(OkouTypography.bodyMedium.lineHeight, style.lineHeight)
-            assertEquals(expectedWeight, style.fontWeight)
-        }
-
-        val activeRow = compose.onNodeWithText(activeEmail)
-        val standbyRow = compose.onNodeWithText("other@example.test")
-        activeRow
+        compose
+            .onNodeWithText("active-expired@example.test")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .assertIsSelected()
-            .assertTextContains("Currently in use")
-        standbyRow
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-            .assertIsNotSelected()
-            .assertTextContains("Select")
-        assertStatusStyle("Currently in use", FontWeight.SemiBold)
-        assertStatusStyle("Plus", FontWeight.Normal)
-        assertStatusStyle("Select", FontWeight.Normal)
-        val activePixels = activeRow.captureToImage().toPixelMap()
-        val standbyPixels = standbyRow.captureToImage().toPixelMap()
-        assertTrue(sameColor(activePixels[activePixels.width / 2, 8], colors.surfaceContainerLow))
-        assertTrue(sameColor(standbyPixels[standbyPixels.width / 2, 8], colors.surfaceContainerLow))
-        assertFalse(containsColor(activePixels, colors.secondaryContainer))
-        assertContainsColor(activePixels, colors.primary)
-        assertContainsColor(standbyPixels, colors.onSurfaceVariant)
-        assertEquals(1, textLayout(activeEmail).lineCount)
-        val activeEmailBounds =
-            compose.onNodeWithText(activeEmail, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val quotaBounds =
-            compose
-                .onAllNodesWithText("Quota temporarily unavailable")[0]
-                .getUnclippedBoundsInRoot()
-        assertEquals(activeEmailBounds.left, quotaBounds.left)
-        assertTrue(quotaBounds.top >= activeRow.getUnclippedBoundsInRoot().bottom)
-
-        compose
-            .onNodeWithText("expired@example.test")
             .assertIsNotEnabled()
-            .assertTextContains("Reconnect required")
-        assertStatusStyle("Reconnect required", FontWeight.Normal)
-        compose.onNodeWithText("Reconnect on Web").assertIsEnabled()
-
-        standbyRow.performClick().assertIsNotEnabled().assertTextContains("Switching…")
-        activeRow.assertIsNotEnabled().assertIsSelected()
-        assertStatusStyle("Switching…", FontWeight.Normal)
-        assertStatusStyle("Currently in use", FontWeight.SemiBold)
+            .assertTextEquals("active-expired@example.test", "Pro", "Reconnect required")
+        compose.onNodeWithText("Reconnect on Web").assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
@@ -994,17 +1130,22 @@ class FormAndChoiceControlsTest {
             abs(expected.green - actual.green) <= 1.5f / 255 &&
             abs(expected.blue - actual.blue) <= 1.5f / 255
 
-    private fun containsColor(pixels: PixelMap, target: Color): Boolean {
-        for (y in 0 until pixels.height step 2) {
-            for (x in 0 until pixels.width step 2) {
+    private fun containsColor(pixels: PixelMap, target: Color, step: Int = 2): Boolean {
+        for (y in 0 until pixels.height step step) {
+            for (x in 0 until pixels.width step step) {
                 if (sameColor(pixels[x, y], target)) return true
             }
         }
         return false
     }
 
-    private fun assertContainsColor(pixels: PixelMap, target: Color, label: String = "node") {
-        assertTrue("Expected $target in $label", containsColor(pixels, target))
+    private fun assertContainsColor(
+        pixels: PixelMap,
+        target: Color,
+        label: String = "node",
+        step: Int = 2,
+    ) {
+        assertTrue("Expected $target in $label", containsColor(pixels, target, step = step))
     }
 
     private fun textColor(text: String): Color = textLayout(text).layoutInput.style.color

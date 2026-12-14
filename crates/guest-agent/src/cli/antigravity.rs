@@ -1,8 +1,8 @@
 //! Launch the official Antigravity CLI in ACP (`agy acp`) mode.
 
 mod acp;
-mod auth;
 mod backend;
+mod config;
 mod events;
 #[cfg(target_os = "linux")]
 mod memory;
@@ -37,7 +37,7 @@ const CUSTOM_AGENT_NAME: &str = "okou";
 /// Using a custom main agent natively omits Antigravity's built-in identity,
 /// `conversation://` transcript rules, and `/goal`-style slash commands while
 /// scoping declared tools to Okou's allowed set. `inheritCustomizations: true`
-/// (without `excludeDefaultComponents: true`) preserves `~/.gemini/skills/`.
+/// (without `excludeDefaultComponents: true`) preserves inherited skills.
 /// `search_web` is appended only when native web search is enabled for the Run.
 const CUSTOM_AGENT_BASE_TOOLS: &[&str] = &[
     "read_file",
@@ -120,20 +120,9 @@ impl Launch {
             && !is_tool_disallowed(&runtime.disallowed_tools, "WebSearch");
         write_custom_agent(&agents_dir, enable_web_search)?;
         write_tool_policy(&agents_dir, &runtime.disallowed_tools)?;
-        write_skills_manifest(&agents_dir)?;
+        write_skills_manifest(&agents_dir, Path::new(runtime.home_dir.as_ref()))?;
 
-        // `agy acp` reads settings from `~/.gemini/antigravity-cli/settings.json`
-        // rather than a `--settings` CLI flag.
-        auth::write_settings(runtime.home_dir.as_ref(), &settings())?;
-
-        // Install the member's personal Google credential (or clear a stale one
-        // from a reused sandbox) before agy reads its local credential store.
-        let credential = runtime
-            .user_env
-            .get(auth::CREDENTIAL_ENV)
-            .map(|raw| auth::AntigravityCredential::parse(raw))
-            .transpose()?;
-        auth::reconcile_credential(runtime.home_dir.as_ref(), credential.as_ref())?;
+        config::write_launch_config(runtime.home_dir.as_ref(), &settings())?;
 
         let argv = vec![
             binary.to_owned(),
@@ -332,8 +321,11 @@ fn write_custom_agent(agents_dir: &Path, enable_web_search: bool) -> Result<(), 
     Ok(())
 }
 
-fn write_skills_manifest(agents_dir: &Path) -> Result<(), AgentError> {
-    let manifest = json!({ "exclude": EXCLUDED_BUILTIN_SKILLS });
+fn write_skills_manifest(agents_dir: &Path, home: &Path) -> Result<(), AgentError> {
+    let manifest = json!({
+        "entries": [{"path": home.join(guest_contracts::storage_manifest::SHARED_SKILLS_DIR)}],
+        "exclude": EXCLUDED_BUILTIN_SKILLS,
+    });
     fs::write(
         agents_dir.join("skills.json"),
         serde_json::to_vec(&manifest)?,
@@ -343,12 +335,9 @@ fn write_skills_manifest(agents_dir: &Path) -> Result<(), AgentError> {
 
 pub(super) fn configure_env(values: &mut Vec<(String, String)>) {
     values.retain(|(key, _)| {
-        // The native credential reaches agy through its private on-disk store
-        // only; never leave the raw grant in the child process environment.
-        // Also strip gateway, custom-endpoint, and alternate-auth overrides so
+        // Strip gateway, custom-endpoint, and alternate-auth overrides so
         // model generation stays on the firewall-managed Cloud Code path.
-        key.as_str() != auth::CREDENTIAL_ENV
-            && !key.starts_with("AGY_LLM_GATEWAY_")
+        !key.starts_with("AGY_LLM_GATEWAY_")
             && !key.starts_with("BAICODE_")
             && !matches!(
                 key.as_str(),

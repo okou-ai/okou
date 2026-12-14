@@ -4,6 +4,9 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
 import ai.okou.android.EntryContentWidth
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouApp
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.PaneFeedbackFailure
@@ -19,16 +22,21 @@ import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ConnectorConversationAuthorizationHost
 import ai.okou.android.chat.LocalBankingActions
+import ai.okou.android.chat.LocalBrowserAuthorizations
 import ai.okou.android.chat.LocalBrowserSessions
 import ai.okou.android.chat.LocalBrowserUserActions
+import ai.okou.android.chat.LocalCodexResets
 import ai.okou.android.chat.LocalConnectorConversation
 import ai.okou.android.chat.LocalConversationCardModelsPending
+import ai.okou.android.chat.LocalConversationHandoffs
+import ai.okou.android.chat.LocalConversationMathRenderer
 import ai.okou.android.chat.LocalElicitationActions
 import ai.okou.android.chat.LocalMailDrafts
 import ai.okou.android.chat.LocalRemoteDeviceActions
-import ai.okou.android.chat.LocalWorkspaceConversationActions
 import ai.okou.android.chat.MailReconnectAuthorizationHost
+import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
+import ai.okou.android.chat.rememberChatCameraCapture
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
 import ai.okou.android.entrySpacing
@@ -43,6 +51,7 @@ import ai.okou.android.settings.ConversationDebugVisibility
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DeveloperOptionsPage
 import ai.okou.android.settings.EmailSubscriptionSetting
+import ai.okou.android.settings.ModelUsagePage
 import ai.okou.android.settings.ProactiveSettingsPage
 import ai.okou.android.settings.SettingsDetailStatus
 import ai.okou.android.settings.WorkspaceSettingsDataPage
@@ -98,6 +107,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -143,6 +153,27 @@ internal fun SessionRoot(
         val cached = state.opening as? OpeningWorkspace.Cached
         val entries = state.ready?.entries ?: state.opening.entryModels()
         val identity = ready?.identity ?: state.opening?.identity
+        val activeComposer =
+            ready?.composer
+                ?: opened?.composer
+                ?: cached?.draftComposer
+                ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
+        val clearPendingCamera =
+            state.signingOut ||
+                state.workspaceSwitch?.failed == false ||
+                when (state.stage) {
+                    SessionStage.SignIn,
+                    SessionStage.ChooseWorkspace,
+                    SessionStage.AccessRemoved,
+                    SessionStage.UpdateRequired -> true
+                    else -> false
+                }
+        val cameraCapture =
+            rememberChatCameraCapture(
+                activeWorkspaceKey = identity?.workspaceStorageKey(),
+                composer = activeComposer,
+                clearPending = clearPendingCamera,
+            )
         val workspace = state.memberships.firstOrNull { it.id == identity?.workspaceId }
         val switchWorkspace: (String) -> Unit = { id ->
             switchTarget = id
@@ -190,8 +221,12 @@ internal fun SessionRoot(
                             }
                         } else null
                     val settingsModel = ready?.settings ?: entries?.settings
-                    val debugRunLinksEnabled =
-                        settingsModel?.debugEnabled?.collectAsStateWithLifecycle()?.value == true
+                    val activeTimezone =
+                        ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value?.timezone
+                            ?: state.cachedPreferences?.timezone
+                            ?: java.util.TimeZone.getDefault().id
+                    val switches =
+                        settingsModel?.conversationSwitches?.collectAsStateWithLifecycle()?.value
                     val pendingNotification = notificationTaps?.let { inbox ->
                         val destination =
                             inbox.pending.collectAsStateWithLifecycle().value?.takeIf {
@@ -206,24 +241,13 @@ internal fun SessionRoot(
                     }
                     OkouApp(
                         ready?.chats ?: opened?.chats,
-                        ready?.composer
-                            ?: opened?.composer
-                            ?: cached?.draftComposer
-                            ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer,
+                        activeComposer,
                         ready?.controls,
                         workflows = entries?.workflows,
                         workflowDirectoryReadAnnouncements =
                             entries?.workflowDirectoryReadAnnouncements,
                         workflowDetailReadAnnouncements = entries?.workflowDetailReadAnnouncements,
-                        workflowTimezone =
-                            ready
-                                ?.preferences
-                                ?.uiState
-                                ?.collectAsStateWithLifecycle()
-                                ?.value
-                                ?.timezone
-                                ?: state.cachedPreferences?.timezone
-                                ?: java.util.TimeZone.getDefault().id,
+                        workflowTimezone = activeTimezone,
                         projectExpansion =
                             ready?.projectExpansion
                                 ?: opened?.projectExpansion
@@ -242,6 +266,7 @@ internal fun SessionRoot(
                                 state,
                                 identity.workspaceId,
                                 workspace,
+                                activeTimezone,
                                 open,
                                 close,
                                 switchWorkspace,
@@ -268,7 +293,7 @@ internal fun SessionRoot(
                                 }
                             }
                         },
-                        debugRunLinksEnabled = debugRunLinksEnabled,
+                        debugRunLinksEnabled = switches?.debug == true,
                         conversationDebugVisibility = { visible ->
                             ConversationDebugVisibility(settingsModel, visible)
                         },
@@ -331,10 +356,15 @@ internal fun SessionRoot(
                         actionOrgId = identity.workspaceId,
                         actionUserId = identity.userId,
                         workspaceName = ready?.organization?.name ?: workspace?.name,
+                        cameraCapture = cameraCapture,
                     )
                 }
                 if (!state.signingOut) {
+                    val applicationContext = LocalContext.current.applicationContext
+                    val mathRenderer =
+                        remember(applicationContext) { RaTeXMathRenderer(applicationContext) }
                     CompositionLocalProvider(
+                        LocalConversationMathRenderer provides mathRenderer,
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
                         LocalRemoteDeviceActions provides
@@ -347,8 +377,11 @@ internal fun SessionRoot(
                             (ready?.browserSessions ?: opened?.browserSessions),
                         LocalBrowserUserActions provides browserUserActions,
                         LocalElicitationActions provides elicitationActions,
-                        LocalWorkspaceConversationActions provides
-                            (ready?.workspaceActions ?: opened?.workspaceActions),
+                        LocalBrowserAuthorizations provides
+                            (ready?.browserAuthorizations ?: opened?.browserAuthorizations),
+                        LocalCodexResets provides (ready?.codexResets ?: opened?.codexResets),
+                        LocalConversationHandoffs provides
+                            (ready?.conversationHandoffs ?: opened?.conversationHandoffs),
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
                         if (connectorConversation != null) {
@@ -477,6 +510,7 @@ private fun WorkspaceSettingsContent(
     state: SessionUiState,
     workspaceId: String,
     workspace: WorkspaceMembership?,
+    activeTimezone: String,
     open: (SettingsDestination) -> Unit,
     close: () -> Unit,
     switchWorkspace: (String) -> Unit,
@@ -493,10 +527,16 @@ private fun WorkspaceSettingsContent(
     val entries = state.ready?.entries ?: state.opening.entryModels()
     val settings = entries?.settings
     val settingsState = settings?.uiState?.collectAsStateWithLifecycle()?.value
-    val showDeveloperOptions = settingsState?.debugOptions?.value == true
+    val showDeveloperOptions = settingsState?.conversationOptions?.value?.debug == true
     val developerOptionsUnavailable =
         settingsState != null &&
-            (settingsState.debugOptions.value == false || settingsState.debugOptions.initialFailure)
+            (settingsState.conversationOptions.value?.debug == false ||
+                settingsState.conversationOptions.initialFailure)
+    val showModelUsage = settingsState?.conversationOptions?.value?.usageSubscriptionTokens == true
+    val modelUsageUnavailable =
+        settingsState != null &&
+            (settingsState.conversationOptions.value?.usageSubscriptionTokens == false ||
+                settingsState.conversationOptions.initialFailure)
     val tools = settings?.builtInTools
     val showBuiltInTools = settings == null || tools != null
     val proactive = settings?.proactive
@@ -504,11 +544,12 @@ private fun WorkspaceSettingsContent(
         ready?.organization?.name ?: workspace?.name ?: stringResource(R.string.auth_workspace)
     val actionsEnabled = ready != null
     val waitingForSettings = settings == null && state.working
+    val interactive = LocalDestinationInteractive.current
     val startupReadFailed =
         state.stage == SessionStage.Unavailable &&
             !state.working &&
             state.opening !is OpeningWorkspace.Authorized
-    if (settings != null) {
+    if (interactive && settings != null) {
         WorkspaceSettingsFeedback(settings, ready?.preferences, snackbar, destination)
     }
     val rowFocus = remember { SettingsDestination.entries.associateWith { FocusRequester() } }
@@ -525,11 +566,12 @@ private fun WorkspaceSettingsContent(
         } else returnFocus.page = page.takeIf { it == focused }
         open(page)
     }
-    LaunchedEffect(
+    LaunchedWhenInteractive(
         destination,
         settings,
         waitingForSettings,
         developerOptionsUnavailable,
+        modelUsageUnavailable,
     ) {
         if (
             destination in
@@ -541,9 +583,16 @@ private fun WorkspaceSettingsContent(
             returnFocus.featureSwitches = false
             returnFocus.page = SettingsDestination.Account
             open(SettingsDestination.Overview)
+        } else if (
+            destination == SettingsDestination.ModelUsage &&
+                (modelUsageUnavailable || (settings == null && !waitingForSettings))
+        ) {
+            returnFocus.page = SettingsDestination.ModelAccounts
+            open(SettingsDestination.Overview)
         }
     }
-    LaunchedEffect(destination) {
+    // Back can reactivate the same settings page before its exit finishes.
+    LaunchedWhileInteractive(destination) {
         if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
             rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
             returnFocus.featureSwitches = false
@@ -556,6 +605,7 @@ private fun WorkspaceSettingsContent(
                         when (page) {
                             SettingsDestination.BuiltInTools -> showBuiltInTools
                             SettingsDestination.DeveloperOptions -> showDeveloperOptions
+                            SettingsDestination.ModelUsage -> showModelUsage
                             else -> true
                         }
                     if (rowAvailable) {
@@ -569,6 +619,7 @@ private fun WorkspaceSettingsContent(
     val hasPageContent =
         when (destination) {
             SettingsDestination.ModelAccounts,
+            SettingsDestination.ModelUsage,
             SettingsDestination.CreditBalance -> settings != null
             SettingsDestination.BuiltInTools -> tools != null
             SettingsDestination.ProactiveServices -> proactive != null
@@ -596,6 +647,16 @@ private fun WorkspaceSettingsContent(
                 actionsEnabled,
                 startupReadFailed,
             )
+        SettingsDestination.ModelUsage -> {
+            if (showModelUsage) {
+                ModelUsagePage(
+                    workspaceName = workspaceName,
+                    model = settings.modelUsage,
+                    timezone = activeTimezone,
+                    startupReadFailed = startupReadFailed,
+                )
+            }
+        }
         SettingsDestination.Account ->
             AccountSettings(
                 account,
@@ -683,13 +744,22 @@ private fun WorkspaceSettingsContent(
                         modifier = focusFor(SettingsDestination.ModelAccounts),
                         onClick = { openPage(SettingsDestination.ModelAccounts) },
                     )
+                    if (showModelUsage) {
+                        HorizontalDivider()
+                        SettingsRow(
+                            stringResource(R.string.settings_model_usage),
+                            leading = { SettingsIcon(R.drawable.ic_monitoring) },
+                            modifier = focusFor(SettingsDestination.ModelUsage),
+                            onClick = { openPage(SettingsDestination.ModelUsage) },
+                        )
+                    }
                 },
                 tools =
                     if (showBuiltInTools) {
                         {
                             SettingsRow(
                                 stringResource(R.string.settings_built_in_tools),
-                                leading = { SettingsIcon(R.drawable.ic_build) },
+                                leading = { SettingsIcon(R.drawable.ic_home_repair_service) },
                                 modifier = focusFor(SettingsDestination.BuiltInTools),
                                 onClick = { openPage(SettingsDestination.BuiltInTools) },
                             )
@@ -847,7 +917,7 @@ private fun InstructionsSetting(
     val instructionsFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var restoreFocus by rememberSettingsFlag()
-    LaunchedEffect(instructionsOpen, enabled) {
+    LaunchedWhenInteractive(instructionsOpen, enabled, restoreFocus) {
         if (!instructionsOpen && restoreFocus && enabled) {
             restoreFocus = false
             instructionsFocus.requestFocus()
@@ -964,7 +1034,7 @@ private fun WorkspaceAvatar(
             WorkspaceLogo(workspaceId, workspace?.name, workspace?.uploadedImageUrl, size)
         }
     }
-    LaunchedEffect(restoreFocus, enabled) {
+    LaunchedWhenInteractive(restoreFocus, enabled) {
         if (restoreFocus && enabled) {
             destinationFocus.requestFocus()
             onRestored()

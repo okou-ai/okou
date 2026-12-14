@@ -158,8 +158,22 @@ test("Authored raw HTML cannot forge a report preview slot", async () => {
   expect(document.queryByTitle("HTML content")).not.toBeInTheDocument();
 });
 
+test("Percentage and custom-property heights render as HTML content", async () => {
+  const source =
+    '<section><style>html,body,main{height:100%}.track{height:32px}.bar{height:100%;width:60%}.metric{--metric-height:48px;height:var(--metric-height)}</style><div class="track"><div class="bar"></div></div><p class="metric">Signup 60%</p></section>';
+  const document = await openReport(
+    `# Funnel\n\n\`\`\`html-preview\n${source}\n\`\`\``,
+  );
+  const frame = await document.findByTitle<HTMLIFrameElement>("HTML content");
+  await waitFor(() => {
+    return expect(frame.srcdoc).toContain("Signup 60%");
+  });
+  expect(frame.srcdoc).toContain(".bar{height:100%;width:60%}");
+});
+
 test.each([
   "height:100vh",
+  ".card{height:100cqh}",
   ".card{height:200px}@media(min-height:150px){.card{height:50px}}",
   ".card{height:200px}@media(100px < height < 300px){.card{height:50px}}",
   ".card{height:200px}@media(orientation:landscape){.card{height:50px}}",

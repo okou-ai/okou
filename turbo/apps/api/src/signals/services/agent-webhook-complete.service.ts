@@ -44,6 +44,7 @@ import {
 } from "./agent-run-failure-log.service";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { completionPublicationPlan } from "./agent-run-completion-sql";
+import type { MemoryWarmSource } from "./member-memory";
 import { disconnectedPersonalAccountCleanupSql } from "./model-provider-account.service";
 import { settleDataRouterRun$ } from "./data-router-billing.service";
 import { processOrgUsageEvents$ } from "./credit-usage.service";
@@ -111,6 +112,7 @@ interface CompletionSuccessResponse {
    * their terminal chat event before scheduling `scheduleReleasedSlotPicks$`. */
   readonly releasedSlots: readonly ReleasedRunSlot[];
   readonly sideEffects?: CompleteSideEffectsInput;
+  readonly memoryWarmSource?: MemoryWarmSource;
   readonly workflowCompletionEventId?: string | null;
 }
 
@@ -134,8 +136,6 @@ interface RunRecord extends AgentRunFailureLogSnapshot {
 }
 
 interface InitialCompletionRun extends RunRecord {
-  readonly prompt: string;
-  readonly lastEventSequence: number | null;
   readonly autonomyBudget: number | null;
 }
 
@@ -163,6 +163,7 @@ interface CompletionCommit {
 
 type ReleasedCompletionCommit = CompletionCommit & {
   readonly releasedSlots: readonly ReleasedRunSlot[];
+  readonly memoryWarmSource?: MemoryWarmSource;
   readonly workflowCompletionEventId?: string | null;
 };
 
@@ -209,8 +210,6 @@ function buildFallbackCompletionRun(params: {
     failureReason: params.failureReason,
     cancellationRecoveryCompleted: null,
     triggerSource: "web",
-    prompt: "",
-    lastEventSequence: null,
     autonomyBudget: params.autonomyBudget,
     launchSnapshot: null,
     modelProvider: null,
@@ -238,8 +237,6 @@ function createInitialCompletionRun(runId: string, userId: string) {
           activeAgentRuns.cancellationRecoveryCompleted,
         chatThreadId: activeAgentRuns.chatThreadId,
         triggerSource: activeAgentRuns.triggerSource,
-        prompt: activeAgentRuns.prompt,
-        lastEventSequence: activeAgentRuns.lastEventSequence,
         autonomyBudget: activeAgentRuns.autonomyBudget,
         launchSnapshot: activeAgentRuns.launchSnapshot,
         modelProvider: activeAgentRuns.modelProvider,
@@ -265,7 +262,6 @@ function createInitialCompletionRun(runId: string, userId: string) {
       return {
         ...run,
         failureReason: null,
-        prompt: run.prompt ?? "",
         status: runStatusSchema.parse(run.status ?? "pending"),
       };
     }
@@ -357,11 +353,6 @@ function completionPublicationRejection(
       "[PI_H2_TYPE_MISMATCH] Native session type does not match the run launch framework",
     );
   }
-  if (decision === "committed") {
-    return badRequestMessage(
-      "[RUN_OUTPUT_ALREADY_COMMITTED] Final output does not exactly match the committed Run output",
-    );
-  }
   throw new Error("Run completion output validation failed");
 }
 
@@ -392,11 +383,10 @@ function completionPublicationCommit(
 function completionResponse(
   runId: string,
   commit: ReleasedCompletionCommit,
-  dispatchUnattemptedChatCallback: boolean,
   runSnapshot: TerminalRunCallbackSnapshot,
 ): CompletionResponse {
   let sideEffects: CompleteSideEffectsInput | undefined;
-  if (commit.transitioned || dispatchUnattemptedChatCallback) {
+  if (commit.transitioned) {
     sideEffects = {
       kind: "terminal",
       firstTerminalTransition: commit.transitioned,
@@ -446,6 +436,7 @@ function completionResponse(
     status: 200,
     body: { success: true, status: commit.responseStatus },
     releasedSlots: commit.releasedSlots,
+    memoryWarmSource: commit.memoryWarmSource,
     workflowCompletionEventId: commit.workflowCompletionEventId,
     ...(sideEffects ? { sideEffects } : {}),
   };
@@ -557,20 +548,20 @@ export const dispatchCompleteSideEffectsCore$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     // Both the requesting Run's terminal status and the released chat slot
-    // participate in shell approval eligibility, even without appended events.
-    const shellOwnerId =
+    // participate in authorization card eligibility, even without appended events.
+    const approvalOwnerId =
       input.kind === "terminal"
         ? input.deliveryNotification?.userId
         : input.chatThreadId !== null
           ? input.userId
           : undefined;
-    if (shellOwnerId !== undefined) {
+    if (approvalOwnerId !== undefined) {
       await set(
         notifyPhoneUseOwner$,
-        { orgId: input.orgId, userId: shellOwnerId },
+        { orgId: input.orgId, userId: approvalOwnerId },
         signal,
       );
-      await publishDesktopShellAuthorizationChangedSafely(shellOwnerId);
+      await publishDesktopShellAuthorizationChangedSafely(approvalOwnerId);
       signal.throwIfAborted();
     }
     if (input.kind === "cancellation-recovery") {
@@ -693,51 +684,25 @@ function recordWebhookCompletionSnapshot(
   );
 }
 
-/** Record terminal-transition metrics and duplicate completion diagnostics. */
+/** Record terminal-transition metrics. */
 function recordCompletionCommitOutcome(
   input: CompleteAgentRunInput,
   commit: ReleasedCompletionCommit,
 ): void {
-  if (commit.transitioned) {
-    const terminalCommittedAt = now();
-    const terminalCommittedAtIso = new Date(terminalCommittedAt).toISOString();
-    recordSandboxOperation({
-      sandboxType: "runner",
-      actionType: "run_terminal_transition_committed",
-      durationMs: 0,
-      success: true,
-      runId: input.body.runId,
-      timestamp: terminalCommittedAtIso,
-    });
-    logAgentRunCompletionOutcome(input, commit);
-  } else if (
-    commit.run.status === "completed" ||
-    commit.run.status === "failed"
-  ) {
-    L.debug("Processed duplicate completion for terminal run", {
-      runId: input.body.runId,
-      status: commit.run.status,
-      activeInputFinalized: commit.finalization.finalized,
-    });
+  if (!commit.transitioned) {
+    return;
   }
-}
-
-/** A retried completion only dispatches terminal chat work if no terminal event landed yet. */
-function createTerminalChatEventExists(runId: string) {
-  return computed(async (get): Promise<boolean> => {
-    const db = get(db$);
-    const [marker] = await db
-      .select({ id: chatEvents.id })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.runId, runId),
-          chatEventTerminalPredicate(chatEvents.eventType),
-        ),
-      )
-      .limit(1);
-    return marker !== undefined;
+  const terminalCommittedAt = now();
+  const terminalCommittedAtIso = new Date(terminalCommittedAt).toISOString();
+  recordSandboxOperation({
+    sandboxType: "runner",
+    actionType: "run_terminal_transition_committed",
+    durationMs: 0,
+    success: true,
+    runId: input.body.runId,
+    timestamp: terminalCommittedAtIso,
   });
+  logAgentRunCompletionOutcome(input, commit);
 }
 
 function buildCompletionRunSnapshot(
@@ -745,34 +710,26 @@ function buildCompletionRunSnapshot(
   commit: ReleasedCompletionCommit,
   input: CompleteAgentRunInput,
 ): TerminalRunCallbackSnapshot {
-  const resolvedLastEventSequence =
-    input.body.lastEventSequence === undefined
-      ? initialRun.lastEventSequence
-      : Math.max(
-          initialRun.lastEventSequence ?? -1,
-          input.body.lastEventSequence,
-        );
   return {
     chatThreadId: commit.run.chatThreadId,
     triggerSource: commit.run.triggerSource,
     orgId: commit.run.orgId,
     userId: commit.run.userId,
-    prompt: initialRun.prompt,
     status: commit.transitioned ? commit.responseStatus : commit.run.status,
     failureReason: commit.transitionFailureReason ?? commit.run.failureReason,
     modelProvider: commit.run.modelProvider,
     modelRuntimeProvider: commit.run.modelRuntimeProvider,
     selectedModel: commit.run.selectedModel,
-    lastEventSequence: resolvedLastEventSequence,
+    // The Runner reports the last event sequence it delivered.
+    lastEventSequence: input.body.lastEventSequence ?? null,
     autonomyBudget: initialRun.autonomyBudget,
     completedAt: nowDate(),
   };
 }
 
-/** One validated completion request owns this graph and its lazy post-commit read. */
+/** One validated completion request owns this graph. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
-  const terminalChatEventExists$ = createTerminalChatEventExists(runId);
   const complete$ = command(
     async (
       { get, set },
@@ -792,11 +749,12 @@ export function createAgentRunCompletion(runId: string, userId: string) {
       if (initialRun.status === "timeout") {
         return settledRunCompletionResponse(initialRun);
       }
+      const { body } = input;
       let expectedChatThreadId = initialRun.chatThreadId;
       let commit: ReleasedCompletionCommit;
       while (true) {
         const plan = completionPublicationPlan({
-          body: input.body,
+          body,
           userId: input.auth.userId,
           orgId: input.auth.orgId,
           expectedChatThreadId,
@@ -809,6 +767,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             .select(plan.fields)
             .from(plan.from);
           const row = rows[0];
+          // A released slot means another completion settled this Run.
           if (!row) {
             return { kind: "not-found" } as const;
           }
@@ -828,20 +787,16 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             row.releasedRunId === null || row.releasedOrgId === null
               ? []
               : [{ runId: row.releasedRunId, orgId: row.releasedOrgId }];
+          // An active Run has no failure reason; cancellation clears it.
           const committed = completionPublicationCommit(
             input,
-            row.run,
+            { ...row.run, failureReason: null },
             row.outputResult ?? undefined,
             releasedSlots,
           );
           recordWebhookCompletionSnapshot(input, committed, row.run.startedAt);
           // Credential collection needs a fresh post-publication snapshot.
-          // Completed/failed retries repair a previously failed collection too.
-          if (
-            committed.transitioned ||
-            row.run.status === "completed" ||
-            row.run.status === "failed"
-          ) {
+          if (committed.transitioned) {
             for (const statement of disconnectedPersonalAccountCleanupSql([
               {
                 orgId: row.run.orgId,
@@ -856,6 +811,16 @@ export function createAgentRunCompletion(runId: string, userId: string) {
             kind: "committed",
             commit: {
               ...committed,
+              memoryWarmSource:
+                row.memoryChanged && row.runnerGroup && row.run.runnerHostname
+                  ? {
+                      runId: row.run.id,
+                      userId: row.run.userId,
+                      orgId: row.run.orgId,
+                      runnerGroup: row.runnerGroup,
+                      runnerHostname: row.run.runnerHostname,
+                    }
+                  : undefined,
               workflowCompletionEventId: row.workflowCompletionEventId,
             },
           } as const;
@@ -883,16 +848,9 @@ export function createAgentRunCompletion(runId: string, userId: string) {
       );
 
       recordCompletionCommitOutcome(input, commit);
-      const dispatchUnattemptedChatCallback =
-        !commit.transitioned &&
-        commit.run.chatThreadId !== null &&
-        (commit.run.status === "completed" || commit.run.status === "failed") &&
-        !(await get(terminalChatEventExists$));
-      signal.throwIfAborted();
       return completionResponse(
         input.body.runId,
         commit,
-        dispatchUnattemptedChatCallback,
         buildCompletionRunSnapshot(initialRun, commit, input),
       );
     },

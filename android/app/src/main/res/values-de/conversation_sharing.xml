@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Nur ausgewählte Nachrichten werden geteilt. Neue Nachrichten werden nicht hinzugefügt.</string>
+    <string name="conversation_share_snapshot_hint">Teilt einen Schnappschuss der ausgewählten Nachrichten, Anhänge und verlinkten Artefakte. Neue Nachrichten werden nicht einbezogen.</string>
+    <string name="conversation_share_incomplete">Der Link kann Inhalte enthalten, die in der Vorschau fehlen.</string>
     <string name="conversation_share_title">Unterhaltung teilen</string>
     <string name="conversation_share_all">Alle auswählen</string>
     <string name="conversation_share_clear">Auswahl aufheben</string>
@@ -10,6 +11,10 @@
     <string name="conversation_share_create">Link erstellen</string>
     <string name="conversation_share_creating">Link wird erstellt…</string>
     <string name="conversation_share_link_ready">Link erstellt</string>
+    <string name="conversation_share_private">Nur ich</string>
+    <string name="conversation_share_workspace">Mitglieder des Arbeitsbereichs</string>
+    <string name="conversation_share_who_can_view">Wer kann den Link öffnen?</string>
+    <string name="conversation_share_named_workspace_hint">Mitglieder von %1$s können diesen Link öffnen.</string>
     <string name="conversation_share_private_hint">Nur du kannst diesen Link öffnen.</string>
     <string name="conversation_share_workspace_hint">Mitglieder des ursprünglichen Arbeitsbereichs können diesen Link öffnen.</string>
     <string name="conversation_share_selection_changed">Einige Nachrichten sind nicht mehr verfügbar. Überprüfe deine Auswahl.</string>

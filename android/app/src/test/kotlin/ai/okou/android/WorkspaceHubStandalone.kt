@@ -21,7 +21,7 @@ import ai.okou.android.state.DirectoryOpeningRow
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberArtifactPageHolder
 import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.state.rememberChatSearchState
+import ai.okou.android.state.rememberChatSearchHost
 import ai.okou.android.state.rememberConnectorDirectory
 import ai.okou.android.state.rememberDirectoryOpeningRow
 import ai.okou.android.state.rememberDirectoryReturnFocus
@@ -86,7 +86,7 @@ internal fun WorkspaceHubStandalone(
     onUseWorkflow: (ai.okou.android.api.generated.WorkflowDetail, Boolean) -> Unit = { _, _ -> },
     onViewConnection: ((String, String?) -> Unit)? = null,
 ) {
-    val searchState = rememberChatSearchState(initialType = initialType)
+    val searchState = rememberChatSearchHost(initialType = initialType).visit
     val artifactPage =
         rememberArtifactPageState(initialSelectedId = initialArtifactId) { id ->
             artifacts?.state?.value?.preview(id)?.info?.item?.kind
@@ -426,20 +426,17 @@ internal fun WorkspaceHubStandalone(
                     searchState = searchState,
                     workspaceSearch = null,
                     artifacts = artifacts,
-                    artifactState = artifactState,
                     artifactPage = artifactPage,
                     artifactPosition = artifactPosition,
                     artifactReturnFocus = artifactReturnFocus,
                     artifactRefreshAnnouncements = artifactRefreshAnnouncements,
                     artifactSelectedId = artifactPage.selectedId,
                     workflows = workflows,
-                    workflowState = workflowInput?.value,
                     workflowRoute = workflowRoute,
                     workflowPosition = workflowPosition,
                     workflowReturnFocus = workflowReturnFocus,
                     workflowDirectoryAnnouncements = workflowDirectoryAnnouncements,
                     connectors = connectors,
-                    connectorState = connectorState,
                     connectorDirectory = connectorDirectory,
                     connectorFilter = connectorBrowseFilter,
                     connectorPosition = connectorPosition,

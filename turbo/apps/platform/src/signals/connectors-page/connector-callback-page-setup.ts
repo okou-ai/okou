@@ -15,7 +15,10 @@ import {
 import { command } from "ccstate";
 import { createElement } from "react";
 import { accept } from "../../lib/accept.ts";
-import { ConnectorCallbackPage } from "../../views/okou-page/connector-callback-page.tsx";
+import {
+  ConnectorCallbackPage,
+  CustomConnectorCallbackPage,
+} from "../../views/okou-page/connector-callback-page.tsx";
 import { apiClient$ } from "../api-client.ts";
 import { hideAppSkeleton$ } from "../app-skeleton.ts";
 import { updateDocumentTitle$ } from "../document-title.ts";
@@ -142,22 +145,27 @@ function resultFromPath(
 
 function callbackPageElement(
   connectorIcon: PublicConnectorCatalogIcon | undefined,
-  connectorSlug: ConnectorSlug | null,
+  connectorSlug: ConnectorCallbackSlug | null,
   label: string,
   result: ConnectorCallbackPageResult,
 ): React.JSX.Element {
-  return createElement(ConnectorCallbackPage, {
-    connectorIcon,
-    connectorSlug,
-    connectorLabel: label,
-    status: result.status,
-    username: result.status === "success" ? result.username : null,
-    errorMessage: result.status === "error" ? result.message : null,
-    nativeReturnUrl:
-      result.status !== "loading" && result.nativeAppReturn
-        ? nativeBrowserReturnUrl(result.nativeAppReturn)
-        : undefined,
-  });
+  return createElement(
+    connectorSlug === "custom"
+      ? CustomConnectorCallbackPage
+      : ConnectorCallbackPage,
+    {
+      connectorIcon,
+      connectorSlug: connectorSlug === "custom" ? null : connectorSlug,
+      connectorLabel: label,
+      status: result.status,
+      username: result.status === "success" ? result.username : null,
+      errorMessage: result.status === "error" ? result.message : null,
+      nativeReturnUrl:
+        result.status !== "loading" && result.nativeAppReturn
+          ? nativeBrowserReturnUrl(result.nativeAppReturn)
+          : undefined,
+    },
+  );
 }
 
 function nativeBrowserReturnUrl(
@@ -257,22 +265,15 @@ const showConnectorCallbackResult$ = command(
     { set },
     args: {
       readonly connectorIcon: PublicConnectorCatalogIcon | undefined;
-      readonly connectorSlug: ConnectorSlug | null;
       readonly callbackConnectorSlug: ConnectorCallbackSlug;
       readonly label: string;
       readonly result: ConnectorOauthCallbackResult;
     },
   ) => {
-    const {
-      connectorIcon,
-      connectorSlug,
-      callbackConnectorSlug,
-      label,
-      result,
-    } = args;
+    const { connectorIcon, callbackConnectorSlug, label, result } = args;
     set(
       updatePage$,
-      callbackPageElement(connectorIcon, connectorSlug, label, result),
+      callbackPageElement(connectorIcon, callbackConnectorSlug, label, result),
     );
 
     const resultSearchParams = new URLSearchParams();
@@ -295,6 +296,9 @@ const showConnectorCallbackResult$ = command(
       resultSearchParams.set("message", result.message);
     }
     addConnectorIconSearchParams(resultSearchParams, connectorIcon);
+    if (result.customConnectorId) {
+      resultSearchParams.set("customConnectorId", result.customConnectorId);
+    }
     set(
       replacePathSilently$,
       ROUTES.connectorCallbackResult,
@@ -319,8 +323,6 @@ export const setupConnectorCallbackPage$ = command(
         ? params.connectorSlug
         : undefined,
     );
-    const connectorSlug =
-      callbackConnectorSlug === "custom" ? null : callbackConnectorSlug;
     const label = connectorLabel(callbackConnectorSlug);
     const searchParams = get(searchParams$);
     const connectorIcon = connectorIconFromSearchParams(searchParams);
@@ -341,7 +343,12 @@ export const setupConnectorCallbackPage$ = command(
         : { status: "loading" as const });
     set(
       updatePage$,
-      callbackPageElement(connectorIcon, connectorSlug, label, initialResult),
+      callbackPageElement(
+        connectorIcon,
+        callbackConnectorSlug,
+        label,
+        initialResult,
+      ),
     );
     set(updateDocumentTitle$, connectorCallbackDocumentTitle(label));
     await set(hideAppSkeleton$, signal);
@@ -373,7 +380,6 @@ export const setupConnectorCallbackPage$ = command(
           );
     set(showConnectorCallbackResult$, {
       connectorIcon,
-      connectorSlug,
       callbackConnectorSlug,
       label,
       result,

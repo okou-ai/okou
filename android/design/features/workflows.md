@@ -34,6 +34,10 @@ readiness. Catalog rows and their loading placeholders use 16dp-inset Material
 trailing edges align with the expanded search field and row content sits at a 32dp
 inset.
 
+When a committed keyword has no matching workflows, replace the catalog header
+and rows with the search empty state and its clear-query action. Clearing the
+query restores the catalog header and `New` action.
+
 Tapping a workflow row from `Workflows` or from an `All` keyword result opens
 workflow detail directly with no intermediate summary sheet. Open a full detail
 page on phones or the right detail pane alongside the omnibox hub on wide
@@ -46,7 +50,7 @@ for list, detail and automations, and shared read states. Chat slash candidates
 have their own [persistent directory](composer.md#slash-workflow-suggestions).
 
 Detail starts with name, purpose, command and sharing scope. The command
-label uses [`OnTertiaryContainer` text on `TertiaryContainer`](../shared/components.md#color-exceptions),
+label uses [`OnSurface` text on `SurfaceContainerHigh`](../shared/components.md#color-exceptions),
 8dp corners, 12/16sp text, 4dp vertical and 8dp horizontal padding.
 Use equal primary tabs for
 `Instructions` and `Automations`, pinned when they reach the top of
@@ -56,8 +60,10 @@ partial opacity, leaving the tabs, detail header and Use in chat bar at
 full opacity. Render Instructions as text.
 Pin the filled `Use in chat` action to the bottom of the detail.
 It inserts an editable command into the new-chat draft. Run only on
-Send. Returning restores the original tab. The editor uses its own
-fixed primary and secondary actions.
+Send. An in-progress handoff survives rotation while the workspace is active.
+Leaving the workflow or its search cancels an unfinished handoff. Returning from
+the draft restores the original tab. The editor uses its own fixed primary and
+secondary actions.
 
 Opening or leaving a direct workflow, following its `Use in chat` action
 and returning to it, and entering or leaving the editor use
@@ -89,17 +95,38 @@ Show the member's own Trigger Rules under Automation. A member who can
 use a workflow, including one shared with the workspace, can create a
 rule for themselves. System-managed rules are read-only.
 
-- Each row includes trigger and status. Use 12dp above and below and
-  allow status to wrap below the condition. Event rules have source
-  and matching conditions. Schedule rules have frequency, local time,
-  and zone label, for example `Shanghai (UTC+8)`.
+- Give each row 12dp above and below. Start with the event name as a
+  heading. Show the watched source and then its matching conditions on
+  wrapping supporting lines. Put the live rule status below the details,
+  followed by any recovery guidance and the available actions. Use a
+  wrapping row with 8dp gaps so actions can follow the status on the same
+  line when there is room. Give connection guidance its own line before
+  actions. Let long names, IDs and patterns wrap in full.
+  Schedules retain their frequency, local time and zone label, for example
+  `Shanghai (UTC+8)`.
+- For `Chat run finished`, identify the watched chat by its full ID.
+  The workflow response supplies no watched title. Show the matching run
+  outcomes (completed, failed and canceled by default), then the output
+  pattern if configured. Keep these outcomes distinct from the rule's
+  enabled or paused status.
+- Show the Google Forms title or the Notion parent page, data source or
+  watched page title. Label page and data source scopes separately. Use
+  the full source ID for a missing or blank title. When different sources
+  with the same label share a title, include their IDs alongside the title.
+  Ignore leading and trailing whitespace when comparing titles and keep
+  the original text for display. Multiple rules watching the same object
+  do not make its title ambiguous.
+  Keep Gmail thread or label, message filters, GitHub repositories and
+  filters, and calendar IDs visible under their event headings.
+- For `Webhook received`, show the full rule ID. Multiple webhooks can
+  deliver to the same chat. Keep the webhook URL and signing details private.
 - Save with the [shared form fields](../shared/components.md#outlined-fields-and-form-actions).
   New rules start paused. Enable, pause, and action-required status
   update the same row after server confirmation. Return focus to its
   applicable action. After saving or closing either a schedule or event
-  rule editor, scroll the saved or edited rule into view if needed and
-  restore focus to it. Enabled schedules show the server-confirmed next
-  run.
+  rule editor, reveal the saved or edited rule and restore focus to it.
+  Scroll if the tabs cover its heading or its status and actions extend
+  below the viewport. Enabled schedules show the server-confirmed next run.
 - Gmail and Google Calendar rules require a usable connection before
   saving. Keep the edit and `View connections` next to Save while unavailable.
   Return from Connectors with the same input and restore Save when
@@ -169,9 +196,19 @@ display the next run supplied by the server.
 - In compact and wide catalogs, compare the search field edges with the outer
   edges of segmented catalog cards and loading placeholders. Verify that card
   edges and leading tiles stay aligned when loading placeholders resolve.
+- In light and dark modes, verify that the read-only slash command has a
+  neutral background and stays distinct from the adjacent sharing scope.
 - Open Workflow detail at default text size in a pane wider than 720dp.
   Verify the body and actions share the 720dp cap. Repeat at 320dp with 200%
   text and verify that content wraps and the actions stay reachable.
+- Compare chat rules with different watched IDs and outcomes, including
+  rules without an output pattern. Compare named and untitled Notion
+  sources, both update scopes, and same-name forms. Check that two Notion
+  data sources whose names differ only by a trailing space show distinct IDs.
+  Distinguish two enabled webhooks that deliver to the same chat by their
+  rule IDs. At 320dp and 200% text, scroll to the correct Pause or Enable
+  action. Verify system-managed rules still show their details and status
+  without editing or toggling.
 - Create a weekly rule with no selection, then one day and several
   nonconsecutive days. Read back single and multiple days. Switch to
   monthly and back. Verify the canonical set and disabled Save on an

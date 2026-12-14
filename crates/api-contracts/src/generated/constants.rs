@@ -53,6 +53,10 @@ pub mod model_provider_env {
     /// Fake model-provider environment placeholder marker values.
     /// These values are not secrets and are not usable credentials.
     pub mod placeholders {
+        /// Fake marker bytes for the `ANTIGRAVITY_ACCESS_TOKEN` placeholder.
+        /// This value is not a secret and must not be treated as a usable credential.
+        pub const ANTIGRAVITY_ACCESS_TOKEN: &str = "okou-antigravity-local-access-placeholder";
+
         /// Fake marker bytes for the `CHATGPT_ACCESS_TOKEN` placeholder.
         /// This value is not a secret and must not be treated as a usable credential.
         pub const CHATGPT_ACCESS_TOKEN: &str =

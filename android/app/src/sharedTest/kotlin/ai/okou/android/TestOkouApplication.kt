@@ -288,6 +288,10 @@ open class TestOkouApplication : OkouApplication() {
             override suspend fun usagePackCredits() =
                 (fixture ?: canonical.value).usagePackCredits()
 
+            override suspend fun subscriptionTokenUsage(
+                query: ai.okou.android.api.generated.SubscriptionTokenUsageQuery,
+            ) = (fixture ?: canonical.value).subscriptionTokenUsage(query)
+
             override suspend fun userModels() =
                 if (recoveryService !is TestAssistantRecoveryService) recoveryService.userModels()
                 else

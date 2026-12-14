@@ -4,6 +4,7 @@ use runner_types::ids::RunId;
 use sandbox_mock::{ExecMatcher, MockLifecycleGate};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::home_image_cache::{HomeCacheCheckoutResult, HomeImagePreparePolicy};
 use crate::idle_pool::{
     ActivationCleanupOutcome, IdleActivationOwner, IdleActivationState, IdlePool, IdlePoolConfig,
     ParkResult,
@@ -581,7 +582,7 @@ async fn factory_panic_keeps_saved_home_logical_lease_and_uncertain_tail_owner()
     fixture.saved().await;
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn lost_tail_observation_never_releases_full_lease_after_successful_physical_destroy() {
     let env = Env::new(64).await;
     let (exit, backing) = sandbox_mock::MockBackingProcess::channel();
@@ -604,6 +605,17 @@ async fn lost_tail_observation_never_releases_full_lease_after_successful_physic
     tokio::fs::write(&env.source.path, "invalid final observation\n")
         .await
         .unwrap();
+    let request = HomePromotionFixture::checkout_request(&fixture.reuse_key);
+    let mut checkout = Box::pin(fixture.cache.prepare_with_policy(
+        request.clone(),
+        HomeImagePreparePolicy::TryCacheWaitForLocalReclamation,
+        None,
+    ));
+    fixture
+        .cache
+        .wait_for_reclamation_checkout(&request, checkout.as_mut(), 1)
+        .await;
+    let stopped_at = tokio::time::Instant::now();
     destroy.release_one();
     assert!(matches!(
         tokio::time::timeout(WAIT, task.join())
@@ -612,6 +624,13 @@ async fn lost_tail_observation_never_releases_full_lease_after_successful_physic
             .unwrap(),
         ActivationCleanupOutcome::NoProgress(_)
     ));
+    let lease = checkout.await;
+    assert_eq!(lease.result(), HomeCacheCheckoutResult::LockBusy);
+    assert_eq!(
+        lease.checkout_observation().unwrap().reason.as_deref(),
+        Some("finalizing")
+    );
+    assert_eq!(stopped_at.elapsed(), Duration::ZERO);
     let mut owner = retained.take_owner().unwrap();
     assert_eq!(owner.state(), IdleActivationState::Destroyed);
     assert!(!owner.cleanup_completed());

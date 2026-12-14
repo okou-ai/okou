@@ -173,8 +173,6 @@ import {
   cliAuthDeviceContract,
   cliAuthTokenContract,
 } from "./cli-auth";
-import { cloudflareAccessContract as OriginalCloudflareAccessContract } from "../contracts/cloudflare-access";
-import { cloudflareAccessContract } from "./cloudflare-access";
 import { codexDeviceAuthContract as OriginalCodexDeviceAuthContract } from "../contracts/codex-device-auth";
 import { codexDeviceAuthContract } from "./codex-device-auth";
 import { composerDraftContract as OriginalComposerDraftContract } from "../contracts/composer-draft";
@@ -233,11 +231,11 @@ import {
   cronCleanupSuggestionsContract as OriginalCronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract as OriginalCronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract as OriginalCronCompactUsageEventsContract,
-  cronComputerUseScreenshotCleanupContract as OriginalCronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract as OriginalCronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract as OriginalCronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract as OriginalCronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract as OriginalCronMonitorChatEventQueueContract,
+  cronPhoneUseCleanupContract as OriginalCronPhoneUseCleanupContract,
   cronProactiveContract as OriginalCronProactiveContract,
   cronProcessBackgroundJobsContract as OriginalCronProcessBackgroundJobsContract,
   cronProcessGmailSendQueueContract as OriginalCronProcessGmailSendQueueContract,
@@ -268,11 +266,11 @@ import {
   cronCleanupSuggestionsContract,
   cronCompactChatThreadSnapshotsContract,
   cronCompactUsageEventsContract,
-  cronComputerUseScreenshotCleanupContract,
   cronConnectorCatalogContract,
   cronConnectorOauthStateCleanupContract,
   cronExecuteWorkflowAutomationsContract,
   cronMonitorChatEventQueueContract,
+  cronPhoneUseCleanupContract,
   cronProactiveContract,
   cronProcessBackgroundJobsContract,
   cronProcessGmailSendQueueContract,
@@ -319,8 +317,6 @@ import {
 } from "./data-router";
 import { desktopShellAuthorizationContract as OriginalDesktopShellAuthorizationContract } from "../contracts/desktop-shell-authorization";
 import { desktopShellAuthorizationContract } from "./desktop-shell-authorization";
-import { desktopShellContract as OriginalDesktopShellContract } from "../contracts/desktop-shell";
-import { desktopShellContract } from "./desktop-shell";
 import { desktopUpdatesContract as OriginalDesktopUpdatesContract } from "../contracts/desktop-updates";
 import { desktopUpdatesContract } from "./desktop-updates";
 import { discordGatewayContract as OriginalDiscordGatewayContract } from "../contracts/discord-gateway";
@@ -530,6 +526,8 @@ import { modelsV2Contract as OriginalModelsV2Contract } from "../contracts/model
 import { modelsV2Contract } from "./models";
 import { morningBriefPreferenceContract as OriginalMorningBriefPreferenceContract } from "../contracts/morning-brief-preference";
 import { morningBriefPreferenceContract } from "./morning-brief-preference";
+import { nodeTunnelContract as OriginalNodeTunnelContract } from "../contracts/node-tunnel";
+import { nodeTunnelContract } from "./node-tunnel";
 import { notificationsContract as OriginalNotificationsContract } from "../contracts/notifications";
 import { notificationsContract } from "./notifications";
 import {
@@ -625,14 +623,8 @@ import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
 import { runnerBrowserContract } from "./runner-browser";
-import { runnerRemoteAuditContract as OriginalRunnerRemoteAuditContract } from "../contracts/runner-remote-audit";
-import { runnerRemoteAuditContract } from "./runner-remote-audit";
-import { runnerSshContract as OriginalRunnerSshContract } from "../contracts/runner-ssh";
-import { runnerSshContract } from "./runner-ssh";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
 import { runnersRunStartupContract } from "./runner-startup";
-import { runnerVncContract as OriginalRunnerVncContract } from "../contracts/runner-vnc";
-import { runnerVncContract } from "./runner-vnc";
 import {
   runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
@@ -673,16 +665,8 @@ import { slackOauthCallbackContract as OriginalSlackOauthCallbackContract } from
 import { slackOauthCallbackContract } from "./slack-oauth-callback";
 import { slackOauthContract as OriginalSlackOauthContract } from "../contracts/slack-oauth";
 import { slackOauthContract } from "./slack-oauth";
-import { sshHostsContract as OriginalSshHostsContract } from "../contracts/ssh-access";
-import { sshHostsContract } from "./ssh-access";
 import { sshAuthorizationContract as OriginalSshAuthorizationContract } from "../contracts/ssh-authorization";
 import { sshAuthorizationContract } from "./ssh-authorization";
-import { sshConnectionsContract as OriginalSshConnectionsContract } from "../contracts/ssh-connections";
-import { sshConnectionsContract } from "./ssh-connections";
-import { sshCredentialsContract as OriginalSshCredentialsContract } from "../contracts/ssh-credentials";
-import { sshCredentialsContract } from "./ssh-credentials";
-import { tailscaleContract as OriginalTailscaleContract } from "../contracts/tailscale";
-import { tailscaleContract } from "./tailscale";
 import { teamsBotContract as OriginalTeamsBotContract } from "../contracts/teams-bot";
 import { teamsBotContract } from "./teams-bot";
 import { teamsBrowserConnectContract as OriginalTeamsBrowserConnectContract } from "../contracts/teams-browser-connect";
@@ -713,14 +697,10 @@ import { userPreferencesContract as OriginalUserPreferencesContract } from "../c
 import { userPreferencesContract } from "./user-preferences";
 import { userTemplatesContract as OriginalUserTemplatesContract } from "../contracts/user-templates";
 import { userTemplatesContract } from "./user-templates";
-import { vncHostsContract as OriginalVncHostsContract } from "../contracts/vnc-access";
-import { vncHostsContract } from "./vnc-access";
 import { vncAuthorizationContract as OriginalVncAuthorizationContract } from "../contracts/vnc-authorization";
 import { vncAuthorizationContract } from "./vnc-authorization";
 import { vncConnectionsContract as OriginalVncConnectionsContract } from "../contracts/vnc-connections";
 import { vncConnectionsContract } from "./vnc-connections";
-import { vncCredentialsContract as OriginalVncCredentialsContract } from "../contracts/vnc-credentials";
-import { vncCredentialsContract } from "./vnc-credentials";
 import { voiceIoPolishSegmentsContract as OriginalVoiceIoPolishSegmentsContract } from "../contracts/voice-io-polish";
 import { voiceIoPolishSegmentsContract } from "./voice-io-polish";
 import { voiceIoQuotaContract as OriginalVoiceIoQuotaContract } from "../contracts/voice-io-quota";
@@ -912,7 +892,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cliAuthApproveContract, OriginalCliAuthApproveContract],
   [cliAuthDeviceContract, OriginalCliAuthDeviceContract],
   [cliAuthTokenContract, OriginalCliAuthTokenContract],
-  [cloudflareAccessContract, OriginalCloudflareAccessContract],
   [codexDeviceAuthContract, OriginalCodexDeviceAuthContract],
   [composerDraftContract, OriginalComposerDraftContract],
   [
@@ -977,10 +956,6 @@ export const clientDescriptorContracts: readonly (readonly [
     OriginalCronCompactChatThreadSnapshotsContract,
   ],
   [cronCompactUsageEventsContract, OriginalCronCompactUsageEventsContract],
-  [
-    cronComputerUseScreenshotCleanupContract,
-    OriginalCronComputerUseScreenshotCleanupContract,
-  ],
   [cronConnectorCatalogContract, OriginalCronConnectorCatalogContract],
   [
     cronConnectorOauthStateCleanupContract,
@@ -994,6 +969,7 @@ export const clientDescriptorContracts: readonly (readonly [
     cronMonitorChatEventQueueContract,
     OriginalCronMonitorChatEventQueueContract,
   ],
+  [cronPhoneUseCleanupContract, OriginalCronPhoneUseCleanupContract],
   [cronProactiveContract, OriginalCronProactiveContract],
   [
     cronProcessBackgroundJobsContract,
@@ -1056,7 +1032,6 @@ export const clientDescriptorContracts: readonly (readonly [
     desktopShellAuthorizationContract,
     OriginalDesktopShellAuthorizationContract,
   ],
-  [desktopShellContract, OriginalDesktopShellContract],
   [desktopUpdatesContract, OriginalDesktopUpdatesContract],
   [discordGatewayContract, OriginalDiscordGatewayContract],
   [discordInteractionsContract, OriginalDiscordInteractionsContract],
@@ -1245,6 +1220,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [modelCatalogContract, OriginalModelCatalogContract],
   [modelsV2Contract, OriginalModelsV2Contract],
   [morningBriefPreferenceContract, OriginalMorningBriefPreferenceContract],
+  [nodeTunnelContract, OriginalNodeTunnelContract],
   [notificationsContract, OriginalNotificationsContract],
   [onboardingCompleteContract, OriginalOnboardingCompleteContract],
   [onboardingDraftContract, OriginalOnboardingDraftContract],
@@ -1293,10 +1269,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
   [runnerBrowserContract, OriginalRunnerBrowserContract],
-  [runnerRemoteAuditContract, OriginalRunnerRemoteAuditContract],
-  [runnerSshContract, OriginalRunnerSshContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
-  [runnerVncContract, OriginalRunnerVncContract],
   [
     runnersBuiltinFirewallCatalogContract,
     OriginalRunnersBuiltinFirewallCatalogContract,
@@ -1319,11 +1292,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [slackInteractiveContract, OriginalSlackInteractiveContract],
   [slackOauthCallbackContract, OriginalSlackOauthCallbackContract],
   [slackOauthContract, OriginalSlackOauthContract],
-  [sshHostsContract, OriginalSshHostsContract],
   [sshAuthorizationContract, OriginalSshAuthorizationContract],
-  [sshConnectionsContract, OriginalSshConnectionsContract],
-  [sshCredentialsContract, OriginalSshCredentialsContract],
-  [tailscaleContract, OriginalTailscaleContract],
   [teamsBotContract, OriginalTeamsBotContract],
   [teamsBrowserConnectContract, OriginalTeamsBrowserConnectContract],
   [teamsConnectContract, OriginalTeamsConnectContract],
@@ -1342,10 +1311,8 @@ export const clientDescriptorContracts: readonly (readonly [
   [userModelPreferenceContract, OriginalUserModelPreferenceContract],
   [userPreferencesContract, OriginalUserPreferencesContract],
   [userTemplatesContract, OriginalUserTemplatesContract],
-  [vncHostsContract, OriginalVncHostsContract],
   [vncAuthorizationContract, OriginalVncAuthorizationContract],
   [vncConnectionsContract, OriginalVncConnectionsContract],
-  [vncCredentialsContract, OriginalVncCredentialsContract],
   [voiceIoPolishSegmentsContract, OriginalVoiceIoPolishSegmentsContract],
   [voiceIoQuotaContract, OriginalVoiceIoQuotaContract],
   [voiceIoTranscribeContract, OriginalVoiceIoTranscribeContract],

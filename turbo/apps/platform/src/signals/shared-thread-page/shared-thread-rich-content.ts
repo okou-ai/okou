@@ -2,8 +2,10 @@ import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threa
 import { command, computed, type Command, type Computed } from "ccstate";
 import type { Root } from "hast";
 import { visit } from "unist-util-visit";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   createArtifactSignals,
   type ArtifactDescriptor,
@@ -73,9 +75,13 @@ export function createSharedThreadRichContentSignals(
   messages: readonly SharedMessage[],
   viewer: PublicArtifactPreviewSignals,
 ): SharedThreadRichContentSignals {
-  const trees$ = computed(async (): Promise<ReadonlyMap<number, Root>> => {
+  const trees$ = computed(async (get): Promise<ReadonlyMap<number, Root>> => {
     // Let the page shell and plain bodies render before rich parsing begins.
     await Promise.resolve();
+    const footnotes =
+      messages.some((message) => {
+        return message.content.includes("[^");
+      }) && (await get(featureSwitches$))[FeatureSwitchKey.MarkdownFootnotes];
     const diagrams = createMermaidDiagramRegistry(viewer.openDiagram$);
     const resolveImageLoad = createScopedResolver(() => {
       return createImageLoadSignals();
@@ -92,6 +98,7 @@ export function createSharedThreadRichContentSignals(
       const tree = parseMarkdownTree(message.content, {
         math: true,
         mermaid: true,
+        footnotes,
       });
       embedMermaidSignals(tree, diagrams.register);
       embedHostedSiteCards(tree);

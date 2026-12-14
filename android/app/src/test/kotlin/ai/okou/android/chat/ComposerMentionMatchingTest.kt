@@ -5,7 +5,6 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -16,20 +15,22 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun queryEndsAtCaretAndTheReplacementIncludesItsSuffix() {
-        val value = TextFieldValue("Read @research next", TextRange(9))
-        assertEquals(MentionToken(TextRange(5, 14), "res"), value.activeMentionToken(emptyList()))
+        assertEquals(
+            MentionToken(TextRange(5, 14), "res"),
+            activeMentionToken("Read @research next", TextRange(9), emptyList()),
+        )
         assertEquals(
             MentionToken(TextRange(0, 1), ""),
-            TextFieldValue("@", TextRange(1)).activeMentionToken(emptyList()),
+            activeMentionToken("@", TextRange(1), emptyList()),
         )
     }
 
     @Test
     fun embeddedAtSignsFullWidthAtSignsAndSelectedTextDoNotTrigger() {
         for (text in listOf("person@example.org", "Talk ＠name", "text@name", "x @name ")) {
-            assertNull(TextFieldValue(text, TextRange(text.length)).activeMentionToken(emptyList()))
+            assertNull(activeMentionToken(text, TextRange(text.length), emptyList()))
         }
-        assertNull(TextFieldValue("@chat", TextRange(1, 5)).activeMentionToken(emptyList()))
+        assertNull(activeMentionToken("@chat", TextRange(1, 5), emptyList()))
     }
 
     @Test
@@ -38,10 +39,10 @@ internal class ComposerMentionMatchingTest {
         val span = ComposerInlineMention(3, 5, ComposerMentionTarget.Chat(CHAT_PERSONAL, "b"))
         assertEquals(
             MentionToken(TextRange(0, 2), "a"),
-            TextFieldValue(text, TextRange(2)).activeMentionToken(listOf(span)),
+            activeMentionToken(text, TextRange(2), listOf(span)),
         )
-        assertNull(TextFieldValue(text, TextRange(4)).activeMentionToken(listOf(span)))
-        assertNull(TextFieldValue(text, TextRange(5)).activeMentionToken(listOf(span)))
+        assertNull(activeMentionToken(text, TextRange(4), listOf(span)))
+        assertNull(activeMentionToken(text, TextRange(5), listOf(span)))
     }
 
     @Test
@@ -142,32 +143,32 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun insertionKeepsTextAndStepsPastAnExistingSpace() {
-        val value = TextFieldValue("Read @resXX next", TextRange(9))
+        val text = "Read @resXX next"
         val result =
             insertMention(
-                value,
+                text,
                 emptyList(),
-                checkNotNull(value.activeMentionToken(emptyList())),
+                checkNotNull(activeMentionToken(text, TextRange(9), emptyList())),
                 project,
             )
-        assertEquals("Read @Research next", result.value.text)
-        assertEquals(TextRange(15), result.value.selection)
+        assertEquals("Read @Research next", result.text)
+        assertEquals(TextRange(15), result.selection)
         assertEquals(listOf(ComposerInlineMention(5, 14, project)), result.mentions)
     }
 
     @Test
     fun insertionPreservesNewlineAndShiftsLaterMention() {
-        val value = TextFieldValue("@re\n@Personal chat", TextRange(3))
-        val original = listOf(ComposerInlineMention(4, value.text.length, chat))
+        val text = "@re\n@Personal chat"
+        val original = listOf(ComposerInlineMention(4, text.length, chat))
         val result =
             insertMention(
-                value,
+                text,
                 original,
-                checkNotNull(value.activeMentionToken(original)),
+                checkNotNull(activeMentionToken(text, TextRange(3), original)),
                 project,
             )
-        assertEquals("@Research\n@Personal chat", result.value.text)
-        assertEquals(TextRange(9), result.value.selection)
+        assertEquals("@Research\n@Personal chat", result.text)
+        assertEquals(TextRange(9), result.selection)
         assertEquals(
             listOf(ComposerInlineMention(0, 9, project), original.single().shiftedBy(6)),
             result.mentions,

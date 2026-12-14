@@ -1,4 +1,5 @@
 import { useGet, useLastResolved } from "ccstate-react";
+import type { PresentationDeliveryAction } from "@okouai/api-contracts/contracts/presentation-delivery";
 import {
   captureRecommendedFollowupsShown,
   type RecommendedFollowupLayout,
@@ -24,6 +25,7 @@ function recommendedFollowupShownKey(
   threadId: string,
   layout: RecommendedFollowupLayout,
   source: RecommendedFollowupSource,
+  presentationActions: readonly PresentationDeliveryAction[] | undefined,
 ): string {
   return [
     threadId,
@@ -33,6 +35,7 @@ function recommendedFollowupShownKey(
     ...source.followups.map((followup) => {
       return `${followup.kind}:${followup.generationType ?? ""}`;
     }),
+    ...(presentationActions ?? []),
   ].join("|");
 }
 
@@ -41,12 +44,18 @@ export function reportRecommendedFollowupsShown(
   source: RecommendedFollowupSource,
   threadId: string,
   layout: RecommendedFollowupLayout,
+  presentationActions?: readonly PresentationDeliveryAction[],
 ): void {
-  if (!element) {
+  if (!element || presentationActions?.length === 0) {
     return;
   }
 
-  const shownKey = recommendedFollowupShownKey(threadId, layout, source);
+  const shownKey = recommendedFollowupShownKey(
+    threadId,
+    layout,
+    source,
+    presentationActions,
+  );
   if (element.dataset.followupsShownKey === shownKey) {
     return;
   }
@@ -57,5 +66,6 @@ export function reportRecommendedFollowupsShown(
     messageId: source.eventId,
     layout,
     followups: source.followups,
+    presentationActions,
   });
 }

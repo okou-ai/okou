@@ -7,6 +7,7 @@ import { apiStartTime$, authorization$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { waitUntil } from "../context/wait-until";
 import type { RouteEntry } from "../route-entry";
+import { dispatchRunCallbacks$ } from "../services/agent-run-callback.service";
 import { dispatchCompleteSideEffects$ } from "../services/agent-run-lifecycle.service";
 import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
 import {
@@ -14,7 +15,7 @@ import {
   type CompleteSideEffectsInput,
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
-import { createTerminalChatCallback } from "../services/terminal-chat-callback.service";
+import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import {
   getSandboxAuthForRun,
@@ -70,7 +71,6 @@ const completeRequest$ = computed(async (get) => {
   return {
     ...bodyResult,
     authorizedCompletion$: createAuthorizedCompletion(bodyResult.data.runId),
-    terminalChatCallback: createTerminalChatCallback(bodyResult.data.runId),
   };
 });
 
@@ -100,30 +100,31 @@ const completeAgentRunRoute$ = command(
       { auth: authorized.auth, body },
       signal,
     );
-    if (
-      result.status === 200 &&
-      result.sideEffects?.kind === "terminal" &&
-      result.sideEffects.firstTerminalTransition &&
-      result.sideEffects.status === "completed"
-    ) {
-      const telemetrySignal = AbortSignal.any([
-        signal,
-        AbortSignal.timeout(5000),
-      ]);
-      waitUntil(
-        settleIncludingAbort(
-          set(phaseCallback.record$, receivedAt, telemetrySignal),
-        ),
-      );
-    }
     if (result.status === 200 && result.sideEffects?.kind === "terminal") {
+      const firstSuccessfulCompletion =
+        result.sideEffects.firstTerminalTransition &&
+        result.sideEffects.status === "completed";
+      if (firstSuccessfulCompletion) {
+        const telemetrySignal = AbortSignal.any([
+          signal,
+          AbortSignal.timeout(5000),
+        ]);
+        waitUntil(
+          settleIncludingAbort(
+            set(phaseCallback.record$, receivedAt, telemetrySignal),
+          ),
+        );
+      }
+
       // Delivery failures are logged, never retried: the completion is still
       // acknowledged so the runner does not resend it.
       const chatCallback = await settle(
         set(
-          bodyResult.terminalChatCallback.dispatch$,
+          dispatchRunCallbacks$,
           {
+            runId: body.runId,
             status: result.sideEffects.status,
+            settleWorkflowAutomation: false,
             ...(result.sideEffects.runSnapshot
               ? { runSnapshot: result.sideEffects.runSnapshot }
               : {}),
@@ -165,6 +166,14 @@ const completeAgentRunRoute$ = command(
           },
         ),
       );
+
+      // The archive query starts as soon as we call set(). Give the terminal
+      // chat callback and released-slot picks first access to the pool.
+      if (firstSuccessfulCompletion && result.memoryWarmSource) {
+        waitUntil(
+          set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
+        );
+      }
     } else if (result.status === 200) {
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
       set(

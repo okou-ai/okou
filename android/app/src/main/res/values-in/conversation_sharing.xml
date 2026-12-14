@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">Hanya pesan terpilih yang dibagikan. Pesan baru tidak akan ditambahkan.</string>
+    <string name="conversation_share_snapshot_hint">Membagikan cuplikan pesan terpilih, lampiran, dan artefak tertaut. Pesan baru tidak disertakan.</string>
+    <string name="conversation_share_incomplete">Tautan mungkin menyertakan konten yang tidak terlihat di pratinjau.</string>
     <string name="conversation_share_title">Bagikan percakapan</string>
     <string name="conversation_share_all">Pilih semua</string>
     <string name="conversation_share_clear">Hapus semua pilihan</string>
@@ -10,6 +11,10 @@
     <string name="conversation_share_create">Buat tautan</string>
     <string name="conversation_share_creating">Membuat tautan…</string>
     <string name="conversation_share_link_ready">Tautan dibuat</string>
+    <string name="conversation_share_private">Hanya saya</string>
+    <string name="conversation_share_workspace">Anggota ruang kerja</string>
+    <string name="conversation_share_who_can_view">Siapa yang dapat melihat</string>
+    <string name="conversation_share_named_workspace_hint">Anggota %1$s dapat membuka tautan ini.</string>
     <string name="conversation_share_private_hint">Hanya Anda yang dapat membuka tautan ini.</string>
     <string name="conversation_share_workspace_hint">Anggota ruang kerja asal dapat membuka tautan ini.</string>
     <string name="conversation_share_selection_changed">Beberapa pesan tidak lagi tersedia. Tinjau pilihan Anda.</string>

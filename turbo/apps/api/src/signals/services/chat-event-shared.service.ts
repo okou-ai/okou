@@ -1,6 +1,4 @@
-import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { writeDb$ } from "../external/db";
-import { publishFirstAssistantEventCreatedSafely$ } from "./chat-first-assistant-event-metric.service";
 import { chatEventAppendResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { command } from "ccstate";
@@ -477,47 +475,5 @@ export const appendAssistantEventRows$ = command(
         run.apiStartedAt !== null &&
         run.firstAssistantEventAcknowledgedAt === null,
     };
-  },
-);
-
-export const insertAssistantEvents$ = command(
-  async (
-    { set },
-    args: InsertAssistantEventsInput,
-    signal: AbortSignal,
-  ): Promise<number> => {
-    const result = await set(appendAssistantEventRows$, args, signal);
-    if (result.insertedRowCount > 0) {
-      if (result.shouldAttemptFirstAssistantEventClaim) {
-        await set(
-          publishFirstAssistantEventCreatedSafely$,
-          {
-            orgId: args.orgId,
-            userId: args.userId,
-            threadId: args.threadId,
-            runId: args.runId,
-            ...(result.syncThroughSeqId !== undefined
-              ? { syncThroughSeqId: result.syncThroughSeqId }
-              : {}),
-          },
-          signal,
-        );
-      } else {
-        await set(
-          publishChatThreadMessageCreated$,
-          {
-            userId: args.userId,
-            orgId: args.orgId,
-            threadId: args.threadId,
-            ...(result.syncThroughSeqId !== undefined
-              ? { syncThroughSeqId: result.syncThroughSeqId }
-              : {}),
-          },
-          signal,
-        );
-        signal.throwIfAborted();
-      }
-    }
-    return result.insertedRowCount;
   },
 );

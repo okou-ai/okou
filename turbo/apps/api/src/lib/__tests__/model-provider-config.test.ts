@@ -19,11 +19,9 @@ import {
   normalizeRunModelId,
 } from "../model-provider-config";
 import {
-  ANTIGRAVITY_FIREWALL_PLACEHOLDER,
   ANTIGRAVITY_FIREWALL_SECRET,
   MODEL_PROVIDER_FIREWALL_CONFIGS,
   getModelProviderFirewall,
-  getStrictDeniedModelProviderPermissions,
 } from "../model-provider-firewalls";
 import { getModelProviderCodexCatalogForModel } from "../okou-codex-catalog";
 
@@ -274,19 +272,13 @@ describe("codex-oauth-token codex provider", () => {
     });
   });
 
-  function decideCodex(
-    method: string,
-    path: string,
-    options?: { readonly strictAllowlist?: boolean },
-  ) {
+  function decideCodex(method: string, path: string) {
     const config = getModelProviderFirewall("codex-oauth-token");
     if (!config) {
       throw new Error("Expected Codex subscription firewall");
     }
     const projected = projectRunnerRuntimeFirewall(config);
-    const deny = options?.strictAllowlist
-      ? [...getStrictDeniedModelProviderPermissions("codex-oauth-token")]
-      : [];
+    const deny = [...(config.defaultPolicies?.deny ?? [])];
     const denySet = new Set(deny);
     const permissionNames = [
       ...new Set(
@@ -321,13 +313,11 @@ describe("codex-oauth-token codex provider", () => {
     ["GET", "/backend-api/wham/accounts/check"],
     ["GET", "/backend-api/wham/usage"],
   ] as const)("authorizes Codex runtime request %s %s", (method, path) => {
-    for (const strictAllowlist of [false, true]) {
-      expect(decideCodex(method, path, { strictAllowlist })).toMatchObject({
-        kind: "allow",
-        firewallName: "model-provider:codex-oauth-token",
-        permission: "codex:api",
-      });
-    }
+    expect(decideCodex(method, path)).toMatchObject({
+      kind: "allow",
+      firewallName: "model-provider:codex-oauth-token",
+      permission: "codex:api",
+    });
   });
 
   it.each([
@@ -340,37 +330,21 @@ describe("codex-oauth-token codex provider", () => {
     ["POST", "/backend-api/wham/rate-limit-reset-credits/consume"],
     ["POST", "/backend-api/codex/models"],
     ["GET", "/backend-api/future/backend-route"],
-  ] as const)(
-    "blocks broad Codex request %s %s only when strict allowlist is enabled",
-    (method, path) => {
-      expect(
-        decideCodex(method, path, { strictAllowlist: false }),
-      ).toMatchObject({
-        kind: "allow",
-        firewallName: "model-provider:codex-oauth-token",
-        permission: "codex:api-broad",
-      });
-      expect(
-        decideCodex(method, path, { strictAllowlist: true }),
-      ).toMatchObject({
-        kind: "block",
-        reason: "permission_denied",
-        permissions: ["codex:api-broad"],
-      });
-    },
-  );
+  ] as const)("blocks broad Codex request %s %s", (method, path) => {
+    expect(decideCodex(method, path)).toMatchObject({
+      kind: "block",
+      reason: "permission_denied",
+      permissions: ["codex:api-broad"],
+    });
+  });
 
-  it("blocks disallowed HTTP methods under ChatGPT backend-api regardless of switch", () => {
-    for (const strictAllowlist of [false, true]) {
-      expect(
-        decideCodex("DELETE", "/backend-api/codex/responses", {
-          strictAllowlist,
-        }),
-      ).toMatchObject({
+  it("blocks disallowed HTTP methods under ChatGPT backend-api", () => {
+    expect(decideCodex("DELETE", "/backend-api/codex/responses")).toMatchObject(
+      {
         kind: "block",
         reason: "unknown_endpoint",
-      });
-    }
+      },
+    );
   });
 
   it("does not assign other ChatGPT paths to the Codex firewall", () => {
@@ -382,6 +356,7 @@ describe("codex-oauth-token codex provider", () => {
   it("firewall denies auth.openai.com via unknown endpoint policy", () => {
     const config = MODEL_PROVIDER_FIREWALL_CONFIGS["codex-oauth-token"];
     expect(config.defaultPolicies).toStrictEqual({
+      deny: ["codex:api-broad"],
       unknownPolicy: "deny",
     });
     expect(config.apis[1]!.permissions).toStrictEqual([]);
@@ -413,22 +388,13 @@ describe("codex-oauth-token codex provider", () => {
 });
 
 describe("antigravity cloud code firewall", () => {
-  function decideAntigravity(
-    method: string,
-    url: string,
-    options?: { readonly strictAllowlist?: boolean },
-  ) {
+  function decideAntigravity(method: string, url: string) {
     const config = getModelProviderFirewall("antigravity");
     if (!config) {
       throw new Error("Expected antigravity model-provider firewall");
     }
     const projected = projectRunnerRuntimeFirewall(config);
-    const denySet = new Set([
-      ...(config.defaultPolicies?.deny ?? []),
-      ...(options?.strictAllowlist
-        ? getStrictDeniedModelProviderPermissions("antigravity")
-        : []),
-    ]);
+    const denySet = new Set(config.defaultPolicies?.deny ?? []);
     const askSet = new Set(config.defaultPolicies?.ask ?? []);
     const permissionNames = [
       ...new Set(
@@ -492,28 +458,25 @@ describe("antigravity cloud code firewall", () => {
   ] as const)(
     "allows %s %s under %s with placeholder bearer injection",
     (method, url, permission) => {
-      for (const strictAllowlist of [false, true]) {
-        const { projected, decision } = decideAntigravity(method, url, {
-          strictAllowlist,
-        });
-        expect(decision).toMatchObject({
-          kind: "allow",
-          firewallName: projected.name,
-          permission,
-        });
-        if (decision.kind !== "allow") {
-          throw new Error("Expected allow decision");
-        }
-        const matchedApi = projected.apis.find((api) => {
-          return api.base === decision.base;
-        });
-        expect(matchedApi?.auth.headers).toStrictEqual({
-          Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
-        });
-        expect(projected.placeholders).toStrictEqual({
-          [ANTIGRAVITY_FIREWALL_SECRET]: ANTIGRAVITY_FIREWALL_PLACEHOLDER,
-        });
+      const { projected, decision } = decideAntigravity(method, url);
+      expect(decision).toMatchObject({
+        kind: "allow",
+        firewallName: projected.name,
+        permission,
+      });
+      if (decision.kind !== "allow") {
+        throw new Error("Expected allow decision");
       }
+      const matchedApi = projected.apis.find((api) => {
+        return api.base === decision.base;
+      });
+      expect(matchedApi?.auth.headers).toStrictEqual({
+        Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
+      });
+      expect(projected.placeholders).toStrictEqual({
+        [ANTIGRAVITY_FIREWALL_SECRET]:
+          MODEL_PROVIDER_ENV_PLACEHOLDERS.ANTIGRAVITY_ACCESS_TOKEN,
+      });
     },
   );
 
@@ -563,26 +526,14 @@ describe("antigravity cloud code firewall", () => {
       "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary",
       "antigravity:aicode-shadow",
     ],
-  ] as const)(
-    "blocks %s %s (%s) only when strict allowlist is enabled",
-    (method, url, permission) => {
-      expect(
-        decideAntigravity(method, url, { strictAllowlist: false }).decision,
-      ).toMatchObject({
-        kind: "allow",
-        firewallName: "model-provider:antigravity",
-        permission,
-      });
-      expect(
-        decideAntigravity(method, url, { strictAllowlist: true }).decision,
-      ).toMatchObject({
-        kind: "block",
-        firewallName: "model-provider:antigravity",
-        reason: "permission_denied",
-        permissions: [permission],
-      });
-    },
-  );
+  ] as const)("blocks %s %s (%s)", (method, url, permission) => {
+    expect(decideAntigravity(method, url).decision).toMatchObject({
+      kind: "block",
+      firewallName: "model-provider:antigravity",
+      reason: "permission_denied",
+      permissions: [permission],
+    });
+  });
 
   it.each([
     [
@@ -601,24 +552,20 @@ describe("antigravity cloud code firewall", () => {
     ],
     ["GET", "https://aicode.googleapis.com/v1alpha:unknown"],
   ] as const)("fails closed with unknown_endpoint for %s %s", (method, url) => {
-    for (const strictAllowlist of [false, true]) {
-      const { projected, decision } = decideAntigravity(method, url, {
-        strictAllowlist,
+    const { projected, decision } = decideAntigravity(method, url);
+    expect(decision).toMatchObject({
+      kind: "block",
+      firewallName: projected.name,
+      reason: "unknown_endpoint",
+    });
+    if (
+      decision.kind === "block" &&
+      url === "https://oauth2.googleapis.com/token"
+    ) {
+      const tokenApi = projected.apis.find((api) => {
+        return api.base === decision.base;
       });
-      expect(decision).toMatchObject({
-        kind: "block",
-        firewallName: projected.name,
-        reason: "unknown_endpoint",
-      });
-      if (
-        decision.kind === "block" &&
-        url === "https://oauth2.googleapis.com/token"
-      ) {
-        const tokenApi = projected.apis.find((api) => {
-          return api.base === decision.base;
-        });
-        expect(tokenApi?.auth.headers).toStrictEqual({});
-      }
+      expect(tokenApi?.auth.headers).toStrictEqual({});
     }
   });
 });

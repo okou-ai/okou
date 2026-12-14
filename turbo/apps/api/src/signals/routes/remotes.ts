@@ -4,9 +4,7 @@ import { command } from "ccstate";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
-import { clerk$ } from "../external/clerk";
 import type { RouteEntry } from "../route-entry";
-import { listRemoteHostDefaults$ } from "../services/chat-remote-access.service";
 import { listComputerUseHosts$ } from "../services/computer-use.service";
 import {
   cappedBaseConcurrencyLimit,
@@ -14,7 +12,6 @@ import {
   totalConcurrencyLimit,
 } from "../services/org-concurrency-entitlements.service";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
-import { hasCurrentVncMembership } from "../services/vnc-owner-lifecycle.service";
 
 const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
@@ -28,11 +25,6 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
 
   // Match the owner inventory's current-membership admission.
-  const includeVnc = await hasCurrentVncMembership(get(clerk$), owner, signal);
-  signal.throwIfAborted();
-  const remoteHosts = await set(listRemoteHostDefaults$, owner, includeVnc);
-  signal.throwIfAborted();
-
   return {
     status: 200 as const,
     body: {
@@ -56,8 +48,8 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
           paidSlots,
         }) > 0,
       cloudBrowserEnabledByDefault: true,
-      sshHosts: remoteHosts.ssh,
-      vncHosts: remoteHosts.vnc,
+      sshHosts: [],
+      vncHosts: [],
     },
   };
 });

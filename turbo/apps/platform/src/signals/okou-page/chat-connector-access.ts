@@ -11,6 +11,10 @@ import { createChatConnectorAccountManagerSignals } from "./chat-connector-accou
 import { createConnectorAccountAccessSettingsSignals } from "./settings/connector-accounts.ts";
 import { pageSignal$ } from "../page-signal.ts";
 
+interface ChatPermissionsTarget extends ConnectorPermissionsTarget {
+  readonly trigger?: HTMLElement;
+}
+
 export interface ChatConnectorMenuTarget {
   readonly target: ConnectorAccountTarget;
   readonly label: string;
@@ -93,9 +97,50 @@ function createAccountPanelSignals(
   };
 }
 
+function createConnectionsPanel(
+  cache: ReturnType<typeof createChatConnectorOverviewSignals>,
+  closeTarget$: ReturnType<typeof createAccountPanelSignals>["closeTarget$"],
+) {
+  const search$ = state("");
+  const deviceId$ = state<string | null>(null);
+  const showAll$ = state(false);
+  const searchConnections$ = command(({ set }, value: string) => {
+    set(closeTarget$);
+    set(deviceId$, null);
+    set(showAll$, false);
+    set(search$, value);
+  });
+  return {
+    search$: computed((get) => {
+      return get(search$);
+    }),
+    deviceId$: computed((get) => {
+      return get(deviceId$);
+    }),
+    searchConnections$,
+    showAll$: computed((get) => {
+      return get(showAll$);
+    }),
+    expandDevices$: command(({ set }) => {
+      set(showAll$, true);
+    }),
+    toggleDevice$: command(({ get, set }, id: string) => {
+      set(deviceId$, get(deviceId$) === id ? null : id);
+    }),
+    mount$: onRef(
+      command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
+        set(cache.open$, signal);
+        signal.addEventListener("abort", () => {
+          set(searchConnections$, "");
+        });
+      }),
+    ),
+  };
+}
+
 /** Opening the composer's connector menu owns its member account reads. */
 export function createChatConnectorAccessSignals() {
-  const permissions$ = state<ConnectorPermissionsTarget | null>(null);
+  const permissions$ = state<ChatPermissionsTarget | null>(null);
   const permissionSignals$ = computed((get) => {
     const entry = get(permissions$);
     return entry
@@ -103,7 +148,7 @@ export function createChatConnectorAccessSignals() {
       : null;
   });
   const setPermissions$ = command(
-    ({ get, set }, target: ConnectorPermissionsTarget | null) => {
+    ({ get, set }, target: ChatPermissionsTarget | null) => {
       const current = get(permissionSignals$);
       if (current) {
         set(current.close$);
@@ -136,6 +181,7 @@ export function createChatConnectorAccessSignals() {
     set(closeTarget$);
   });
   return {
+    panel: createConnectionsPanel(cache, closeTarget$),
     overview$: cache.entries$,
     accountManager: createChatConnectorAccountManagerSignals(),
     notifications$: cache.notifications$,

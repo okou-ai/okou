@@ -1,59 +1,91 @@
+import { sharedConnection } from "./remote-audience";
 import {
-  remoteDeviceConnectionKindSchema,
+  remoteShares,
+  remoteMemberGrants,
+} from "@okouai/db/schema/remote-sharing";
+import { audience, mayUseSharedHost$ } from "./remote-sharing";
+import { isNodeHostSessionId } from "./computer-use-host-auth.service";
+import { remoteServiceGrants } from "@okouai/db/schema/remote-service-grant";
+import { servicePolicies } from "./remote-service-access";
+import {
+  REMOTE_SHARE_CAPABILITY,
   type RemoteDevice,
+  type RemoteServicePolicy,
   type RemoteDeviceConnectionKind,
   type RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
-import { sshConnections } from "@okouai/db/runtime/ssh-connection";
-import { phoneUseDevices } from "@okouai/db/schema/phone-use";
-import { remoteDevices } from "@okouai/db/schema/remote-device";
-import { vncConnections } from "@okouai/db/schema/vnc-connection";
-import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
-import { unionAll } from "drizzle-orm/pg-core";
+import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
+import { and, eq, isNull, type SQL } from "drizzle-orm";
+import { HTTPException } from "hono/http-exception";
+import { settle } from "../utils";
 import {
-  nullableDriverValueDecoder,
-  pgTextDecoder,
-  zodEnumDriverValueDecoder,
-} from "../../lib/db-structured-result";
+  computerUseHostAvailability$,
+  hostAvailabilityFields,
+  supportsScreenSharing,
+} from "./computer-use.service";
+import {
+  NODE_RESOURCES_CAPABILITY,
+  NODE_TERMINAL_CAPABILITY,
+  NODE_TUNNEL_CAPABILITY,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
-import type { ReadonlyDb } from "../external/db";
-import {
-  remoteDeviceMode,
-  type RemoteDeviceOwner,
-} from "./remote-device-access";
+import { command } from "ccstate";
+import { db$ } from "../external/db";
+import type { RemoteDeviceOwner } from "./remote-device-access";
 
-const remoteDeviceFields = Object.freeze({
-  id: remoteDevices.id,
-  displayName: remoteDevices.displayName,
-  accessAllowed: remoteDevices.accessAllowed,
-  accessExpiresAt: remoteDevices.accessExpiresAt,
-});
+export type Connection = typeof computerUseHosts | typeof phoneUseDevices;
 
-export const connectionTables = Object.freeze({
-  desktop: computerUseHosts,
-  ios: phoneUseDevices,
-  ssh: sshConnections,
-  vnc: vncConnections,
-});
-
-function ownedDevices(owner: RemoteDeviceOwner) {
+export function connectionFields(table: Connection) {
+  return {
+    id: table.id,
+    displayName: table.displayName,
+    accessAllowed: table.accessAllowed,
+    accessExpiresAt: table.accessExpiresAt,
+  };
+}
+export function ownedConnection(
+  table: Connection,
+  owner: RemoteDeviceOwner,
+  id?: string,
+) {
   return and(
-    eq(remoteDevices.orgId, owner.orgId),
-    eq(remoteDevices.userId, owner.userId),
-    remoteDeviceMode(owner),
+    eq(table.orgId, owner.orgId),
+    eq(table.userId, owner.userId),
+    id ? eq(table.id, id) : undefined,
+    table === computerUseHosts ? isNull(computerUseHosts.revokedAt) : undefined,
   );
 }
 
+export const resolveTarget$ = command(
+  async (
+    { get },
+    owner: RemoteDeviceOwner,
+    id: string,
+    signal: AbortSignal,
+  ) => {
+    const [phone] = await get(db$)
+      .select({ id: phoneUseDevices.id })
+      .from(phoneUseDevices)
+      .where(ownedConnection(phoneUseDevices, owner, id));
+    signal.throwIfAborted();
+    return phone ? phoneUseDevices : computerUseHosts;
+  },
+);
+
 export function remoteDeviceView(
-  row: Pick<typeof remoteDevices.$inferSelect, keyof typeof remoteDeviceFields>,
+  row: Pick<
+    typeof computerUseHosts.$inferSelect,
+    keyof ReturnType<typeof connectionFields>
+  >,
   now: Date = nowDate(),
 ): RemoteDevice {
   const expired =
     row.accessExpiresAt !== null &&
     row.accessExpiresAt.getTime() <= now.getTime();
   return {
-    ...row,
+    id: row.id,
+    displayName: row.displayName,
     accessAllowed: row.accessAllowed && !expired,
     accessExpiresAt: expired
       ? null
@@ -61,123 +93,317 @@ export function remoteDeviceView(
   };
 }
 
-const kindDecoder = zodEnumDriverValueDecoder(remoteDeviceConnectionKindSchema);
-const timestampDecoder = nullableDriverValueDecoder(
-  computerUseHosts.lastSeenAt,
-);
-const idDecoder = nullableDriverValueDecoder(pgTextDecoder);
-
-function connectionQuery(
-  db: ReadonlyDb,
-  kind: RemoteDeviceConnectionKind,
-  owner: RemoteDeviceOwner,
-) {
-  const connection = connectionTables[kind];
-  const lastSeenAt =
-    kind === "desktop"
-      ? computerUseHosts.lastSeenAt
-      : kind === "ios"
-        ? phoneUseDevices.lastSeenAt
-        : sql`NULL::timestamp`;
-  const sshId =
-    kind === "vnc" ? vncConnections.sshConnectionId : sql`NULL::uuid`;
-  const kdcId =
-    kind === "vnc" ? vncConnections.kdcSshConnectionId : sql`NULL::uuid`;
-  return db
-    .select({
-      id: connection.id,
-      deviceId: connection.remoteDeviceId,
-      displayName: connection.displayName,
-      kind: sql`${kind}::text`.mapWith(kindDecoder).as("kind"),
-      lastSeenAt: sql`${lastSeenAt}`
-        .mapWith(timestampDecoder)
-        .as("last_seen_at"),
-      sshId: sql`${sshId}`.mapWith(idDecoder).as("ssh_id"),
-      kdcId: sql`${kdcId}`.mapWith(idDecoder).as("kdc_id"),
-    })
-    .from(connection)
-    .where(
-      and(
-        eq(connection.orgId, owner.orgId),
-        eq(connection.userId, owner.userId),
-        kind === "desktop" ? isNull(computerUseHosts.revokedAt) : undefined,
-      ),
-    );
-}
-
-export async function readRemoteDeviceDirectory(
-  db: ReadonlyDb,
-  owner: RemoteDeviceOwner,
-  kinds: readonly RemoteDeviceConnectionKind[],
-  runActive?: SQL,
-): Promise<RemoteDeviceDirectoryItem[]> {
-  const [first, second, ...rest] = kinds;
-  if (first === undefined) {
-    return [];
-  }
-  const firstConnection = connectionQuery(db, first, owner);
-  const connections = (
-    second === undefined
-      ? firstConnection
-      : unionAll(
-          firstConnection,
-          connectionQuery(db, second, owner),
-          ...rest.map((kind) => {
-            return connectionQuery(db, kind, owner);
+const sharedDevices$ = command(
+  async (
+    { get, set },
+    owner: RemoteDeviceOwner,
+    runActive: SQL | undefined,
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const devices: RemoteDeviceDirectoryItem[] = [];
+    const shared = await db
+      .select({
+        id: computerUseHosts.id,
+        displayName: computerUseHosts.displayName,
+        lastSeenAt: computerUseHosts.lastSeenAt,
+        capabilities: computerUseHosts.supportedCapabilities,
+        grant: remoteMemberGrants,
+      })
+      .from(computerUseHosts)
+      .leftJoin(
+        remoteMemberGrants,
+        and(
+          eq(remoteMemberGrants.connectionId, computerUseHosts.id),
+          eq(remoteMemberGrants.userId, owner.userId),
+        ),
+      )
+      .where(and(sharedConnection(owner), runActive));
+    signal.throwIfAborted();
+    if (shared.length && (await set(mayUseSharedHost$, owner, signal))) {
+      const groups = new Map<string, typeof shared>();
+      for (const row of shared) {
+        const group = groups.get(row.id) ?? [];
+        group.push(row);
+        groups.set(row.id, group);
+      }
+      for (const group of groups.values()) {
+        const host = group[0];
+        if (!host) {
+          continue;
+        }
+        const services = servicePolicies(
+          false,
+          group.flatMap((item) => {
+            return item.grant ? [item.grant] : [];
           }),
-        )
-  ).as("remote_device_connections");
-  const directory = db
-    .select({
-      device: remoteDeviceFields,
-      connection: {
-        id: connections.id,
-        kind: connections.kind,
-        displayName: connections.displayName,
-        lastSeenAt: connections.lastSeenAt,
-        sshId: connections.sshId,
-        kdcId: connections.kdcId,
-      },
-    })
-    .from(remoteDevices);
-  const matchingDevice = eq(remoteDevices.id, connections.deviceId);
-  const rows = await (
-    runActive === undefined
-      ? directory.leftJoin(connections, matchingDevice)
-      : directory.innerJoin(connections, matchingDevice)
-  )
-    .where(and(ownedDevices(owner), runActive))
-    .orderBy(
-      asc(remoteDevices.displayName),
-      asc(remoteDevices.id),
-      asc(connections.kind),
-      asc(connections.displayName),
-      asc(connections.id),
-    );
-  const now = nowDate();
-  const devices = new Map<string, RemoteDeviceDirectoryItem>();
-  for (const row of rows) {
-    const device = devices.get(row.device.id) ?? {
-      ...remoteDeviceView(row.device, now),
-      connections: [],
-    };
-    if (row.connection) {
-      const { id, kind, displayName, lastSeenAt, sshId, kdcId } =
-        row.connection;
-      const sshDependencyIds = [...new Set([sshId, kdcId])].filter(
-        (dependency) => {
-          return dependency !== null;
-        },
-      );
-      device.connections.push({
-        id,
-        kind,
-        displayName,
-        lastSeenAt: lastSeenAt?.toISOString() ?? null,
-        sshDependencyIds,
-      });
+          { accessAllowed: false, accessExpiresAt: null },
+          nowDate(),
+        );
+        devices.push({
+          id: host.id,
+          displayName: host.displayName,
+          sharedWithMe: true,
+          managed: true,
+          services,
+          accessAllowed: services.some((policy) => {
+            return policy.action === "allow";
+          }),
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: host.id,
+              displayName: host.displayName,
+              kind: "desktop",
+              lastSeenAt: host.lastSeenAt.toISOString(),
+              supportsRemoteDesktop: false,
+              ...terminalFeatures(host.capabilities, runActive),
+              sshDependencyIds: [],
+            },
+          ],
+        });
+      }
     }
-    devices.set(device.id, device);
-  }
-  return [...devices.values()];
+    return devices;
+  },
+);
+
+function screenSharing(sessionId?: string | null, appVersion?: string | null) {
+  return Boolean(
+    sessionId && appVersion && supportsScreenSharing(sessionId, appVersion),
+  );
 }
+
+function terminalFeatures(
+  capabilities: readonly string[] | undefined,
+  runActive: SQL | undefined,
+) {
+  return !runActive &&
+    capabilities?.includes(NODE_TUNNEL_CAPABILITY) &&
+    capabilities.includes(NODE_TERMINAL_CAPABILITY)
+    ? { supportsTerminal: true }
+    : {};
+}
+
+function ownerFeatures(capabilities: readonly string[] | undefined) {
+  if (!capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
+    return {};
+  }
+  const supportsResources = capabilities.includes(NODE_RESOURCES_CAPABILITY);
+  // Earlier shareable nodes reject the owner bit on managed relays.
+  if (!supportsResources && capabilities.includes(REMOTE_SHARE_CAPABILITY)) {
+    return {};
+  }
+  return { ownerAccess: true, supportsResources };
+}
+
+function directoryAccess(
+  services: RemoteServicePolicy[] | undefined,
+  unified: boolean,
+) {
+  if (!services) {
+    return {};
+  }
+  const policy = unified ? services[0] : undefined;
+  return {
+    services,
+    ...(policy ? { unifiedAccess: true } : {}),
+    accessAllowed: services.some((item) => {
+      return item.action === "allow";
+    }),
+    accessExpiresAt: policy?.expiresAt ?? null,
+  };
+}
+
+function directoryDevice(
+  row: Pick<
+    typeof computerUseHosts.$inferSelect,
+    "id" | "displayName" | "accessAllowed" | "accessExpiresAt"
+  > & {
+    sessionId?: string | null;
+    appVersion?: string | null;
+    capabilities?: readonly string[];
+  },
+  lastSeenAt: Date,
+  kind: RemoteDeviceConnectionKind,
+  {
+    runActive,
+    includeSharing,
+    saved,
+    share,
+  }: {
+    runActive: SQL | undefined;
+    includeSharing: boolean;
+    saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
+    share: typeof remoteShares.$inferSelect | undefined;
+  },
+): RemoteDeviceDirectoryItem {
+  const supported = row.capabilities?.includes(NODE_TUNNEL_CAPABILITY);
+  const supportsRemoteDesktop =
+    supported === true && screenSharing(row.sessionId, row.appVersion);
+  const node = row.sessionId && isNodeHostSessionId(row.sessionId);
+  const managed = node && row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
+  const features = ownerFeatures(row.capabilities);
+  const unified = node === false;
+  const services =
+    kind === "desktop"
+      ? supported
+        ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate(), {
+            resources: features.supportsResources,
+            unified,
+          })
+        : []
+      : undefined;
+  return {
+    ...remoteDeviceView(row),
+    ...(!runActive ? features : {}),
+    ...(managed ? { managed: true as const } : {}),
+    ...(includeSharing && (managed || share)
+      ? { sharing: audience(share ?? null) }
+      : {}),
+    ...directoryAccess(services, unified),
+    connections: [
+      {
+        id: row.id,
+        displayName: row.displayName,
+        kind,
+        lastSeenAt: lastSeenAt.toISOString(),
+        supportsRemoteDesktop,
+        ...terminalFeatures(row.capabilities, runActive),
+        sshDependencyIds: [],
+      },
+    ],
+  };
+}
+
+const inspectHost$ = command(
+  async (
+    { set },
+    host: Pick<
+      typeof computerUseHosts.$inferSelect,
+      keyof typeof hostAvailabilityFields
+    >,
+    signal: AbortSignal,
+  ): Promise<Pick<RemoteDeviceDirectoryItem, "status" | "ablyLatencyMs">> => {
+    const result = await settle(
+      set(computerUseHostAvailability$, host, nowDate(), signal),
+      signal,
+    );
+    if (!result.ok) {
+      // An unavailable presence provider must not make a host look offline.
+      if (
+        result.error instanceof HTTPException &&
+        result.error.status === 503
+      ) {
+        return {};
+      }
+      throw result.error;
+    }
+    return {
+      status: result.value.online ? "online" : "offline",
+      ablyLatencyMs: result.value.ablyLatencyMs,
+    };
+  },
+);
+
+function directoryFields(table: Connection, includeStatus: boolean) {
+  return {
+    ...connectionFields(table),
+    lastSeenAt: table.lastSeenAt,
+    ...(table === computerUseHosts
+      ? {
+          sessionId: table.sessionId,
+          appVersion: table.appVersion,
+          capabilities: table.supportedCapabilities,
+          ...(includeStatus ? { host: hostAvailabilityFields } : {}),
+        }
+      : {}),
+  };
+}
+
+// Keep the installed clients' directory envelope until their compatibility floors advance.
+export const readRemoteDeviceDirectory$ = command(
+  async (
+    { get, set },
+    owner: RemoteDeviceOwner,
+    kinds: readonly RemoteDeviceConnectionKind[],
+    run: { active: SQL; inspect?: string } | undefined,
+    signal: AbortSignal,
+  ): Promise<RemoteDeviceDirectoryItem[]> => {
+    const { active: runActive, inspect } = run ?? {};
+    const db = get(db$);
+    const devices: RemoteDeviceDirectoryItem[] = [];
+    signal.throwIfAborted();
+    const includeComputers = kinds.includes("desktop");
+    const ownedShares = includeComputers
+      ? await db
+          .select({ share: remoteShares })
+          .from(remoteShares)
+          .innerJoin(
+            computerUseHosts,
+            eq(computerUseHosts.id, remoteShares.connectionId),
+          )
+          .where(and(ownedConnection(computerUseHosts, owner), runActive))
+      : [];
+    const audiences = new Map(
+      ownedShares.map(({ share }) => {
+        return [share.connectionId, share];
+      }),
+    );
+    const grants = includeComputers
+      ? await db
+          .select({ grant: remoteServiceGrants })
+          .from(remoteServiceGrants)
+          .innerJoin(
+            computerUseHosts,
+            eq(computerUseHosts.id, remoteServiceGrants.connectionId),
+          )
+          .where(and(ownedConnection(computerUseHosts, owner), runActive))
+      : [];
+    signal.throwIfAborted();
+    const byHost = new Map<
+      string,
+      (typeof remoteServiceGrants.$inferSelect)[]
+    >();
+    for (const { grant } of grants) {
+      const entries = byHost.get(grant.connectionId) ?? [];
+      entries.push(grant);
+      byHost.set(grant.connectionId, entries);
+    }
+    const includeStatus = inspect !== undefined;
+    for (const kind of kinds) {
+      const table = kind === "desktop" ? computerUseHosts : phoneUseDevices;
+      const rows = await db
+        .select(directoryFields(table, includeStatus))
+        .from(table)
+        .where(and(ownedConnection(table, owner), runActive));
+      signal.throwIfAborted();
+      for (const { lastSeenAt, host, ...row } of rows) {
+        const requested = inspect === "all" || inspect === row.id;
+        const device = directoryDevice(row, lastSeenAt, kind, {
+          runActive,
+          includeSharing: !run || (requested && kind === "desktop"),
+          saved: byHost.get(row.id),
+          share: audiences.get(row.id),
+        });
+        // Each availability check revalidates host authority through the database.
+        if (requested && host) {
+          const status = await set(inspectHost$, host, signal);
+          signal.throwIfAborted();
+          devices.push({ ...device, ...status });
+        } else {
+          devices.push(device);
+        }
+      }
+    }
+    if (includeComputers) {
+      devices.push(...(await set(sharedDevices$, owner, runActive, signal)));
+      signal.throwIfAborted();
+    }
+    return devices.sort((a, b) => {
+      return (
+        a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id)
+      );
+    });
+  },
+);

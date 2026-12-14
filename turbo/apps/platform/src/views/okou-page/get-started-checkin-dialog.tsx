@@ -15,7 +15,7 @@ import {
   checkinConfirmation$,
   checkinConfirmationFinalFocus$,
   closeCheckinConfirmation$,
-  getStartedSummary$,
+  getStartedStreak$,
 } from "../../signals/okou-page/get-started.ts";
 import { QuestFigure } from "./get-started-quest-shell.tsx";
 
@@ -25,13 +25,11 @@ export function GetStartedCheckinDialog() {
   const confirmation = useGet(checkinConfirmation$);
   const close = useSet(closeCheckinConfirmation$);
   const finalFocus = useSet(checkinConfirmationFinalFocus$);
-  const summary = useLastResolved(getStartedSummary$);
   const numberFormat = useGet(numberFormat$);
   if (!confirmation) {
     return null;
   }
   const receipt = confirmation.receipt;
-  const streak = "streak" in receipt ? receipt.streak : summary?.checkinStreak;
 
   return (
     <Dialog
@@ -55,16 +53,11 @@ export function GetStartedCheckinDialog() {
                 })}
               </DialogTitle>
               <div className="min-h-5 text-sm text-muted-foreground">
-                {streak !== undefined &&
-                  streak > 0 &&
-                  t(
-                    ($) => {
-                      return $.chat.homePage.getStarted.streak;
-                    },
-                    {
-                      amount: numberFormat.format(streak),
-                    },
-                  )}
+                {"streak" in receipt ? (
+                  <Streak amount={receipt.streak} />
+                ) : (
+                  <CampaignStreak />
+                )}
               </div>
             </DialogHeader>
             {"rewardAmount" in receipt && (
@@ -98,4 +91,22 @@ export function GetStartedCheckinDialog() {
       </DialogContent>
     </Dialog>
   );
+}
+
+function CampaignStreak() {
+  const streak = useLastResolved(getStartedStreak$);
+  return <Streak amount={streak ?? 0} />;
+}
+
+function Streak({ amount }: { amount: number }) {
+  const { t } = useTranslation();
+  const numberFormat = useGet(numberFormat$);
+  return amount > 0
+    ? t(
+        ($) => {
+          return $.chat.homePage.getStarted.streak;
+        },
+        { amount: numberFormat.format(amount) },
+      )
+    : null;
 }

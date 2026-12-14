@@ -9,7 +9,7 @@ final class ChatSearchTests: XCTestCase, @unchecked Sendable {
       String(repeating: "before ", count: 30) + "🪷needle" + String(repeating: " after", count: 30)
     let start = (content as NSString).range(of: "needle").location
     let encoded = try JSONEncoder().encodeString(content)
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       XCTAssertEqual(request.url?.path, "/api/chat/search")
       XCTAssertEqual(request.httpMethod, "GET")
       let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
@@ -22,16 +22,17 @@ final class ChatSearchTests: XCTestCase, @unchecked Sendable {
     let results = try await ChatSync(client: fixture.client).searchMessages(keyword: "needle")
     let result = try XCTUnwrap(results.first)
     XCTAssertEqual(result.id, "thread:21")
-    let snippet = String(result.snippet.characters)
+    let excerpt = result.snippet
+    let snippet = String(excerpt.characters)
     XCTAssertTrue(snippet.contains("🪷needle"))
     XCTAssertLessThan(snippet.count, content.count)
     XCTAssertFalse(snippet.contains("�"))
-    XCTAssertTrue(
-      result.snippet.runs.contains { $0.inlinePresentationIntent == .stronglyEmphasized })
+    let emphasized = excerpt.runs.filter { $0.inlinePresentationIntent == .stronglyEmphasized }
+    XCTAssertEqual(emphasized.map { String(excerpt[$0.range].characters) }, ["needle"])
   }
 
   func testSearchAuthorizationFailureIsNotAnEmptyResult() async throws {
-    let fixture = ChatHTTPFixture { request in
+    let fixture = ChatHTTPFixture.api { request in
       guard
         matchesChatRequest(
           request, method: "GET", path: "/api/chat/search", query: ["keyword": "private"])

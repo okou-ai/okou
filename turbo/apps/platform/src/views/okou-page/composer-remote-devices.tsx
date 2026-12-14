@@ -1,3 +1,5 @@
+import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { desktopHref } from "../../signals/remote-desktop.ts";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
@@ -21,10 +23,8 @@ import { useTranslation } from "react-i18next";
 import { now } from "../../lib/time.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import {
-  composerRemoteDeviceClock$,
   deviceAccessAllowed,
   focusDeviceMenuControl$,
-  mountComposerRemoteDeviceExpiry$,
   mountRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
@@ -38,26 +38,29 @@ import {
   RemoteDeviceLoadError,
   RemoteDevicePolicyControl,
   matchesRemoteDevice,
+  useDeviceExpiry,
 } from "./remote-device-directory.tsx";
 
 function ComposerDeviceRow({
+  threadId,
   device,
   time,
 }: {
+  readonly threadId?: string;
   readonly device: RemoteDeviceDirectoryItem;
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const kinds = [
-    ...new Set(
-      device.connections.map(({ kind }) => {
-        return kind;
-      }),
-    ),
-  ];
-  const Icon = connectionIcons[kinds[0] ?? "desktop"];
+  const open = useSet(openThreadRemote$);
+  const desktop = device.connections.find((c) => {
+    return c.kind === "desktop";
+  });
+  const Icon = connectionIcons[device.connections[0]?.kind ?? "desktop"];
+  const ios = device.connections.find((c) => {
+    return c.kind === "ios";
+  });
   return (
-    <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_minmax(0,44%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
+    <li className="grid min-h-12 grid-cols-[1.125rem_minmax(0,1fr)_fit-content(55%)] items-center gap-2 rounded-md px-2 py-1 hover:bg-state-hover">
       <Icon size={16} aria-hidden className="text-muted-foreground" />
       <div className="grid min-w-0">
         <PopoverClose
@@ -74,21 +77,44 @@ function ComposerDeviceRow({
         >
           {device.displayName}
         </PopoverClose>
-        <span className="truncate text-xs text-muted-foreground">
-          {kinds.length === 0
-            ? t(($) => {
-                return $.remoteDevices.noConnections;
-              })
-            : kinds.map((kind, index) => {
-                return (
-                  <span key={kind}>
-                    {index > 0 && " · "}
-                    {connectionKindLabel(kind)}
-                  </span>
-                );
-              })}
-        </span>
+        {(!desktop || ios) && (
+          <span className="truncate text-xs text-muted-foreground">
+            {ios
+              ? connectionKindLabel(ios.kind)
+              : t(($) => {
+                  return $.remoteDevices.noConnections;
+                })}
+          </span>
+        )}
       </div>
+      {desktop &&
+        (device.ownerAccess ||
+          deviceAccessAllowed(device, time, "desktop")) && (
+          <PopoverClose
+            className="col-start-2 row-start-2 justify-self-start text-xs font-medium text-primary hover:underline"
+            nativeButton={Boolean(threadId)}
+            render={
+              threadId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    open(threadId, desktop.id, device.displayName, "desktop");
+                  }}
+                />
+              ) : (
+                <a
+                  href={desktopHref(desktop.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              )
+            }
+          >
+            {t(($) => {
+              return $.remoteDesktop.view;
+            })}
+          </PopoverClose>
+        )}
       <RemoteDevicePolicyControl
         device={device}
         enabled={deviceAccessAllowed(device, time)}
@@ -98,12 +124,14 @@ function ComposerDeviceRow({
 }
 
 function ComposerDeviceList({
+  threadId,
   devices,
   failed,
   time,
   search,
   onSearchChange,
 }: {
+  readonly threadId?: string;
   readonly devices: readonly RemoteDeviceDirectoryItem[] | undefined;
   readonly failed: boolean;
   readonly time: number;
@@ -159,6 +187,7 @@ function ComposerDeviceList({
               return (
                 <ComposerDeviceRow
                   key={device.id}
+                  threadId={threadId}
                   device={device}
                   time={time}
                 />
@@ -187,7 +216,6 @@ function ComposerDeviceList({
                     options={{
                       searchParams: new URLSearchParams({
                         ...directoryParams,
-                        setup: "add",
                       }),
                     }}
                     className={buttonVariants({
@@ -198,7 +226,7 @@ function ComposerDeviceList({
                 }
               >
                 {t(($) => {
-                  return $.remoteDevices.add;
+                  return $.remoteDevices.manage;
                 })}
               </PopoverClose>
             )}
@@ -286,6 +314,18 @@ function ComposerDeviceHeader({
   );
 }
 
+export function useComposerDevices() {
+  const mount = useSet(mountRemoteDeviceDirectory$);
+  const load = useLoadable(remoteDeviceDirectory$);
+  const devices = useLastResolved(remoteDeviceDirectory$);
+  const time = now();
+  const allowed = devices?.filter((device) => {
+    return deviceAccessAllowed(device, time);
+  });
+  const expiry = useDeviceExpiry(allowed);
+  return { mount, load, devices, time, allowed, expiry };
+}
+
 export function ComposerRemoteDevicesMenu({
   signals,
   onOpenAddDialog,
@@ -294,40 +334,18 @@ export function ComposerRemoteDevicesMenu({
   readonly onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
-  const mount = useSet(mountRemoteDeviceDirectory$);
-  const mountExpiry = useSet(mountComposerRemoteDeviceExpiry$);
+  const { mount, load, devices, time, allowed, expiry } = useComposerDevices();
   const focusControl = useSet(focusDeviceMenuControl$);
   const ui = useGet(signals.connector.connectorUiState$);
   const setUi = useSet(signals.connector.updateConnectorUiState$);
   const closeTarget = useSet(signals.connector.chatAccess.closeTarget$);
-  const load = useLoadable(remoteDeviceDirectory$);
-  const devices = useLastResolved(remoteDeviceDirectory$);
-  const clock = useGet(composerRemoteDeviceClock$);
-  const time = now();
   const showingDevices = ui.popoverPane === "devices";
-  const allowed = devices?.filter((device) => {
-    return deviceAccessAllowed(device, time);
-  });
-  const nextExpiry = allowed?.reduce<string | null>((earliest, device) => {
-    const expiresAt = device.accessExpiresAt;
-    return expiresAt &&
-      (!earliest || Date.parse(expiresAt) < Date.parse(earliest))
-      ? expiresAt
-      : earliest;
-  }, null);
   const title = t(($) => {
     return $.remoteDevices.title;
   });
   return (
     <div ref={mount} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {nextExpiry && (
-        <time
-          hidden
-          dateTime={nextExpiry}
-          key={`${nextExpiry}:${clock}`}
-          ref={mountExpiry}
-        />
-      )}
+      {expiry}
       <div
         className={cn(
           "min-h-0 flex-1 flex-col",
@@ -335,7 +353,6 @@ export function ComposerRemoteDevicesMenu({
         )}
       >
         <ChatConnectorMenu
-          bounded
           signals={signals}
           onOpenAddDialog={onOpenAddDialog}
           footer={
@@ -384,6 +401,7 @@ export function ComposerRemoteDevicesMenu({
             }}
           />
           <ComposerDeviceList
+            threadId={signals.threadId}
             devices={devices}
             failed={load.state === "hasError"}
             time={time}

@@ -15,6 +15,25 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_QUANTITY: u64 = (1 << 53) - 1;
 const MAX_RESPONSES: u64 = 4096;
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GenerationTiming {
+    pub generated: u64,
+    pub generation_ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_token_ms: Option<u64>,
+    pub tool_calls: u64,
+}
+
+/// Only returned to live viewers, never included in terminal diagnostics.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LiveRates {
+    pub tps: [f64; 30],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub average_ttft_ms: Option<u64>,
+}
+
 /// Freezes the addon generation and run identity before execution starts.
 #[derive(Clone)]
 pub struct MitmUsageHandle {
@@ -64,6 +83,9 @@ pub struct RunUsageSnapshot {
     pub complete: bool,
     pub reasons: Vec<CoverageReason>,
     pub totals: TokenTotals,
+    #[serde(default)]
+    pub timing: Option<GenerationTiming>,
+    pub live_rates: Option<Box<LiveRates>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -151,7 +173,18 @@ impl RunUsageSnapshot {
         ]
         .into_iter()
         .try_fold(0_u64, u64::checked_add);
-        self.sampled_at_ms > 0
+        self.timing.as_ref().is_none_or(|t| {
+            t.generated <= totals.output
+                && t.generation_ms <= MAX_QUANTITY
+                && t.first_token_ms.unwrap_or(0) <= MAX_QUANTITY
+                && t.tool_calls <= MAX_QUANTITY
+        }) && self.live_rates.as_ref().is_none_or(|rates| {
+            rates.average_ttft_ms.unwrap_or(0) <= MAX_QUANTITY
+                && rates
+                    .tps
+                    .iter()
+                    .all(|value| (0.0..=9_007_199_254_740_991.0).contains(value))
+        }) && self.sampled_at_ms > 0
             && self.sampled_at_ms <= MAX_QUANTITY
             && self.revision <= MAX_QUANTITY
             && self.observed_responses <= MAX_RESPONSES

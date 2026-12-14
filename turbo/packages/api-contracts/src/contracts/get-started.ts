@@ -48,12 +48,19 @@ export const getStartedClaimSchema = object({
 });
 export type GetStartedClaim = zInfer<typeof getStartedClaimSchema>;
 
+const progressSchema = object({
+  completed: number().int().nonnegative(),
+  total: number().int().nonnegative(),
+});
+export type GetStartedProgress = zInfer<typeof progressSchema>;
+
 export const getStartedStatusSchema = object({
   serverNow: iso.datetime(),
   nextResetAt: iso.datetime(),
   claimedToday: boolean(),
   /** Consecutive UTC days the user has checked in, counting back from today. */
   checkinStreak: number().int().nonnegative(),
+  progress: progressSchema,
   quests: array(
     object({
       key: getStartedQuestKeySchema,
@@ -61,7 +68,7 @@ export const getStartedStatusSchema = object({
       rewardAmount: number().int().nonnegative(),
       rewardTarget: zEnum(["user", "org"]),
       claimedCount: number().int().nonnegative(),
-      completedCount: number().int().nonnegative().optional(),
+      completedCount: number().int().nonnegative(),
       limit: number().int().positive().nullable(),
       earnedCredits: number().int().nonnegative(),
       canEarnMore: boolean(),
@@ -80,6 +87,17 @@ export const dailyCheckinStatusSchema = object({
 export type DailyCheckinStatus = zInfer<typeof dailyCheckinStatusSchema>;
 
 export const getStartedContract = c.router({
+  progress: {
+    method: "GET",
+    path: "/api/get-started/progress",
+    headers: authHeadersSchema,
+    responses: {
+      200: progressSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Read the number of completed and visible Get started steps",
+  },
   dailyCheckin: {
     method: "GET",
     path: "/api/get-started/check-in",

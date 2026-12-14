@@ -44,6 +44,7 @@
     <string name="chat_swipe_unread">अपठित</string>
     <string name="chat_swipe_archive">आर्काइव</string>
     <string name="chat_swipe_restore">बहाल करें</string>
+    <string name="chat_swipe_new_chat">नई चैट</string>
     <string name="chat_row_action_pending">चैट अपडेट हो रही है…</string>
     <string name="chat_row_action_rejected">चैट में बदलाव पूरा नहीं हो सका।</string>
     <string name="chat_rename">चैट का नाम बदलें</string>

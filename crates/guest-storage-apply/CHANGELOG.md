@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.33.46](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.45...guest-storage-apply-v0.33.46) (2026-12-13)
+
+## [0.33.45](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.44...guest-storage-apply-v0.33.45) (2026-12-13)
+
+## [0.33.44](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.43...guest-storage-apply-v0.33.44) (2026-12-13)
+
+## [0.33.43](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.42...guest-storage-apply-v0.33.43) (2026-12-13)
+
+
+### Performance Improvements
+
+* **runner:** reuse unchanged skills across framework switches ([#55975](https://github.com/okou-ai/okou/issues/55975)) ([87432f1](https://github.com/okou-ai/okou/commit/87432f1f49591f7dcd540a794e711f2302a1220b))
+
+## [0.33.42](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.41...guest-storage-apply-v0.33.42) (2026-12-13)
+
+## [0.33.41](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.40...guest-storage-apply-v0.33.41) (2026-12-12)
+
+## [0.33.40](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.39...guest-storage-apply-v0.33.40) (2026-12-11)
+
+## [0.33.39](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.38...guest-storage-apply-v0.33.39) (2026-12-11)
+
 ## [0.33.38](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.37...guest-storage-apply-v0.33.38) (2026-12-11)
 
 ## [0.33.37](https://github.com/okou-ai/okou/compare/guest-storage-apply-v0.33.36...guest-storage-apply-v0.33.37) (2026-12-10)

@@ -3,6 +3,9 @@ package ai.okou.android.connectors
 import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveDestinationBackHandler
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
@@ -20,7 +23,6 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.workspaceSegmentedListItemColors
-import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
@@ -91,18 +93,18 @@ internal fun ConnectorPermissionsScreen(
     onDismissPendingExit: () -> Unit = {},
 ) {
     val catalog = state.permissions.data
-    val confirmed = state.permissionGrants.data
+    val grants = state.permissionGrants.data
     val access = state.permissionAccess
     val readOnly = access != ConnectorPermissionAccess.Editable
     val saving = state.permissionSave == ConnectorPermissionSave.Saving
     val accountsKnown = access != ConnectorPermissionAccess.Pending
-    val ready = catalog != null && accountsKnown && (readOnly || confirmed != null)
+    val ready = catalog != null && accountsKnown && (readOnly || grants != null)
     val draft = state.permissionDraft
     val editable = actionsEnabled && model != null && ready && !readOnly
-    val canReset = editable && confirmed != null && draft.canReset(catalog, confirmed, now)
+    val canReset = editable && draft.canReset(catalog, state.confirmedPermissionGrants, now)
     var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
-    LaunchedEffect(pendingExit, catalog, canApply) {
+    LaunchedWhenInteractive(pendingExit, catalog, canApply) {
         if (pendingExit != null && (catalog == null || !canApply)) onDismissPendingExit()
     }
     val announcements = remember(model) { PaneReadAnnouncements() }
@@ -111,14 +113,15 @@ internal fun ConnectorPermissionsScreen(
             state.permissions.notice().takeIf { ready },
             state.permissionGrants.notice().takeIf { ready && !readOnly },
         )
-    SideEffect { announcements.retain(notices.map { it.round }) }
+    val interactive = LocalDestinationInteractive.current
+    SideEffect { if (interactive) announcements.retain(notices.map { it.round }) }
 
     fun close() {
         if (saving) return
         if (canApply) confirmDiscard = true else onClose()
     }
 
-    BackHandler(enabled = canApply || saving, onBack = ::close)
+    LiveDestinationBackHandler(enabled = canApply || saving, onBack = ::close)
     Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
         WorkspaceDetailTopBar(
             stringResource(R.string.connector_permissions),
@@ -162,7 +165,7 @@ internal fun ConnectorPermissionsScreen(
                 ConnectorPermissionList(
                     catalog,
                     draft,
-                    if (readOnly) emptyMap() else confirmed.orEmpty(),
+                    if (readOnly) emptyMap() else grants.orEmpty(),
                     now,
                     readOnly,
                     grantAccessLost = access == ConnectorPermissionAccess.Denied,
@@ -213,7 +216,11 @@ internal fun ConnectorPermissionsScreen(
             }
         }
     }
-    if ((confirmDiscard || pendingExit != null) && catalog != null) {
+    if (
+        LocalDestinationInteractive.current &&
+            (confirmDiscard || pendingExit != null) &&
+            catalog != null
+    ) {
         OkouConfirmationDialog(
             title = stringResource(R.string.workflow_discard_title),
             confirm = stringResource(R.string.workflow_discard),

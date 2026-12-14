@@ -19,6 +19,7 @@
     "com.squareup.okio": "Okio",
     "io.ably.pubsub": "Ably Pub/Sub",
     "io.coil-kt.coil3": "Coil",
+    "io.github.erweixin:ratex-android": "RaTeX",
     "io.github.panpf.zoomimage": "ZoomImage",
     "io.sentry:sentry": "Sentry Java",
     "io.sentry:sentry-android-core": "Sentry Android",
@@ -37,6 +38,7 @@
     "com.github.ajalt.colormath:colormath-jvm:3.6.1": "colormath.txt",
     "com.materialkolor:material-color-utilities-android:4.1.1": "materialkolor.txt",
     "com.materialkolor:material-kolor-android:4.1.1": "materialkolor.txt",
+    "io.github.erweixin:ratex-android:0.1.16": "ratex-android.txt",
     "io.sentry:sentry-android-core:8.67.0": "sentry.txt",
     "io.sentry:sentry:8.67.0": "sentry.txt",
     "org.slf4j:slf4j-api:1.7.21": "slf4j.txt"

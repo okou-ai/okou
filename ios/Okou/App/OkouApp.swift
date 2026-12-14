@@ -12,7 +12,7 @@ struct OkouApp: App {
   private let configuration = Result { try AppConfiguration() }
 
   private static var isDesignPreview: Bool {
-    if isSSHAuthorizationPreview || isChatCardsPreview || isForYouDeck { return true }
+    if isChatCardsPreview || isForYouDeck { return true }
     #if DEBUG
       return ProcessInfo.processInfo.arguments.contains("--mobile-design-system") || isResultStyles
         || isChatSyncStatus || isComputerAuthorizationPreview
@@ -55,14 +55,6 @@ struct OkouApp: App {
     #endif
   }
 
-  private static var isSSHAuthorizationPreview: Bool {
-    #if DEBUG || STAGING
-      ProcessInfo.processInfo.arguments.contains("--ssh-access-cards")
-    #else
-      false
-    #endif
-  }
-
   private static var isChatCardsPreview: Bool {
     #if DEBUG || STAGING
       ProcessInfo.processInfo.arguments.contains("--chat-cards")
@@ -99,9 +91,7 @@ struct OkouApp: App {
     WindowGroup {
       Group {
         #if DEBUG || STAGING
-          if Self.isSSHAuthorizationPreview {
-            NavigationStack { SSHAuthorizationGallery() }
-          } else if Self.isChatCardsPreview {
+          if Self.isChatCardsPreview {
             NavigationStack { ChatCardsGallery() }
           } else if Self.isForYouDeck {
             ForYouDeckGallery()
@@ -148,7 +138,7 @@ struct OkouApp: App {
       if authentication != nil {
         switch configuration {
         case .success:
-          if let lifecycle { AppRootView(lifecycle: lifecycle) }
+          if let lifecycle { AccountMembershipRoot(lifecycle: lifecycle) }
         case .failure(let error):
           OkouEmptyState(
             "Unable to start Okou", icon: "triangle-alert",
@@ -163,6 +153,7 @@ struct OkouApp: App {
 
 struct AppRootView: View {
   let lifecycle: AppLifecycle
+  let memberships: [WorkspacePresentation]?
   @State private var accountError: String?
   @Environment(\.scenePhase) private var scenePhase
 
@@ -171,9 +162,10 @@ struct AppRootView: View {
   private var notifications: NotificationService { lifecycle.notifications }
 
   var body: some View {
+    let scopeID = authentication.presentationScopeID(in: memberships)
     Group {
-      if let scopeID = authentication.presentationScopeID,
-        let workspaceID = authentication.presentationWorkspaceID,
+      if let scopeID,
+        let workspaceID = authentication.presentationWorkspaceID(in: memberships),
         let userID = authentication.userID
       {
         if let workspace = lifecycle.workspace, workspace.data.scopeID == scopeID,
@@ -192,7 +184,8 @@ struct AppRootView: View {
         SignInView(authentication: authentication, webURL: configuration.webURL)
       }
     }
-    .task(id: authentication.presentationScopeID) { await lifecycle.updateScope() }
+    .environment(\.accountWorkspaces, memberships)
+    .task(id: scopeID) { await lifecycle.updateScope() }
     .task(id: lifecycle.notificationIdentity) { await lifecycle.updateNotificationDemand() }
     .onChange(of: scenePhase, initial: true) { _, phase in lifecycle.setPhase(phase) }
     .onReceive(
@@ -215,6 +208,7 @@ struct AppRootView: View {
 }
 
 private struct WorkspaceRootView: View {
+  @Environment(\.accountWorkspaces) private var memberships
   let authentication: AuthenticationService
   let workspaceID: String
   let userID: String
@@ -255,10 +249,7 @@ private struct WorkspaceRootView: View {
     .task(id: sidebar.path.contains(.forYou)) {
       if sidebar.path.contains(.forYou) { await store.forYou.beginVisit() }
     }
-    .task(id: store.threadFeedback?.id) {
-      guard let feedback = store.threadFeedback else { return }
-      UIAccessibility.post(notification: .announcement, argument: feedback.message)
-    }
+    .modifier(WorkspaceFeedbackAnnouncement(store: store))
     .modifier(ChatLinkNavigation(store: store, didOpen: closeSidebar))
     .background { ChatThreadRenameDialog(list: store.list).frame(width: 0, height: 0) }
     .task {
@@ -329,7 +320,7 @@ private struct WorkspaceRootView: View {
       if let conversation = selected {
         WorkspaceChatDetail(
           store: store, conversation: conversation,
-          workspaceName: authentication.workspacePresentation(workspaceID)?.name,
+          workspaceName: authentication.workspacePresentation(workspaceID, in: memberships)?.name,
           notifications: notifications, topContentInset: topContentHeight
         )
         .id(conversation.thread.id)
@@ -354,11 +345,7 @@ private struct WorkspaceRootView: View {
         }
     }
     .background { OkouColor.background.ignoresSafeArea() }
-    .sheet(
-      item: Binding(get: { store.fork }, set: { if $0 == nil { store.dismissFork() } })
-    ) { flow in
-      WorkspaceForkSheet(store: store, flow: flow)
-    }
+    .modifier(WorkspaceForkPresentation(store: store))
     .chatFeedbackOverlay(store: store, isPresented: sidebar.showsChat)
     .composerSuggestionOverlay(
       topInset: topContentHeight, isEnabled: sidebar.showsChat && !sidebar.isTransitioning
@@ -704,6 +691,25 @@ private struct WorkspaceNewChatComposer: View {
     )
     .frame(maxWidth: ConversationCollectionRow.readableWidth)
     .frame(maxWidth: .infinity)
+  }
+}
+
+private struct WorkspaceForkPresentation: ViewModifier {
+  let store: WorkspaceStore
+  @ResolvedValue private var fork: ChatForkStore??
+
+  init(store: WorkspaceStore) {
+    self.store = store
+    _fork = ResolvedValue(store.navigationActions.forkValue, equals: { $0 === $1 })
+  }
+
+  func body(content: Content) -> some View {
+    let flow = fork ?? store.fork
+    return content.sheet(
+      item: Binding(get: { flow }, set: { if $0 == nil { store.dismissFork() } })
+    ) { flow in
+      WorkspaceForkSheet(store: store, flow: flow)
+    }
   }
 }
 

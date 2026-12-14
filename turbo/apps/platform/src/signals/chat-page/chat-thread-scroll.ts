@@ -57,7 +57,6 @@ export interface ChatThreadScrollSignals {
     Promise<void>,
     [string, ScrollToEventOptions, AbortSignal]
   >;
-  readonly scrollTo$: Command<void, [ThreadScrollPosition]>;
   readonly scrollToTop$: Command<Promise<void>, [AbortSignal]>;
   readonly scrollToBottom$: Command<Promise<void>, [AbortSignal]>;
   readonly restoreScrollPosition$: Command<Promise<void>, [AbortSignal]>;
@@ -462,21 +461,6 @@ function createScrollNavigationSignals(
         : null;
     },
   );
-  const scrollTo$ = command(({ get }, position: ThreadScrollPosition) => {
-    runtime.hiddenLayout = null;
-    runtime.pendingScroll = null;
-    const container = get(scroll.scrollContainer$);
-    if (!container) {
-      throw new Error("Chat scroll container is not mounted");
-    }
-    if (!scrollToPosition(runtime, container, position)) {
-      throw new Error(
-        `Chat scroll target is not rendered: ${position.targetEventId}`,
-      );
-    }
-    runtime.initialized = true;
-  });
-
   const scrollToBottom$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       runtime.hiddenLayout = null;
@@ -576,7 +560,6 @@ function createScrollNavigationSignals(
 
   return {
     seekSpacer$,
-    scrollTo$,
     scrollToBottom$,
     scrollToTop$,
     restoreScrollPosition$,
@@ -1104,7 +1087,6 @@ export function createChatThreadScrollSignals(
     readRenderedThreadScrollPosition$: scroll.readRenderedThreadScrollPosition$,
     autoScroll$: render.autoScroll$,
     scrollToEvent$,
-    scrollTo$: navigation.scrollTo$,
     scrollToTop$: navigation.scrollToTop$,
     scrollToBottom$: navigation.scrollToBottom$,
     restoreScrollPosition$: navigation.restoreScrollPosition$,

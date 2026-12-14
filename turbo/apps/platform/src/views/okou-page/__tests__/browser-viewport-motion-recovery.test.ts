@@ -212,16 +212,16 @@ test.each([
     old.style.flexGrow = "0";
     motion(old, true);
     click(show);
-    const list = await waitFor(() => {
+    const leavingList = await waitFor(() => {
       return owner("chat-list");
     });
-    motion(list, true);
+    motion(leavingList, true);
     click(await findFastControl("link", "Workflows"));
     await waitFor(() => {
       expect(location.pathname).toBe("/workflows");
       expect(old).not.toBeInTheDocument();
     });
-    expect(list).toBeInTheDocument();
+    expect(leavingList).not.toBeInTheDocument();
     act(() => {
       history.back();
     });
@@ -231,7 +231,8 @@ test.each([
       readyBrowserInput();
     });
     expect(old).not.toBeInTheDocument();
-    expect(list).toBeInTheDocument();
+    const list = owner("chat-list");
+    motion(list, true);
     const restored = owner("panel");
     const expected = reportsActivePage ? "Page 12" : "Example";
     if (reportsActivePage) {
@@ -282,9 +283,8 @@ test.each(["panel", "chat-list"] as const)(
     click(showList);
     await paintRequested.promise;
     paint.mockRestore();
-    const list = owner("chat-list");
     setMotion(leaving, true);
-    setMotion(list, true);
+    setMotion(owner("chat-list"), true);
     click(workflows);
     await waitFor(() => {
       expect(leaving).not.toBeInTheDocument();
@@ -295,7 +295,8 @@ test.each(["panel", "chat-list"] as const)(
     });
     click(await findFastControl("button", /Open .*browser/i));
     await waitFor(readyBrowserInput);
-    expect(owner("chat-list")).toBe(list);
+    const list = owner("chat-list");
+    setMotion(list, true);
     const returning = owner("panel");
     expect(returning).not.toBe(leaving);
     setMotion(returning, true);

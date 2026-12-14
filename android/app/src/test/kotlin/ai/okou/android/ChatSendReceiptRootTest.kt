@@ -635,7 +635,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         }
         val prompt = "Ask from a provisional conversation"
         val url = "https://example.org/provisional"
-        val reply = "A provisional reply.\n\n$url"
+        val reply = "A provisional reply.\n\n$url\n\n| ID | Task |\n| --- | --- |\n| 1 | Ship |"
+        val table = "ID\tTask\n1\tShip"
+        val wholeReply = "A provisional reply.\n\n$url\n\n$table"
         val previous = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
@@ -709,13 +711,26 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 hasText(app.getString(R.string.conversation_reply_copy_failed)) and
                     hasAnyAncestor(hasTestTag("conversation_feedback"))
 
-            copy.performClick()
             val clipboard = compose.runOnIdle {
                 compose.activity.getSystemService(ClipboardManager::class.java)
             }
+            compose.onNodeWithContentDescription("Copy table").performClick()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == table }
+            }
+            val tableCopied =
+                hasText(app.getString(R.string.conversation_table_copied)) and
+                    hasAnyAncestor(hasTestTag("conversation_feedback"))
+            if (Build.VERSION.SDK_INT == 32) {
+                compose.waitUntilExactlyOneExists(tableCopied, 5_000)
+            } else {
+                compose.onNode(tableCopied).assertDoesNotExist()
+            }
+
+            copy.performClick()
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
-                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() == reply
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() == wholeReply
                 }
             }
             if (Build.VERSION.SDK_INT == 32) {
@@ -731,7 +746,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             copy.performClick()
             compose.waitUntilExactlyOneExists(failed, 5_000)
             assertEquals(
-                reply,
+                wholeReply,
                 compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
             )
             assertEquals(

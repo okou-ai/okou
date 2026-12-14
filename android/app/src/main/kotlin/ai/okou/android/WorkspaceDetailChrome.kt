@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.artifactPreviewTransition
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,9 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
@@ -36,21 +38,43 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 
 private const val DETAIL_TOP_BAR_BACK = "back"
 private const val DETAIL_TOP_BAR_TITLE = "title"
 private const val DETAIL_TOP_BAR_ACTIONS = "actions"
+internal val DetailTitleGap = 4.dp
+internal val WorkspaceDetailMaxContentWidth = 720.dp
+
+internal fun workspaceDetailHorizontalInset(wide: Boolean): Dp = if (wide) 32.dp else 20.dp
+
+internal fun workspaceDetailTopPadding(wide: Boolean): Dp = if (wide) 24.dp else 16.dp
+
+@Composable
+internal fun WorkspaceDetailEmptyPlaceholder(
+    @StringRes label: Int,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+        Text(
+            stringResource(label),
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
 
 @Composable
 internal fun WorkspaceDetailTopBar(
     title: String,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
+    subtitle: (@Composable () -> Unit)? = null,
+    titleActionModifier: Modifier? = null,
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
     wrapTitle: Boolean = false,
     onBack: (() -> Unit)? = null,
@@ -63,7 +87,6 @@ internal fun WorkspaceDetailTopBar(
     showDivider: Boolean = true,
     containerColor: Color = MaterialTheme.colorScheme.background,
     windowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
-    trailingActionMaxWidth: Dp? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     Column(
@@ -88,24 +111,20 @@ internal fun WorkspaceDetailTopBar(
                         )
                     }
                 }
-                Column(Modifier.layoutId(DETAIL_TOP_BAR_TITLE)) {
+                Column(
+                    Modifier.layoutId(DETAIL_TOP_BAR_TITLE)
+                        .then(titleActionModifier?.padding(DetailTitleGap) ?: Modifier),
+                    verticalArrangement = Arrangement.Center,
+                ) {
                     Text(
                         title,
-                        modifier = Modifier.semantics { heading() },
+                        modifier = Modifier.semantics(mergeDescendants = true) { heading() },
                         style = titleStyle,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = if (wrapTitle) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (subtitle != null) {
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    subtitle?.invoke()
                 }
                 if (actions != null) {
                     Row(
@@ -119,61 +138,47 @@ internal fun WorkspaceDetailTopBar(
         ) { measurables, constraints ->
             val width = constraints.maxWidth
             val startInset = horizontalInset.roundToPx()
-            val gap = 4.dp.roundToPx()
-            val alignedEnd = trailingActionMaxWidth?.let { maxContentWidth ->
-                val catalogWidth = minOf(width, maxContentWidth.roundToPx())
-                val left = Alignment.CenterHorizontally.align(catalogWidth, width, layoutDirection)
-                if (layoutDirection == LayoutDirection.Ltr) left + catalogWidth else width - left
-            }
+            val gap = DetailTitleGap.roundToPx()
             val backMeasurable = measurables.firstOrNull { it.layoutId == DETAIL_TOP_BAR_BACK }
             val titleMeasurable = measurables.first { it.layoutId == DETAIL_TOP_BAR_TITLE }
             val actionsMeasurable = measurables.firstOrNull {
                 it.layoutId == DETAIL_TOP_BAR_ACTIONS
             }
-            val measureEnd = alignedEnd ?: (width - startInset)
+            val contentEnd = width - startInset
             val childConstraints =
                 constraints.copy(
                     minWidth = 0,
-                    maxWidth = (measureEnd - startInset).coerceAtLeast(0),
+                    maxWidth = (contentEnd - startInset).coerceAtLeast(0),
                     minHeight = 0,
                 )
             val backPlaceable = backMeasurable?.measure(childConstraints)
             val visibleActions =
                 actionsMeasurable?.measure(childConstraints)?.takeIf { it.width > 0 }
-            val contentEnd =
-                if (visibleActions != null && alignedEnd != null) alignedEnd else width - startInset
             val titleStart =
                 if (backPlaceable != null) startInset + backPlaceable.width + gap
                 else noBackTitleStartInset.roundToPx()
-            val titleWidth = (contentEnd - titleStart).coerceAtLeast(0)
+            // Grow the action into the gaps while keeping the original text bounds.
+            val outset = if (titleActionModifier != null) gap else 0
+            val titleWidth = (contentEnd - titleStart + 2 * outset).coerceAtLeast(0)
             val inlineWidth =
                 if (visibleActions != null)
                     (titleWidth - visibleActions.width - gap).coerceAtLeast(0)
                 else titleWidth
-            val inline =
-                visibleActions == null ||
-                    trailingActionMaxWidth == null ||
-                    titleMeasurable.maxIntrinsicWidth(childConstraints.maxHeight) <= inlineWidth
-            val heading =
-                titleMeasurable.measure(
-                    childConstraints.copy(maxWidth = if (inline) inlineWidth else titleWidth),
-                )
-            val rowHeight =
+            val heading = titleMeasurable.measure(childConstraints.copy(maxWidth = inlineWidth))
+            val height =
                 maxOf(
                     TopAppBarDefaults.TopAppBarExpandedHeight.roundToPx(),
                     backPlaceable?.height ?: 0,
                     heading.height + 16.dp.roundToPx(),
+                    visibleActions?.height ?: 0,
                 )
-            val topHeight = if (inline) maxOf(rowHeight, visibleActions?.height ?: 0) else rowHeight
-            val wrappedActionsHeight = if (inline) 0 else visibleActions.height
-            val height = topHeight + wrappedActionsHeight
             layout(width, constraints.constrainHeight(height)) {
-                backPlaceable?.placeRelative(startInset, (topHeight - backPlaceable.height) / 2)
-                heading.placeRelative(titleStart, (topHeight - heading.height) / 2)
+                backPlaceable?.placeRelative(startInset, (height - backPlaceable.height) / 2)
+                heading.placeRelative(titleStart - outset, (height - heading.height) / 2)
                 if (visibleActions != null) {
                     visibleActions.placeRelative(
                         contentEnd - visibleActions.width,
-                        if (inline) (topHeight - visibleActions.height) / 2 else topHeight,
+                        (height - visibleActions.height) / 2,
                     )
                 }
             }
@@ -194,16 +199,15 @@ internal fun WorkspaceTwoPaneLayout(
     hubDetail: Boolean = false,
     hubImagePreview: Boolean = false,
     composerKey: String? = null,
-    captureDetailBackPreview: Boolean = false,
     showingFullCode: Boolean = false,
     animateNavigation: Boolean = true,
-    predictiveBack: WorkspacePredictiveBackSpec? = null,
-    startPreview: WorkspaceBackPreview? = null,
+    predictiveBack: LivePredictiveBackSpec<WorkspacePane>? = null,
+    expandedCodeContent: (@Composable (Modifier) -> Unit)? = null,
     list: @Composable (Modifier) -> Unit,
     detail: @Composable (Modifier) -> Unit,
 ) {
     val expandedCode = listWidth != null && showingFullCode && !showList
-    val target =
+    val pane =
         when {
             expandedCode -> WorkspacePane.ExpandedCode
             showList && contextualHub -> WorkspacePane.ContextualHub
@@ -212,75 +216,71 @@ internal fun WorkspaceTwoPaneLayout(
             hubDetail -> WorkspacePane.HubDetail
             else -> WorkspacePane.Detail
         }
-    val viewport = currentWindowSizeDp()
-    val gesture = rememberWorkspacePredictiveBack(target, animateNavigation, predictiveBack)
-    val frame =
-        rememberWorkspacePageFrame(
-            WorkspacePage(target, composerKey),
-            viewport,
-            enabled = animateNavigation,
-            pageKey = WorkspacePage::pane,
-            predictiveBack = gesture,
-            transition = { from, to ->
-                when {
-                    listWidth == null -> workspacePhoneTransition(from, to)
-                    // A window-sized exit survives the detail pane shrinking on close.
-                    from.pane == WorkspacePane.ExpandedCode &&
-                        to.pane == WorkspacePane.Start &&
-                        !showingFullCode -> WorkspacePageTransition(WorkspacePageDirection.Pop)
-                    else -> null
+    val target = WorkspacePage(pane, composerKey, showDetail)
+    val back = predictiveBack?.let {
+        LivePredictiveBackSpec(
+            WorkspacePage(it.previous, composerKey, listWidth != null || !it.previous.start),
+            it.onBack,
+        )
+    }
+    val listPane = remember {
+        movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
+    }
+    val detailPane = remember {
+        movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
+    }
+    LivePageHost(
+        target,
+        currentWindowSizeDp(),
+        modifier.fillMaxSize(),
+        enabled = animateNavigation,
+        contentKey = WorkspacePage::pane,
+        predictiveBack = back,
+        // Keep the pane mounted when switching chats, but retire the previous chat's Back gesture.
+        backVisitKey = composerKey,
+        pauseOnDrag = hubDetail,
+        transition = { from, to ->
+            when {
+                listWidth == null -> workspacePhoneTransition(from, to)
+                from.pane == WorkspacePane.ExpandedCode &&
+                    to.pane == WorkspacePane.Start &&
+                    !showingFullCode -> WorkspacePageTransition(WorkspacePageDirection.Pop)
+                else -> null
+            }
+        },
+    ) { page ->
+        val active = page.pane == pane
+        val listContent = retainLivePageContent(active, list)
+        val detailContent = retainLivePageContent(active, detail)
+        Box(Modifier.fillMaxSize()) {
+            if (page.pane == WorkspacePane.ExpandedCode && expandedCodeContent != null) {
+                expandedCodeContent(Modifier.fillMaxSize())
+            } else {
+                if (page.pane.start) {
+                    val bounds =
+                        if (listWidth == null) Modifier.fillMaxSize()
+                        else Modifier.width((listWidth - 1).dp).fillMaxHeight()
+                    Box(bounds.align(Alignment.CenterStart)) { listPane(listContent) }
+                    if (listWidth != null) {
+                        VerticalDivider(
+                            modifier =
+                                Modifier.align(Alignment.CenterStart)
+                                    .offset(x = (listWidth - 1).dp),
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                        )
+                    }
                 }
-            },
-        )
-    val snapshots =
-        rememberWorkspaceSnapshots(
-            target,
-            frame.outgoing?.pane,
-            enabled =
-                animateNavigation &&
-                    (listWidth == null ||
-                        expandedCode ||
-                        frame.outgoing?.pane == WorkspacePane.ExpandedCode),
-            viewport = viewport,
-            retainBackPreviews = listWidth == null || expandedCode,
-            captureBackPreview =
-                target.start ||
-                    expandedCode ||
-                    (target == WorkspacePane.Detail && captureDetailBackPreview),
-            sharedBackPreview = startPreview,
-            direction = frame.direction,
-            underlayKey = gesture.previousKey,
-        )
-    Box(modifier.fillMaxSize().clipToBounds().workspaceBackUnderlay(gesture, snapshots.underlay)) {
-        WorkspacePageExit(frame, snapshots.outgoing)
-        Box(
-            Modifier.fillMaxSize()
-                .workspaceLivePageLayer(frame, gesture, snapshots.outgoing != null)
-                .then(
-                    if (listWidth == null || expandedCode) snapshots.recordModifier else Modifier,
-                ),
-        ) {
-            if (showList) {
-                val pane =
-                    if (listWidth == null) Modifier.fillMaxSize()
-                    else
-                        Modifier.width((listWidth - 1).dp)
-                            .fillMaxHeight()
-                            .align(Alignment.CenterStart)
-                Box(pane) { list(Modifier.fillMaxSize()) }
-            }
-            if (listWidth != null && showList) {
-                VerticalDivider(
-                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (listWidth - 1).dp),
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                )
-            }
-            if (showDetail) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .padding(start = if (showList && listWidth != null) listWidth.dp else 0.dp),
-                ) {
-                    detail(Modifier.fillMaxSize())
+                if (page.showDetail) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .padding(
+                                start =
+                                    if (page.pane.start && listWidth != null) listWidth.dp
+                                    else 0.dp,
+                            ),
+                    ) {
+                        detailPane(detailContent)
+                    }
                 }
             }
         }
@@ -296,7 +296,11 @@ internal enum class WorkspacePane(val start: Boolean) {
     ImagePreview(false),
 }
 
-private data class WorkspacePage(val pane: WorkspacePane, val composerKey: String?)
+private data class WorkspacePage(
+    val pane: WorkspacePane,
+    val composerKey: String?,
+    val showDetail: Boolean,
+)
 
 private fun workspacePhoneTransition(
     from: WorkspacePage,

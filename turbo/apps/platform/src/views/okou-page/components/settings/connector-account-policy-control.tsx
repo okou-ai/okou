@@ -76,7 +76,7 @@ export function AccountPolicyControl({
   );
 }
 
-function useAccessPolicyOptions(): readonly (readonly [
+export function useAccessPolicyOptions(): readonly (readonly [
   ConnectorAccountPolicyChoice,
   string,
 ])[] {

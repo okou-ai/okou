@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_share_snapshot_hint">選択したメッセージのみ共有されます。新しいメッセージは追加されません。</string>
+    <string name="conversation_share_snapshot_hint">選択したメッセージ、添付ファイル、リンクされた成果物のスナップショットを共有します。新しいメッセージは含まれません。</string>
+    <string name="conversation_share_incomplete">リンクにはプレビューに表示されない内容が含まれる場合があります。</string>
     <string name="conversation_share_title">会話を共有</string>
     <string name="conversation_share_all">すべて選択</string>
     <string name="conversation_share_clear">すべて解除</string>
@@ -10,6 +11,10 @@
     <string name="conversation_share_create">リンクを作成</string>
     <string name="conversation_share_creating">リンクを作成中…</string>
     <string name="conversation_share_link_ready">リンクを作成しました</string>
+    <string name="conversation_share_private">自分のみ</string>
+    <string name="conversation_share_workspace">ワークスペースのメンバー</string>
+    <string name="conversation_share_who_can_view">閲覧できるユーザー</string>
+    <string name="conversation_share_named_workspace_hint">%1$s のメンバーはこのリンクを開けます。</string>
     <string name="conversation_share_private_hint">このリンクを開けるのは自分だけです。</string>
     <string name="conversation_share_workspace_hint">元のワークスペースのメンバーがこのリンクを開けます。</string>
     <string name="conversation_share_selection_changed">一部のメッセージを利用できなくなりました。選択内容を確認してください。</string>

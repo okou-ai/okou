@@ -61,7 +61,7 @@ interface Scene {
   open?: boolean;
   height?: number;
   mobile?: boolean;
-  filter?: "Archived" | "Unread";
+  filter?: "Unread";
   overflow?: boolean;
   notice?: string;
   unreadCount?: number;
@@ -107,7 +107,6 @@ async function openHistory({
         updatedAt: stamp,
         sortAt: stamp,
         projectId: group && i < children ? group.id : null,
-        archived: filter === "Archived" && i < children + 2,
       },
     );
   });
@@ -372,21 +371,6 @@ test("sidebar-virtualization-018 A ten-thousand-chat Project keeps a bounded set
   } finally {
     changes.disconnect();
   }
-});
-test("sidebar-virtualization-020 The archived footer stays outside the desktop list through expansion and wheel cancellation", async () => {
-  await openHistory({ projects: 1, filter: "Archived", count: 5 });
-  await stableHeight(3);
-  const show = await findFastControl("button", "Show all chats");
-  expect(list()).not.toContainElement(show);
-  await toggle();
-  await stableHeight(5);
-  await toggle();
-  fireEvent.wheel(viewport(), { deltaY: 24 });
-  await stableHeight(3);
-  click(show);
-  await waitFor(() => {
-    return expect(screen.queryByText("Show all chats")).toBeNull();
-  });
 });
 test("sidebar-virtualization-022 The mobile unread footer occupies one row throughout touch cancellation and disappears when all chats are shown", async () => {
   await openHistory({ projects: 1, filter: "Unread", count: 5, mobile: true });

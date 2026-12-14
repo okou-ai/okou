@@ -124,6 +124,7 @@ readonly AGENT_RUN_HEARTBEAT_DROP_PATH=turbo/packages/db/src/migrations/1259_dro
 readonly PERSONAL_SUBSCRIPTION_ACCOUNT_ONLY_PATH=turbo/packages/db/src/migrations/1260_personal_subscription_account_only.sql
 readonly CHAT_THREAD_SNAPSHOT_JSONB_DROP_PATH=turbo/packages/db/src/migrations/1261_drop_chat_thread_snapshot_jsonb.sql
 readonly STRIPE_PORTAL_PURPOSE_ONLY_PATH=.github/rollback-floors/stripe-portal-purpose-only
+readonly STRIPE_ONLY_REWARDS_PATH=.github/rollback-floors/stripe-only-external-rewards
 readonly CHAT_EVENT_SCHEMA_HEADER_RETIRED_PATH=.github/rollback-floors/chat-event-schema-header-retired
 readonly CHAT_EVENT_V8_PATH=.github/rollback-floors/chat-event-v8
 # #41860 always reads Agent instructions from the DB, without the retired
@@ -163,7 +164,7 @@ readonly BROWSER_SESSION_MUTATIONS_PATH=.github/rollback-floors/browser-session-
 readonly HOSTED_SITE_URL_ROUTING_PATH=.github/rollback-floors/hosted-site-url-routing
 readonly DESKTOP_MIGRATION_HOP_PATH=turbo/apps/api/src/signals/services/desktop-electron-migration-release.ts
 readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/computer-use-command-notifications
-readonly REMOTE_DIRECT_PIPE_RELEASE_1_PATH=.github/rollback-floors/remote-direct-pipe-release-1
+readonly NODE_TUNNEL_V2_PATH=.github/rollback-floors/node-tunnel-v2
 readonly COMPUTER_USE_HOST_SESSION_ONLY_PATH=turbo/packages/db/src/runtime/computer-use-host.ts
 readonly NATIVE_BRIEF_MEMBER_RUNTIME_PATH=turbo/packages/db/src/runtime/org-members-metadata.ts
 readonly SESSION_STORAGE_MOUNT_RUNTIME_PATH=turbo/packages/db/src/runtime/agent-session.ts
@@ -175,6 +176,11 @@ readonly RETIRED_BILLING_ISSUANCE_PATH=.github/rollback-floors/retired-billing-i
 readonly PI_CODEX_WRITER_RETIRED_PATH=.github/rollback-floors/pi-codex-writer-retired
 readonly PI_ROUTE_CLASS_READER_RETIRED_PATH=.github/rollback-floors/pi-route-class-reader-retired
 readonly ANTIGRAVITY_MEMBER_PROFILES_INDEPENDENT_API_PATH=.github/rollback-floors/antigravity-member-profiles-independent-api
+readonly REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH=.github/rollback-floors/remote-shell-command-tables-independent-api
+readonly LEGACY_REMOTE_AUTH_RETIRED_API_PATH=.github/rollback-floors/legacy-remote-auth-retired-api
+readonly ACTIVE_AGENT_RUNS_ONLY_API_PATH=.github/rollback-floors/active-agent-runs-only-api
+readonly RUN_HISTORY_TABLES_DROPPED_API_PATH=.github/rollback-floors/run-history-tables-dropped-api
+readonly ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_API_PATH=.github/rollback-floors/active-run-retired-columns-dropped-api
 readonly INVITATION_ATTEMPT_STORAGE_INDEPENDENT_API_PATH=.github/rollback-floors/invitation-attempt-storage-independent-api
 readonly RUN_BUILT_IN_ADMISSIONS_INDEPENDENT_API_PATH=.github/rollback-floors/run-built-in-admissions-independent-api
 readonly CHAT_EVENT_V9_RELEASE_2_API_PATH=.github/rollback-floors/chat-event-v9-release-2-api
@@ -222,6 +228,7 @@ readonly WORKFLOW_BACKFILL_RUNTIME_RETIREMENT_PATH=turbo/packages/db/src/migrati
 readonly CLAIMED_WORKFLOW_ATTACHMENT_REMOVAL_PATH=turbo/packages/db/src/migrations/1677_drop_claimed_workflow_attachment_run_fk.sql
 readonly MEMORY_VERSION_RETIREMENT_FENCE_PATH=turbo/packages/db/src/migrations/1688_add_memory_version_retiring_at.sql
 readonly SSH_NEEDS_REBIND_INDEPENDENT_PATH=turbo/packages/db/src/runtime/ssh-connection.ts
+readonly WORKFLOW_TASK_FACT_READER_PATH=.github/rollback-floors/workflow-task-fact-reader-api
 
 fail() {
   echo "::error::$*" >&2
@@ -594,6 +601,16 @@ if [[ ! "$stripe_portal_purpose_only_commit" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 if ! git merge-base --is-ancestor "$stripe_portal_purpose_only_commit" "$TARGET_COMMIT"; then
   fail "Rollback target predates the Stripe Portal purpose-only cutover: ${stripe_portal_purpose_only_commit}."
+fi
+
+# Earlier API artifacts reopen retired reward callbacks and invoice parsing.
+stripe_only_rewards_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$STRIPE_ONLY_REWARDS_PATH" | sed -n '1p')
+if [[ ! "$stripe_only_rewards_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Stripe-only external reward cutover on main."
+fi
+if ! git merge-base --is-ancestor "$stripe_only_rewards_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Stripe-only external reward cutover: ${stripe_only_rewards_commit}."
 fi
 
 # Header-free Chat Event clients stop sending X-Chat-Event-Schema-Version.
@@ -1433,6 +1450,20 @@ if ! git merge-base --is-ancestor "$template_guidance_bundle_writer_commit" "$TA
   fail "Rollback target predates anchor-free template diagnostics readers: ${template_guidance_bundle_writer_commit}."
 fi
 
+# Native Workflow writers no longer leave background-job anchors for old APIs.
+# Resolve the preparation on main, independently of the artifact being restored.
+workflow_task_fact_reader_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
+  origin/main -- "$WORKFLOW_TASK_FACT_READER_PATH" | sed -n '1p')
+if [[ ! "$workflow_task_fact_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Cannot resolve the merged Workflow task-fact reader on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_task_fact_reader_commit" origin/main; then
+  fail "Workflow task-fact reader rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$workflow_task_fact_reader_commit" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the Workflow task-fact reader: ${workflow_task_fact_reader_commit}."
+fi
+
 # Reference-only claims require the corrected archive reader. Keep the API
 # producer floor independent of the selected Runner reader artifact.
 content_bundle_archive_reader_commit=$(git log --reverse --first-parent --diff-filter=A --format=%H \
@@ -1674,6 +1705,36 @@ fi
 
 # The CLI shipped with Runner must use Browser RPC. The same cutover includes
 # the official-Runner Browser routes required by that RPC on the API.
+if ! retired_remote_storage_floor=$(git show "origin/main:.github/rollback-floors/retired-remote-storage"); then
+  fail "Cannot read the retired remote storage rollback floor from main."
+fi
+if [[ ! "$retired_remote_storage_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid retired remote storage rollback floor."
+fi
+if ! git merge-base --is-ancestor "$retired_remote_storage_floor" origin/main; then
+  fail "retired remote storage rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$retired_remote_storage_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates remote storage retirement preparation: ${retired_remote_storage_floor}."
+fi
+
+# #55976 removed all API reads/writes to computer_use_authorization_requests
+# and phone_use_grants and retired FeatureSwitchKey.RemoteDevices. Migration
+# 1754 drops both tables and strips stale "remoteDevices" switch keys, so
+# earlier APIs would fail against the contracted schema.
+if ! legacy_remote_auth_retired_api_floor=$(git show "origin/main:${LEGACY_REMOTE_AUTH_RETIRED_API_PATH}"); then
+  fail "Cannot read the legacy remote authorization retirement rollback floor from main."
+fi
+if [[ ! "$legacy_remote_auth_retired_api_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid legacy remote authorization retirement rollback floor."
+fi
+if ! git merge-base --is-ancestor "$legacy_remote_auth_retired_api_floor" origin/main; then
+  fail "Legacy remote authorization retirement rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$legacy_remote_auth_retired_api_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates legacy remote authorization retirement: ${legacy_remote_auth_retired_api_floor}."
+fi
+
 if ! runner_browser_rpc_floor=$(git show "origin/main:.github/rollback-floors/runner-browser-rpc"); then
   fail "Cannot read the Runner Browser RPC rollback floor from main."
 fi
@@ -1687,21 +1748,92 @@ if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$TARGET_COMMIT"; 
   fail "Rollback API target predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
 fi
 
-# Remote direct pipe Release 2 removed the legacy shell.cmd pipe launch and the
-# command-queue directory listing. Current App and CLI builds require the
-# Release 1 (#55631) pipe wake and directory pipe routes from the API, and
-# earlier Runner CLIs launch pipe hosts only through the removed Shell route.
-if ! remote_direct_pipe_release_1_floor=$(git show "origin/main:${REMOTE_DIRECT_PIPE_RELEASE_1_PATH}"); then
-  fail "Cannot read the remote direct pipe Release 1 rollback floor from main."
+# The App and outgoing CLIs require v2 even during rollback. Require
+# Yamux enabled by default (#55814) on the API and the paired Runner
+# release. The relay no longer accepts the old direct-pipe mode.
+if ! node_tunnel_v2_floor=$(git show "origin/main:${NODE_TUNNEL_V2_PATH}"); then
+  fail "Cannot read the node tunnel v2 rollback floor from main."
 fi
-if [[ ! "$remote_direct_pipe_release_1_floor" =~ ^[0-9a-f]{40}$ ]]; then
-  fail "Missing or invalid remote direct pipe Release 1 rollback floor."
+if [[ ! "$node_tunnel_v2_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid node tunnel v2 rollback floor."
 fi
-if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" origin/main; then
-  fail "Remote direct pipe Release 1 rollback floor is not on main."
+if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" origin/main; then
+  fail "Node tunnel v2 rollback floor is not on main."
 fi
-if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" "$TARGET_COMMIT"; then
-  fail "Rollback API target predates remote direct pipe Release 1: ${remote_direct_pipe_release_1_floor}."
+if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates node tunnel v2: ${node_tunnel_v2_floor}."
+fi
+
+# Remote Shell Release 3a (#55698) removed the last API readers and writers of
+# computer_use_commands and computer_use_command_audit_events, and migration
+# 1744 drops both tables. Earlier APIs still delete from them when a device is
+# deleted and in the retention cron, so they would fail against the contracted
+# schema.
+if ! remote_shell_command_tables_floor=$(git show "origin/main:${REMOTE_SHELL_COMMAND_TABLES_INDEPENDENT_API_PATH}"); then
+  fail "Cannot read the remote shell command tables rollback floor from main."
+fi
+if [[ ! "$remote_shell_command_tables_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid remote shell command tables rollback floor."
+fi
+if ! git merge-base --is-ancestor "$remote_shell_command_tables_floor" origin/main; then
+  fail "Remote shell command tables rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$remote_shell_command_tables_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the remote shell command table retirement: ${remote_shell_command_tables_floor}."
+fi
+
+# #55691 moved every Run reader and terminal decision to active_agent_runs.
+# Later APIs stop writing agent_runs, so their Runs have no agent_runs row.
+# Earlier APIs decide completion, cancellation and timeout from agent_runs and
+# could not settle those Runs.
+if ! active_agent_runs_only_floor=$(git show "origin/main:${ACTIVE_AGENT_RUNS_ONLY_API_PATH}"); then
+  fail "Cannot read the active-agent-runs-only rollback floor from main."
+fi
+if [[ ! "$active_agent_runs_only_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid active-agent-runs-only rollback floor."
+fi
+if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" origin/main; then
+  fail "Active-agent-runs-only rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$active_agent_runs_only_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the active_agent_runs read cutover: ${active_agent_runs_only_floor}."
+fi
+
+# Migration 1747 drops agent_runs and chat_output_materializations. APIs
+# before #55729 still INSERT and UPDATE agent_runs on launch and terminal
+# transitions, and APIs before #55734 (the active-run latest-result change) still
+# read and write chat_output_materializations, so they fail once the tables are
+# gone. The floor is #55734's merge commit, which follows #55729 on main.
+if ! run_history_tables_dropped_floor=$(git show "origin/main:${RUN_HISTORY_TABLES_DROPPED_API_PATH}"); then
+  fail "Cannot read the run-history-tables-dropped rollback floor from main."
+fi
+if [[ ! "$run_history_tables_dropped_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid run-history-tables-dropped rollback floor."
+fi
+if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" origin/main; then
+  fail "Run-history-tables-dropped rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$run_history_tables_dropped_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the agent_runs and chat_output_materializations drop: ${run_history_tables_dropped_floor}."
+fi
+
+# Migration 1748 drops seven retired active_agent_runs columns: debug_run,
+# framework, framework_session_id, prompt, last_event_sequence,
+# latest_result_sequence and latest_result_text. APIs before #55743 still write
+# debug_run and prompt on launch, the native session identity on capture and
+# the latest result on output, and read them during completion, so they fail
+# against the contracted table. The floor is #55743's merge commit.
+if ! active_run_retired_columns_dropped_floor=$(git show "origin/main:${ACTIVE_RUN_RETIRED_COLUMNS_DROPPED_API_PATH}"); then
+  fail "Cannot read the active-run-retired-columns-dropped rollback floor from main."
+fi
+if [[ ! "$active_run_retired_columns_dropped_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid active-run-retired-columns-dropped rollback floor."
+fi
+if ! git merge-base --is-ancestor "$active_run_retired_columns_dropped_floor" origin/main; then
+  fail "Active-run-retired-columns-dropped rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$active_run_retired_columns_dropped_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates the retired active_agent_runs column drop: ${active_run_retired_columns_dropped_floor}."
 fi
 
 # #54587 only relaxed persisted/SQL completion reads while keeping mountPath
@@ -1740,6 +1872,21 @@ if ! git merge-base --is-ancestor "$feishu_active_installation_api" "$TARGET_COM
   fail "Rollback API target predates the Feishu account-owned connection writer: ${feishu_active_installation_api}."
 fi
 
+# Android share previews rely on #55959 (including #55896) reading whole Unicode
+# code points so external URLs stay intact without copying a detached suffix.
+if ! artifact_url_scanner_floor=$(git show origin/main:.github/rollback-floors/artifact-url-scanner-api); then
+  fail "Cannot read the artifact URL scanner rollback floor from main."
+fi
+if [[ ! "$artifact_url_scanner_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid artifact URL scanner rollback floor."
+fi
+if ! git merge-base --is-ancestor "$artifact_url_scanner_floor" origin/main; then
+  fail "Artifact URL scanner rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$artifact_url_scanner_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates the artifact URL scanner fix: ${artifact_url_scanner_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \
@@ -1774,8 +1921,22 @@ runner_tag_commit=$(git rev-list -n 1 "$runner_tag" || true)
 if [ -z "$runner_tag_commit" ] || ! git merge-base --is-ancestor "$runner_tag_commit" "$TARGET_COMMIT"; then
   fail "Runner release ${runner_tag} is not reachable from ${TARGET_COMMIT}."
 fi
+# The serving API may already rely on Guest-owned Antigravity auth during
+# Runner-first rollback. Check the Runner tag independently of the API target.
+if ! antigravity_guest_auth_floor=$(git show "origin/main:.github/rollback-floors/antigravity-guest-auth-synthesis"); then
+  fail "Cannot read the Antigravity Guest auth rollback floor from main."
+fi
+if [[ ! "$antigravity_guest_auth_floor" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$antigravity_guest_auth_floor" origin/main; then
+  fail "Invalid Antigravity Guest auth rollback floor on main."
+fi
+if ! git merge-base --is-ancestor "$antigravity_guest_auth_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates Antigravity Guest auth synthesis: ${antigravity_guest_auth_floor}."
+fi
 if ! git merge-base --is-ancestor "$catalog_get_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner firewall catalog GET: ${catalog_get_floor}."
+fi
+if ! git merge-base --is-ancestor "$retired_remote_storage_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates remote storage retirement preparation: ${retired_remote_storage_floor}."
 fi
 if ! git merge-base --is-ancestor "$runner_browser_rpc_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Runner Browser RPC cutover: ${runner_browser_rpc_floor}."
@@ -1791,8 +1952,8 @@ fi
 if ! git merge-base --is-ancestor "$run_events_floor" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates Run events Release 1: ${run_events_floor}."
 fi
-if ! git merge-base --is-ancestor "$remote_direct_pipe_release_1_floor" "$runner_tag_commit"; then
-  fail "Runner release ${runner_tag} predates remote direct pipe Release 1: ${remote_direct_pipe_release_1_floor}."
+if ! git merge-base --is-ancestor "$node_tunnel_v2_floor" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates node tunnel v2: ${node_tunnel_v2_floor}."
 fi
 # The production API can keep sending gzip while Runner rollback runs.
 if ! git merge-base --is-ancestor "$DIRECT_DISPATCH_GZIP_READER_COMMIT" "$runner_tag_commit"; then

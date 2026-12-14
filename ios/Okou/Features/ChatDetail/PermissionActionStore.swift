@@ -241,18 +241,33 @@ final class PermissionActionStore {
         }
       } catch is CancellationError {
       } catch {
-        guard !closed, self.generation == generation else { return }
-        let message = ChatRequestFailure.message(for: error)
-        update { $0.error = message }
-        didFail(error)
-        // Read back an uncertain write without repeating it or sending a callback.
-        let updated = try? await commands.permissions.load(action)
-        guard let updated, !closed, self.generation == generation else { return }
-        confirmReview(updated)
+        await recoverFailedConfirmation(error, generation: generation)
       }
     }
     operation = task
     await task.value
+  }
+
+  private func recoverFailedConfirmation(_ error: Error, generation: UUID) async {
+    guard !closed, !Task.isCancelled, self.generation == generation else { return }
+    let message = ChatRequestFailure.message(for: error)
+    update { $0.error = message }
+    didFail(error)
+    // Read back an uncertain write without repeating it or sending a callback.
+    guard !closed, self.generation == generation, !Task.isCancelled,
+      (error as? APIClientError)?.statusCode != 426
+    else { return }
+    do {
+      let updated = try await commands.permissions.load(action)
+      guard !closed, self.generation == generation, !Task.isCancelled else { return }
+      confirmReview(updated)
+    } catch {
+      // Keep the original write failure on the card. A readback can still require an upgrade.
+      guard !closed, self.generation == generation, !Task.isCancelled,
+        (error as? APIClientError)?.statusCode == 426
+      else { return }
+      didFail(error)
+    }
   }
 
   func deactivate() {
