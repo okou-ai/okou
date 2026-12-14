@@ -3,11 +3,13 @@ import type {
   ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectors } from "@okouai/db/runtime/connector";
+import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { QueryBuilder, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
+import { writeDb$ } from "../external/db";
 
 import {
   connectorConnectionDefaultConflict,
@@ -208,7 +210,7 @@ function connectorConnectionTargetReadPlan(
   };
 }
 
-export function connectorConnectionMutationReadPlan(
+function connectorConnectionMutationReadPlan(
   args: ConnectorConnectionMutationArgs,
 ) {
   // Reads observe the account set; the write still arbitrates its own identity.
@@ -275,7 +277,7 @@ type ConnectorConnectionMutationSelection =
       readonly displayName: string | null;
     };
 
-export function connectorConnectionMutationReadResult(
+function connectorConnectionMutationReadResult(
   args: ConnectorConnectionMutationArgs,
   read: ReturnType<typeof connectorConnectionMutationReadPlan>,
   rows: readonly ExistingConnectorConnectionRow[],
@@ -321,6 +323,63 @@ export function connectorConnectionMutationReadResult(
     }),
   };
 }
+
+export const resolveConnectorConnectionMutation$ = command(
+  async (
+    { set },
+    args: ConnectorConnectionMutationArgs,
+    signal?: AbortSignal,
+  ): Promise<{
+    readonly resolution: ConnectorConnectionMutationResolution;
+    readonly accountRevision: string | null;
+    readonly revisions: ReadonlyMap<string, string>;
+  }> => {
+    const db = set(writeDb$);
+    const revisions = new Map<string, string>();
+    let read = connectorConnectionMutationReadPlan(args);
+    for (;;) {
+      const rows = await db
+        .select({
+          ...read.columns,
+          publicationRevision: sql`${connectors}.xmin::text`.mapWith(
+            pgTextDecoder,
+          ),
+        })
+        .from(read.from)
+        .where(read.where)
+        .orderBy(...read.orderBy)
+        .limit(read.limit);
+      signal?.throwIfAborted();
+      for (const row of rows) {
+        revisions.set(row.id, row.publicationRevision);
+      }
+      const result = connectorConnectionMutationReadResult(args, read, rows);
+      if (result.kind === "resolved") {
+        let accountRevision: string | null = null;
+        if (
+          result.resolution.kind === "ready" &&
+          result.resolution.mutation.kind === "update"
+        ) {
+          const observed = revisions.get(
+            result.resolution.mutation.existing.id,
+          );
+          if (!observed) {
+            throw new Error(
+              "Prepared connector account has no observed row version",
+            );
+          }
+          accountRevision = observed;
+        }
+        return {
+          resolution: result.resolution,
+          accountRevision,
+          revisions,
+        };
+      }
+      read = result.read;
+    }
+  },
+);
 
 function connectorConnectionMutationResolution(
   args: ConnectorConnectionMutationArgs,

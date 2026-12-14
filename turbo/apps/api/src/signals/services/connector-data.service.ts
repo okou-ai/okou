@@ -94,8 +94,7 @@ import {
 } from "./connector-catalog-slug-source.service";
 import { publishBuiltinConnectorInvalidationAfterCommit } from "./connector-client-invalidation.service";
 import {
-  connectorConnectionMutationReadPlan as connectionMutationReadPlan,
-  connectorConnectionMutationReadResult as connectionMutationReadResult,
+  resolveConnectorConnectionMutation$,
   type ConnectorConnectionMutationArgs,
   type ConnectorConnectionMutationResolution,
   type StoredConnectorConnectionRow as StoredConnectorRow,
@@ -1169,43 +1168,41 @@ interface PreparedManualGrantPublication {
   readonly pendingTokenRevoke: PendingBuiltinConnectorTokenRevoke | null;
 }
 
+const loadPendingBuiltinTokenRevoke$ = command(
+  async (
+    { set },
+    args: Parameters<typeof prepareBuiltinTokenRevoke>[0],
+    signal: AbortSignal,
+  ): Promise<PendingBuiltinConnectorTokenRevoke | null> => {
+    const preparation = prepareBuiltinTokenRevoke(args);
+    if (!preparation) {
+      return null;
+    }
+    const read = builtinConnectorTokenRevokeReadPlan(preparation.access);
+    if (read.kind !== "read") {
+      return builtinTokenRevokeFromRows(preparation, read, []);
+    }
+    const rows = await set(writeDb$)
+      .select(read.columns)
+      .from(read.from)
+      .where(read.where);
+    signal.throwIfAborted();
+    return builtinTokenRevokeFromRows(preparation, read, rows);
+  },
+);
+
 const prepareManualGrantPublication$ = command(
   async (
     { set },
     args: CommitManualGrantConnectorArgs,
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
     const mutationReadArgs = builtinConnectorLocalMutationValues(args);
-    const observedRevisions = new Map<string, string>();
-    const resolution = await (async () => {
-      let read = connectionMutationReadPlan(mutationReadArgs);
-      for (;;) {
-        const rows = await db
-          .select({
-            ...read.columns,
-            publicationRevision: sql`${connectors}.xmin::text`.mapWith(
-              pgTextDecoder,
-            ),
-          })
-          .from(read.from)
-          .where(read.where)
-          .orderBy(...read.orderBy)
-          .limit(read.limit);
-        for (const row of rows) {
-          observedRevisions.set(row.id, row.publicationRevision);
-        }
-        const result = connectionMutationReadResult(
-          mutationReadArgs,
-          read,
-          rows,
-        );
-        if (result.kind === "resolved") {
-          return result.resolution;
-        }
-        read = result.read;
-      }
-    })();
+    const { resolution, accountRevision } = await set(
+      resolveConnectorConnectionMutation$,
+      mutationReadArgs,
+      signal,
+    );
     signal.throwIfAborted();
     if (resolution.kind !== "ready") {
       return {
@@ -1214,41 +1211,20 @@ const prepareManualGrantPublication$ = command(
       };
     }
 
-    const revokeReadArgs = localTokenRevokeValues(
-      args,
-      resolution.mutation,
-      args.featureSwitchContext,
+    const pendingTokenRevoke = await set(
+      loadPendingBuiltinTokenRevoke$,
+      localTokenRevokeValues(
+        args,
+        resolution.mutation,
+        args.featureSwitchContext,
+      ),
+      signal,
     );
-    const pendingTokenRevoke = await (async () => {
-      const preparation = prepareBuiltinTokenRevoke(revokeReadArgs);
-      if (!preparation) {
-        return null;
-      }
-      return await (async () => {
-        const read = builtinConnectorTokenRevokeReadPlan(preparation.access);
-        if (read.kind !== "read") {
-          return builtinTokenRevokeFromRows(preparation, read, []);
-        }
-        const secretRows = await db
-          .select(read.columns)
-          .from(read.from)
-          .where(read.where);
-        signal.throwIfAborted();
-        return builtinTokenRevokeFromRows(preparation, read, secretRows);
-      })();
-    })();
     signal.throwIfAborted();
     const accountId =
       resolution.mutation.kind === "update"
         ? resolution.mutation.existing.id
         : randomUUID();
-    const accountRevision =
-      resolution.mutation.kind === "update"
-        ? observedRevisions.get(accountId)
-        : null;
-    if (accountRevision === undefined) {
-      throw new Error("Manual reconnect has no observed publication revision");
-    }
     return {
       kind: "ready" as const,
       metadata: {
@@ -1434,37 +1410,12 @@ const prepareNoAuthPublication$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
     const mutationReadArgs = builtinConnectorLocalMutationValues(args);
-    const observedRevisions = new Map<string, string>();
-    const resolution = await (async () => {
-      let read = connectionMutationReadPlan(mutationReadArgs);
-      for (;;) {
-        const rows = await db
-          .select({
-            ...read.columns,
-            publicationRevision: sql`${connectors}.xmin::text`.mapWith(
-              pgTextDecoder,
-            ),
-          })
-          .from(read.from)
-          .where(read.where)
-          .orderBy(...read.orderBy)
-          .limit(read.limit);
-        for (const row of rows) {
-          observedRevisions.set(row.id, row.publicationRevision);
-        }
-        const result = connectionMutationReadResult(
-          mutationReadArgs,
-          read,
-          rows,
-        );
-        if (result.kind === "resolved") {
-          return result.resolution;
-        }
-        read = result.read;
-      }
-    })();
+    const { resolution, accountRevision } = await set(
+      resolveConnectorConnectionMutation$,
+      mutationReadArgs,
+      signal,
+    );
     signal.throwIfAborted();
     if (resolution.kind !== "ready") {
       return {
@@ -1473,42 +1424,20 @@ const prepareNoAuthPublication$ = command(
       };
     }
 
-    const revokeReadArgs = localTokenRevokeValues(
-      args,
-      resolution.mutation,
-      args.featureSwitchContext,
+    const pendingTokenRevoke = await set(
+      loadPendingBuiltinTokenRevoke$,
+      localTokenRevokeValues(
+        args,
+        resolution.mutation,
+        args.featureSwitchContext,
+      ),
+      signal,
     );
-    const pendingTokenRevoke = await (async () => {
-      const preparation = prepareBuiltinTokenRevoke(revokeReadArgs);
-      if (!preparation) {
-        return null;
-      }
-      return await (async () => {
-        const read = builtinConnectorTokenRevokeReadPlan(preparation.access);
-        if (read.kind !== "read") {
-          return builtinTokenRevokeFromRows(preparation, read, []);
-        }
-        const secretRows = await db
-          .select(read.columns)
-          .from(read.from)
-          .where(read.where);
-        signal.throwIfAborted();
-        return builtinTokenRevokeFromRows(preparation, read, secretRows);
-      })();
-    })();
-
     signal.throwIfAborted();
     const accountId =
       resolution.mutation.kind === "update"
         ? resolution.mutation.existing.id
         : randomUUID();
-    const accountRevision =
-      resolution.mutation.kind === "update"
-        ? observedRevisions.get(accountId)
-        : null;
-    if (accountRevision === undefined) {
-      throw new Error("No-auth reconnect has no observed publication revision");
-    }
     return {
       kind: "ready" as const,
       metadata: {
@@ -2276,34 +2205,12 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
     args: PreparedBuiltinConnectorTokenConnection,
     signal: AbortSignal,
   ) => {
-    const db = set(writeDb$);
     const mutation = builtinConnectorTokenMutationValues(args);
-    const revisions = new Map<string, string>();
-    const resolution = await (async () => {
-      let read = connectionMutationReadPlan(mutation);
-      for (;;) {
-        const rows = await db
-          .select({
-            ...read.columns,
-            publicationRevision: sql`${connectors}.xmin::text`.mapWith(
-              pgTextDecoder,
-            ),
-          })
-          .from(read.from)
-          .where(read.where)
-          .orderBy(...read.orderBy)
-          .limit(read.limit);
-        signal.throwIfAborted();
-        for (const row of rows) {
-          revisions.set(row.id, row.publicationRevision);
-        }
-        const result = connectionMutationReadResult(mutation, read, rows);
-        if (result.kind === "resolved") {
-          return result.resolution;
-        }
-        read = result.read;
-      }
-    })();
+    const { resolution, accountRevision } = await set(
+      resolveConnectorConnectionMutation$,
+      mutation,
+      signal,
+    );
     signal.throwIfAborted();
     if (resolution.kind !== "ready") {
       return {
@@ -2328,30 +2235,12 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
         result: { status: "identityMismatch" as const },
       };
     }
-    const preparation = prepareBuiltinTokenRevoke(
+    const pendingTokenRevoke = await set(
+      loadPendingBuiltinTokenRevoke$,
       tokenRevokeValues(args, existing),
+      signal,
     );
-    const pendingTokenRevoke = await (async () => {
-      if (!preparation) {
-        return null;
-      }
-      const read = builtinConnectorTokenRevokeReadPlan(preparation.access);
-      if (read.kind !== "read") {
-        return builtinTokenRevokeFromRows(preparation, read, []);
-      }
-      const rows = await db
-        .select(read.columns)
-        .from(read.from)
-        .where(read.where);
-      signal.throwIfAborted();
-      return builtinTokenRevokeFromRows(preparation, read, rows);
-    })();
     signal.throwIfAborted();
-    const accountRevision =
-      existing === null ? null : revisions.get(existing.id);
-    if (accountRevision === undefined) {
-      throw new Error("Token reconnect has no observed account revision");
-    }
     const projections = await set(
       prepareTokenAutomationProjections$,
       args,

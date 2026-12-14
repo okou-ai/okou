@@ -7,7 +7,7 @@ import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { and, eq, isNotNull, type SQL } from "drizzle-orm";
 
 import { logger } from "../../lib/log";
-import { db$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import { publishConnectorRuntimeSyncBatch } from "../external/realtime";
 import {
   connectorRuntimeWakeupBatches,
@@ -22,14 +22,7 @@ interface ConnectorRuntimeWakeupScope {
   readonly userId?: string;
 }
 
-export function connectorRuntimeWakeupRunColumns() {
-  return {
-    runId: activeAgentRuns.runId,
-    runnerGroup: activeAgentRuns.runnerGroup,
-  };
-}
-
-export function uniqueConnectorRuntimeTargets(
+function uniqueConnectorRuntimeTargets(
   targets: readonly ConnectorRuntimeTarget[],
 ): readonly ConnectorRuntimeTarget[] {
   const targetsByKey = new Map<string, ConnectorRuntimeTarget>();
@@ -44,9 +37,7 @@ export interface ConnectorRuntimeWakeupBusinessArgs {
   readonly targets: readonly ConnectorRuntimeTarget[];
 }
 
-export function connectorRuntimeWakeupCondition(
-  scope: ConnectorRuntimeWakeupScope,
-) {
+function connectorRuntimeWakeupCondition(scope: ConnectorRuntimeWakeupScope) {
   const conditions: SQL[] = [
     eq(activeAgentRuns.orgId, scope.orgId),
     eq(activeAgentRuns.status, "running"),
@@ -58,7 +49,7 @@ export function connectorRuntimeWakeupCondition(
   return and(...conditions);
 }
 
-export async function publishConnectorRuntimeWakeupRows(
+async function publishConnectorRuntimeWakeupRows(
   args: ConnectorRuntimeWakeupBusinessArgs & {
     readonly rows: readonly {
       readonly runId: string;
@@ -144,30 +135,35 @@ export async function publishConnectorRuntimeWakeupRows(
   });
 }
 
-export function reportConnectorRuntimeWakeupDiscoveryFailure(args: {
-  readonly orgId: string;
-  readonly scopedToUser: boolean;
-  readonly targetCount: number;
-  readonly error: unknown;
-}): void {
-  L.warn("Failed to discover connector runtime sync wakeups", args);
-}
-
 /** Post-commit notification owns its read and never receives a database handle. */
 export const publishConnectorRuntimeSyncWakeups$ = command(
   async (
-    { get },
+    { set },
     args: ConnectorRuntimeWakeupBusinessArgs,
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = get(db$);
+    // A committed mutation must attempt its wakeup before observing cancellation.
+    await set(publishBestEffortConnectorRuntimeWakeups$, {
+      ...args,
+      dbMode: "read",
+    });
+    signal.throwIfAborted();
+  },
+);
+
+/** Best-effort post-commit wakeup without abort propagation. */
+export const publishBestEffortConnectorRuntimeWakeups$ = command(
+  async (
+    { get, set },
+    args: ConnectorRuntimeWakeupBusinessArgs & {
+      readonly dbMode?: "read" | "write";
+    },
+  ): Promise<void> => {
     const targets = uniqueConnectorRuntimeTargets(args.targets);
     if (targets.length === 0) {
-      signal.throwIfAborted();
       return;
     }
-    // A committed mutation must attempt its wakeup before observing cancellation.
-    // eslint-disable-next-line api/signal-check-await -- Finish the committed runtime wakeup before propagating cancellation.
+    const db = args.dbMode === "read" ? get(db$) : set(writeDb$);
     const read = await settle(
       db
         .select({
@@ -175,7 +171,6 @@ export const publishConnectorRuntimeSyncWakeups$ = command(
           runnerGroup: activeAgentRuns.runnerGroup,
         })
         .from(activeAgentRuns)
-
         .where(connectorRuntimeWakeupCondition(args.scope)),
     );
     const result = read.ok
@@ -195,6 +190,5 @@ export const publishConnectorRuntimeSyncWakeups$ = command(
         error: result.error,
       });
     }
-    signal.throwIfAborted();
   },
 );

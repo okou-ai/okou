@@ -11,7 +11,7 @@ import {
   sql,
   type Column,
 } from "drizzle-orm";
-import { PgDialect } from "drizzle-orm/pg-core";
+import { PgDialect, type PgTable } from "drizzle-orm/pg-core";
 import {
   connectorConnectionMetadataWritePlan,
   connectorConnectionMetadataWriteResult,
@@ -48,6 +48,119 @@ export function tokenPublicationFields(
   });
 }
 
+export function tokenPublicationUpdateSet(
+  table: PgTable,
+  values: Readonly<Record<string, unknown>>,
+) {
+  return Object.fromEntries(
+    tokenPublicationFields(getTableColumns(table), values).map(
+      ({ key, value }) => {
+        return [key, value];
+      },
+    ),
+  );
+}
+
+export function tokenPublicationConflictTargetSql(conflict: {
+  readonly target: readonly (Column | SQL)[];
+  readonly where: SQL;
+}): SQL {
+  return sql`(${sql.join(
+    conflict.target.map((column) => {
+      return column instanceof SQL
+        ? sql`(${column})`
+        : sql.identifier(column.name);
+    }),
+    sql`, `,
+  )}) WHERE ${conflict.where}`;
+}
+
+export function tokenPublicationConditionalInsert(
+  table: PgTable,
+  values: Readonly<Record<string, unknown>>,
+  condition: SQL,
+  conflict: SQL,
+  returning: SQL,
+): SQL {
+  const fields = tokenPublicationFields(getTableColumns(table), values);
+  return sql`INSERT INTO ${table} (${sql.join(
+    fields.map(({ column }) => {
+      return sql.identifier(column.name);
+    }),
+    sql`, `,
+  )}) SELECT ${sql.join(
+    fields.map(({ value }) => {
+      return value;
+    }),
+    sql`, `,
+  )} WHERE ${condition} ${conflict} RETURNING ${returning}`;
+}
+
+export function tokenPublicationDefaultFirstAccountClauses(args: {
+  readonly prefix: string;
+  readonly write: Extract<
+    ReturnType<typeof connectorConnectionMetadataWritePlan>,
+    { kind: "insert" }
+  >;
+  readonly admitted: SQL;
+  readonly requireAccountId?: string;
+  readonly errorMessage: string;
+}): SQL[] {
+  const { prefix, write, admitted, requireAccountId, errorMessage } = args;
+  const sibling = connectorConnectionMetadataWriteResult(write, undefined);
+  if (
+    !write.conflict ||
+    sibling.kind !== "write" ||
+    sibling.write.kind !== "insert" ||
+    sibling.write.phase !== "sibling" ||
+    (requireAccountId !== undefined &&
+      (write.values.id !== requireAccountId ||
+        sibling.write.values.id !== requireAccountId))
+  ) {
+    throw new Error(errorMessage);
+  }
+  const defaultCte = sql.identifier(`${prefix}_default`);
+  const siblingCte = sql.identifier(`${prefix}_sibling`);
+  const connectionCte = sql.identifier(`${prefix}_connection`);
+  const returning = sql`id, ${connectorAccountAuditSql("account.connected")} AS audit_event_id`;
+  const conflict = sql`ON CONFLICT ${tokenPublicationConflictTargetSql(write.conflict)} DO NOTHING`;
+  return [
+    sql`${defaultCte} AS (${tokenPublicationConditionalInsert(connectors, write.values, admitted, conflict, returning)})`,
+    sql`${siblingCte} AS (${tokenPublicationConditionalInsert(
+      connectors,
+      sibling.write.values,
+      sql`${admitted} AND NOT EXISTS (SELECT 1 FROM ${defaultCte})`,
+      sql.empty(),
+      returning,
+    )})`,
+    sql`${connectionCte} AS (SELECT id FROM ${defaultCte} UNION ALL SELECT id FROM ${siblingCte})`,
+  ];
+}
+
+export function tokenPublicationChainedDeletionClauses(args: {
+  readonly prefix: string;
+  readonly connectionCteName: string;
+  readonly deletions: readonly {
+    readonly table: PgTable;
+    readonly parent: Column;
+  }[];
+}): { readonly clauses: SQL[]; readonly lastName: string | undefined } {
+  const clauses: SQL[] = [];
+  const connectionCte = sql.identifier(args.connectionCteName);
+  let previous: string | undefined;
+  for (const [index, deletion] of args.deletions.entries()) {
+    const name = `${args.prefix}_${index}`;
+    const after = previous
+      ? sql`AND (SELECT count(*) FROM ${sql.identifier(previous)}) >= 0`
+      : sql.empty();
+    clauses.push(
+      sql`${sql.identifier(name)} AS (DELETE FROM ${deletion.table} WHERE ${deletion.parent} IN (SELECT id FROM ${connectionCte}) ${after} RETURNING 1)`,
+    );
+    previous = name;
+  }
+  return { clauses, lastName: previous };
+}
+
 function tokenMetadataInsert(
   write: Extract<
     ReturnType<typeof connectorConnectionMetadataWritePlan>,
@@ -55,20 +168,9 @@ function tokenMetadataInsert(
   >,
   eligible: SQL,
 ) {
-  const fields = tokenPublicationFields(
-    getTableColumns(connectors),
-    write.values,
-  );
   let conflict = sql.empty();
   if (write.conflict) {
-    const target = sql`(${sql.join(
-      write.conflict.target.map((column) => {
-        return column instanceof SQL
-          ? sql`(${column})`
-          : sql.identifier(column.name);
-      }),
-      sql`, `,
-    )}) WHERE ${write.conflict.where}`;
+    const target = tokenPublicationConflictTargetSql(write.conflict);
     // A same-identity default may have committed while this INSERT waited.
     // RETURNING supplies that actual account to every dependent credential write.
     const identity = write.insert?.matchExternalId;
@@ -77,30 +179,20 @@ function tokenMetadataInsert(
         ? sql`ON CONFLICT ${target} DO NOTHING`
         : sql`ON CONFLICT ${target} DO UPDATE SET ${new PgDialect().buildUpdateSet(
             connectors,
-            Object.fromEntries(
-              tokenPublicationFields(
-                getTableColumns(connectors),
-                write.context.replacementValues,
-              ).map(({ key, value }) => {
-                return [key, value];
-              }),
+            tokenPublicationUpdateSet(
+              connectors,
+              write.context.replacementValues,
             ),
           )}, updated_at = clock_timestamp()
         WHERE ${and(eq(connectors.externalId, identity), eq(connectors.externalIssuer, write.insert?.matchExternalIssuer ?? ""), eq(connectorConnectionExternalPrincipal(), write.insert?.matchExternalPrincipal ?? ""))}`;
   }
-  return sql`INSERT INTO ${connectors} (${sql.join(
-    fields.map(({ column }) => {
-      return sql.identifier(column.name);
-    }),
-    sql`, `,
-  )})
-    SELECT ${sql.join(
-      fields.map(({ value }) => {
-        return value;
-      }),
-      sql`, `,
-    )} WHERE ${eligible}
-    ${conflict} RETURNING ${connectors.id}, ${contextJsonProjection(connectorConnectionSelection())} AS payload, ${connectorAccountAuditSql(sql`CASE WHEN xmax = 0 THEN 'account.connected' ELSE 'account.reconnected' END`)} AS audit_event_id`;
+  return tokenPublicationConditionalInsert(
+    connectors,
+    write.values,
+    eligible,
+    conflict,
+    sql`${connectors.id}, ${contextJsonProjection(connectorConnectionSelection())} AS payload, ${connectorAccountAuditSql(sql`CASE WHEN xmax = 0 THEN 'account.connected' ELSE 'account.reconnected' END`)} AS audit_event_id`,
+  );
 }
 
 /** Finite default/identity/sibling arbitration, with no executor or retry. */
@@ -150,14 +242,7 @@ export function tokenConnectionMetadataClauses(
         ? tokenMetadataInsert(write, eligible)
         : dialect.buildUpdateQuery({
             table: connectors,
-            set: Object.fromEntries(
-              tokenPublicationFields(
-                getTableColumns(connectors),
-                write.values,
-              ).map(({ key, value }) => {
-                return [key, value];
-              }),
-            ),
+            set: tokenPublicationUpdateSet(connectors, write.values),
             joins: [],
             where: and(
               write.where,

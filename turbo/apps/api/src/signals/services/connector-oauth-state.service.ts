@@ -213,6 +213,53 @@ export const getConnectorOAuthStateStatus$ = command(
   },
 );
 
+const claimOAuthStateRow$ = command(
+  async (
+    { set },
+    args: { readonly state: string; readonly target: OAuthStateTarget },
+    signal: AbortSignal,
+  ): Promise<ConnectorOAuthStateClaimResult<StoredOAuthStateRow>> => {
+    const db = set(writeDb$);
+    const [claimedState] = await db
+      .delete(connectorOauthStates)
+      .where(
+        and(
+          eq(connectorOauthStates.state, args.state),
+          ...oauthStateTargetConditions(args.target),
+          isNull(connectorOauthStates.consumedAt),
+          gt(connectorOauthStates.expiresAt, nowDate()),
+        ),
+      )
+      .returning(storedOAuthStateSelection);
+    signal.throwIfAborted();
+    if (claimedState) {
+      return { kind: "usable", state: claimedState };
+    }
+    const [existingState] = await db
+      .select({ id: connectorOauthStates.id })
+      .from(connectorOauthStates)
+      .where(eq(connectorOauthStates.state, args.state))
+      .limit(1);
+    signal.throwIfAborted();
+    return existingState ? { kind: "invalid" } : { kind: "missing" };
+  },
+);
+
+function narrowClaimedOAuthState<TState>(
+  claimed: ConnectorOAuthStateClaimResult<StoredOAuthStateRow>,
+  kind: OAuthStateTarget["kind"],
+  narrow: (row: StoredOAuthStateRow) => TState | null,
+): ConnectorOAuthStateClaimResult<TState> {
+  if (claimed.kind !== "usable") {
+    return claimed;
+  }
+  const narrowed = narrow(claimed.state);
+  if (!narrowed) {
+    throw new Error(`Claimed ${kind} OAuth state has invalid identity`);
+  }
+  return { kind: "usable", state: narrowed };
+}
+
 export const claimCustomConnectorOAuthState$ = command(
   async (
     { set },
@@ -221,41 +268,14 @@ export const claimCustomConnectorOAuthState$ = command(
   ): Promise<
     ConnectorOAuthStateClaimResult<StoredCustomConnectorOAuthState>
   > => {
-    const db = set(writeDb$);
     const target = { kind: "custom" } as const;
-    const claimedAt = nowDate();
-    const [claimedState] = await db
-      .delete(connectorOauthStates)
-      .where(
-        and(
-          eq(connectorOauthStates.state, state),
-          ...oauthStateTargetConditions(target),
-          isNull(connectorOauthStates.consumedAt),
-          gt(connectorOauthStates.expiresAt, claimedAt),
-        ),
-      )
-      .returning(storedOAuthStateSelection);
-    signal.throwIfAborted();
-
-    if (claimedState) {
-      const storedState = narrowStoredOAuthState(claimedState, target);
-      if (!storedState) {
-        throw new Error("Claimed custom OAuth state has invalid identity");
-      }
-      return {
-        kind: "usable",
-        state: storedState,
-      };
-    }
-
-    const [existingState] = await db
-      .select({ id: connectorOauthStates.id })
-      .from(connectorOauthStates)
-      .where(eq(connectorOauthStates.state, state))
-      .limit(1);
-    signal.throwIfAborted();
-
-    return existingState ? { kind: "invalid" } : { kind: "missing" };
+    return narrowClaimedOAuthState(
+      await set(claimOAuthStateRow$, { state, target }, signal),
+      target.kind,
+      (row) => {
+        return narrowStoredOAuthState(row, target);
+      },
+    );
   },
 );
 
@@ -265,37 +285,17 @@ export const claimBuiltinConnectorOAuthState$ = command(
     args: { readonly state: string; readonly connectorSlug: ConnectorSlug },
     signal: AbortSignal,
   ): Promise<ConnectorOAuthStateClaimResult<StoredBuiltinOAuthState>> => {
-    const db = set(writeDb$);
     const target = {
       kind: "builtin",
       connectorSlug: args.connectorSlug,
     } as const;
-    const [claimedState] = await db
-      .delete(connectorOauthStates)
-      .where(
-        and(
-          eq(connectorOauthStates.state, args.state),
-          ...oauthStateTargetConditions(target),
-          isNull(connectorOauthStates.consumedAt),
-          gt(connectorOauthStates.expiresAt, nowDate()),
-        ),
-      )
-      .returning(storedOAuthStateSelection);
-    signal.throwIfAborted();
-    if (claimedState) {
-      const state = narrowStoredOAuthState(claimedState, target);
-      if (!state) {
-        throw new Error("Claimed builtin OAuth state has invalid identity");
-      }
-      return { kind: "usable", state };
-    }
-    const [existingState] = await db
-      .select({ id: connectorOauthStates.id })
-      .from(connectorOauthStates)
-      .where(eq(connectorOauthStates.state, args.state))
-      .limit(1);
-    signal.throwIfAborted();
-    return existingState ? { kind: "invalid" } : { kind: "missing" };
+    return narrowClaimedOAuthState(
+      await set(claimOAuthStateRow$, { state: args.state, target }, signal),
+      target.kind,
+      (row) => {
+        return narrowStoredOAuthState(row, target);
+      },
+    );
   },
 );
 
