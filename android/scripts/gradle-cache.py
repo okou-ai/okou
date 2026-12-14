@@ -1,6 +1,6 @@
 """Restore or publish the shared Android dependency archive on Linux CI.
 
-Run from the checkout with the workflow's Android cache settings and step-only
+Run from the checkout with the repository's R2 settings and step-only
 AWS credentials. A miss allows conditional creation, an older seed allows
 conditional refresh. Other transfer failures leave Gradle online and skip writes.
 """
@@ -17,6 +17,7 @@ import tarfile
 import tempfile
 
 HOME = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
+CHECKSUM = HOME / "android-r2.sha256"
 MODULES = Path("caches/modules-2")
 DISTS = Path("wrapper/dists")
 MAX_ARCHIVE = 1024**3
@@ -38,14 +39,14 @@ def transfer(operation, *args):
     result = subprocess.run(
         ["aws", "s3api", operation, "--region", "auto", "--output", "json",
          "--endpoint-url", f"https://{account}.r2.cloudflarestorage.com",
-         "--bucket", os.environ["ANDROID_GRADLE_R2_BUCKET"], "--key", key,
+         "--bucket", os.environ["R2_BUCKET_NAME"], "--key", key,
          "--cli-connect-timeout", "4", "--cli-read-timeout", "15", *args],
         env=dict(os.environ, AWS_MAX_ATTEMPTS="1", AWS_EC2_METADATA_DISABLED="true",
                  AWS_REQUEST_CHECKSUM_CALCULATION="WHEN_REQUIRED",
                  AWS_RESPONSE_CHECKSUM_VALIDATION="WHEN_REQUIRED"),
         capture_output=True, timeout=45,
     )
-    if operation == "get-object" and result.returncode and b"NoSuchKey" in result.stderr:
+    if operation == "get-object" and result.returncode and b"(NoSuchKey)" in result.stderr:
         return None
     result.check_returncode()
     return json.loads(result.stdout)
@@ -82,9 +83,10 @@ def unpack(archive, stage):
                 raise ValueError("invalid compressed archive")
         finally:
             decoder.stdout.close()
+    if (not (stage / DISTS).is_dir() or not (stage / MODULES / "files-2.1").is_dir()
+            or not any((stage / MODULES).glob("metadata-*"))):
+        raise ValueError("incomplete archive")
     for root in (MODULES, DISTS):
-        if not (stage / root).is_dir() or (HOME / root).exists():
-            raise ValueError("missing or occupied cache directory")
         (HOME / root).parent.mkdir(parents=True, exist_ok=True)
     for root in (MODULES, DISTS):
         (stage / root).rename(HOME / root)
@@ -97,21 +99,34 @@ def refresh_if(etag):
         print(f"refresh={etag}", file=output)
 
 
+def is_writer():
+    return (os.getenv("GITHUB_EVENT_NAME"), os.getenv("GITHUB_REF"), os.getenv("SHARD_INDEX")) == (
+        "push", "refs/heads/main", "0"
+    )
+
+
 def restore(archive, inputs):
+    # R2 credentials are shared with other CI clients. The trusted hash comes
+    # from main's branch-scoped Actions cache, independent of the object.
+    if any((HOME / root).exists() for root in (MODULES, DISTS)):
+        raise ValueError("occupied cache directory")
+    expected = CHECKSUM.read_text().strip() if CHECKSUM.is_file() else None
+    if not expected and not is_writer():
+        print("Android dependencies: no trusted checksum")
+        return
     result = transfer("get-object", "--range", f"bytes=0-{MAX_ARCHIVE}", archive)
     if result is None:
         refresh_if("missing")
         print("Android dependencies: no R2 seed")
         return
-    metadata = result["Metadata"]
     try:
-        if archive.stat().st_size > MAX_ARCHIVE or digest(archive) != metadata.get("sha256"):
+        if not expected or archive.stat().st_size > MAX_ARCHIVE or digest(archive) != expected:
             raise ValueError("invalid archive")
         unpack(archive, archive.parent)
-    except (ValueError, tarfile.TarError, OSError):
+    except (ValueError, tarfile.TarError):
         refresh_if(result["ETag"])
         raise
-    if metadata.get("inputs") != inputs:
+    if result.get("Metadata", {}).get("inputs") != inputs:
         refresh_if(result["ETag"])
         print("Android dependencies: compatible R2 hit")
     else:
@@ -119,9 +134,7 @@ def restore(archive, inputs):
 
 
 def publish(archive, inputs):
-    if (os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.environ["SHARD_INDEX"]) != (
-        "push", "refs/heads/main", "0"
-    ):
+    if not is_writer():
         raise ValueError("unauthorized publisher")
     previous = os.environ["REFRESH"]
     condition = ("--if-none-match", "*") if previous == "missing" else ("--if-match", previous)
@@ -135,8 +148,11 @@ def publish(archive, inputs):
     )
     if archive.stat().st_size > MAX_ARCHIVE:
         raise ValueError("archive too large")
-    transfer("put-object", *condition, "--body", archive,
-             "--metadata", f"inputs={inputs},sha256={digest(archive)}")
+    checksum = digest(archive)
+    transfer("put-object", *condition, "--body", archive, "--metadata", f"inputs={inputs}")
+    CHECKSUM.write_text(checksum + "\n", encoding="ascii")
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        print("published=true", file=output)
     print("Android dependencies: published R2 seed")
 
 

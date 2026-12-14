@@ -561,30 +561,8 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
+          # Production overrides the repository R2 aliases. Resolve signed build inputs directly.
           cache-provider: external
-      - name: Restore Android Gradle dependencies
-        id: gradle-dependencies
-        if: vars.ANDROID_GRADLE_R2_BUCKET == ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          # Match the cache published by instrumentation in android.yml.
-          path: |
-            ~/.gradle/wrapper/dists
-            ~/.gradle/caches/modules-2/files-2.1
-            ~/.gradle/caches/modules-2/metadata-*
-          key: android-gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: android-gradle-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
-      - name: Restore Android dependencies from R2
-        id: gradle-r2
-        if: vars.ANDROID_GRADLE_R2_BUCKET != ''
-        continue-on-error: true
-        env:
-          ANDROID_GRADLE_R2_BUCKET: ${{ vars.ANDROID_GRADLE_R2_BUCKET }}
-          R2_ACCOUNT_ID: ${{ vars.ANDROID_GRADLE_R2_ACCOUNT_ID }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.ANDROID_GRADLE_R2_READ_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.ANDROID_GRADLE_R2_READ_SECRET }}
-          GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-        run: python3 -I android/scripts/gradle-cache.py restore
       - name: Install Android SDK
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-$HOME/.local/share/android-sdk}"

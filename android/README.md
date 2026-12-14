@@ -654,38 +654,29 @@ releases or configure FCM credentials.
 
 ### Gradle dependency cache
 
-Android validation, screenshot capture and both APK workflows share the Wrapper,
-Maven files and metadata. The Wrapper properties and runner platform determine
-compatibility. Gradle resolves missing dependencies online after a build script
-edit. Only instrumentation shard 0 on a successful main push can refresh the
-archive. Task outputs, local Gradle properties, APKs and signing material stay
-out of it.
+Android CI and screenshots use the same private R2 bucket as Rust sccache.
+The restore and publish steps use the existing repository variables
+`R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY`. Android objects live under
+`android-gradle-dependencies/v1/<os>-<arch>/<wrapper-hash>/`. Gradle resolves
+additional dependencies online when build scripts change. The two signed APK
+jobs resolve directly from upstream because `production` overrides the bucket
+and credentials.
 
-To enable private R2 storage, an administrator must configure the following
-before setting the bucket variable. The archive contains executable plugins and
-the unpacked Wrapper used by production, so restrict writes at the bucket and
-GitHub environment boundaries.
+Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
+Maven files and metadata. A conditional upload protects a concurrent winner.
+After a successful upload, the job saves just the SHA-256 in GitHub Actions
+cache. Readers verify that independent checksum before extracting anything
+from the shared bucket. Until a checksum is available, the previous exact
+Actions archive can bootstrap the first seed. No job renews that archive.
+Fork and Dependabot PRs skip credentialed reads. Missing credentials, invalid
+archives and unavailable storage leave Gradle online.
 
-1. Create a dedicated private R2 bucket for Android dependencies. Restrict
-   each token to that bucket. Set the repository variable
-   `ANDROID_GRADLE_R2_ACCOUNT_ID` and repository secrets
-   `ANDROID_GRADLE_R2_READ_KEY_ID` and `ANDROID_GRADLE_R2_READ_SECRET`
-   using an Object Read Only token.
-2. Restrict the `android-gradle-cache` GitHub environment to the `main` branch
-   only (no tags). Set `ANDROID_GRADLE_R2_WRITE_KEY_ID` and
-   `ANDROID_GRADLE_R2_WRITE_SECRET` there only, using an Object Read & Write
-   token. Keep the production user-storage credentials separate.
-3. Set repository variable `ANDROID_GRADLE_R2_BUCKET` to the dedicated bucket
-   name. Check that the next selected main push publishes a seed, then verify
-   an exact hit and a compatible hit on a dependency edit. Compare restore
-   time, runner minutes and gate P50/P90 on comparable revisions. Track a
-   median restore target of 10 seconds.
-
-With R2 enabled, missing credentials, rejected archives or unavailable storage
-leave Gradle to download dependencies normally. Conditional writes preserve a
-concurrent winner. Clear the bucket variable to return to GitHub Actions cache.
-Run `python3 android/scripts/gradle-cache.test.py` from the repository root
-with GNU tar and zstd to check the transfer contract without credentials.
+Check the first main upload, then compare exact and compatible restores,
+runner minutes and gate P50/P90 on comparable runs. Target a median restore
+within 10 seconds. To roll back, revert the cache change without modifying
+the shared R2 settings. Run `python3 android/scripts/gradle-cache.test.py`
+from the repository root with GNU tar and zstd for offline transfer tests.
 
 ## GitHub Releases
 
