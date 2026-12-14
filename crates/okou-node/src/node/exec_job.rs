@@ -6,7 +6,6 @@
 //! stops the relay and the command keeps running, as the legacy remote exec
 //! did; a SIGNAL message is the way to stop it.
 
-use std::collections::HashSet;
 use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -15,7 +14,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -53,27 +52,37 @@ fn jobs_root() -> PathBuf {
     std::env::temp_dir().join(format!("okou-remote-host-{uid}"))
 }
 
-static ACTIVE_JOBS: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
+static ACTIVE_JOBS: AtomicUsize = AtomicUsize::new(0);
+static JOB_DONE: Notify = Notify::const_new();
 
-fn active_jobs() -> &'static Mutex<HashSet<PathBuf>> {
-    ACTIVE_JOBS.get_or_init(|| Mutex::new(HashSet::new()))
+pub(super) fn idle() -> bool {
+    ACTIVE_JOBS.load(Ordering::Acquire) == 0
+}
+
+pub(super) async fn wait_for_jobs() {
+    loop {
+        let done = JOB_DONE.notified();
+        if idle() {
+            return;
+        }
+        done.await;
+    }
 }
 
 fn remove_expired_jobs(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
-    let active = active_jobs()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
     let now = SystemTime::now();
     for entry in entries.flatten() {
         let path = entry.path();
-        if active.contains(&path) {
-            continue;
-        }
-        if let Ok(meta) = fs::metadata(&path)
+        // The previous worker can still be writing to this directory.
+        if let Ok(dir) = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&path)
+            && dir.try_lock().is_ok()
+            && let Ok(meta) = dir.metadata()
             && let Ok(modified) = meta.modified()
             && let Ok(age) = now.duration_since(modified)
             && age >= JOB_TTL
@@ -88,6 +97,7 @@ fn remove_expired_jobs(root: &Path) {
 /// client or is longer than the activity log preview; those directories stay
 /// for the client and Desktop Logs and expire after `JOB_TTL`.
 struct JobFiles {
+    _lease: File,
     dir: PathBuf,
     state: Mutex<JobFilesState>,
 }
@@ -99,19 +109,19 @@ struct JobFilesState {
 }
 
 impl JobFiles {
-    fn new(dir: PathBuf) -> Arc<Self> {
-        active_jobs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(dir.clone());
-        Arc::new(Self {
+    fn new(dir: PathBuf) -> io::Result<Arc<Self>> {
+        let lease = File::open(&dir)?;
+        lease.try_lock_shared()?;
+        ACTIVE_JOBS.fetch_add(1, Ordering::AcqRel);
+        Ok(Arc::new(Self {
+            _lease: lease,
             dir,
             state: Mutex::new(JobFilesState {
                 exited: false,
                 relaying: true,
                 keep: false,
             }),
-        })
+        }))
     }
 
     fn relay_ended(&self, delivered_all: bool) {
@@ -156,10 +166,8 @@ fn touch_dir_mtime(path: &Path) {
 
 impl Drop for JobFiles {
     fn drop(&mut self) {
-        active_jobs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.dir);
+        ACTIVE_JOBS.fetch_sub(1, Ordering::AcqRel);
+        JOB_DONE.notify_one();
     }
 }
 
@@ -367,6 +375,11 @@ impl PreparedJob {
             started_at: now_iso8601(),
             ..Default::default()
         };
+        let files = JobFiles::new(
+            dir.0
+                .clone()
+                .ok_or_else(|| io::Error::other("Missing output directory"))?,
+        )?;
         // The new session keeps the command out of the node's process group and
         // terminal, and `DropPolicy::Detach` lets it outlive the stream and node.
         let mut group =
@@ -402,7 +415,7 @@ impl PreparedJob {
         };
         append_activity_record(&record);
 
-        let files = JobFiles::new(dir.disarm());
+        dir.disarm();
         let mut relay_end = RelayEnd {
             files: files.clone(),
             delivered_all: false,
@@ -658,7 +671,7 @@ mod tests {
         set_dir_mtime(&active_dir, two_hours_ago);
         set_dir_mtime(&stale_dir, two_hours_ago);
 
-        let active = JobFiles::new(active_dir.clone());
+        let active = JobFiles::new(active_dir.clone()).unwrap();
         remove_expired_jobs(root.path());
         assert!(active_dir.exists(), "active job dir must not be deleted");
         assert!(!stale_dir.exists(), "stale job dir should be deleted");
@@ -680,7 +693,7 @@ mod tests {
         let two_hours_ago = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
         set_dir_mtime(&kept_dir, two_hours_ago);
 
-        let files = JobFiles::new(kept_dir.clone());
+        let files = JobFiles::new(kept_dir.clone()).unwrap();
         files.command_exited(true);
         files.relay_ended(false);
         drop(files);

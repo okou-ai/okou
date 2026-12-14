@@ -131,12 +131,14 @@ rmpv = { version = "1", default-features = false }
 roxmltree = { version = "0.21", default-features = false }
 rustix = { version = "1", default-features = false }
 rustls = { version = "0.23", default-features = false }
+semver = { version = "1", default-features = false, features = ["std"] }
 sentry = { version = "0.49", default-features = false }
 serde = { version = "1", default-features = false }
 serde_json = { version = "1", default-features = false }
 serde_path_to_error = { version = "0.1", default-features = false }
 serde_yaml_ng = { version = "0.10", default-features = false }
 sha2 = { version = "0.11", default-features = false }
+sigstore-verify = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs"] }
 subtle = { version = "2.6", default-features = false }
 tar = { version = "0.4", default-features = false }
 tempfile = { version = "3", default-features = false }

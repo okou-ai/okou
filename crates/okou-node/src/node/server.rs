@@ -40,8 +40,12 @@ pub async fn serve(listener: TcpListener, ctx: Arc<NodeContext>) {
         };
         match accepted {
             Ok((stream, _)) => {
+                let Ok(lease) = ctx.loopback.clone().try_read_owned() else {
+                    break;
+                };
                 let ctx = ctx.clone();
                 tokio::spawn(async move {
+                    let _lease = lease;
                     if let Err(err) = services::serve(stream, ctx).await {
                         tracing::warn!(error = %err, "Node connection failed");
                     }

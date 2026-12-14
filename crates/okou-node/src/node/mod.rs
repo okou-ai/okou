@@ -31,6 +31,7 @@ pub mod shell;
 mod terminal;
 pub mod ticket;
 pub(crate) mod wake;
+pub mod worker;
 
 /// Advertised in host registration so the API only issues tunnel wakes and
 /// tickets to nodes that speak protocol v2.

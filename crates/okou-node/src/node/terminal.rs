@@ -254,6 +254,9 @@ struct View {
 }
 
 impl Hub {
+    pub(super) fn is_empty(&self) -> bool {
+        self.sessions().is_empty()
+    }
     pub fn clear(&self) {
         self.sessions().clear();
     }

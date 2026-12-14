@@ -153,6 +153,11 @@ impl WakeDispatcher {
         }
     }
 
+    pub(super) fn idle(&mut self) -> bool {
+        while self.tasks.try_join_next().is_some() {}
+        self.tasks.is_empty()
+    }
+
     pub(crate) fn dispatch(&mut self, payload: &serde_json::Value) {
         let _ = self.dispatch_with(payload, link_relay::run_woken_tunnel);
     }

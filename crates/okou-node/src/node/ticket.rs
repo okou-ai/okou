@@ -219,6 +219,10 @@ pub struct TicketKeys {
 }
 
 impl TicketKeys {
+    pub(super) async fn snapshot(&self) -> HashMap<String, Vec<u8>> {
+        self.state.lock().await.keys.clone()
+    }
+
     pub fn from_api(api_url: &str) -> Arc<Self> {
         let url = format!("{}/api/node-tunnel/keys", api_url.trim_end_matches('/'));
         Arc::new(Self {

@@ -44,6 +44,7 @@ enum ControlMessage {
     PipeWake {
         payload: serde_json::Value,
     },
+    PrepareUpdate,
     AccessRevoked,
     AgentAccessRevoked,
     Goaway {
@@ -86,7 +87,29 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let mut wakes = WakeDispatcher::new(ctx.clone(), false);
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    while let Ok(Some(line)) = lines.next_line().await {
+    let mut preparing = false;
+    let mut admission = None;
+    let mut retry = tokio::time::interval(Duration::from_secs(1));
+    loop {
+        let line = tokio::select! {
+            result = lines.next_line() => match result {
+                Ok(Some(line)) => line,
+                _ => break,
+            },
+            _ = retry.tick(), if preparing => {
+                // Control messages are serialized here. Freeze loopback admission
+                // in the same decision that confirms all existing work is gone.
+                if let Ok(guard) = ctx.loopback.clone().try_write_owned()
+                    && wakes.idle() && !ctx.has_active_sessions()
+                    && ctx.terminals.is_empty() && super::exec_job::idle() {
+                    admission = Some(guard);
+                    preparing = false;
+                    stdout.write_all(b"{\"type\":\"updateReady\"}\n").await.map_err(|e| e.to_string())?;
+                    stdout.flush().await.map_err(|e| e.to_string())?;
+                }
+                continue;
+            }
+        };
         if line.trim().is_empty() {
             continue;
         }
@@ -111,8 +134,11 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     state.permissions = Some(permissions);
                 });
             }
+            ControlMessage::PrepareUpdate => preparing = admission.is_none(),
             ControlMessage::PipeWake { payload } => {
-                wakes.dispatch(&payload);
+                if admission.is_none() {
+                    wakes.dispatch(&payload);
+                }
             }
             ControlMessage::AgentAccessRevoked => {
                 ctx.revoke_agents();

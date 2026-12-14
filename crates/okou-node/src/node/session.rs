@@ -31,7 +31,7 @@ const TARGET_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const GOAWAY_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The link a session runs on. Loopback-only tickets are refused on relays.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "transport")]
 pub enum LinkKind {
     Loopback,
@@ -212,7 +212,7 @@ async fn serve_session(
         version: PROTOCOL_VERSION,
         node_id,
         kind: ctx.kind.as_str().to_string(),
-        node_version: ctx.node_version.clone(),
+        node_version: ctx.node_version(),
         services,
         limits: Limits {
             max_streams: MAX_STREAMS as u32,
@@ -398,7 +398,14 @@ async fn serve_stream(
         }
         Target::Service(scope) => {
             write_json(&mut stream, &Control::Opened).await?;
-            services::serve_tunnel(stream, ctx, scope, policy.link().clone()).await?;
+            let kind = policy.link().clone();
+            if scope != super::ticket::SCOPE_META
+                && let Some(worker) = ctx.worker()
+            {
+                worker.serve(stream, &ctx, scope, kind).await?;
+            } else {
+                services::serve_tunnel(stream, ctx, scope, kind).await?;
+            }
         }
     }
     Ok(())
