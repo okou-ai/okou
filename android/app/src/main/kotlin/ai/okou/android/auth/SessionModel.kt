@@ -1634,7 +1634,13 @@ class SessionModel(
         )
 
     private fun loadRemainingMemberships(ticket: Long, snapshot: AuthenticationState) {
-        if (membershipsComplete || membershipLoad?.isActive == true) return
+        if (
+            membershipsComplete ||
+                membershipLoad?.isActive == true ||
+                mutable.value.workspaceSwitch?.failed == false
+        ) {
+            return
+        }
         val session = checkNotNull(snapshot.session)
         membershipLoad = viewModelScope.launch {
             val memberships =
@@ -1650,17 +1656,17 @@ class SessionModel(
             membershipsComplete = true
             pruneNonMemberWorkspaces(session.userId, memberships)
             val canCreate = authentication.canCreateWorkspace(session)
-            val invitations =
-                try {
-                    authentication.pendingInvitations(session)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    if (workspaceFailure(ticket, snapshot, error)) return@launch
-                    mutable.value.invitations
-                }
-            requireCurrent(ticket, snapshot)
             if (memberships.none { it.id == session.workspaceId }) {
+                val invitations =
+                    try {
+                        authentication.pendingInvitations(session)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (workspaceFailure(ticket, snapshot, error)) return@launch
+                        mutable.value.invitations
+                    }
+                requireCurrent(ticket, snapshot)
                 session.workspaceIdentity()?.let {
                     composerJournal.discardFirstInputs(it)
                     instructionsDrafts.forgetWorkspace(it)
@@ -1675,11 +1681,10 @@ class SessionModel(
                         canCreateWorkspace = canCreate,
                     ),
                 )
-            } else {
+            } else if (mutable.value.workspaceSwitch?.failed != false) {
                 setUiState(
                     mutable.value.copy(
                         memberships = memberships,
-                        invitations = invitations,
                         canCreateWorkspace = canCreate,
                     ),
                 )
@@ -2151,6 +2156,8 @@ class SessionModel(
             if (previous.workspaceSwitch?.failed == false) return
             chooserRefreshJob?.cancel()
             chooserRefreshJob = null
+            membershipLoad?.cancel()
+            membershipLoad = null
             setUiState(
                 previous.copy(
                     workspaceSwitch =
@@ -2287,6 +2294,8 @@ class SessionModel(
             if (previous.workspaceSwitch?.failed == false) return
             chooserRefreshJob?.cancel()
             chooserRefreshJob = null
+            membershipLoad?.cancel()
+            membershipLoad = null
             setUiState(
                 previous.copy(
                     workspaceSwitch =
@@ -2437,6 +2446,8 @@ class SessionModel(
             if (previous.workspaceSwitch?.failed == false) return
             chooserRefreshJob?.cancel()
             chooserRefreshJob = null
+            membershipLoad?.cancel()
+            membershipLoad = null
             setUiState(previous.copy(workspaceSwitch = WorkspaceSwitch(id)))
             workspaceSwitchJob = viewModelScope.launch {
                 try {

@@ -101,6 +101,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -1121,7 +1122,8 @@ internal fun WorkspaceChooser(
     createWorkspace: () -> Unit = {},
     onOpen: () -> Unit = {},
 ) {
-    LaunchedEffect(Unit) { onOpen() }
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    LaunchedEffect(canSwitch) { if (canSwitch) currentOnOpen() }
     var attemptedTarget by rememberWorkspaceSwitchTarget()
     val pending = workspaceSwitch?.failed == false
     val switchPendingDescription = stringResource(R.string.auth_switch_workspace_pending)

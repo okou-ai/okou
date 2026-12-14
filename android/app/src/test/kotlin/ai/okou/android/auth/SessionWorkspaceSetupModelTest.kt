@@ -5,6 +5,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testOrganization
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
@@ -257,6 +258,11 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             )
         val invitation = WorkspaceInvitation("inv-2", "org-team", "Team Workspace", "org:member")
         auth.canCreateWorkspaceValue = true
+        var invitationReads = 0
+        auth.pendingInvitationsAction = {
+            invitationReads++
+            auth.pendingInvitationsList
+        }
         val originalAccept = auth.acceptInvitationAction
         auth.acceptInvitationAction = { session, id ->
             val workspaceId = originalAccept(session, id)
@@ -288,10 +294,12 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             assertEquals(SessionStage.Ready, model.uiState.value.stage)
             assertTrue(model.uiState.value.canCreateWorkspace)
             assertTrue(model.uiState.value.invitations.isEmpty())
+            assertEquals(0, invitationReads)
 
             auth.pendingInvitationsList = listOf(invitation)
             model.refreshWorkspaceChooser(model.uiState.value.generation)
             runCurrent()
+            assertEquals(1, invitationReads)
             assertEquals(listOf(invitation), model.uiState.value.invitations)
 
             model.acceptInvitation(invitation.id, model.uiState.value.generation)
@@ -497,6 +505,92 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             checkGate.complete(Unit)
             runCurrent()
             assertFalse(model.uiState.value.checkingWorkspace)
+        }
+    }
+
+    @Test
+    fun inAppCreateCancelsInFlightStartupMembershipLoadAndPreservesCreatedWorkspace() {
+        val auth =
+            TestAuthentication(
+                testAuthenticationState()
+                    .copy(
+                        membershipAccess =
+                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                    ),
+            )
+        auth.canCreateWorkspaceValue = true
+        val membershipsGate = CompletableDeferred<List<WorkspaceMembership>>()
+        var membershipCalls = 0
+        var membershipsCancelled = false
+        var invitationReads = 0
+        auth.membershipsAction = {
+            membershipCalls++
+            try {
+                membershipsGate.await()
+            } catch (cancelled: CancellationException) {
+                membershipsCancelled = true
+                throw cancelled
+            }
+        }
+        auth.pendingInvitationsAction = {
+            invitationReads++
+            auth.pendingInvitationsList
+        }
+        auth.selectAction = { _, _ -> error("activation failed") }
+        check(auth) { model, _ ->
+            runCurrent()
+            assertEquals(SessionStage.Ready, model.uiState.value.stage)
+            assertEquals(1, membershipCalls)
+            assertEquals(0, invitationReads)
+
+            model.createWorkspace(model.uiState.value.generation)
+            runCurrent()
+            assertTrue(membershipsCancelled)
+            assertTrue(model.uiState.value.memberships.any { it.id == "org-created-1" })
+            assertEquals(
+                WorkspaceSwitch(
+                    CREATE_WORKSPACE_TARGET,
+                    failed = true,
+                    kind = WorkspaceSwitchKind.Create,
+                ),
+                model.uiState.value.workspaceSwitch,
+            )
+
+            membershipsGate.complete(
+                listOf(WorkspaceMembership("org-a", "Workspace A", "org:member")),
+            )
+            runCurrent()
+            assertTrue(model.uiState.value.memberships.any { it.id == "org-created-1" })
+            assertEquals(0, invitationReads)
+        }
+    }
+
+    @Test
+    fun startupMembershipRemovalFetchesPendingInvitationsForChooseWorkspace() {
+        val auth =
+            TestAuthentication(
+                testAuthenticationState()
+                    .copy(
+                        membershipAccess =
+                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                    ),
+            )
+        val invitation = WorkspaceInvitation("inv-removed", "org-next", "Next Team", "org:member")
+        auth.available = emptyList()
+        auth.pendingInvitationsList = listOf(invitation)
+        auth.canCreateWorkspaceValue = true
+        var invitationReads = 0
+        auth.pendingInvitationsAction = {
+            invitationReads++
+            auth.pendingInvitationsList
+        }
+        check(auth) { model, _ ->
+            runCurrent()
+            val state = model.uiState.value
+            assertEquals(1, invitationReads)
+            assertEquals(SessionStage.ChooseWorkspace, state.stage)
+            assertEquals(listOf(invitation), state.invitations)
+            assertTrue(state.canCreateWorkspace)
         }
     }
 }

@@ -1,9 +1,14 @@
 package ai.okou.android.auth
 
 import ai.okou.android.MainActivity
+import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -18,6 +23,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -246,5 +252,44 @@ class WorkspaceChooserRootTest {
         } finally {
             instrumentation.resetInTouchMode()
         }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+class WorkspaceChooserRefreshTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun chooserRefreshesOnceWhenWorkspaceBecomesReadyAfterOpening() {
+        val workspaces = listOf(WorkspaceMembership("org-a", CURRENT_WORKSPACE, "org:member"))
+        var canSwitch by mutableStateOf(false)
+        var generation by mutableIntStateOf(1)
+        val openedGenerations = mutableListOf<Int>()
+        compose.setContent {
+            val currentGeneration = generation
+            OkouTheme(false) {
+                WorkspaceChooser(
+                    currentId = "org-a",
+                    memberships = workspaces,
+                    workspaceSwitch = null,
+                    canSwitch = canSwitch,
+                    chooseWorkspace = {},
+                    dismiss = {},
+                    onOpen = { openedGenerations += currentGeneration },
+                )
+            }
+        }
+
+        compose.runOnIdle { assertEquals(emptyList<Int>(), openedGenerations) }
+
+        compose.runOnIdle {
+            generation = 2
+            canSwitch = true
+        }
+        compose.runOnIdle { assertEquals(listOf(2), openedGenerations) }
+
+        compose.runOnIdle { generation = 3 }
+        compose.runOnIdle { assertEquals(listOf(2), openedGenerations) }
     }
 }
