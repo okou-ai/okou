@@ -12,7 +12,6 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { array, object, string, uuid, record, type infer as zInfer } from "zod";
 import { accept } from "@okouai/connectors/accept";
-import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectors } from "@okouai/db/runtime/connector";
 import {
   emailChannelMessages,
@@ -32,12 +31,11 @@ import { resolveDefaultModelFirstPin$ } from "./model-selection.service";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import {
   integrationChatThreadValues,
-  integrationChatThreadInsertFromRouteSql,
-  integrationThreadCreatedEventSql,
+  integrationRouteAndThreadCreationSql,
+  requiredRouteRow,
 } from "./integration-chat-thread-publication";
-import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { enqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
 import {
   pickEnqueuedChatThread$,
   notifyRunningChatRunOfPendingInput$,
@@ -239,27 +237,25 @@ const ensureEmailThread$ = command(
       })
       .onConflictDoNothing()
       .returning();
-    const insertedRoute = db.$with("email_route").as(insertRoute);
     // The route, canonical thread, and created event publish in one statement.
     await db.execute(
-      integrationThreadCreatedEventSql(args.link.orgId, thread, {
-        cte: sql`email_route AS (${insertRoute.getSQL()}), email_thread AS (${integrationChatThreadInsertFromRouteSql(thread, insertedRoute)} RETURNING ${chatThreads.id})`,
-        gate: sql`EXISTS (SELECT 1 FROM email_thread)`,
-
-        result: sql`SELECT id FROM email_route WHERE EXISTS (SELECT 1 FROM inserted)`,
+      integrationRouteAndThreadCreationSql({
+        orgId: args.link.orgId,
+        thread,
+        routeCteName: "email_route",
+        threadCteName: "email_thread",
+        routeInsertSql: insertRoute.getSQL(),
+        resultSql: sql`SELECT id FROM email_route WHERE EXISTS (SELECT 1 FROM inserted)`,
       }),
     );
     signal.throwIfAborted();
-    const [route] = await db
+    const routes = await db
       .select()
       .from(emailChatThreadRoutes)
       .where(where)
       .limit(1);
     signal.throwIfAborted();
-    if (!route) {
-      throw new Error("Email thread route is unavailable");
-    }
-    return route;
+    return requiredRouteRow(routes, "Email thread route is unavailable");
   },
 );
 
@@ -428,12 +424,6 @@ export const processEmailChannelMessage$ = command(
     const db = set(writeDb$);
     const route = await set(resolveEmailMessageRoute$, args, signal);
     signal.throwIfAborted();
-    const model = await set(
-      resolveEnqueuedChatInputModel$,
-      { threadId: route.chatThreadId, userId: link.userId, orgId: link.orgId },
-      signal,
-    );
-    signal.throwIfAborted();
     const files = emailInputFiles(message, link);
     const assets = await set(
       materializeIntegrationInputAssets$,
@@ -453,15 +443,14 @@ export const processEmailChannelMessage$ = command(
       }),
     ].join("\n\n");
     const eventId = await set(
-      enqueueIntegrationChatInput$,
+      resolveAndEnqueueIntegrationChatInput$,
       {
         orgId: link.orgId,
-        threadModelReplacement: model.threadModelReplacement,
+        userId: link.userId,
         input: {
           id: uuidv5(`input:${message.id}`, EVENT_NAMESPACE),
           chatThreadId: route.chatThreadId,
           eventType: "input.prompt",
-          modelSelection: model.modelSelection,
           runId: null,
           userMessage: createUserMessageDocument({
             text: `Subject: ${message.subject}\n\n${message.text}`,

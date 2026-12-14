@@ -4,9 +4,6 @@ import {
   projectCommittedChatThreadSearch$,
 } from "./chat-event-publication.service";
 import { addFeishuThinkingReaction$ } from "./feishu-thinking-indicator.service";
-import { connectors } from "@okouai/db/runtime/connector";
-import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { secrets } from "@okouai/db/schema/secret";
 import type { FeishuPlatform } from "@okouai/api-contracts/contracts/feishu-platform";
 import { feishuChatIngress } from "@okouai/db/schema/feishu-chat-ingress";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
@@ -39,7 +36,6 @@ import {
 import { settle } from "../utils";
 import { waitUntil } from "../context/wait-until";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
 import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import {
   pickEnqueuedChatThread$,
@@ -55,14 +51,7 @@ import {
   buildFeishuChatOpenUrl,
   isFeishuInstallationEnabled$,
 } from "./feishu-config";
-import {
-  feishuOAuthMemberReadPlan,
-  feishuOAuthMemberFromRows,
-  feishuOAuthInstallationReadPlan,
-  feishuOAuthAccountReadPlan,
-  feishuOAuthAccountFromRows,
-  feishuOAuthCredentialReadPlan,
-} from "./feishu-custom-connector.service";
+import { feishuOAuthAccountId } from "./feishu-custom-connector.service";
 import {
   dispatchConnectedFeishuCommand$,
   formatFeishuConversationHistory,
@@ -77,7 +66,12 @@ import {
   feishuOrgChangedAdminReadPlan,
   feishuOrgChangedUserIds,
 } from "./feishu-realtime.service";
-import { enqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import {
+  CANONICAL_INGRESS_STALE_AFTER_MS,
+  CANONICAL_INGRESS_SWEEP_LIMIT,
+  drainCanonicalIngressRows,
+  resolveAndEnqueueIntegrationChatInput$,
+} from "./integration-chat-queue.service";
 import {
   canonicalInputFilePrompt,
   integrationInputMessageFiles,
@@ -92,8 +86,6 @@ import { resolveOptionalChatEnrichment } from "./queued-launch-enrichment.servic
 
 const L = logger("CanonicalFeishuIngressProcessor");
 const feishuDispatchL = logger("FeishuDispatch");
-const PROCESSING_STALE_AFTER_MS = 5 * 60 * 1000;
-const SWEEP_LIMIT = 20;
 
 const feishuPromptFileSchema = object({
   fileId: string(),
@@ -124,12 +116,22 @@ interface CanonicalFeishuInboundMessage extends FeishuInboundMessage {
   readonly platform: FeishuPlatform;
 }
 
+function claimableFeishuIngress(currentTime: Date) {
+  const staleBefore = new Date(
+    currentTime.getTime() - CANONICAL_INGRESS_STALE_AFTER_MS,
+  );
+  return or(
+    inArray(feishuChatIngress.status, ["pending", "failed"]),
+    and(
+      eq(feishuChatIngress.status, "processing"),
+      lt(feishuChatIngress.updatedAt, staleBefore),
+    ),
+  );
+}
+
 const claimIngress$ = command(
   async ({ set }, ingressId: string, currentTime: Date): Promise<boolean> => {
     const db = set(writeDb$);
-    const staleBefore = new Date(
-      currentTime.getTime() - PROCESSING_STALE_AFTER_MS,
-    );
     const [claimed] = await db
       .update(feishuChatIngress)
       .set({
@@ -140,17 +142,25 @@ const claimIngress$ = command(
       .where(
         and(
           eq(feishuChatIngress.id, ingressId),
-          or(
-            inArray(feishuChatIngress.status, ["pending", "failed"]),
-            and(
-              eq(feishuChatIngress.status, "processing"),
-              lt(feishuChatIngress.updatedAt, staleBefore),
-            ),
-          ),
+          claimableFeishuIngress(currentTime),
         ),
       )
       .returning({ id: feishuChatIngress.id });
     return claimed !== undefined;
+  },
+);
+
+const markIngressProcessed$ = command(
+  async ({ set }, ingressId: string): Promise<void> => {
+    await set(writeDb$)
+      .update(feishuChatIngress)
+      .set({ status: "processed", lastError: null, updatedAt: nowDate() })
+      .where(
+        and(
+          eq(feishuChatIngress.id, ingressId),
+          eq(feishuChatIngress.status, "processing"),
+        ),
+      );
   },
 );
 
@@ -212,72 +222,15 @@ const loadConnection$ = command(
     if (!connection) {
       return undefined;
     }
-    const connectorId = await (async () => {
-      const scope = {
+    const connectorId = await get(
+      feishuOAuthAccountId({
         orgId: connection.orgId,
         userId: connection.userId,
         installationId: message.installationId,
         memberConnectorId: connection.connectorId,
         feishuOpenId: message.openId,
-      };
-      const memberPlan = feishuOAuthMemberReadPlan(scope);
-      const memberRows = memberPlan.needsRead
-        ? await db
-            .select(memberPlan.columns)
-            .from(feishuOrgConnections)
-            .where(memberPlan.condition)
-            .limit(2)
-        : [];
-      const member = feishuOAuthMemberFromRows(scope, memberRows);
-      if (!member) {
-        return null;
-      }
-      const installationPlan = feishuOAuthInstallationReadPlan(scope);
-      const [installation] = await db
-        .select(installationPlan.columns)
-        .from(feishuOrgInstallations)
-        .where(installationPlan.condition)
-        .limit(1);
-      const customConnectorId = installation?.customConnectorId;
-      if (!customConnectorId) {
-        return null;
-      }
-      const accountScope = { ...scope, ...member, customConnectorId };
-      const accountPlan = feishuOAuthAccountReadPlan(accountScope);
-      const [exactRows, defaultRows] = await Promise.all([
-        accountPlan.exactWhere
-          ? db
-              .select(accountPlan.columns)
-              .from(connectors)
-              .where(accountPlan.exactWhere)
-          : [],
-        accountPlan.defaultWhere
-          ? db
-              .select(accountPlan.columns)
-              .from(connectors)
-              .where(accountPlan.defaultWhere)
-          : [],
-      ]);
-      const accountId = feishuOAuthAccountFromRows(accountPlan, {
-        exactRows,
-        defaultRows,
-      });
-      if (accountId === null) {
-        return null;
-      }
-      const credentialPlan = feishuOAuthCredentialReadPlan({
-        ...accountScope,
-        memberConnectorId: accountId,
-      });
-      const [matchedConnection] = await db
-        .select(credentialPlan.columns)
-        .from(connectors)
-        .innerJoin(orgCustomConnectors, credentialPlan.connectorJoin)
-        .innerJoin(secrets, credentialPlan.secretJoin)
-        .where(credentialPlan.condition)
-        .limit(1);
-      return matchedConnection?.id ?? null;
-    })();
+      }),
+    );
     return connectorId ? { ...connection, connectorId } : undefined;
   },
 );
@@ -481,34 +434,27 @@ const persistCanonicalFeishuIngress$ = command(
       args.message.chatId,
       args.message.platform,
     );
-    const enqueuedModel = await set(
-      resolveEnqueuedChatInputModel$,
+    await set(
+      resolveAndEnqueueIntegrationChatInput$,
       {
-        threadId: route.chatThreadId,
         orgId: args.connection.orgId,
         userId: args.connection.userId,
-      },
-      signal,
-    );
-    const values = {
-      id: args.ingress.ingressId,
-      chatThreadId: route.chatThreadId,
-      eventType: "input.prompt",
-      modelSelection: enqueuedModel.modelSelection,
-      userMessage: feishuInboundUserMessage(args.message, chatOpenUrl, assets),
-      runId: null,
-      feishuContext: {
-        ...args.launchContext,
-        messageText,
-      },
-      createdAt: args.ingress.createdAt,
-    } as const;
-    await set(
-      enqueueIntegrationChatInput$,
-      {
-        orgId: args.connection.orgId,
-        input: values,
-        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        input: {
+          id: args.ingress.ingressId,
+          chatThreadId: route.chatThreadId,
+          eventType: "input.prompt",
+          userMessage: feishuInboundUserMessage(
+            args.message,
+            chatOpenUrl,
+            assets,
+          ),
+          runId: null,
+          feishuContext: {
+            ...args.launchContext,
+            messageText,
+          },
+          createdAt: args.ingress.createdAt,
+        },
         ingress: { kind: "feishu", ingressId: args.ingress.ingressId },
       },
       signal,
@@ -586,26 +532,13 @@ const finishUnconnectedFeishuIngress$ = command(
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const db = set(writeDb$);
     await set(
       replyToUnconnectedFeishuMessage$,
       { message: args.message, botName: args.botName },
       signal,
     );
     signal.throwIfAborted();
-    const processedIngressDb = db;
-    const processedIngressId = args.ingressId;
-    await (async (): Promise<void> => {
-      await processedIngressDb
-        .update(feishuChatIngress)
-        .set({ status: "processed", lastError: null, updatedAt: nowDate() })
-        .where(
-          and(
-            eq(feishuChatIngress.id, processedIngressId),
-            eq(feishuChatIngress.status, "processing"),
-          ),
-        );
-    })();
+    await set(markIngressProcessed$, args.ingressId);
   },
 );
 
@@ -827,15 +760,7 @@ const processClaimedIngress$ = command(
       ));
     signal.throwIfAborted();
     if (commandHandled) {
-      await db
-        .update(feishuChatIngress)
-        .set({ status: "processed", lastError: null, updatedAt: nowDate() })
-        .where(
-          and(
-            eq(feishuChatIngress.id, ingress.ingressId),
-            eq(feishuChatIngress.status, "processing"),
-          ),
-        );
+      await set(markIngressProcessed$, ingress.ingressId);
       signal.throwIfAborted();
       return null;
     }
@@ -1027,40 +952,24 @@ export const processCanonicalFeishuIngress$ = command(
 export const drainStaleCanonicalFeishuIngress$ = command(
   async ({ set }, signal: AbortSignal): Promise<number> => {
     const db = set(writeDb$);
-    const staleBefore = new Date(
-      nowDate().getTime() - PROCESSING_STALE_AFTER_MS,
-    );
     const rows = await db
       .select({ id: feishuChatIngress.id })
       .from(feishuChatIngress)
-      .where(
-        or(
-          inArray(feishuChatIngress.status, ["pending", "failed"]),
-          and(
-            eq(feishuChatIngress.status, "processing"),
-            lt(feishuChatIngress.updatedAt, staleBefore),
-          ),
-        ),
-      )
+      .where(claimableFeishuIngress(nowDate()))
       .orderBy(
         asc(feishuChatIngress.updatedAt),
         asc(feishuChatIngress.createdAt),
         asc(feishuChatIngress.id),
       )
-      .limit(SWEEP_LIMIT);
+      .limit(CANONICAL_INGRESS_SWEEP_LIMIT);
     signal.throwIfAborted();
 
-    let processed = 0;
-    for (const row of rows) {
-      const result = await settle(
-        set(processCanonicalFeishuIngress$, { ingressId: row.id }, signal),
-        signal,
-      );
-      signal.throwIfAborted();
-      if (result.ok && result.value) {
-        processed++;
-      }
-    }
-    return processed;
+    return await drainCanonicalIngressRows(
+      rows,
+      (ingressId) => {
+        return set(processCanonicalFeishuIngress$, { ingressId }, signal);
+      },
+      signal,
+    );
   },
 );

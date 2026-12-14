@@ -6,8 +6,14 @@ import { linkLayoutSegment } from "@okouai/api-contracts/contracts/link-layout";
 import { artifacts, imageArtifacts } from "@okouai/db/schema/artifact";
 
 import { env } from "../../lib/env";
+import { sanitizeArtifactFilename } from "../../lib/file-url";
 import { logger } from "../../lib/log";
-import { s3ObjectHead, tryListMultipartS3Parts } from "../external/s3";
+import {
+  generatePresignedPutUrl,
+  s3MetadataHeaders,
+  s3ObjectHead,
+  tryListMultipartS3Parts,
+} from "../external/s3";
 import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
@@ -56,6 +62,49 @@ export const allocateUploadedArtifact$ = command(
       bucket: env("R2_USER_ARTIFACTS_BUCKET_NAME"),
       // Persisted link-layout marker; stored files without it are legacy.
       storageMetadata: { publicBrand: linkLayoutSegment(artifact.layout) },
+    };
+  },
+);
+
+export const preparePresignedUploadedArtifact$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly userId: string;
+      readonly orgId: string | undefined;
+      readonly filename: string;
+      readonly contentType: string;
+      readonly size: number;
+    },
+    signal: AbortSignal,
+  ) => {
+    const filename = sanitizeArtifactFilename(args.filename);
+    const artifact = await set(allocateUploadedArtifact$, args, signal);
+    const uploadHeaders = s3MetadataHeaders(artifact.metadata);
+    const uploadUrl = await get(
+      generatePresignedPutUrl(
+        artifact.bucket,
+        artifact.key,
+        args.contentType,
+        {
+          usePublicEndpoint: true,
+          metadata: artifact.metadata,
+        },
+        signal,
+      ),
+    );
+    signal.throwIfAborted();
+    return {
+      status: 200 as const,
+      body: {
+        uploadId: artifact.id,
+        uploadUrl,
+        fileUrl: artifact.url,
+        filename,
+        contentType: args.contentType,
+        size: args.size,
+        ...(uploadHeaders ? { uploadHeaders } : {}),
+      },
     };
   },
 );

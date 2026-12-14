@@ -1,7 +1,7 @@
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
-import { command } from "ccstate";
+import { command, type Command } from "ccstate";
 import {
   billingCheckoutCompletionContract,
   billingUsagePackCatalogContract,
@@ -10,19 +10,16 @@ import {
   billingUsagePackMigrationContract,
   type MemberUsagePack,
   type UsagePackCatalogItem,
-  type UsagePackSubscriptionChangePreviewResponse,
 } from "@okouai/api-contracts/contracts/billing";
 import {
   hasPaidMemberUsagePack,
   PAID_USAGE_PACK_REQUIRED_MESSAGE,
 } from "@okouai/api-contracts/validators/billing";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import { usagePackSubscriptions } from "@okouai/db/schema/usage-pack-subscription";
-import { and, desc, eq, isNotNull, notInArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import { optionalEnv } from "../../lib/env";
 import { billingRedirectAllowed } from "../../lib/billing-redirect";
-import { nowDate } from "../../lib/time";
 import {
   badRequestMessage,
   conflict,
@@ -37,8 +34,7 @@ import {
   createClerkReadContext,
   type ClerkClient,
 } from "../external/clerk";
-import { db$, writeDb$ } from "../external/db";
-import { getStripeClient } from "../external/stripe-client";
+import { db$ } from "../external/db";
 import {
   activeUsagePackPlanPriceId,
   activeUsagePackPriceId,
@@ -52,13 +48,11 @@ import {
   loadUsagePackCatalog,
   teamBasePriceUsd$,
   startUsagePackPurchase$,
-  TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
   type UsagePackCheckoutAllocation,
 } from "../services/usage-pack-subscription.service";
-import { parseBillingPaymentMethodPreviewToken } from "../services/billing-purchase-preview-token.service";
 import {
-  revalidateBillingPurchase,
-  routeBillingPurchasePreview,
+  revalidateUsagePackPaymentPreview$,
+  routeUsagePackPaymentPreview$,
   type BillingPurchasePaymentMethod,
 } from "../services/billing-payment-method.service";
 import {
@@ -196,62 +190,19 @@ async function validateUsagePackSubscriptionMembers(
     : "members_changed";
 }
 
-type UsagePackBillingCondition = ReturnType<typeof and>;
-type UsagePackBillingRow = {
-  readonly usagePackSubscriptionId: string;
-  readonly stripeCustomerId: string;
-  readonly stripeSubscriptionId: string | null;
-};
-type UsagePackBillingResult = {
-  readonly usagePackSubscriptionId: string;
-  readonly stripeCustomerId: string;
-  readonly stripeSubscriptionId: string;
-} | null;
-type UsagePackPaymentResponse = {
-  readonly kind: "response";
-  readonly body: UsagePackSubscriptionChangePreviewResponse;
-};
-type UsagePackPaymentResult =
-  { readonly kind: "not_found" } | UsagePackPaymentResponse;
-type UsagePackPurchaseRoute = Awaited<
-  ReturnType<typeof routeBillingPurchasePreview>
->;
-
-function usagePackBillingWhere(orgId: string): UsagePackBillingCondition {
-  return and(
-    eq(usagePackSubscriptions.orgId, orgId),
-    isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-    notInArray(usagePackSubscriptions.subscriptionStatus, [
-      ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-    ]),
+function stripeBillingRoute(
+  handler: Command<Promise<unknown>, [AbortSignal]>,
+): Command<Promise<unknown>, [AbortSignal]> {
+  const authed = authRoute(
+    { requireOrganization: true, missingOrganizationStatus: 401 },
+    handler,
   );
-}
-
-function mapUsagePackBillingRow(
-  row: UsagePackBillingRow | undefined,
-): UsagePackBillingResult {
-  return row?.stripeSubscriptionId
-    ? {
-        usagePackSubscriptionId: row.usagePackSubscriptionId,
-        stripeCustomerId: row.stripeCustomerId,
-        stripeSubscriptionId: row.stripeSubscriptionId,
-      }
-    : null;
-}
-
-function usagePackPaymentResponse(
-  preview: UsagePackSubscriptionChangePreviewResponse,
-  route: UsagePackPurchaseRoute,
-): UsagePackPaymentResponse {
-  return {
-    kind: "response",
-    body: {
-      ...preview,
-      ...(route.paymentMethodPreviewToken
-        ? { paymentMethodPreviewToken: route.paymentMethodPreviewToken }
-        : {}),
-    },
-  };
+  return command(async ({ set }, signal: AbortSignal) => {
+    if (!optionalEnv("STRIPE_SECRET_KEY")) {
+      return providerUnavailable("Billing not configured");
+    }
+    return await set(authed, signal);
+  });
 }
 
 interface UsagePackMembership {
@@ -292,6 +243,21 @@ function usagePackMigrationOwners(
       };
     }),
   ];
+}
+
+async function loadUsagePackMigrationOwners(
+  clerk: ClerkClient,
+  orgId: string,
+  inviterUserId: string,
+  signal: AbortSignal,
+): Promise<readonly UsagePackMigrationOwner[]> {
+  const { memberships, invitations } = await loadBillingOrganizationDirectory(
+    clerk,
+    orgId,
+    signal,
+  );
+  signal.throwIfAborted();
+  return usagePackMigrationOwners(memberships, invitations, inviterUserId);
 }
 
 function usagePackCheckoutAllocations(
@@ -645,47 +611,12 @@ const usagePackCatalogAuthed$ = command(
   },
 );
 
-const usagePackCatalog$ = command(async ({ set }, signal: AbortSignal) => {
-  if (!optionalEnv("STRIPE_SECRET_KEY")) {
-    return providerUnavailable("Billing not configured");
-  }
-
-  return await set(
-    authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      usagePackCatalogAuthed$,
-    ),
-    signal,
-  );
-});
-
-const usagePackCheckout$ = command(async ({ set }, signal: AbortSignal) => {
-  if (!optionalEnv("STRIPE_SECRET_KEY")) {
-    return providerUnavailable("Billing not configured");
-  }
-
-  return await set(
-    authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      withBillingClerkRateLimit(usagePackCheckoutAuthed$),
-    ),
-    signal,
-  );
-});
-
-const usagePackCheckoutConfirm$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        usagePackCheckoutConfirmAuthed$,
-      ),
-      signal,
-    );
-  },
+const usagePackCatalog$ = stripeBillingRoute(usagePackCatalogAuthed$);
+const usagePackCheckout$ = stripeBillingRoute(
+  withBillingClerkRateLimit(usagePackCheckoutAuthed$),
+);
+const usagePackCheckoutConfirm$ = stripeBillingRoute(
+  usagePackCheckoutConfirmAuthed$,
 );
 
 const usagePackManagementAccess$ = command(({ get }, signal: AbortSignal) => {
@@ -699,7 +630,7 @@ const usagePackManagementAccess$ = command(({ get }, signal: AbortSignal) => {
 
 const usagePackManagementGetAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -723,7 +654,7 @@ const usagePackManagementGetAuthed$ = command(
 
 const usagePackChangePreviewAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -742,7 +673,6 @@ const usagePackChangePreviewAuthed$ = command(
         "returnUrl must match the platform origin for in-app billing",
       );
     }
-    const db = set(writeDb$);
     const result = await set(
       previewUsagePackAllocationChange$,
       {
@@ -769,54 +699,20 @@ const usagePackChangePreviewAuthed$ = command(
       previewEnabled &&
       bodyResult.data.returnUrl
     ) {
-      const orgId = access.auth.orgId;
-      const billing = await (async (): Promise<{
-        readonly usagePackSubscriptionId: string;
-        readonly stripeCustomerId: string;
-        readonly stripeSubscriptionId: string;
-      } | null> => {
-        const [subscription] = await db
-          .select({
-            usagePackSubscriptionId: usagePackSubscriptions.id,
-            stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
-            stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-          })
-          .from(usagePackSubscriptions)
-          .where(
-            and(
-              eq(usagePackSubscriptions.orgId, orgId),
-              isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-              notInArray(usagePackSubscriptions.subscriptionStatus, [
-                ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-              ]),
-            ),
-          )
-          .orderBy(desc(usagePackSubscriptions.updatedAt))
-          .limit(1);
-        return subscription?.stripeSubscriptionId
-          ? {
-              usagePackSubscriptionId: subscription.usagePackSubscriptionId,
-              stripeCustomerId: subscription.stripeCustomerId,
-              stripeSubscriptionId: subscription.stripeSubscriptionId,
-            }
-          : null;
-      })();
-      signal.throwIfAborted();
-      if (!billing) {
-        return notFound("Usage pack subscription not found");
-      }
-      const route = await routeBillingPurchasePreview(
+      const route = await set(
+        routeUsagePackPaymentPreview$,
         {
-          stripe: getStripeClient(),
           orgId: access.auth.orgId,
-          customerId: billing.stripeCustomerId,
-          subscriptionId: billing.stripeSubscriptionId,
           operation: "usage_pack_allocation",
           operationId: result.preview.changeId,
           returnUrl: bodyResult.data.returnUrl,
+          useWriteDb: true,
         },
         signal,
       );
+      if (route.kind === "not_found") {
+        return notFound("Usage pack subscription not found");
+      }
       return {
         status: 200 as const,
         body: {
@@ -833,7 +729,7 @@ const usagePackChangePreviewAuthed$ = command(
 
 const usagePackChangeConfirmAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -847,76 +743,23 @@ const usagePackChangeConfirmAuthed$ = command(
     const { changeId } = get(
       pathParamsOf(billingUsagePackManagementContract.confirmChange),
     );
-    const db = set(writeDb$);
     let paymentMethod: BillingPurchasePaymentMethod | undefined;
     if (bodyResult.data.paymentMethodPreviewToken) {
-      const preview = parseBillingPaymentMethodPreviewToken(
-        bodyResult.data.paymentMethodPreviewToken,
-      );
-      const orgId = access.auth.orgId;
-      const billing = await (async (): Promise<{
-        readonly usagePackSubscriptionId: string;
-        readonly stripeCustomerId: string;
-        readonly stripeSubscriptionId: string;
-      } | null> => {
-        const [subscription] = await db
-          .select({
-            usagePackSubscriptionId: usagePackSubscriptions.id,
-            stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
-            stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-          })
-          .from(usagePackSubscriptions)
-          .where(
-            and(
-              eq(usagePackSubscriptions.orgId, orgId),
-              isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-              notInArray(usagePackSubscriptions.subscriptionStatus, [
-                ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-              ]),
-            ),
-          )
-          .orderBy(desc(usagePackSubscriptions.updatedAt))
-          .limit(1);
-        return subscription?.stripeSubscriptionId
-          ? {
-              usagePackSubscriptionId: subscription.usagePackSubscriptionId,
-              stripeCustomerId: subscription.stripeCustomerId,
-              stripeSubscriptionId: subscription.stripeSubscriptionId,
-            }
-          : null;
-      })();
-      signal.throwIfAborted();
-      if (
-        !preview ||
-        !billing ||
-        preview.operation !== "usage_pack_allocation" ||
-        preview.operationId !== changeId ||
-        preview.orgId !== access.auth.orgId ||
-        preview.customerId !== billing.stripeCustomerId ||
-        preview.subscriptionId !== billing.stripeSubscriptionId ||
-        new Date(preview.expiresAt) <= nowDate()
-      ) {
-        return conflict("Usage pack change preview is no longer valid");
-      }
-      const revalidated = await revalidateBillingPurchase(
+      const revalidated = await set(
+        revalidateUsagePackPaymentPreview$,
         {
-          stripe: getStripeClient(),
           orgId: access.auth.orgId,
-          customerId: preview.customerId,
-          subscriptionId: preview.subscriptionId,
-          paymentMethodId: preview.paymentMethodId,
-          operation: preview.operation,
-          operationId: preview.operationId,
-          returnUrl: preview.returnUrl,
+          operation: "usage_pack_allocation",
+          operationId: changeId,
+          token: bodyResult.data.paymentMethodPreviewToken,
+          useWriteDb: true,
         },
         signal,
       );
       if (revalidated.kind === "invalid_preview") {
         return conflict("Usage pack change preview is no longer valid");
       }
-      if (revalidated.kind === "preview") {
-        paymentMethod = revalidated;
-      }
+      paymentMethod = revalidated.paymentMethod;
     }
     await set(
       repairUsagePackConfigurationBeforeConfirmation$,
@@ -956,7 +799,7 @@ const usagePackChangeConfirmAuthed$ = command(
 
 const usagePackMigrationGetAuthed$ = command(
   async ({ set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -982,7 +825,7 @@ const usagePackMigrationGetAuthed$ = command(
 
 const usagePackMigrationPreviewAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -993,24 +836,19 @@ const usagePackMigrationPreviewAuthed$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const clerk = get(clerk$);
-    const { memberships, invitations } = await loadBillingOrganizationDirectory(
-      clerk,
+    const owners = await loadUsagePackMigrationOwners(
+      get(clerk$),
       access.auth.orgId,
+      access.auth.userId,
       signal,
     );
-    signal.throwIfAborted();
     const result = await set(
       previewUsagePackSubscriptionMigration$,
       {
         orgId: access.auth.orgId,
         targetTier: bodyResult.data.targetTier,
         memberUsagePacks: bodyResult.data.memberUsagePacks,
-        owners: usagePackMigrationOwners(
-          memberships,
-          invitations,
-          access.auth.userId,
-        ),
+        owners,
       },
       signal,
     );
@@ -1031,7 +869,7 @@ const usagePackMigrationPreviewAuthed$ = command(
 
 const usagePackMigrationConfirmAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -1045,17 +883,13 @@ const usagePackMigrationConfirmAuthed$ = command(
     const { migrationId } = get(
       pathParamsOf(billingUsagePackMigrationContract.confirm),
     );
-    const clerk = get(clerk$);
-    const { memberships, invitations } = await loadBillingOrganizationDirectory(
-      clerk,
-      access.auth.orgId,
-      signal,
-    );
-    signal.throwIfAborted();
-    const ownerIds = usagePackMigrationOwners(
-      memberships,
-      invitations,
-      access.auth.userId,
+    const ownerIds = (
+      await loadUsagePackMigrationOwners(
+        get(clerk$),
+        access.auth.orgId,
+        access.auth.userId,
+        signal,
+      )
     ).map((owner) => {
       return "userId" in owner ? owner.userId : owner.invitationId;
     });
@@ -1091,7 +925,7 @@ const usagePackMigrationConfirmAuthed$ = command(
 
 const usagePackMigrationRevisionPreviewAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -1105,13 +939,12 @@ const usagePackMigrationRevisionPreviewAuthed$ = command(
     const { migrationId } = get(
       pathParamsOf(billingUsagePackMigrationContract.previewRevision),
     );
-    const clerk = get(clerk$);
-    const { memberships, invitations } = await loadBillingOrganizationDirectory(
-      clerk,
+    const owners = await loadUsagePackMigrationOwners(
+      get(clerk$),
       access.auth.orgId,
+      access.auth.userId,
       signal,
     );
-    signal.throwIfAborted();
     const result = await set(
       previewUsagePackSubscriptionMigrationRevision$,
       {
@@ -1119,11 +952,7 @@ const usagePackMigrationRevisionPreviewAuthed$ = command(
         migrationId,
         targetTier: bodyResult.data.targetTier,
         memberUsagePacks: bodyResult.data.memberUsagePacks,
-        owners: usagePackMigrationOwners(
-          memberships,
-          invitations,
-          access.auth.userId,
-        ),
+        owners,
       },
       signal,
     );
@@ -1147,7 +976,7 @@ const usagePackMigrationRevisionPreviewAuthed$ = command(
 
 const usagePackMigrationRevisionConfirmAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -1161,13 +990,12 @@ const usagePackMigrationRevisionConfirmAuthed$ = command(
     const { migrationId } = get(
       pathParamsOf(billingUsagePackMigrationContract.confirmRevision),
     );
-    const clerk = get(clerk$);
-    const { memberships, invitations } = await loadBillingOrganizationDirectory(
-      clerk,
+    const owners = await loadUsagePackMigrationOwners(
+      get(clerk$),
       access.auth.orgId,
+      access.auth.userId,
       signal,
     );
-    signal.throwIfAborted();
     const result = await set(
       confirmUsagePackSubscriptionMigrationRevision$,
       {
@@ -1175,11 +1003,7 @@ const usagePackMigrationRevisionConfirmAuthed$ = command(
         migrationId,
         targetTier: bodyResult.data.targetTier,
         memberUsagePacks: bodyResult.data.memberUsagePacks,
-        owners: usagePackMigrationOwners(
-          memberships,
-          invitations,
-          access.auth.userId,
-        ),
+        owners,
         previewToken: bodyResult.data.previewToken,
       },
       signal,
@@ -1204,96 +1028,19 @@ const usagePackMigrationRevisionConfirmAuthed$ = command(
   },
 );
 
-const usagePackManagementGet$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        usagePackManagementGetAuthed$,
-      ),
-      signal,
-    );
-  },
+const usagePackManagementGet$ = stripeBillingRoute(
+  usagePackManagementGetAuthed$,
 );
-
-const usagePackChangePreview$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        usagePackChangePreviewAuthed$,
-      ),
-      signal,
-    );
-  },
+const usagePackChangePreview$ = stripeBillingRoute(
+  usagePackChangePreviewAuthed$,
 );
-
-const usagePackChangeConfirm$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        usagePackChangeConfirmAuthed$,
-      ),
-      signal,
-    );
-  },
-);
-
-const planChangePaymentRoute$ = command(
-  async (
-    { set },
-    orgId: string,
-    preview: UsagePackSubscriptionChangePreviewResponse,
-    returnUrl: string,
-    paymentSignal: AbortSignal,
-  ): Promise<UsagePackPaymentResult> => {
-    const paymentDb = set(writeDb$);
-    const billing = await (async (): Promise<UsagePackBillingResult> => {
-      const [subscription] = await paymentDb
-        .select({
-          usagePackSubscriptionId: usagePackSubscriptions.id,
-          stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
-          stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-        })
-        .from(usagePackSubscriptions)
-        .where(usagePackBillingWhere(orgId))
-        .orderBy(desc(usagePackSubscriptions.updatedAt))
-        .limit(1);
-      return mapUsagePackBillingRow(subscription);
-    })();
-    paymentSignal.throwIfAborted();
-    if (!billing) {
-      return { kind: "not_found" };
-    }
-    const route = await routeBillingPurchasePreview(
-      {
-        stripe: getStripeClient(),
-        orgId,
-        customerId: billing.stripeCustomerId,
-        subscriptionId: billing.stripeSubscriptionId,
-        operation: "usage_pack_subscription",
-        operationId: preview.changeId,
-        returnUrl,
-      },
-      paymentSignal,
-    );
-    return usagePackPaymentResponse(preview, route);
-  },
+const usagePackChangeConfirm$ = stripeBillingRoute(
+  usagePackChangeConfirmAuthed$,
 );
 
 const usagePackSubscriptionChangePreviewAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -1383,17 +1130,29 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
       previewEnabled &&
       bodyResult.data.returnUrl
     ) {
-      const paymentRoute = await set(
-        planChangePaymentRoute$,
-        access.auth.orgId,
-        result.preview,
-        bodyResult.data.returnUrl,
+      const route = await set(
+        routeUsagePackPaymentPreview$,
+        {
+          orgId: access.auth.orgId,
+          operation: "usage_pack_subscription",
+          operationId: result.preview.changeId,
+          returnUrl: bodyResult.data.returnUrl,
+          useWriteDb: true,
+        },
         signal,
       );
-      if (paymentRoute.kind === "not_found") {
+      if (route.kind === "not_found") {
         return notFound("Usage pack subscription not found");
       }
-      return { status: 200 as const, body: paymentRoute.body };
+      return {
+        status: 200 as const,
+        body: {
+          ...result.preview,
+          ...(route.paymentMethodPreviewToken
+            ? { paymentMethodPreviewToken: route.paymentMethodPreviewToken }
+            : {}),
+        },
+      };
     }
     return { status: 200 as const, body: result.preview };
   },
@@ -1401,7 +1160,7 @@ const usagePackSubscriptionChangePreviewAuthed$ = command(
 
 const usagePackSubscriptionChangeConfirmAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const access = await set(usagePackManagementAccess$, signal);
+    const access = set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
@@ -1414,76 +1173,23 @@ const usagePackSubscriptionChangeConfirmAuthed$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const db = set(writeDb$);
     let paymentMethod: BillingPurchasePaymentMethod | undefined;
     if (bodyResult.data.paymentMethodPreviewToken) {
-      const preview = parseBillingPaymentMethodPreviewToken(
-        bodyResult.data.paymentMethodPreviewToken,
-      );
-      const orgId = access.auth.orgId;
-      const billing = await (async (): Promise<{
-        readonly usagePackSubscriptionId: string;
-        readonly stripeCustomerId: string;
-        readonly stripeSubscriptionId: string;
-      } | null> => {
-        const [subscription] = await db
-          .select({
-            usagePackSubscriptionId: usagePackSubscriptions.id,
-            stripeCustomerId: usagePackSubscriptions.stripeCustomerId,
-            stripeSubscriptionId: usagePackSubscriptions.stripeSubscriptionId,
-          })
-          .from(usagePackSubscriptions)
-          .where(
-            and(
-              eq(usagePackSubscriptions.orgId, orgId),
-              isNotNull(usagePackSubscriptions.stripeSubscriptionId),
-              notInArray(usagePackSubscriptions.subscriptionStatus, [
-                ...TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
-              ]),
-            ),
-          )
-          .orderBy(desc(usagePackSubscriptions.updatedAt))
-          .limit(1);
-        return subscription?.stripeSubscriptionId
-          ? {
-              usagePackSubscriptionId: subscription.usagePackSubscriptionId,
-              stripeCustomerId: subscription.stripeCustomerId,
-              stripeSubscriptionId: subscription.stripeSubscriptionId,
-            }
-          : null;
-      })();
-      signal.throwIfAborted();
-      if (
-        !preview ||
-        !billing ||
-        preview.operation !== "usage_pack_subscription" ||
-        preview.operationId !== bodyResult.data.changeId ||
-        preview.orgId !== access.auth.orgId ||
-        preview.customerId !== billing.stripeCustomerId ||
-        preview.subscriptionId !== billing.stripeSubscriptionId ||
-        new Date(preview.expiresAt) <= nowDate()
-      ) {
-        return conflict("Usage pack subscription preview is no longer valid");
-      }
-      const revalidated = await revalidateBillingPurchase(
+      const revalidated = await set(
+        revalidateUsagePackPaymentPreview$,
         {
-          stripe: getStripeClient(),
           orgId: access.auth.orgId,
-          customerId: preview.customerId,
-          subscriptionId: preview.subscriptionId,
-          paymentMethodId: preview.paymentMethodId,
-          operation: preview.operation,
-          operationId: preview.operationId,
-          returnUrl: preview.returnUrl,
+          operation: "usage_pack_subscription",
+          operationId: bodyResult.data.changeId,
+          token: bodyResult.data.paymentMethodPreviewToken,
+          useWriteDb: true,
         },
         signal,
       );
       if (revalidated.kind === "invalid_preview") {
         return conflict("Usage pack subscription preview is no longer valid");
       }
-      if (revalidated.kind === "preview") {
-        paymentMethod = revalidated;
-      }
+      paymentMethod = revalidated.paymentMethod;
     }
     const result = await set(
       confirmUsagePackSubscriptionChange$,
@@ -1515,107 +1221,24 @@ const usagePackSubscriptionChangeConfirmAuthed$ = command(
   },
 );
 
-const usagePackSubscriptionChangePreview$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        withBillingClerkRateLimit(usagePackSubscriptionChangePreviewAuthed$),
-      ),
-      signal,
-    );
-  },
+const usagePackSubscriptionChangePreview$ = stripeBillingRoute(
+  withBillingClerkRateLimit(usagePackSubscriptionChangePreviewAuthed$),
 );
-
-const usagePackMigrationGet$ = command(async ({ set }, signal: AbortSignal) => {
-  if (!optionalEnv("STRIPE_SECRET_KEY")) {
-    return providerUnavailable("Billing not configured");
-  }
-  return await set(
-    authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      usagePackMigrationGetAuthed$,
-    ),
-    signal,
-  );
-});
-
-const usagePackMigrationPreview$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        withBillingClerkRateLimit(usagePackMigrationPreviewAuthed$),
-      ),
-      signal,
-    );
-  },
+const usagePackMigrationGet$ = stripeBillingRoute(usagePackMigrationGetAuthed$);
+const usagePackMigrationPreview$ = stripeBillingRoute(
+  withBillingClerkRateLimit(usagePackMigrationPreviewAuthed$),
 );
-
-const usagePackMigrationConfirm$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        withBillingClerkRateLimit(usagePackMigrationConfirmAuthed$),
-      ),
-      signal,
-    );
-  },
+const usagePackMigrationConfirm$ = stripeBillingRoute(
+  withBillingClerkRateLimit(usagePackMigrationConfirmAuthed$),
 );
-
-const usagePackMigrationRevisionPreview$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        withBillingClerkRateLimit(usagePackMigrationRevisionPreviewAuthed$),
-      ),
-      signal,
-    );
-  },
+const usagePackMigrationRevisionPreview$ = stripeBillingRoute(
+  withBillingClerkRateLimit(usagePackMigrationRevisionPreviewAuthed$),
 );
-
-const usagePackMigrationRevisionConfirm$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        withBillingClerkRateLimit(usagePackMigrationRevisionConfirmAuthed$),
-      ),
-      signal,
-    );
-  },
+const usagePackMigrationRevisionConfirm$ = stripeBillingRoute(
+  withBillingClerkRateLimit(usagePackMigrationRevisionConfirmAuthed$),
 );
-
-const usagePackSubscriptionChangeConfirm$ = command(
-  async ({ set }, signal: AbortSignal) => {
-    if (!optionalEnv("STRIPE_SECRET_KEY")) {
-      return providerUnavailable("Billing not configured");
-    }
-    return await set(
-      authRoute(
-        { requireOrganization: true, missingOrganizationStatus: 401 },
-        usagePackSubscriptionChangeConfirmAuthed$,
-      ),
-      signal,
-    );
-  },
+const usagePackSubscriptionChangeConfirm$ = stripeBillingRoute(
+  usagePackSubscriptionChangeConfirmAuthed$,
 );
 
 const checkoutCompleteAuthed$ = command(
@@ -1685,19 +1308,7 @@ const checkoutCompleteAuthed$ = command(
   },
 );
 
-const checkoutComplete$ = command(async ({ set }, signal: AbortSignal) => {
-  if (!optionalEnv("STRIPE_SECRET_KEY")) {
-    return providerUnavailable("Billing not configured");
-  }
-
-  return await set(
-    authRoute(
-      { requireOrganization: true, missingOrganizationStatus: 401 },
-      checkoutCompleteAuthed$,
-    ),
-    signal,
-  );
-});
+const checkoutComplete$ = stripeBillingRoute(checkoutCompleteAuthed$);
 
 export const billingCheckoutRoutes: readonly RouteEntry[] = [
   {

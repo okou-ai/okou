@@ -17,9 +17,9 @@ import { randomUUID } from "node:crypto";
 import { loadNewChatThreadDefaults$ } from "./chat-thread-defaults.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import {
-  integrationChatThreadInsertFromRouteSql,
   integrationChatThreadValues,
-  integrationThreadCreatedEventSql,
+  integrationRouteAndThreadCreationSql,
+  requiredRouteRow,
   type IntegrationChatThreadCreation,
 } from "./integration-chat-thread-publication";
 
@@ -166,9 +166,8 @@ export const ensureAgentPhoneChatThreadRoute$ = command(
       { orgId: args.orgId, userId: args.userId },
       signal,
     );
-    const candidateId = randomUUID();
     const db = set(writeDb$);
-    const [existing] = await db
+    let [route] = await db
       .select(ROUTE_COLUMNS)
       .from(agentphoneChatThreadRoutes)
       .innerJoin(
@@ -178,89 +177,70 @@ export const ensureAgentPhoneChatThreadRoute$ = command(
       .where(routeWhere(args))
       .limit(1);
     signal.throwIfAborted();
-    if (existing) {
-      if (existing.conversationId !== args.conversationId) {
-        await db
-          .update(agentphoneChatThreadRoutes)
-          .set({ conversationId: args.conversationId })
-          .where(eq(agentphoneChatThreadRoutes.id, existing.id));
-      }
-      signal.throwIfAborted();
-      return existing;
-    }
-    const thread = integrationChatThreadValues(args, candidateId, defaults);
-    const insertRoute = db
-      .insert(agentphoneChatThreadRoutes)
-      .values({
-        agentphoneUserLinkId:
-          args.channel === "whatsapp" ? null : args.agentphoneUserLinkId,
-        whatsappUserLinkId:
-          args.channel === "whatsapp" ? args.agentphoneUserLinkId : null,
-        rootMessageId: args.rootMessageId,
-        conversationId: args.conversationId,
-        chatThreadId: thread.id,
-        createdAt: args.currentTime,
-      })
-      .onConflictDoNothing({
-        target: [
-          agentPhoneRouteLinkColumn(args.channel),
-          agentphoneChatThreadRoutes.rootMessageId,
-        ],
-      })
-      .returning(ROUTE_COLUMNS);
-    const insertedRoute = db.$with("inserted_agentphone_route").as(insertRoute);
-    const insertThread = sql`${integrationChatThreadInsertFromRouteSql(thread, insertedRoute)}
-      RETURNING ${chatThreads.id}`;
-    // Thread RETURNING gates the existing lifecycle sequence reservation. The
-    // final result depends on event publication, not a base-table snapshot.
-    const [route] = parseRawRows(
-      routeRowSchema,
-      await db.execute(
-        integrationThreadCreatedEventSql(args.orgId, thread, {
-          cte: sql`inserted_agentphone_route AS (${insertRoute.getSQL()}),
-            inserted_agentphone_thread AS (${insertThread})`,
-          gate: sql`EXISTS (SELECT 1 FROM inserted_agentphone_thread)`,
-
-          result: sql`SELECT id, conversation_id AS "conversationId",
-            chat_thread_id AS "chatThreadId" FROM inserted_agentphone_route
-            WHERE EXISTS (SELECT 1 FROM inserted)`,
-        }),
-      ),
-    );
-    if (route) {
-      // A successful statement has committed before cancellation propagates.
-      signal.throwIfAborted();
-      return route;
-    }
-    // ON CONFLICT waited for the winner's commit. A new statement sees it;
-    // the losing statement's original snapshot cannot resolve that winner.
-    const [winner] = await db
-      .select(ROUTE_COLUMNS)
-      .from(agentphoneChatThreadRoutes)
-      .innerJoin(
-        chatThreads,
-        eq(chatThreads.id, agentphoneChatThreadRoutes.chatThreadId),
-      )
-      .where(routeWhere(args))
-      .limit(1);
-    if (signal.aborted) {
-      // A missing winner retains its original error ahead of cancellation.
-      if (winner) {
+    if (!route) {
+      const thread = integrationChatThreadValues(args, randomUUID(), defaults);
+      const insertRoute = db
+        .insert(agentphoneChatThreadRoutes)
+        .values({
+          agentphoneUserLinkId:
+            args.channel === "whatsapp" ? null : args.agentphoneUserLinkId,
+          whatsappUserLinkId:
+            args.channel === "whatsapp" ? args.agentphoneUserLinkId : null,
+          rootMessageId: args.rootMessageId,
+          conversationId: args.conversationId,
+          chatThreadId: thread.id,
+          createdAt: args.currentTime,
+        })
+        .onConflictDoNothing({
+          target: [
+            agentPhoneRouteLinkColumn(args.channel),
+            agentphoneChatThreadRoutes.rootMessageId,
+          ],
+        })
+        .returning(ROUTE_COLUMNS);
+      const [inserted] = parseRawRows(
+        routeRowSchema,
+        await db.execute(
+          integrationRouteAndThreadCreationSql({
+            orgId: args.orgId,
+            thread,
+            routeCteName: "inserted_agentphone_route",
+            threadCteName: "inserted_agentphone_thread",
+            routeInsertSql: insertRoute.getSQL(),
+            resultSql: sql`SELECT id, conversation_id AS "conversationId",
+              chat_thread_id AS "chatThreadId" FROM inserted_agentphone_route
+              WHERE EXISTS (SELECT 1 FROM inserted)`,
+          }),
+        ),
+      );
+      if (inserted) {
+        // A successful statement has committed before cancellation propagates.
         signal.throwIfAborted();
+        return inserted;
       }
-    }
-    if (!winner) {
-      throw new Error(
+      // ON CONFLICT waited for the winner's commit. A new statement sees it;
+      // the losing statement's original snapshot cannot resolve that winner.
+      route = requiredRouteRow(
+        await db
+          .select(ROUTE_COLUMNS)
+          .from(agentphoneChatThreadRoutes)
+          .innerJoin(
+            chatThreads,
+            eq(chatThreads.id, agentphoneChatThreadRoutes.chatThreadId),
+          )
+          .where(routeWhere(args))
+          .limit(1),
         "Failed to resolve AgentPhone chat thread route after conflict",
       );
+      signal.throwIfAborted();
     }
-    if (winner.conversationId !== args.conversationId) {
+    if (route.conversationId !== args.conversationId) {
       await db
         .update(agentphoneChatThreadRoutes)
         .set({ conversationId: args.conversationId })
-        .where(eq(agentphoneChatThreadRoutes.id, winner.id));
+        .where(eq(agentphoneChatThreadRoutes.id, route.id));
     }
     signal.throwIfAborted();
-    return winner;
+    return route;
   },
 );

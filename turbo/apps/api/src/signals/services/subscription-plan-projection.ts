@@ -3,13 +3,18 @@ import { and, eq, exists, ne, sql, type SQL } from "drizzle-orm";
 import { PgDialect, QueryBuilder } from "drizzle-orm/pg-core";
 import {
   orgPlanEntitlementUpdateValues,
+  type PlanEntitlementProjection,
   type orgPlanEntitlementValues,
 } from "./org-plan-entitlements.service";
 
-type PlanEntitlementProjection = ReturnType<typeof orgPlanEntitlementValues>;
+type StripePlanEntitlementProjection = ReturnType<
+  typeof orgPlanEntitlementValues
+>;
 
 /** Preserve the existing duplicate-owner decision within the publication snapshot. */
-function stripeSubscriptionSnapshotSql(values: PlanEntitlementProjection) {
+function stripeSubscriptionSnapshotSql(
+  values: StripePlanEntitlementProjection,
+) {
   const query = new QueryBuilder();
   const duplicateOwner = values.stripeSubscriptionId
     ? exists(
@@ -40,8 +45,17 @@ function stripeSubscriptionSnapshotSql(values: PlanEntitlementProjection) {
   };
 }
 
-function stripePlanEntitlementUpdateSet(
+interface PlanEntitlementInsertOptions {
+  readonly rowAlias: "canceled_plan_rows" | "updated_plan_rows";
+  readonly showUsagePack?: SQL;
+  readonly stripeSubscriptionId?: SQL;
+  readonly sourceMetadata?: SQL;
+  readonly updateFromExcluded?: boolean;
+}
+
+function planEntitlementUpdateSet(
   values: PlanEntitlementProjection,
+  updateFromExcluded: boolean,
 ): SQL {
   const reset = orgPlanEntitlementUpdateValues(values);
   return new PgDialect().buildUpdateSet(orgPlanEntitlements, {
@@ -61,7 +75,9 @@ function stripePlanEntitlementUpdateSet(
       reset.canBuyCredits,
       orgPlanEntitlements.canBuyCredits,
     ),
-    showUsagePack: sql`excluded.show_usage_pack`,
+    showUsagePack: updateFromExcluded
+      ? sql`excluded.show_usage_pack`
+      : sql.param(reset.showUsagePack, orgPlanEntitlements.showUsagePack),
     autoRechargeAllowed: sql.param(
       reset.autoRechargeAllowed,
       orgPlanEntitlements.autoRechargeAllowed,
@@ -86,7 +102,12 @@ function stripePlanEntitlementUpdateSet(
       reset.audioDailyDurationSeconds,
       orgPlanEntitlements.audioDailyDurationSeconds,
     ),
-    stripeSubscriptionId: sql`excluded.stripe_subscription_id`,
+    stripeSubscriptionId: updateFromExcluded
+      ? sql`excluded.stripe_subscription_id`
+      : sql.param(
+          reset.stripeSubscriptionId,
+          orgPlanEntitlements.stripeSubscriptionId,
+        ),
     stripeProductId: sql.param(
       reset.stripeProductId,
       orgPlanEntitlements.stripeProductId,
@@ -109,21 +130,38 @@ function stripePlanEntitlementUpdateSet(
       reset.metadataHash,
       orgPlanEntitlements.metadataHash,
     ),
-    sourceMetadata: sql`excluded.source_metadata`,
+    sourceMetadata: updateFromExcluded
+      ? sql`excluded.source_metadata`
+      : sql.param(reset.sourceMetadata, orgPlanEntitlements.sourceMetadata),
     updatedAt: sql.param(reset.updatedAt, orgPlanEntitlements.updatedAt),
   });
 }
 
-/** Bind this capability projection only to the actual organization UPDATE result. */
-export function stripePlanEntitlementInsertSql(
+export function planEntitlementProjectionInsertSql(
   parentOrgIds: SQL,
   values: PlanEntitlementProjection,
-  showUsagePack: SQL = sql
-    .param(values.showUsagePack, orgPlanEntitlements.showUsagePack)
-    .getSQL(),
+  options: PlanEntitlementInsertOptions,
 ): SQL {
-  const updateSet = stripePlanEntitlementUpdateSet(values);
-  const snapshot = stripeSubscriptionSnapshotSql(values);
+  const updateSet = planEntitlementUpdateSet(
+    values,
+    options.updateFromExcluded === true,
+  );
+  const rowRef =
+    options.rowAlias === "canceled_plan_rows"
+      ? sql`canceled_plan_rows`
+      : sql`updated_plan_rows`;
+  const showUsagePack =
+    options.showUsagePack ??
+    sql.param(values.showUsagePack, orgPlanEntitlements.showUsagePack);
+  const stripeSubscriptionId =
+    options.stripeSubscriptionId ??
+    sql.param(
+      values.stripeSubscriptionId,
+      orgPlanEntitlements.stripeSubscriptionId,
+    );
+  const sourceMetadata =
+    options.sourceMetadata ??
+    sql.param(values.sourceMetadata, orgPlanEntitlements.sourceMetadata);
   return sql`INSERT INTO ${orgPlanEntitlements} (
     ${sql.identifier(orgPlanEntitlements.orgId.name)},
     ${sql.identifier(orgPlanEntitlements.planKey.name)},
@@ -148,7 +186,7 @@ export function stripePlanEntitlementInsertSql(
     ${sql.identifier(orgPlanEntitlements.expiresAt.name)},
     ${sql.identifier(orgPlanEntitlements.sourceMetadata.name)},
     ${sql.identifier(orgPlanEntitlements.updatedAt.name)}
-  ) SELECT updated_plan_rows.org_id,
+  ) SELECT ${rowRef}.org_id,
     ${sql.param(values.planKey, orgPlanEntitlements.planKey)},
     ${sql.param(values.planRank, orgPlanEntitlements.planRank)},
     ${sql.param(values.source, orgPlanEntitlements.source)},
@@ -163,16 +201,32 @@ export function stripePlanEntitlementInsertSql(
     ${sql.param(values.audioLifetimeLimit, orgPlanEntitlements.audioLifetimeLimit)},
     ${sql.param(values.audioDailyRateLimit, orgPlanEntitlements.audioDailyRateLimit)},
     ${sql.param(values.audioDailyDurationSeconds, orgPlanEntitlements.audioDailyDurationSeconds)},
-    ${snapshot.stripeSubscriptionId},
+    ${stripeSubscriptionId},
     ${sql.param(values.stripePriceId, orgPlanEntitlements.stripePriceId)},
     ${sql.param(values.currentPeriodStart, orgPlanEntitlements.currentPeriodStart)},
     ${sql.param(values.currentPeriodEnd, orgPlanEntitlements.currentPeriodEnd)},
     ${sql.param(values.cancelAt, orgPlanEntitlements.cancelAt)},
     ${sql.param(values.expiresAt, orgPlanEntitlements.expiresAt)},
-    ${snapshot.sourceMetadata},
+    ${sourceMetadata},
     ${sql.param(values.updatedAt, orgPlanEntitlements.updatedAt)}
-  FROM (${parentOrgIds}) AS updated_plan_rows
+  FROM (${parentOrgIds}) AS ${rowRef}
   WHERE true
   ON CONFLICT (${sql.identifier(orgPlanEntitlements.orgId.name)})
   DO UPDATE SET ${updateSet}`;
+}
+
+/** Bind this capability projection only to the actual organization UPDATE result. */
+export function stripePlanEntitlementInsertSql(
+  parentOrgIds: SQL,
+  values: StripePlanEntitlementProjection,
+  showUsagePack?: SQL,
+): SQL {
+  const snapshot = stripeSubscriptionSnapshotSql(values);
+  return planEntitlementProjectionInsertSql(parentOrgIds, values, {
+    rowAlias: "updated_plan_rows",
+    showUsagePack,
+    stripeSubscriptionId: snapshot.stripeSubscriptionId,
+    sourceMetadata: snapshot.sourceMetadata,
+    updateFromExcluded: true,
+  });
 }

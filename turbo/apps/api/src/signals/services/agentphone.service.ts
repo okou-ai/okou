@@ -66,7 +66,6 @@ import {
   type AgentPhoneUserLink,
 } from "./agentphone-shared.service";
 import { createChatEventSourcePart } from "./chat-event-annotation.service";
-import { resolveEnqueuedChatInputModel$ } from "./chat-input-model.service";
 import { chatQueueWaitNotice$ } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
@@ -74,7 +73,7 @@ import {
   pickEnqueuedChatThread$,
 } from "./chat-thread-queue-drain.service";
 import { createUserMessageDocument } from "./chat-user-message.service";
-import { enqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
+import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
 import {
   canonicalInputFilePrompt,
   integrationInputMessageFiles,
@@ -1377,56 +1376,45 @@ const persistAgentPhoneChatMessage$ = command(
           .filter(Boolean)
           .join("\n\n")
       : args.prompt;
-    const enqueuedModel = await set(
-      resolveEnqueuedChatInputModel$,
+    const eventId = await set(
+      resolveAndEnqueueIntegrationChatInput$,
       {
-        threadId: route.chatThreadId,
         orgId: args.userLink.orgId,
         userId: args.userLink.userId,
-      },
-      signal,
-    );
-    const values = {
-      id: chatEventId,
-      chatThreadId: route.chatThreadId,
-      eventType: "input.prompt",
-      modelSelection: enqueuedModel.modelSelection,
-      userMessage: createUserMessageDocument({
-        text: canonicalAsset ? args.event.body.trim() : args.prompt,
-        files: integrationInputMessageFiles(assets),
-        nonContentPart: createChatEventSourcePart({
-          kind: "agentphone",
-          channel: args.event.channel,
-          toNumber: normalizeAgentPhoneHandle(args.event.toNumber, "sms"),
-          isGroup: args.event.isGroup,
-        }),
-      }),
-      runId: null,
-      agentphoneContext: {
-        messageText: prompt,
-        threadContext: args.event.replyToMessageId
-          ? `${THREAD_CONTEXT_PRIORITY}\nReply to message ID: ${args.event.replyToMessageId}\n\n${args.threadContext}`
-          : args.threadContext,
-        messageId: args.event.messageId,
-        rootMessageId: args.rootMessageId,
-        conversationId: args.event.conversationId,
-        groupId: args.event.groupId,
-        channel: args.event.channel,
-        isGroup: isAgentPhoneGroupEvent(args.event),
-        phoneHandle: args.event.fromNumber,
-        fromNumber: args.event.fromNumber,
-        toNumber: args.event.toNumber,
-        userLinkId: args.userLink.id,
-        agentphoneAgentId: args.event.agentphoneAgentId,
-      },
-      createdAt: currentTime,
-    } as const;
-    const eventId = await set(
-      enqueueIntegrationChatInput$,
-      {
-        orgId: args.userLink.orgId,
-        input: values,
-        threadModelReplacement: enqueuedModel.threadModelReplacement,
+        input: {
+          id: chatEventId,
+          chatThreadId: route.chatThreadId,
+          eventType: "input.prompt",
+          userMessage: createUserMessageDocument({
+            text: canonicalAsset ? args.event.body.trim() : args.prompt,
+            files: integrationInputMessageFiles(assets),
+            nonContentPart: createChatEventSourcePart({
+              kind: "agentphone",
+              channel: args.event.channel,
+              toNumber: normalizeAgentPhoneHandle(args.event.toNumber, "sms"),
+              isGroup: args.event.isGroup,
+            }),
+          }),
+          runId: null,
+          agentphoneContext: {
+            messageText: prompt,
+            threadContext: args.event.replyToMessageId
+              ? `${THREAD_CONTEXT_PRIORITY}\nReply to message ID: ${args.event.replyToMessageId}\n\n${args.threadContext}`
+              : args.threadContext,
+            messageId: args.event.messageId,
+            rootMessageId: args.rootMessageId,
+            conversationId: args.event.conversationId,
+            groupId: args.event.groupId,
+            channel: args.event.channel,
+            isGroup: isAgentPhoneGroupEvent(args.event),
+            phoneHandle: args.event.fromNumber,
+            fromNumber: args.event.fromNumber,
+            toNumber: args.event.toNumber,
+            userLinkId: args.userLink.id,
+            agentphoneAgentId: args.event.agentphoneAgentId,
+          },
+          createdAt: currentTime,
+        },
       },
       signal,
     );

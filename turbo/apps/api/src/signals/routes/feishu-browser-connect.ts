@@ -1,6 +1,3 @@
-import { connectors } from "@okouai/db/runtime/connector";
-import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import { secrets } from "@okouai/db/schema/secret";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { feishuBrowserConnectContract } from "@okouai/api-contracts/contracts/feishu-browser-connect";
@@ -21,12 +18,7 @@ import type { RouteEntry } from "../route-entry";
 import { startCustomConnectorOAuth2$ } from "../services/custom-connector-oauth2.service";
 import {
   ensureManagedFeishuConnector$,
-  feishuOAuthMemberReadPlan,
-  feishuOAuthMemberFromRows,
-  feishuOAuthInstallationReadPlan,
-  feishuOAuthAccountReadPlan,
-  feishuOAuthAccountFromRows,
-  feishuOAuthCredentialReadPlan,
+  feishuOAuthAccountId,
   feishuConnectorAccountMutationReadPlan,
   feishuConnectorAccountMutationFromRows,
 } from "../services/feishu-custom-connector.service";
@@ -47,7 +39,9 @@ function redirect(url: string): Response {
 }
 
 function worksRedirect(params: Readonly<Record<string, string>>): Response {
-  return redirect(`${env("APP_URL")}/works?${new URLSearchParams(params)}`);
+  return redirect(
+    `${env("APP_URL")}/works?${new URLSearchParams(params).toString()}`,
+  );
 }
 
 interface FeishuConnectArgs {
@@ -385,76 +379,15 @@ const getStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const isConnected =
     connection?.userId === auth.userId &&
-    (await (async () => {
-      const scope = {
+    (await get(
+      feishuOAuthAccountId({
         orgId: auth.orgId,
         userId: auth.userId,
         installationId: query.installationId,
         memberConnectorId: connection.connectorId,
         feishuOpenId: query.openId,
-      };
-      return (
-        (await (async () => {
-          const memberPlan = feishuOAuthMemberReadPlan(scope);
-          const memberRows = memberPlan.needsRead
-            ? await db
-                .select(memberPlan.columns)
-                .from(feishuOrgConnections)
-                .where(memberPlan.condition)
-                .limit(2)
-            : [];
-          const member = feishuOAuthMemberFromRows(scope, memberRows);
-          if (!member) {
-            return null;
-          }
-          const installationPlan = feishuOAuthInstallationReadPlan(scope);
-          const [installation] = await db
-            .select(installationPlan.columns)
-            .from(feishuOrgInstallations)
-            .where(installationPlan.condition)
-            .limit(1);
-          const customConnectorId = installation?.customConnectorId;
-          if (!customConnectorId) {
-            return null;
-          }
-          const accountScope = { ...scope, ...member, customConnectorId };
-          const accountPlan = feishuOAuthAccountReadPlan(accountScope);
-          const [exactRows, defaultRows] = await Promise.all([
-            accountPlan.exactWhere
-              ? db
-                  .select(accountPlan.columns)
-                  .from(connectors)
-                  .where(accountPlan.exactWhere)
-              : [],
-            accountPlan.defaultWhere
-              ? db
-                  .select(accountPlan.columns)
-                  .from(connectors)
-                  .where(accountPlan.defaultWhere)
-              : [],
-          ]);
-          const accountId = feishuOAuthAccountFromRows(accountPlan, {
-            exactRows,
-            defaultRows,
-          });
-          if (accountId === null) {
-            return null;
-          }
-          const credentialPlan = feishuOAuthCredentialReadPlan({
-            ...accountScope,
-            memberConnectorId: accountId,
-          });
-          const [matchedConnection] = await db
-            .select(credentialPlan.columns)
-            .from(connectors)
-            .innerJoin(orgCustomConnectors, credentialPlan.connectorJoin)
-            .innerJoin(secrets, credentialPlan.secretJoin)
-            .where(credentialPlan.condition)
-            .limit(1);
-          return matchedConnection?.id ?? null;
-        })()) !== null
-      );
-    })());
+      }),
+    )) !== null;
   signal.throwIfAborted();
   return feishuBrowserStatus(installation, isConnected);
 });

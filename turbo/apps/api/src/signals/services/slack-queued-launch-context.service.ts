@@ -16,7 +16,27 @@ import type { SlackUserInfo } from "../external/slack-message-client";
 import { db$ } from "../external/db";
 import type { ActivePromptSource } from "./active-input-prompt.service";
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
+import {
+  chatEventContextJoinCondition,
+  chatEventLaunchWhere,
+  chatThreadOwnerJoinCondition,
+  createQueuedDelivery,
+  type IntegrationLaunchSource,
+  requireNonNullFields,
+} from "./channel-chat-delivery.service";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
+
+const REQUIRED_SLACK_LAUNCH_FIELDS = [
+  "channelId",
+  "botUserId",
+  "conversationContext",
+  "messageText",
+  "messageFiles",
+  "messageAssets",
+  "mentionDisplayNames",
+  "channelType",
+  "threadTs",
+] as const;
 
 type SlackLaunchContextRow = Pick<
   typeof chatSlackContext.$inferSelect,
@@ -36,45 +56,12 @@ type SlackLaunchContextRow = Pick<
 >;
 
 function requiredSlackLaunchContext(row: SlackLaunchContextRow | undefined) {
-  if (
-    !row ||
-    row.channelId === null ||
-    row.botUserId === null ||
-    row.conversationContext === null ||
-    row.messageText === null ||
-    row.messageFiles === null ||
-    row.messageAssets === null ||
-    row.mentionDisplayNames === null ||
-    row.channelType === null ||
-    row.threadTs === null
-  ) {
-    return null;
-  }
-  return {
-    ...row,
-    channelId: row.channelId,
-    botUserId: row.botUserId,
-    conversationContext: row.conversationContext,
-    messageText: row.messageText,
-    messageFiles: row.messageFiles,
-    messageAssets: row.messageAssets,
-    mentionDisplayNames: row.mentionDisplayNames,
-    channelType: row.channelType,
-    threadTs: row.threadTs,
-  };
-}
-
-interface SlackLaunchSource {
-  readonly eventId: string;
-  readonly chatThreadId: string;
-  readonly orgId: string;
-  readonly userId: string;
-  readonly contextId?: string;
+  return requireNonNullFields(row, REQUIRED_SLACK_LAUNCH_FIELDS);
 }
 
 export type SlackThreadContext = ReturnType<typeof requiredSlackLaunchContext>;
 
-export function createSlackLaunchContext(args: SlackLaunchSource) {
+export function createSlackLaunchContext(args: IntegrationLaunchSource) {
   return computed(async (get): Promise<SlackThreadContext> => {
     const db = get(db$);
     const [row] = await db
@@ -96,9 +83,9 @@ export function createSlackLaunchContext(args: SlackLaunchSource) {
       .from(chatEvents)
       .innerJoin(
         chatSlackContext,
-        and(
-          eq(chatSlackContext.id, chatEvents.contextId),
-          eq(chatSlackContext.chatThreadId, chatEvents.chatThreadId),
+        chatEventContextJoinCondition(
+          chatSlackContext.id,
+          chatSlackContext.chatThreadId,
         ),
       )
       .innerJoin(
@@ -132,24 +119,8 @@ export function createSlackLaunchContext(args: SlackLaunchSource) {
           ),
         ),
       )
-      .innerJoin(
-        chatThreads,
-        and(
-          eq(chatThreads.id, chatEvents.chatThreadId),
-          eq(chatThreads.orgId, args.orgId),
-          eq(chatThreads.userId, args.userId),
-        ),
-      )
-      .where(
-        and(
-          eq(chatEvents.id, args.eventId),
-          eq(chatEvents.chatThreadId, args.chatThreadId),
-          eq(chatEvents.contextType, "slack"),
-          args.contextId === undefined
-            ? undefined
-            : eq(chatSlackContext.id, args.contextId),
-        ),
-      )
+      .innerJoin(chatThreads, chatThreadOwnerJoinCondition(args))
+      .where(chatEventLaunchWhere(args, "slack", chatSlackContext.id))
       .limit(1);
     return requiredSlackLaunchContext(row);
   });
@@ -174,12 +145,11 @@ function slackDeliveryFromContext(context: NonNullable<SlackThreadContext>) {
   };
 }
 
-export function createSlackQueuedDelivery(args: SlackLaunchSource) {
-  const context$ = createSlackLaunchContext(args);
-  return computed(async (get) => {
-    const context = await get(context$);
-    return context ? slackDeliveryFromContext(context) : null;
-  });
+export function createSlackQueuedDelivery(args: IntegrationLaunchSource) {
+  return createQueuedDelivery(
+    createSlackLaunchContext(args),
+    slackDeliveryFromContext,
+  );
 }
 
 export const loadSlackActivePrompt$ = command(

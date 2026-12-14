@@ -64,6 +64,17 @@ type IntegrationChatThreadValues = ReturnType<
   typeof integrationChatThreadValues
 >;
 
+export function requiredRouteRow<TRow>(
+  rows: readonly TRow[],
+  message: string,
+): TRow {
+  const [row] = rows;
+  if (!row) {
+    throw new Error(message);
+  }
+  return row;
+}
+
 /**
  * `INSERT INTO chat_threads … SELECT … FROM <inserted route CTE>`: the thread
  * row exists only when the same statement's `ON CONFLICT DO NOTHING` route
@@ -72,7 +83,7 @@ type IntegrationChatThreadValues = ReturnType<
  */
 export function integrationChatThreadInsertFromRouteSql(
   thread: IntegrationChatThreadValues,
-  insertedRoute: WithSubquery,
+  insertedRoute: WithSubquery | SQL,
 ): SQL {
   const columns = getTableColumns(chatThreads);
   const entries = (
@@ -89,4 +100,30 @@ export function integrationChatThreadInsertFromRouteSql(
   });
   return sql`INSERT INTO ${chatThreads} (${sql.join(names, sql`, `)})
     SELECT ${sql.join(values, sql`, `)} FROM ${insertedRoute}`;
+}
+
+/**
+ * Commit a winning route insert, its `chat_threads` row, and its `created`
+ * thread event in one statement. The thread's `RETURNING` gates event
+ * publication because the base-table snapshot cannot see the new thread row.
+ */
+export function integrationRouteAndThreadCreationSql(args: {
+  readonly orgId: string;
+  readonly thread: IntegrationChatThreadValues;
+  readonly routeCteName: string;
+  readonly threadCteName: string;
+  readonly routeInsertSql: SQL;
+  readonly resultSql: SQL;
+}): SQL {
+  const routeCte = sql.identifier(args.routeCteName);
+  const threadCte = sql.identifier(args.threadCteName);
+  const insertedThread = sql`${integrationChatThreadInsertFromRouteSql(
+    args.thread,
+    sql`${routeCte}`,
+  )} RETURNING ${chatThreads.id}`;
+  return integrationThreadCreatedEventSql(args.orgId, args.thread, {
+    cte: sql`${routeCte} AS (${args.routeInsertSql}), ${threadCte} AS (${insertedThread})`,
+    gate: sql`EXISTS (SELECT 1 FROM ${threadCte})`,
+    result: args.resultSql,
+  });
 }
