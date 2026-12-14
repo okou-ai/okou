@@ -36,13 +36,16 @@ final class ProjectIncrementalSyncTests: XCTestCase {
 
   func testExpiredPersistedCursorRebuildsOnceAndKeepsLaterChanges() async throws {
     let expired = Mutex(false)
+    let reads = Mutex<[String]>([])
     let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
       case "/api/projects/snapshot":
+        reads.withLock { $0.append("snapshot") }
         return projectBaseline(sequence: expired.withLock { $0 } ? 5 : 1)
       case "/api/projects/events":
         let cursor = try listEventsCursor(request, path: "/api/projects/events")
+        reads.withLock { $0.append("events since \(cursor)") }
         if expired.withLock({ $0 }), cursor == 1 {
           return ChatHTTPResponse(status: 410, body: #"{"error":{"message":"Snapshot required"}}"#)
         }
@@ -51,23 +54,37 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       }
     }
     let directory = CacheTestDirectory(owner: self)
-    let sync = ChatSync(
-      client: fixture.client, cache: directory.cache(scope: projectScope(fixture)))
+    let scope = projectScope(fixture)
+    let sync = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let initial = try await sync.projectList()
     XCTAssertEqual(initial.first?.name, "Launch")
     expired.withLock { $0 = true }
+    reads.withLock { $0.removeAll() }
     let recovered = try await sync.projectList()
     XCTAssertEqual(recovered.first?.name, "Recovered")
+    // The saved cursor was read and expired once: one rebuild, then the tail after its frontier.
+    XCTAssertEqual(reads.withLock { $0 }, ["events since 1", "snapshot", "events since 5"])
+
+    reads.withLock { $0.removeAll() }
+    let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
+    let next = try await reopened.projectList()
+    XCTAssertEqual(next.first?.name, "Recovered")
+    // The rebuilt frontier was saved, so the next owner continues without another snapshot.
+    XCTAssertEqual(reads.withLock { $0 }, ["events since 6"])
   }
 
   func testAPartialTailFailureDoesNotAdvanceTheDurableCursor() async throws {
     let phase = Mutex(0)
+    let reads = Mutex<[String]>([])
     let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
-      case "/api/projects/snapshot": return projectBaseline()
+      case "/api/projects/snapshot":
+        reads.withLock { $0.append("snapshot") }
+        return projectBaseline()
       case "/api/projects/events":
         let cursor = try listEventsCursor(request, path: "/api/projects/events")
+        reads.withLock { $0.append("events since \(cursor)") }
         let current = phase.withLock { $0 }
         if cursor == 2, current == 1 {
           return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Try again"}}"#)
@@ -91,9 +108,13 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       XCTFail("A failed page must remain a failed read")
     } catch let error as APIClientError { XCTAssertEqual(error.statusCode, 503) }
     phase.withLock { $0 = 2 }
+    reads.withLock { $0.removeAll() }
     let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let recovered = try await reopened.projectList()
     XCTAssertEqual(recovered.map(\.name), ["Renamed", "Other"])
+    // The next owner resumes at the saved frontier: the failed tail neither moved it past the
+    // delivered page nor discarded it for a snapshot rebuild.
+    XCTAssertEqual(reads.withLock { $0 }, ["events since 1", "events since 2"])
   }
 
   func testCancellationLeavesTheSavedFrontierAvailableToTheNextOwner() async throws {
@@ -101,14 +122,18 @@ final class ProjectIncrementalSyncTests: XCTestCase {
     let gate = HTTPResponseGate()
     let started = expectation(description: "The request reached the event endpoint")
     let returned = expectation(description: "The held HTTP handler returned")
+    let reads = Mutex<[String]>([])
     let fixture = ChatHTTPFixture.api { request in
       guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
       switch request.url?.path {
-      case "/api/projects/snapshot": return projectBaseline()
+      case "/api/projects/snapshot":
+        reads.withLock { $0.append("snapshot") }
+        return projectBaseline()
       case "/api/projects/events":
         guard try listEventsCursor(request, path: "/api/projects/events") == 1 else {
           throw URLError(.unsupportedURL)
         }
+        reads.withLock { $0.append("events since 1") }
         if hold.withLock({ $0 }) {
           started.fulfill()
           await gate.wait()
@@ -140,9 +165,12 @@ final class ProjectIncrementalSyncTests: XCTestCase {
       XCTAssertTrue(error is CancellationError || (error as? URLError)?.code == .cancelled)
     }
     hold.withLock { $0 = false }
+    reads.withLock { $0.removeAll() }
     let reopened = ChatSync(client: fixture.client, cache: directory.cache(scope: scope))
     let result = try await reopened.projectList()
     XCTAssertEqual(result.first?.name, "Launch")
+    // The cancelled read left the saved frontier in place, so the next owner needs no snapshot.
+    XCTAssertEqual(reads.withLock { $0 }, ["events since 1"])
   }
 }
 
