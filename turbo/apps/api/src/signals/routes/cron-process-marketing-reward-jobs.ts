@@ -11,8 +11,10 @@ const process$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const workSignal = AbortSignal.any([signal, AbortSignal.timeout(50_000)]);
   const processed = await set(observePendingInvitations$, workSignal);
+  signal.throwIfAborted();
   workSignal.throwIfAborted();
   await set(archiveGetStartedTaskHistory$, workSignal);
+  signal.throwIfAborted();
   workSignal.throwIfAborted();
   return { status: 200 as const, body: { processed } };
 });
