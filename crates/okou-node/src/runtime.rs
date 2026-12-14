@@ -1,10 +1,8 @@
-use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ably_subscriber::{Event as AblyEvent, SubscribeConfig};
-use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::{
@@ -15,51 +13,14 @@ use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::ticket::TicketKeys;
-use crate::node::{NODE_TUNNEL_CAPABILITY, link_relay, server};
-use crate::pipe_host::parse_pipe_wake_payload;
+use crate::node::wake::WakeDispatcher;
+use crate::node::{NODE_TUNNEL_CAPABILITY, server};
 
 pub const ACCESS_REVOKED_EVENT: &str = "accessRevoked";
 pub const PIPE_WAKE_EVENT: &str = "pipeWake";
-const MAX_RECENT_PIPE_IDS: usize = 256;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
-
-struct DirectPipeRegistry {
-    active: HashSet<String>,
-    recent_order: VecDeque<String>,
-    recent_set: HashSet<String>,
-}
-
-impl DirectPipeRegistry {
-    fn new() -> Self {
-        Self {
-            active: HashSet::new(),
-            recent_order: VecDeque::new(),
-            recent_set: HashSet::new(),
-        }
-    }
-
-    fn try_claim(&mut self, pipe_id: &str) -> bool {
-        if self.active.contains(pipe_id) || self.recent_set.contains(pipe_id) {
-            return false;
-        }
-        self.active.insert(pipe_id.to_string());
-        true
-    }
-
-    fn finish(&mut self, pipe_id: &str) {
-        self.active.remove(pipe_id);
-        if self.recent_set.insert(pipe_id.to_string()) {
-            self.recent_order.push_back(pipe_id.to_string());
-            while self.recent_order.len() > MAX_RECENT_PIPE_IDS {
-                if let Some(evicted) = self.recent_order.pop_front() {
-                    self.recent_set.remove(&evicted);
-                }
-            }
-        }
-    }
-}
 
 pub struct NodeRuntimeOptions {
     pub shareable: bool,
@@ -164,7 +125,6 @@ pub async fn run_node(
 
     let fatal_tx = Arc::new(tokio::sync::Mutex::new(Option::<String>::None));
     let runtime_cancel = shutdown.child_token();
-    let direct_pipes = Arc::new(Mutex::new(DirectPipeRegistry::new()));
 
     // Start Ably presence + realtime wake/revocation subscription.
     let mut ably_sub = {
@@ -259,7 +219,7 @@ pub async fn run_node(
 
     // Main event loop: handle Ably `pipeWake`, immediate `accessRevoked`
     // termination, and presence transitions.
-    let mut relay_tasks = tokio::task::JoinSet::new();
+    let mut wakes = WakeDispatcher::new(node.clone(), options.shareable);
     if let Some(mut sub) = ably_sub {
         loop {
             tokio::select! {
@@ -280,32 +240,7 @@ pub async fn run_node(
                                     node.revoke_all();
                                 }
                             } else if msg.name.as_deref() == Some(PIPE_WAKE_EVENT) {
-                                match parse_pipe_wake_payload(&msg.data) {
-                                    Ok(req) if options.shareable && !req.managed => {
-                                        tracing::warn!("Rejected unscoped relay on shareable host");
-                                    }
-                                    Ok(mut req) => {
-                                        if !direct_pipes.lock().await.try_claim(&req.pipe_id) {
-                                            continue;
-                                        }
-                                        if let Some(pairing) = req.desktop.take() {
-                                            node.desktops.register(pairing);
-                                        }
-                                        let pipes_ref = direct_pipes.clone();
-                                        let node_ref = node.clone();
-                                        let pipe_id = req.pipe_id.clone();
-                                        let session_cancel = node.session_token();
-                                        while relay_tasks.try_join_next().is_some() {}
-                                        relay_tasks.spawn(async move {
-                                            let reason = link_relay::run_woken_tunnel(req, node_ref, session_cancel).await;
-                                            tracing::info!(%reason, "Relay tunnel session closed");
-                                            pipes_ref.lock().await.finish(&pipe_id);
-                                        });
-                                    }
-                                    Err(err) => {
-                                        tracing::warn!(error = %err, "Ignoring invalid pipeWake payload");
-                                    }
-                                }
+                                wakes.dispatch(&msg.data);
                             }
                         }
                         Some(AblyEvent::Disconnected { reason }) => {
@@ -345,11 +280,7 @@ pub async fn run_node(
         }
     }
     node.shutdown();
-    let _ = tokio::time::timeout(EXEC_TERMINATION_GRACE, async {
-        while relay_tasks.join_next().await.is_some() {}
-    })
-    .await;
-    relay_tasks.abort_all();
+    wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     node_server.abort();
     runtime_cancel.cancel();
     if let Some(handle) = heartbeat_handle {

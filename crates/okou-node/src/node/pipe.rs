@@ -2,6 +2,7 @@
 use super::{
     frame::{ClientInfo, Control, OpenPayload, read_json, write_json},
     link_relay, link_webrtc, link_ws,
+    mux::{MuxClient, MuxError, OPEN_STREAM_TIMEOUT},
     registry::{parse_target, target_policy},
     session::{MAX_STREAMS, PROTOCOL_VERSION},
     ticket::TicketKeys,
@@ -9,7 +10,7 @@ use super::{
 use crate::config::{validate_https_or_loopback, validate_wss_or_loopback};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
-use std::{future::poll_fn, io, net::Ipv4Addr, task::Poll, time::Duration};
+use std::{io, net::Ipv4Addr, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, BufReader, DuplexStream},
     net::{TcpListener, TcpStream},
@@ -17,8 +18,6 @@ use tokio::{
     task::JoinSet,
     time::timeout,
 };
-use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};
-use yamux::{Config, Connection, Mode};
 
 #[derive(Deserialize)]
 struct Delegation {
@@ -139,20 +138,18 @@ enum Carrier<'a> {
 
 impl Pipe {
     async fn serve(&self, io: DuplexStream, mut carrier: Carrier<'_>) -> Result<(), String> {
-        let mut config = Config::default();
-        config.set_max_num_streams(MAX_STREAMS + 1);
-        let mut conn = Connection::new(io.compat(), config, Mode::Client);
-        let mut control = poll_fn(|cx| conn.poll_new_outbound(cx))
+        let mux = MuxClient::new(io, MAX_STREAMS + 1);
+        let mut control = mux
+            .open_stream(OPEN_STREAM_TIMEOUT)
             .await
-            .map_err(|_| "Cannot open control")?
-            .compat();
+            .map_err(|_| "Cannot open control")?;
         let welcome = async {
             write_json(&mut control, &self.hello).await?;
             read_json::<Control>(&mut control).await
         };
         let reply = tokio::select! {
-            _=poll_fn(|cx|conn.poll_next_inbound(cx))=>return Err("Link closed during handshake".into()),
-            reply=timeout(Duration::from_secs(10),welcome)=>reply,
+            _ = mux.closed() => return Err("Link closed during handshake".into()),
+            reply = timeout(Duration::from_secs(10), welcome) => reply,
         };
         let Ok(Ok(Control::Welcome {
             node_id,
@@ -188,11 +185,14 @@ impl Pipe {
         loop {
             tokio::select! {
               _=&mut closed=>return Err("Node ended the session".into()),
-              _=poll_fn(|cx|conn.poll_next_inbound(cx))=>return Err("Node disconnected".into()),
+              _=mux.closed()=>return Err("Node disconnected".into()),
               Some(_)=tasks.join_next()=>{},
               socket=self.accept(&mut carrier),if tasks.len()<MAX_STREAMS=>{
                  let mut socket=socket.map_err(|_|"Local listener closed")?;
-                 let mut stream=open_outbound(&mut conn).await?.compat();
+                 let mut stream=mux.open_stream(OPEN_STREAM_TIMEOUT).await.map_err(|err| match err {
+                     MuxError::Closed => "Node disconnected",
+                     MuxError::TooManyStreams | MuxError::TimedOut => "Cannot open stream",
+                 })?;
                  let open=self.open.clone();
                  tasks.spawn(async move {
                      write_json(&mut stream,&open).await?;
@@ -218,54 +218,5 @@ impl Pipe {
             }
         }
         self.listener.accept().await.map(|(s, _)| s)
-    }
-}
-
-async fn open_outbound<T>(conn: &mut Connection<T>) -> Result<yamux::Stream, String>
-where
-    T: futures_util::AsyncRead + futures_util::AsyncWrite + Unpin,
-{
-    timeout(
-        Duration::from_secs(10),
-        poll_fn(|cx| {
-            // Drain dropped-stream notifications and drive I/O so `poll_new_outbound`
-            // reflects completed tasks and cannot stall waiting for connection progress.
-            match conn.poll_next_inbound(cx) {
-                Poll::Ready(Some(Err(_)) | None | Some(Ok(_))) => {
-                    return Poll::Ready(Err("Node disconnected".to_string()));
-                }
-                Poll::Pending => {}
-            }
-            match conn.poll_new_outbound(cx) {
-                Poll::Ready(Ok(stream)) => Poll::Ready(Ok(stream)),
-                Poll::Ready(Err(yamux::ConnectionError::TooManyStreams)) => Poll::Pending,
-                Poll::Ready(Err(_)) => Poll::Ready(Err("Cannot open stream".to_string())),
-                Poll::Pending => Poll::Pending,
-            }
-        }),
-    )
-    .await
-    .map_err(|_| "Cannot open stream".to_string())?
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn open_outbound_reclaims_dropped_stream_before_opening() {
-        let (client_io, _server_io) = tokio::io::duplex(4096);
-        let mut config = Config::default();
-        config.set_max_num_streams(2);
-        let mut conn = Connection::new(client_io.compat(), config, Mode::Client);
-
-        let _control = open_outbound(&mut conn).await.unwrap();
-        let data = open_outbound(&mut conn).await.unwrap();
-        drop(data);
-
-        // Without driving `poll_next_inbound`, yamux would reject this with `TooManyStreams`.
-        let _next = open_outbound(&mut conn)
-            .await
-            .expect("should reclaim dropped stream slot");
     }
 }
