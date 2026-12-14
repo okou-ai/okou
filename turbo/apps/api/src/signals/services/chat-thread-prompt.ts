@@ -4,5 +4,5 @@
  * lets a run reach the rest of the conversation on demand instead.
  */
 export function buildCurrentThreadContext(threadId: string): string {
-  return `# This Chat Thread\nCHAT_THREAD_ID: ${threadId}\nFor transcript access see \`okou chat messages --help\`. Keep history caches in /tmp outside Memory.`;
+  return `# This Chat Thread\nCHAT_THREAD_ID: ${threadId}\nRead this thread with \`okou chat messages --thread-id ${threadId} --output-dir /tmp/okou-chat-history\`. See \`okou chat messages --help\`. Keep caches outside Memory.`;
 }

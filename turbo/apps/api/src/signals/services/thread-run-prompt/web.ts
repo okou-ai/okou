@@ -29,7 +29,7 @@ import {
 } from "../workspace-mention.service";
 
 const CODEX_WEB_IMAGE_GENERATION_UPLOAD_PROMPT =
-  "For locally generated images, upload each output you show via `okou web upload-file`.";
+  "For locally generated images, upload each output you show via `okou web upload-file -f <path>`.";
 
 // Only claimed user messages and visible assistant output belong in a fork.
 // Read newest-first so long histories retain the reply the member chose.
