@@ -73,8 +73,11 @@ function readTarString(buf, start, end) {
 
 function parseTarNumber(buf, start, end) {
   const slice = buf.subarray(start, end);
-  // GNU base-256 extension for numbers exceeding 8 GiB / octal range.
+  // GNU base-256 extension for non-negative numbers exceeding 8 GiB / octal range.
   if (slice[0] & 0x80) {
+    if (slice[0] !== 0x80) {
+      throw new Error("Negative or unsupported base-256 tar numeric field");
+    }
     let value = 0n;
     for (let i = 1; i < slice.length; i += 1) {
       value = (value << 8n) | BigInt(slice[i]);
@@ -92,6 +95,21 @@ function parseTarNumber(buf, start, end) {
     throw new Error(`Invalid octal tar header field: '${text}'`);
   }
   return Number.parseInt(text, 8);
+}
+
+function verifyTarHeaderChecksum(block) {
+  const storedText = readTarString(block, 148, 156).trim();
+  if (!/^[0-7]+$/.test(storedText)) {
+    throw new Error(`Invalid tar header checksum: '${storedText}'`);
+  }
+  const stored = Number.parseInt(storedText, 8);
+  let unsignedSum = 0;
+  for (let i = 0; i < TAR_BLOCK_SIZE; i += 1) {
+    unsignedSum += i >= 148 && i < 156 ? 0x20 : block[i];
+  }
+  if (stored !== unsignedSum) {
+    throw new Error(`Tar header checksum mismatch: expected ${unsignedSum}, got ${stored}`);
+  }
 }
 
 function isZeroBlock(block) {
@@ -125,7 +143,11 @@ function parsePaxRecords(data) {
     if (eq === -1) {
       throw new Error("Malformed PAX record without '='");
     }
-    records[kv.slice(0, eq)] = kv.slice(eq + 1);
+    const key = kv.slice(0, eq);
+    if ((key === "path" || key === "linkpath" || key === "size") && key in records) {
+      throw new Error(`Duplicate PAX record for '${key}'`);
+    }
+    records[key] = kv.slice(eq + 1);
     offset = end;
   }
   return records;
@@ -177,43 +199,53 @@ function normalizeAndValidateMemberPath(rawPath, allowedRoots) {
   return { normalized: segments.join("/"), root };
 }
 
-function validateLinkTarget(entryPath, entryRoot, linkTarget, typeflag) {
+function validateLinkTarget(entryPath, entryRoot, linkTarget, typeflag, symlinkPaths = null) {
   if (!linkTarget || linkTarget.includes("\0")) {
     throw new Error(`Archive link '${entryPath}' has empty or NUL target`);
   }
   if (linkTarget.startsWith("/")) {
     throw new Error(`Archive link '${entryPath}' has absolute target: ${linkTarget}`);
   }
-  let resolved;
   if (typeflag === "1") {
-    // Hardlink targets are archive-root-relative.
+    // Hardlink targets are archive-root-relative and must stay strictly inside entryRoot.
     const cleanTarget = stripLeadingDotSlash(linkTarget);
     const segs = cleanTarget.split("/");
     if (segs.some((seg) => seg === "" || seg === "." || seg === "..")) {
       throw new Error(`Archive hardlink '${entryPath}' contains unsafe path: ${linkTarget}`);
     }
-    resolved = segs.join("/");
-  } else {
-    // Symlink targets are relative to the symlink's parent directory.
-    // Disallow '..' after any normal path segment so lexical normalization cannot hide
-    // traversal through another symlink (e.g., 'link/../../outside').
-    const rawSegs = stripTrailingSlashes(stripLeadingDotSlash(linkTarget)).split("/");
-    let seenNonParent = false;
-    for (const seg of rawSegs) {
-      if (seg === "" || seg === ".") {
-        continue;
-      }
-      if (seg === "..") {
-        if (seenNonParent) {
-          throw new Error(`Archive symlink '${entryPath}' contains nested parent traversal: ${linkTarget}`);
+    const resolved = segs.join("/");
+    if (!resolved.startsWith(`${entryRoot}/`)) {
+      throw new Error(`Archive hardlink '${entryPath}' must target a file inside root '${entryRoot}': ${linkTarget}`);
+    }
+    if (symlinkPaths) {
+      for (let i = 1; i <= segs.length; i += 1) {
+        const targetPrefix = segs.slice(0, i).join("/");
+        if (symlinkPaths.has(targetPrefix)) {
+          throw new Error(`Archive hardlink '${entryPath}' references symlink path '${targetPrefix}'`);
         }
-      } else {
-        seenNonParent = true;
       }
     }
-    const parent = path.posix.dirname(entryPath);
-    resolved = path.posix.normalize(path.posix.join(parent, linkTarget));
+    return;
   }
+  // Symlink targets are relative to the symlink's parent directory.
+  // Disallow '..' after any normal path segment so lexical normalization cannot hide
+  // traversal through another symlink (e.g., 'link/../../outside').
+  const rawSegs = stripTrailingSlashes(stripLeadingDotSlash(linkTarget)).split("/");
+  let seenNonParent = false;
+  for (const seg of rawSegs) {
+    if (seg === "" || seg === ".") {
+      continue;
+    }
+    if (seg === "..") {
+      if (seenNonParent) {
+        throw new Error(`Archive symlink '${entryPath}' contains nested parent traversal: ${linkTarget}`);
+      }
+    } else {
+      seenNonParent = true;
+    }
+  }
+  const parent = path.posix.dirname(entryPath);
+  const resolved = path.posix.normalize(path.posix.join(parent, linkTarget));
   if (resolved === ".." || resolved.startsWith("../") || resolved.startsWith("/")) {
     throw new Error(`Archive link '${entryPath}' escapes archive root: ${linkTarget}`);
   }
@@ -237,24 +269,45 @@ async function validateTarStream(readableStream, allowedRoots = ALLOWED_ROOTS) {
   const symlinkPaths = new Set();
   const dirPaths = new Set();
   let entryCount = 0;
+  let sawZeroBlock = false;
 
   function processHeader(block) {
     if (isZeroBlock(block)) {
       if (nextPax !== null || gnuLongName !== null || gnuLongLink !== null) {
         throw new Error("Dangling tar metadata header before end-of-archive block");
       }
+      sawZeroBlock = true;
       return;
     }
+    if (sawZeroBlock) {
+      throw new Error("Unexpected tar data after end-of-archive zero block");
+    }
+
+    verifyTarHeaderChecksum(block);
 
     const typeflag = String.fromCharCode(block[156]);
     const mode = parseTarNumber(block, 100, 108);
     let size = parseTarNumber(block, 124, 136);
     const rawName = readTarString(block, 0, 100);
     const rawLink = readTarString(block, 157, 257);
-    const magic = readTarString(block, 257, 263);
-    const prefix = magic.startsWith("ustar") ? readTarString(block, 345, 500) : "";
+    // Only POSIX ustar ("ustar\0") stores a path prefix in bytes 345..500;
+    // GNU old-gnu ("ustar ") uses that region for atime/ctime/sparse metadata.
+    const isPosixUstar = block[262] === 0 && readTarString(block, 257, 262) === "ustar";
+    const prefix = isPosixUstar ? readTarString(block, 345, 500) : "";
 
     if (typeflag === "x" || typeflag === "g" || typeflag === "L" || typeflag === "K") {
+      if (typeflag === "x" && (nextPax !== null || gnuLongName !== null || gnuLongLink !== null)) {
+        throw new Error("Duplicate or mixed PAX extended header");
+      }
+      if (typeflag === "L" && (gnuLongName !== null || nextPax !== null)) {
+        throw new Error("Duplicate or mixed GNU long name header");
+      }
+      if (typeflag === "K" && (gnuLongLink !== null || nextPax !== null)) {
+        throw new Error("Duplicate or mixed GNU long link header");
+      }
+      if (typeflag === "g" && (nextPax !== null || gnuLongName !== null || gnuLongLink !== null)) {
+        throw new Error("PAX global header interleaved with pending entry metadata");
+      }
       if (size > 1024 * 1024) {
         throw new Error(`Oversized tar metadata header (${typeflag}): ${size} bytes`);
       }
@@ -290,7 +343,10 @@ async function validateTarStream(readableStream, allowedRoots = ALLOWED_ROOTS) {
       linkName = pax.linkpath;
     }
 
-    if (typeof pax.size === "string" && /^[0-9]+$/.test(pax.size)) {
+    if (pax.size !== undefined) {
+      if (typeof pax.size !== "string" || !/^[0-9]+$/.test(pax.size)) {
+        throw new Error(`Invalid PAX size field: '${pax.size}'`);
+      }
       const parsedSize = Number.parseInt(pax.size, 10);
       if (!Number.isSafeInteger(parsedSize)) {
         throw new Error("PAX size field exceeds safe integer range");
@@ -300,6 +356,9 @@ async function validateTarStream(readableStream, allowedRoots = ALLOWED_ROOTS) {
 
     if (!ALLOWED_TAR_TYPES.has(typeflag)) {
       throw new Error(`Archive contains disallowed tar entry type '${typeflag}' at '${fullName}'`);
+    }
+    if ((typeflag === "1" || typeflag === "2" || typeflag === "5") && size !== 0) {
+      throw new Error(`Archive entry '${fullName}' of type '${typeflag}' must have zero size, got ${size}`);
     }
     if ((mode & 0o6000) !== 0) {
       throw new Error(`Archive member '${fullName}' sets disallowed setuid/setgid mode bits`);
@@ -333,7 +392,7 @@ async function validateTarStream(readableStream, allowedRoots = ALLOWED_ROOTS) {
     entryCount += 1;
 
     if (typeflag === "1" || typeflag === "2") {
-      validateLinkTarget(normalized, root, linkName, typeflag);
+      validateLinkTarget(normalized, root, linkName, typeflag, symlinkPaths);
     }
 
     remainingPayload = size;
@@ -355,7 +414,11 @@ async function validateTarStream(readableStream, allowedRoots = ALLOWED_ROOTS) {
     if (type === "x") {
       nextPax = parsePaxRecords(raw);
     } else if (type === "g") {
-      globalPax = Object.assign(Object.create(null), globalPax, parsePaxRecords(raw));
+      const records = parsePaxRecords(raw);
+      if ("path" in records || "linkpath" in records || "size" in records) {
+        throw new Error("PAX global header must not override path, linkpath, or size");
+      }
+      globalPax = Object.assign(Object.create(null), globalPax, records);
     } else if (type === "L") {
       gnuLongName = stripTrailingNuls(raw.toString("utf8"));
     } else if (type === "K") {

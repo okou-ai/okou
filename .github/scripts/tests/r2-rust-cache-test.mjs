@@ -722,7 +722,59 @@ test("tar stream validation rejects traversal, unsafe links, special nodes, setu
       ],
     ],
     ["hardlink escape", [{ name: "target/h", typeflag: "1", linkname: "../escape" }]],
+    ["hardlink targeting root directory", [{ name: "target/h", typeflag: "1", linkname: "target" }]],
+    [
+      "hardlink reparenting deep relative symlink",
+      [
+        { name: "target/a/b/c/sym", typeflag: "2", linkname: "../../../ok" },
+        { name: "target/escape", typeflag: "1", linkname: "target/a/b/c/sym" },
+      ],
+    ],
     ["cross-root hardlink", [{ name: "target/h", typeflag: "1", linkname: "registry/file" }]],
+    ["directory with non-zero size", [{ name: "target/dir/", typeflag: "5", content: "x" }]],
+    ["symlink with non-zero size", [{ name: "target/s", typeflag: "2", linkname: "ok", content: "x" }]],
+    ["hardlink with non-zero size", [{ name: "target/h", typeflag: "1", linkname: "target/ok", content: "x" }]],
+    [
+      "duplicate consecutive PAX x headers smuggling path",
+      [
+        { name: "PaxHeader1", typeflag: "x", content: buildPaxRecord("path", "/etc/passwd") },
+        { name: "PaxHeader2", typeflag: "x", content: buildPaxRecord("mtime", "1700000000") },
+        { name: "target/safe", content: "x" },
+      ],
+    ],
+    [
+      "mixed PAX x and GNU L headers",
+      [
+        { name: "PaxHeader", typeflag: "x", content: buildPaxRecord("mtime", "1700000000") },
+        { name: "././@LongLink", typeflag: "L", content: "target/long\0" },
+        { name: "target/safe", content: "x" },
+      ],
+    ],
+    [
+      "PAX global header overriding path",
+      [
+        { name: "GlobalPax", typeflag: "g", content: buildPaxRecord("path", "target/a") },
+        { name: "target/b", content: "x" },
+      ],
+    ],
+    [
+      "malformed PAX size",
+      [
+        { name: "PaxHeader", typeflag: "x", content: buildPaxRecord("size", "not-a-number") },
+        { name: "target/file", content: "x" },
+      ],
+    ],
+    [
+      "duplicate path key inside single PAX header",
+      [
+        {
+          name: "PaxHeader",
+          typeflag: "x",
+          content: Buffer.concat([buildPaxRecord("path", "/etc/passwd"), buildPaxRecord("path", "target/ok")]),
+        },
+        { name: "target/ok", content: "x" },
+      ],
+    ],
     ["setuid bit", [{ name: "target/bin", mode: 0o4755, content: "x" }]],
     ["setgid bit", [{ name: "target/bin", mode: 0o2755, content: "x" }]],
     ["FIFO entry", [{ name: "target/pipe", typeflag: "6" }]],
@@ -733,6 +785,45 @@ test("tar stream validation rejects traversal, unsafe links, special nodes, setu
     const tarBuf = buildSyntheticTar(entries);
     await assert.rejects(() => validateTarStream(Readable.from([tarBuf])), `expected rejection for ${label}`);
   }
+
+  // Raw tar parser-differential rejections: bad checksum, trailing entry after EOF zero block,
+  // negative base-256 size, and old-gnu ("ustar ") non-prefix header smuggling an outside name.
+  const badChecksumBlock = createTarHeader({ name: "target/ok", content: "" });
+  badChecksumBlock[0] = "X".charCodeAt(0);
+  await assert.rejects(
+    () => validateTarStream(Readable.from([Buffer.concat([badChecksumBlock, Buffer.alloc(1024, 0)])])),
+    /checksum mismatch/,
+  );
+
+  const trailingAfterZero = Buffer.concat([
+    createTarHeader({ name: "target/", typeflag: "5" }),
+    Buffer.alloc(512, 0),
+    createTarHeader({ name: "target/smuggled", typeflag: "2", linkname: "/etc/passwd" }),
+    Buffer.alloc(1024, 0),
+  ]);
+  await assert.rejects(() => validateTarStream(Readable.from([trailingAfterZero])), /after end-of-archive zero block/);
+
+  const negBase256 = createTarHeader({ name: "target/neg", size: 0 });
+  negBase256.fill(0xff, 124, 136);
+  negBase256.fill(0x20, 148, 156);
+  let negSum = 0;
+  for (let i = 0; i < 512; i += 1) negSum += negBase256[i];
+  negBase256.write(`${negSum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+  await assert.rejects(
+    () => validateTarStream(Readable.from([Buffer.concat([negBase256, Buffer.alloc(1024, 0)])])),
+    /base-256/,
+  );
+
+  const oldGnuSmuggle = createTarHeader({ name: "outside/evil", prefix: "target" });
+  oldGnuSmuggle.write("ustar  \0", 257, 8, "ascii");
+  oldGnuSmuggle.fill(0x20, 148, 156);
+  let gnuSum = 0;
+  for (let i = 0; i < 512; i += 1) gnuSum += oldGnuSmuggle[i];
+  oldGnuSmuggle.write(`${gnuSum.toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
+  await assert.rejects(
+    () => validateTarStream(Readable.from([Buffer.concat([oldGnuSmuggle, Buffer.alloc(1024, 0)])])),
+    /escapes allowed cache roots/,
+  );
 
   // PAX extended path & GNU long name (>100 chars) + safe relative symlink must pass.
   const longPath = `target/debug/deps/${"a".repeat(120)}.rlib`;
@@ -862,6 +953,30 @@ if (decompress) {
       await fsp.readFile(path.join(exdevTarget, "debug", "deps", `${"long_crate_name_".repeat(8)}.rlib`), "utf8"),
       "long-path-content",
     );
+
+    // End-to-end PoC regression: a directory header with non-zero size hiding an escaping symlink
+    // in the next 512-byte block must be rejected by extractArchive before GNU tar can extract it.
+    const smuggledTar = Buffer.concat([
+      createTarHeader({ name: "target/", typeflag: "5", mode: 0o755, size: 0 }),
+      createTarHeader({ name: "target/dir/", typeflag: "5", mode: 0o755, size: 512 }),
+      createTarHeader({ name: "target/dir/evil", typeflag: "2", mode: 0o777, size: 0, linkname: "/etc/passwd" }),
+      Buffer.alloc(1024, 0),
+    ]);
+    const smuggledArchive = path.join(tmp, "smuggled.tar.gz");
+    await fsp.writeFile(smuggledArchive, zlib.gzipSync(smuggledTar));
+    const smuggleCargo = path.join(tmp, "smuggle-cargo");
+    const smuggleTarget = path.join(tmp, "smuggle-crates", "target");
+    await assert.rejects(
+      () =>
+        extractArchive({
+          archivePath: smuggledArchive,
+          codec: "gzip",
+          cargoHome: smuggleCargo,
+          workspaceTarget: smuggleTarget,
+        }),
+      /must have zero size/,
+    );
+    assert.equal(fs.existsSync(smuggleTarget), false);
   } finally {
     await fsp.rm(tmp, { recursive: true, force: true });
   }

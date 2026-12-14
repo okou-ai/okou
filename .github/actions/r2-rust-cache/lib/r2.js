@@ -71,7 +71,7 @@ function signS3Request({
 
   const canonicalQuery = [...parsed.searchParams.entries()]
     .map(([k, v]) => [encodeRfc3986(k), encodeRfc3986(v)])
-    .sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])))
+    .sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0) : a[0] < b[0] ? -1 : 1))
     .map(([k, v]) => `${k}=${v}`)
     .join("&");
 

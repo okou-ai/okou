@@ -236,6 +236,10 @@ function extractExternalCargoLockStanzas(lockContent) {
   };
 }
 
+function compareCodePoints(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function normalizeWorkspaceMemberMetadata(metadataJson) {
   const parsed = JSON.parse(metadataJson);
   const packages = Array.isArray(parsed.packages) ? parsed.packages : [];
@@ -260,7 +264,7 @@ function normalizeWorkspaceMemberMetadata(metadataJson) {
           optional: Boolean(dep.optional),
           rename: dep.rename || null,
         }))
-        .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+        .sort((a, b) => compareCodePoints(JSON.stringify(a), JSON.stringify(b)));
 
       return {
         name: pkg.name || "",
@@ -269,7 +273,7 @@ function normalizeWorkspaceMemberMetadata(metadataJson) {
         dependencies,
       };
     })
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => compareCodePoints(a.name, b.name));
 
   return JSON.stringify(normalized);
 }
