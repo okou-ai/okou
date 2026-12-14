@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.17.0](https://github.com/okou-ai/okou/compare/desktop-v1.16.2...desktop-v1.17.0) (2026-12-14)
+
+
+### Features
+
+* **okou-node:** verify updates and switch service workers without dropping active streams ([#56171](https://github.com/okou-ai/okou/issues/56171)) ([1c87356](https://github.com/okou-ai/okou/commit/1c873569ac0354c5ae2de14c813645a0c338205b))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.16.2](https://github.com/okou-ai/okou/compare/desktop-v1.16.1...desktop-v1.16.2) (2026-12-14)
 
 ### Release Dependencies

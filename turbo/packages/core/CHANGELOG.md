@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.958.1](https://github.com/okou-ai/okou/compare/core-v8.958.0...core-v8.958.1) (2026-12-14)
+
+
+### Refactoring
+
+* remove composer image model picker feature switch ([#56178](https://github.com/okou-ai/okou/issues/56178)) ([172ac45](https://github.com/okou-ai/okou/commit/172ac459bc259e5c4546952983c233860b9054cf))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.34.1
+
 ## [8.958.0](https://github.com/okou-ai/okou/compare/core-v8.957.2...core-v8.958.0) (2026-12-14)
 
 
