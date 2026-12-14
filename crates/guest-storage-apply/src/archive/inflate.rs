@@ -5,7 +5,7 @@ use crate::source::{
     HttpBodyReadFailure, LocalArchive, LocalArchiveAttemptMetrics, measure_local_body,
 };
 use flate2::bufread::GzDecoder;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -111,8 +111,17 @@ pub(crate) fn extract_staged(
     let concurrency = load.writer_concurrency(concurrency);
     if load.can_read_ahead(archive.compressed_bytes, |output, offset| {
         archive.file.read_exact_at(output, offset)
-    }) && let Some(result) = try_extract(&mut archive.file, target, concurrency, metrics)
-    {
+    }) && let Some(result) = try_extract(
+        |metrics| {
+            BufReader::with_capacity(
+                COMPRESSED_BUFFER_BYTES,
+                measure_local_body(&mut archive.file, metrics),
+            )
+        },
+        target,
+        concurrency,
+        metrics,
+    ) {
         return result;
     }
     super::extract_tar_gz(archive.into_source(metrics), target, concurrency)
@@ -130,7 +139,9 @@ pub(crate) fn extract_inline(
     }) || (matches!(load, InflateLoad::Light)
         && single_inline_read_ahead(bytes, concurrency));
     let concurrency = load.writer_concurrency(concurrency);
-    if read_ahead && let Some(result) = try_extract(bytes, target, concurrency, metrics) {
+    // The slice already implements BufRead. Only staged files need an input
+    // buffer and body-read timing.
+    if read_ahead && let Some(result) = try_extract(|_| bytes, target, concurrency, metrics) {
         return result;
     }
     super::extract_tar_gz(
@@ -240,8 +251,8 @@ fn has_small_file_prefix(
 }
 
 /// None means the worker could not start and the archive has not been read.
-fn try_extract(
-    reader: impl Read + Send,
+fn try_extract<R: BufRead>(
+    open_reader: impl FnOnce(&LocalArchiveAttemptMetrics) -> R + Send,
     target: &Path,
     concurrency: usize,
     metrics: Option<&LocalArchiveAttemptMetrics>,
@@ -253,7 +264,11 @@ fn try_extract(
         let (recycle, recycle_rx) = sync_channel(BLOCK_COUNT);
         let worker = thread::Builder::new()
             .name("archive-inflate".into())
-            .spawn_scoped(scope, move || inflate(reader, ready_tx, recycle_rx))
+            .spawn_scoped(scope, move || {
+                let metrics = LocalArchiveAttemptMetrics::default();
+                inflate(open_reader(&metrics), ready_tx, recycle_rx);
+                metrics.body_read()
+            })
             .ok()?;
         let result = super::extract_tar(
             InflateReader {
@@ -286,15 +301,11 @@ fn try_extract(
 }
 
 fn inflate(
-    reader: impl Read,
+    reader: impl BufRead,
     ready: SyncSender<io::Result<DecodedBlock>>,
     recycle: Receiver<Vec<u8>>,
-) -> Duration {
-    let metrics = LocalArchiveAttemptMetrics::default();
-    let mut decoder = GzDecoder::new(BufReader::with_capacity(
-        COMPRESSED_BUFFER_BYTES,
-        measure_local_body(reader, &metrics),
-    ));
+) {
+    let mut decoder = GzDecoder::new(reader);
     let buffers: [_; BLOCK_COUNT] = std::array::from_fn(|_| vec![0; BLOCK_BYTES]);
     for mut buffer in buffers.into_iter().chain(recycle) {
         let read = loop {
@@ -315,7 +326,6 @@ fn inflate(
             break;
         }
     }
-    metrics.body_read()
 }
 
 #[cfg(test)]

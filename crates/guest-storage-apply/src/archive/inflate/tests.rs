@@ -19,12 +19,13 @@ fn gzip_archive(path: &str, content: &[u8]) -> Vec<u8> {
 
 fn extract(dir: &TempDir, bytes: &[u8], inline: bool) -> Result<(), DownloadError> {
     if inline {
-        try_extract(bytes, dir.path(), 1, None).expect("the test inflater starts")
+        try_extract(|_| bytes, dir.path(), 1, None).expect("the test inflater starts")
     } else {
         let source = dir.path().join("archive.tar.gz");
         fs::write(&source, bytes).unwrap();
         let file = File::open(source).unwrap();
-        try_extract(file, dir.path(), 1, None).expect("the test inflater starts")
+        try_extract(|_| BufReader::new(file), dir.path(), 1, None)
+            .expect("the test inflater starts")
     }
 }
 
