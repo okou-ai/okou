@@ -1423,8 +1423,8 @@ internal fun rememberArtifactPageState(
                         resolvedKind?.let { kind -> kind == ArtifactKind.Pdf } ?: it.isPdf
                     }
                     val openingPresentation = opening?.let {
-                        resolvedKind?.let { kind -> kind == ArtifactKind.Presentation }
-                            ?: it.isPresentation
+                        it.isPresentation &&
+                            (resolvedKind == null || resolvedKind == ArtifactKind.Presentation)
                     }
                     savedRecord(
                         "filter" to page.filter.name,

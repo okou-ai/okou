@@ -1045,6 +1045,12 @@ internal fun isChatAttachmentPdf(id: String): Boolean =
 internal fun isChatAttachmentVisual(id: String): Boolean =
     isChatAttachmentImage(id) || isChatAttachmentVideo(id)
 
+internal fun isNonHostedArtifactSource(id: String): Boolean =
+    chatAttachment(id) != null ||
+        id.startsWith(ExternalImagePreviewPrefix) ||
+        id.startsWith("/") ||
+        "://" in id
+
 internal fun ChatAttachmentReference.attachmentPreviewId(): String =
     ChatAttachmentPreviewPrefix +
         listOf(id, filename, contentType).joinToString("/") { Uri.encode(it) }

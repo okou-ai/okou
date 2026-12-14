@@ -74,7 +74,7 @@ internal data class ArtifactPreviewEntry(
         get() = item?.kind == ArtifactKind.Pdf || isChatAttachmentPdf(source)
 
     val isHostedPresentation: Boolean
-        get() = item?.kind == ArtifactKind.Presentation
+        get() = !isNonHostedArtifactSource(source) && item?.kind == ArtifactKind.Presentation
 
     val isImage: Boolean
         get() =

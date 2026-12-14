@@ -223,13 +223,16 @@ class SavedUiPayloadTest {
         val restoration = StateRestorationTester(compose)
         lateinit var avatarPage: ArtifactPageState
         lateinit var presentationPage: ArtifactPageState
+        lateinit var pptxFilePage: ArtifactPageState
         restoration.setContent {
             ThroughParcel {
                 val avatar = rememberArtifactPageState { ArtifactKind.Avatar }
                 val presentation = rememberArtifactPageState { ArtifactKind.Presentation }
+                val pptxFile = rememberArtifactPageState { ArtifactKind.Presentation }
                 SideEffect {
                     avatarPage = avatar
                     presentationPage = presentation
+                    pptxFilePage = pptxFile
                 }
             }
         }
@@ -240,6 +243,8 @@ class SavedUiPayloadTest {
             presentationPage.selectedId = "slides-1"
             presentationPage.catalogOpening =
                 ArtifactCatalogOpening(query, isImage = false, isPresentation = true)
+            pptxFilePage.selectedId = "pptx-1"
+            pptxFilePage.catalogOpening = ArtifactCatalogOpening(query, isImage = false)
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
@@ -250,6 +255,10 @@ class SavedUiPayloadTest {
             assertEquals(
                 ArtifactCatalogOpening(query, isImage = false, isPresentation = true),
                 presentationPage.catalogOpening,
+            )
+            assertEquals(
+                ArtifactCatalogOpening(query, isImage = false),
+                pptxFilePage.catalogOpening,
             )
         }
     }

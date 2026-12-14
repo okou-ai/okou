@@ -67,6 +67,7 @@ internal fun ChatArtifactLinkPreview(
     handleSystemBack: Boolean = true,
 ) {
     val initialKind = remember(model, link, threadId) { model.knownArtifactKind(link, threadId) }
+    val initialHostedPresentation = remember(model, link) { model.knownHostedPresentation(link) }
     val page = rememberArtifactPageState { id ->
         model.observePreview(id).value?.info?.item?.kind
     }
@@ -91,7 +92,7 @@ internal fun ChatArtifactLinkPreview(
             openingIsImage = initialKind == ArtifactKind.Image,
             openingIsVideo = initialKind?.isVideoKind == true,
             openingIsPdf = initialKind == ArtifactKind.Pdf,
-            openingIsPresentation = initialKind == ArtifactKind.Presentation,
+            openingIsPresentation = initialHostedPresentation,
         )
     }
 }

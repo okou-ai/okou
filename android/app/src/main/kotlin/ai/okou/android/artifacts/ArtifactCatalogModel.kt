@@ -93,7 +93,10 @@ internal data class ArtifactPreviewState(
         get() = isImage || isVideo || isPdf
 
     val isHosted: Boolean
-        get() = info?.resource !is ArtifactResource.File && item?.kind == ArtifactKind.Presentation
+        get() =
+            !isNonHostedArtifactSource(id) &&
+                info?.resource !is ArtifactResource.File &&
+                item?.kind == ArtifactKind.Presentation
 
     val hasReadResult: Boolean
         get() = access != null || content != null || problem != null
@@ -1579,6 +1582,20 @@ internal constructor(
             return it
         }
         return parseArtifactKind(value)
+    }
+
+    internal fun knownHostedPresentation(value: String): Boolean {
+        if (isNonHostedArtifactSource(value)) return false
+        activePreviews[value]?.state?.let {
+            return it.isHosted
+        }
+        previews.peekKey(value)?.state?.let {
+            return it.isHosted
+        }
+        mountedPreviews[value]?.state?.let {
+            return it.isHosted
+        }
+        return false
     }
 
     internal fun cachedThumbnail(url: String, item: ArtifactItem?): Bitmap? =

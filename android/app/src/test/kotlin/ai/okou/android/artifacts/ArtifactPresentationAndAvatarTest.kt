@@ -6,6 +6,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
 import androidx.activity.ComponentActivity
@@ -249,6 +250,7 @@ class ArtifactPresentationAndAvatarTest {
 
     @Test
     fun fileBackedPptxPresentationIsNotTreatedAsHostedSite() {
+        val pptxType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.Presentation, null)
         val fileInfo =
             ArtifactInfo(
@@ -258,8 +260,7 @@ class ArtifactPresentationAndAvatarTest {
                     ArtifactResource.File(
                         url = "https://cdn.example.test/board-slides.pptx",
                         name = "Board slides.pptx",
-                        type =
-                            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        type = pptxType,
                         cover = null,
                         fileId = "file-pptx-1",
                     ),
@@ -267,6 +268,30 @@ class ArtifactPresentationAndAvatarTest {
         val preview = ArtifactPreviewState(item.id, item, info = fileInfo)
         assertFalse(preview.isHosted)
         assertFalse(preview.isFullScreenMedia)
+
+        val attachmentId =
+            ChatAttachmentReference("file-pptx-1", "Board slides.pptx", pptxType)
+                .attachmentPreviewId()
+        val linkIds =
+            listOf(
+                attachmentId,
+                "/artifacts/0123456789abcdef0123456789abcdef.pptx",
+                "https://a.okou.io/abc1234567.pptx",
+            )
+        for (source in linkIds) {
+            val fileItem =
+                ArtifactItem(source, "Board slides.pptx", ArtifactKind.Presentation, null)
+            val entry = ArtifactPreviewEntry(source, fileItem.title, item = fileItem)
+            assertFalse(entry.isHostedPresentation)
+            assertFalse(entry.isImage)
+            assertFalse(ArtifactPreviewState(source, fileItem).isHosted)
+        }
+
+        val hostedId = "10000000-1000-4000-8000-000000000088"
+        val hostedItem = ArtifactItem(hostedId, "Quarterly deck", ArtifactKind.Presentation, null)
+        val hostedEntry = ArtifactPreviewEntry(hostedId, hostedItem.title, item = hostedItem)
+        assertTrue(hostedEntry.isHostedPresentation)
+        assertTrue(ArtifactPreviewState(hostedId, hostedItem).isHosted)
     }
 
     @Test
