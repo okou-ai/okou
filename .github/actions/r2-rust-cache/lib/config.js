@@ -19,11 +19,10 @@ const EXCLUDED_ENV_KEYS = new Set([
   "CARGO_TERM_PROGRESS_WIDTH",
   "CARGO_TERM_QUIET",
   "CARGO_TERM_VERBOSE",
-  "RUSTUP_HOME",
   "RUST_BACKTRACE",
   "RUST_LOG",
 ]);
-const EXCLUDED_ENV_PREFIXES = ["CARGO_HTTP_", "CARGO_NET_", "CARGO_REGISTRIES_"];
+const EXCLUDED_ENV_PREFIXES = ["CARGO_HTTP_", "CARGO_NET_", "CARGO_REGISTRIES_", "RUSTUP_"];
 const SAVE_TARGET_KINDS = new Set([
   "lib",
   "cdylib",
@@ -49,6 +48,15 @@ function isRegularFile(filePath) {
 function isPathInside(parentDir, candidatePath) {
   const rel = path.relative(path.resolve(parentDir), path.resolve(candidatePath));
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function realpathOrResolve(filePath) {
+  const resolved = path.resolve(filePath);
+  try {
+    return fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
 }
 
 function parseWorkspace(rawWorkspaces, cwd = process.cwd()) {
@@ -339,6 +347,9 @@ function getExternalPackages({ workspaceRoot, env = process.env, execFile = defa
   if (!isRegularFile(rootManifest)) {
     return { ok: false, reason: "missing-manifest", packages: [] };
   }
+  const resolvedRootManifest = path.resolve(rootManifest);
+  const canonicalWorkspaceRoot = realpathOrResolve(workspaceRoot);
+  const canonicalRootManifest = realpathOrResolve(rootManifest);
   try {
     const stdout = execFile(
       "cargo",
@@ -346,9 +357,22 @@ function getExternalPackages({ workspaceRoot, env = process.env, execFile = defa
       { cwd: workspaceRoot, env: { ...env, CARGO_ENCODED_RUSTFLAGS: "" } },
     );
     const meta = JSON.parse(stdout);
+    const workspaceMemberIds = new Set(Array.isArray(meta.workspace_members) ? meta.workspace_members : []);
     const packages = [];
     for (const pkg of Array.isArray(meta.packages) ? meta.packages : []) {
-      if (!pkg.manifest_path || isPathInside(workspaceRoot, pkg.manifest_path) || path.resolve(pkg.manifest_path) === rootManifest) {
+      if (!pkg.manifest_path) {
+        continue;
+      }
+      if (pkg.id && workspaceMemberIds.has(pkg.id)) {
+        continue;
+      }
+      const canonicalManifest = realpathOrResolve(pkg.manifest_path);
+      if (
+        canonicalManifest === canonicalRootManifest ||
+        isPathInside(canonicalWorkspaceRoot, canonicalManifest) ||
+        path.resolve(pkg.manifest_path) === resolvedRootManifest ||
+        isPathInside(workspaceRoot, pkg.manifest_path)
+      ) {
         continue;
       }
       const targets = (Array.isArray(pkg.targets) ? pkg.targets : [])
@@ -379,6 +403,7 @@ module.exports = {
   HASH_LENGTH,
   sha256Hex,
   isPathInside,
+  realpathOrResolve,
   parseWorkspace,
   validateSharedKey,
   validateR2Config,

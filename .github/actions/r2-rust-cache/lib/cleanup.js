@@ -3,6 +3,8 @@
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 
+const { realpathOrResolve } = require("./config");
+
 const ONE_WEEK_MS = 7 * 24 * 3600 * 1000;
 
 async function pathExists(targetPath) {
@@ -147,7 +149,7 @@ async function cleanRegistryIndexCache(dirName, keepPkg) {
       } else {
         dirIsEmpty = false;
       }
-    } else if (keepPkg.has(dirent.name)) {
+    } else if (keepPkg.has(dirent.name.toLowerCase())) {
       dirIsEmpty = false;
     } else {
       await rmEntry(dirName, dirent);
@@ -165,7 +167,8 @@ async function cleanRegistry(cargoHome, packages) {
     }
   }
 
-  const pkgNames = new Set(packages.map((p) => p.name));
+  // Cargo sparse index cache paths always use lowercase crate names (RFC 2789).
+  const pkgNames = new Set(packages.map((p) => p.name.toLowerCase()));
   const indexRoot = path.join(cargoHome, "registry", "index");
   try {
     const indexDir = await fsp.opendir(indexRoot);
@@ -230,15 +233,15 @@ async function cleanRegistry(cargoHome, packages) {
 }
 
 async function cleanGit(cargoHome, packages) {
-  const coPath = path.resolve(path.join(cargoHome, "git", "checkouts"));
-  const dbPath = path.resolve(path.join(cargoHome, "git", "db"));
+  const coPath = realpathOrResolve(path.join(cargoHome, "git", "checkouts"));
+  const dbPath = path.join(cargoHome, "git", "db");
   const repos = new Map();
 
   for (const pkg of packages) {
     if (!pkg.path) {
       continue;
     }
-    const rel = path.relative(coPath, path.resolve(pkg.path));
+    const rel = path.relative(coPath, realpathOrResolve(pkg.path));
     if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
       continue;
     }

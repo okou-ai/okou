@@ -642,9 +642,37 @@ async function runTarExtract({ archivePath, codec, destDir, members, tarBin, env
   }
 }
 
-async function replaceDirectoryAtomically(stagedPath, destPath) {
-  await fsp.rm(destPath, { recursive: true, force: true });
-  await fsp.rename(stagedPath, destPath);
+async function replaceDirectoryAtomically(stagedPath, destPath, renameFn = fsp.rename) {
+  const backupPath = path.join(
+    path.dirname(destPath),
+    `.${path.basename(destPath)}.r2-rust-cache-backup-${process.pid}-${crypto.randomBytes(6).toString("hex")}`,
+  );
+  let hasBackup = false;
+  try {
+    await renameFn(destPath, backupPath);
+    hasBackup = true;
+  } catch (err) {
+    if (!err || err.code !== "ENOENT") {
+      throw err;
+    }
+  }
+
+  try {
+    await renameFn(stagedPath, destPath);
+  } catch (err) {
+    if (hasBackup) {
+      try {
+        await renameFn(backupPath, destPath);
+      } catch {
+        // Best-effort rollback; preserve original rename error.
+      }
+    }
+    throw err;
+  }
+
+  if (hasBackup) {
+    await fsp.rm(backupPath, { recursive: true, force: true });
+  }
 }
 
 async function extractArchive({
@@ -654,6 +682,7 @@ async function extractArchive({
   workspaceTarget,
   tarBin = resolveTarBinary(),
   envPath = process.env.PATH || "",
+  renameFn = fsp.rename,
 }) {
   // Pass 1: stream-validate every tar header before touching the target filesystem.
   const validatorDecomp = openDecompressStream(archivePath, codec, envPath);
@@ -681,6 +710,31 @@ async function extractArchive({
   const hasTarget = validated.roots.has("target");
 
   const stageDirs = [];
+  async function extractCargoMembers({ includeRegistry, includeGit }) {
+    const members = [];
+    if (includeRegistry) members.push("registry");
+    if (includeGit) members.push("git");
+    if (members.length === 0) {
+      return;
+    }
+    const cargoStage = await fsp.mkdtemp(path.join(cargoHome, ".r2-rust-cache-stage-"));
+    stageDirs.push(cargoStage);
+    await runTarExtract({
+      archivePath,
+      codec,
+      destDir: cargoStage,
+      members,
+      tarBin,
+      envPath,
+    });
+    if (includeRegistry) {
+      await replaceDirectoryAtomically(path.join(cargoStage, "registry"), path.join(cargoHome, "registry"), renameFn);
+    }
+    if (includeGit) {
+      await replaceDirectoryAtomically(path.join(cargoStage, "git"), path.join(cargoHome, "git"), renameFn);
+    }
+  }
+
   try {
     if (cargoDev === targetDev) {
       const stageDir = await fsp.mkdtemp(path.join(targetParent, ".r2-rust-cache-stage-"));
@@ -692,13 +746,26 @@ async function extractArchive({
       await runTarExtract({ archivePath, codec, destDir: stageDir, members, tarBin, envPath });
 
       if (hasTarget) {
-        await replaceDirectoryAtomically(path.join(stageDir, "target"), workspaceTarget);
+        await replaceDirectoryAtomically(path.join(stageDir, "target"), workspaceTarget, renameFn);
       }
-      if (hasRegistry) {
-        await replaceDirectoryAtomically(path.join(stageDir, "registry"), path.join(cargoHome, "registry"));
-      }
-      if (hasGit) {
-        await replaceDirectoryAtomically(path.join(stageDir, "git"), path.join(cargoHome, "git"));
+      let registryDone = !hasRegistry;
+      let gitDone = !hasGit;
+      try {
+        if (hasRegistry) {
+          await replaceDirectoryAtomically(path.join(stageDir, "registry"), path.join(cargoHome, "registry"), renameFn);
+          registryDone = true;
+        }
+        if (hasGit) {
+          await replaceDirectoryAtomically(path.join(stageDir, "git"), path.join(cargoHome, "git"), renameFn);
+          gitDone = true;
+        }
+      } catch (err) {
+        if (err && err.code === "EXDEV") {
+          // Separate bind mounts can share st_dev on Linux containers; re-stage inside cargoHome.
+          await extractCargoMembers({ includeRegistry: !registryDone, includeGit: !gitDone });
+        } else {
+          throw err;
+        }
       }
     } else {
       // Stage on each destination's own mount so rename() is O(1) and preserves Cargo mtimes.
@@ -713,29 +780,9 @@ async function extractArchive({
           tarBin,
           envPath,
         });
-        await replaceDirectoryAtomically(path.join(targetStage, "target"), workspaceTarget);
+        await replaceDirectoryAtomically(path.join(targetStage, "target"), workspaceTarget, renameFn);
       }
-      if (hasRegistry || hasGit) {
-        const cargoStage = await fsp.mkdtemp(path.join(cargoHome, ".r2-rust-cache-stage-"));
-        stageDirs.push(cargoStage);
-        const members = [];
-        if (hasRegistry) members.push("registry");
-        if (hasGit) members.push("git");
-        await runTarExtract({
-          archivePath,
-          codec,
-          destDir: cargoStage,
-          members,
-          tarBin,
-          envPath,
-        });
-        if (hasRegistry) {
-          await replaceDirectoryAtomically(path.join(cargoStage, "registry"), path.join(cargoHome, "registry"));
-        }
-        if (hasGit) {
-          await replaceDirectoryAtomically(path.join(cargoStage, "git"), path.join(cargoHome, "git"));
-        }
-      }
+      await extractCargoMembers({ includeRegistry: hasRegistry, includeGit: hasGit });
     }
   } finally {
     for (const dir of stageDirs) {
@@ -751,6 +798,7 @@ module.exports = {
   resolveTarBinary,
   resolveCompression,
   validateTarStream,
+  replaceDirectoryAtomically,
   createArchive,
   extractArchive,
 };

@@ -17,6 +17,7 @@ const ACTION_DIR = path.join(REPO_ROOT, ".github/actions/r2-rust-cache");
 const {
   createArchive,
   extractArchive,
+  replaceDirectoryAtomically,
   resolveCompression,
   validateTarStream,
 } = require(path.join(ACTION_DIR, "lib/archive.js"));
@@ -37,6 +38,7 @@ const {
   computeEnvHash,
   computeLockHash,
   extractExternalCargoLockStanzas,
+  getExternalPackages,
   parseWorkspace,
   validateR2Config,
   validateSharedKey,
@@ -495,13 +497,14 @@ test("config validation, workspace parsing, and lock/env hash stability", async 
     const v1 = extractExternalCargoLockStanzas("[[package]]\nname = \"x\"\n");
     assert.equal(v1.parsed, false);
 
-    // computeEnvHash includes CARGO/RUST prefixes and ignores unrelated & path/log env vars.
+    // computeEnvHash includes CARGO/RUST prefixes and ignores unrelated & path/log/rustup env vars.
     const execFile = makeFakeExecFile({ workspaceRoot: fixB.workspaceRoot, cargoHome: fixB.cargoHome });
     const env1 = computeEnvHash({
       env: {
         RUSTC_WRAPPER: "sccache",
         CARGO_HOME: "/usr/local/cargo",
         RUSTUP_HOME: "/usr/local/rustup",
+        RUSTUP_TOOLCHAIN: "1.100.1-x86_64-unknown-linux-gnu",
         RUST_BACKTRACE: "1",
         RUST_LOG: "debug",
         UNRELATED: "1",
@@ -522,6 +525,46 @@ test("config validation, workspace parsing, and lock/env hash stability", async 
     const env3 = computeEnvHash({ env: { RUSTC_WRAPPER: "", UNRELATED: "1" }, execFile });
     assert.equal(env1.envHash, env2.envHash);
     assert.notEqual(env1.envHash, env3.envHash);
+
+    // getExternalPackages handles symlinked workspaceRoot and workspace_members IDs accurately.
+    const symlinkedRoot = path.join(tmp, "crates-symlink");
+    await fsp.symlink(fixA.workspaceRoot, symlinkedRoot);
+    const canonicalFixARoot = fs.realpathSync(fixA.workspaceRoot);
+    const extRes = getExternalPackages({
+      workspaceRoot: symlinkedRoot,
+      execFile: () =>
+        JSON.stringify({
+          workspace_members: ["path+file:///external-ws-member#0.1.0"],
+          packages: [
+            {
+              id: "path+file:///workspace-canonical#1.0.0",
+              name: "okou-runner",
+              version: "1.0.0",
+              manifest_path: path.join(canonicalFixARoot, "runner", "Cargo.toml"),
+              targets: [{ name: "okou_runner", kind: ["lib"] }],
+            },
+            {
+              id: "path+file:///external-ws-member#0.1.0",
+              name: "okou-ws-member",
+              version: "0.1.0",
+              manifest_path: path.join(tmp, "outside-member", "Cargo.toml"),
+              targets: [{ name: "okou_ws_member", kind: ["lib"] }],
+            },
+            {
+              id: "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.215",
+              name: "serde",
+              version: "1.0.215",
+              manifest_path: path.join(fixA.cargoHome, "registry", "src", "index.crates.io-abc", "serde-1.0.215", "Cargo.toml"),
+              targets: [{ name: "serde", kind: ["lib"] }],
+            },
+          ],
+        }),
+    });
+    assert.equal(extRes.ok, true);
+    assert.deepEqual(
+      extRes.packages.map((p) => p.name),
+      ["serde"],
+    );
   } finally {
     await fsp.rm(tmp, { recursive: true, force: true });
   }
@@ -577,9 +620,12 @@ test("cleanup parity covers Cargo v1/v2, multi-profile targets, trybuild, regist
     await touch("cargo/registry/src/index.crates.io-abc/aws-lc-sys-0.28.0/build.rs", "keep-sys");
     await touch("cargo/registry/src/index.crates.io-abc/serde-1.0.215/src/lib.rs", "rm-non-sys");
     await touch("cargo/registry/index/index.crates.io-abc/.cache/se/rd/serde", "keep-sparse");
+    await touch("cargo/registry/index/index.crates.io-abc/.cache/in/fl/inflector", "keep-mixed-case-sparse");
     await touch("cargo/registry/index/index.crates.io-abc/.cache/un/us/unused", "rm-sparse");
 
-    const activeGitCheckout = path.join(cargoHome, "git", "checkouts", "repo-a-111", "ref1");
+    const cargoHomeLink = path.join(tmp, "cargo-link");
+    await fsp.symlink(cargoHome, cargoHomeLink);
+    const activeGitCheckout = path.join(fs.realpathSync(cargoHome), "git", "checkouts", "repo-a-111", "ref1");
     await touch("cargo/git/checkouts/repo-a-111/ref1/Cargo.toml", "keep");
     await touch("cargo/git/checkouts/repo-a-111/oldref/Cargo.toml", "rm");
     await touch("cargo/git/checkouts/repo-unused-222/ref2/Cargo.toml", "rm");
@@ -588,6 +634,7 @@ test("cleanup parity covers Cargo v1/v2, multi-profile targets, trybuild, regist
 
     const packages = [
       { name: "serde", version: "1.0.215", targets: ["serde"] },
+      { name: "Inflector", version: "0.11.4", targets: ["inflector"] },
       { name: "my-dep", version: "0.2.0", targets: ["my-dep"] },
       { name: "aws-lc-sys", version: "0.28.0", targets: ["aws_lc_sys"] },
       { name: "git-dep", version: "0.1.0", path: activeGitCheckout, targets: ["git_dep"] },
@@ -595,7 +642,7 @@ test("cleanup parity covers Cargo v1/v2, multi-profile targets, trybuild, regist
 
     await cleanTargetDir(targetDir, packages);
     await cleanRegistry(cargoHome, packages);
-    await cleanGit(cargoHome, packages);
+    await cleanGit(cargoHomeLink, packages);
 
     const exists = (rel) => fs.existsSync(path.join(tmp, rel));
     assert.equal(exists("crates/target/CACHEDIR.TAG"), true);
@@ -626,6 +673,7 @@ test("cleanup parity covers Cargo v1/v2, multi-profile targets, trybuild, regist
     assert.equal(exists("cargo/registry/src/index.crates.io-abc/aws-lc-sys-0.28.0/build.rs"), true);
     assert.equal(exists("cargo/registry/src/index.crates.io-abc/serde-1.0.215"), false);
     assert.equal(exists("cargo/registry/index/index.crates.io-abc/.cache/se/rd/serde"), true);
+    assert.equal(exists("cargo/registry/index/index.crates.io-abc/.cache/in/fl/inflector"), true);
     assert.equal(exists("cargo/registry/index/index.crates.io-abc/.cache/un/us/unused"), false);
     assert.equal(exists("cargo/git/checkouts/repo-a-111/ref1/Cargo.toml"), true);
     assert.equal(exists("cargo/git/checkouts/repo-a-111/oldref"), false);
@@ -749,6 +797,59 @@ if (decompress) {
     );
     assert.equal(await fsp.readFile(path.join(destCargo, "registry", "cache", "ok.crate"), "utf8"), "crate-bytes");
     assert.equal(await fsp.readlink(path.join(destTarget, "debug", "deps-link")), "../deps");
+
+    // Atomic replacement rolls back existing directory intact when rename fails.
+    const rollbackDest = path.join(tmp, "rollback-dest");
+    const rollbackStaged = path.join(tmp, "rollback-staged");
+    await fsp.mkdir(rollbackDest, { recursive: true });
+    await fsp.mkdir(rollbackStaged, { recursive: true });
+    await fsp.writeFile(path.join(rollbackDest, "orig.txt"), "original");
+    await fsp.writeFile(path.join(rollbackStaged, "new.txt"), "staged");
+    await assert.rejects(
+      () =>
+        replaceDirectoryAtomically(rollbackStaged, rollbackDest, async (src, dst) => {
+          if (src === rollbackStaged && dst === rollbackDest) {
+            const err = new Error("EXDEV: cross-device link not permitted");
+            err.code = "EXDEV";
+            throw err;
+          }
+          return fsp.rename(src, dst);
+        }),
+      /EXDEV/,
+    );
+    assert.equal(await fsp.readFile(path.join(rollbackDest, "orig.txt"), "utf8"), "original");
+    assert.equal((await fsp.readdir(tmp)).some((entry) => entry.includes(".r2-rust-cache-backup-")), false);
+
+    // Same-st_dev bind-mount EXDEV fallback in extractArchive re-stages inside cargoHome without losing data.
+    const exdevCargo = path.join(tmp, "exdev-cargo");
+    const exdevTarget = path.join(tmp, "exdev-crates", "target");
+    await fsp.mkdir(path.join(exdevCargo, "registry", "cache"), { recursive: true });
+    await fsp.writeFile(path.join(exdevCargo, "registry", "cache", "stale.crate"), "old");
+    let sawExdevFallback = false;
+    await extractArchive({
+      archivePath,
+      codec: "zstd",
+      cargoHome: exdevCargo,
+      workspaceTarget: exdevTarget,
+      envPath: `${binDir}${path.delimiter}${process.env.PATH || ""}`,
+      renameFn: async (src, dst) => {
+        if (src.startsWith(path.dirname(exdevTarget)) && dst.startsWith(exdevCargo)) {
+          sawExdevFallback = true;
+          const err = new Error("EXDEV: simulated bind-mount rename");
+          err.code = "EXDEV";
+          throw err;
+        }
+        return fsp.rename(src, dst);
+      },
+    });
+    assert.equal(sawExdevFallback, true);
+    assert.equal(await fsp.readFile(path.join(exdevCargo, "registry", "cache", "ok.crate"), "utf8"), "crate-bytes");
+    assert.equal(fs.existsSync(path.join(exdevCargo, "registry", "cache", "stale.crate")), false);
+    assert.equal((await fsp.readdir(exdevCargo)).some((entry) => entry.includes(".r2-rust-cache-")), false);
+    assert.equal(
+      await fsp.readFile(path.join(exdevTarget, "debug", "deps", `${"long_crate_name_".repeat(8)}.rlib`), "utf8"),
+      "long-path-content",
+    );
   } finally {
     await fsp.rm(tmp, { recursive: true, force: true });
   }
