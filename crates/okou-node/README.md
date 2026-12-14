@@ -6,7 +6,7 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 - **Per-host credential enrollment** (`okou-node login`): uses Clerk's OAuth 2.0 Device Authorization Grant without `offline_access` strictly in memory once during enrollment to mint a single-host `okou_gw_*` credential stored at `0600` in `~/.config/okou/node.json`. Revoking or deleting the host invalidates that credential immediately and never grants access to other hosts.
 - **Ably Presence and notifications** keep the host online, wake the node on `pipeWake` and end its sessions on `accessRevoked`.
-- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop via VNC in the web app. See the [wire contract](../../docs/node-tunnel-protocol.md).
+- **Node tunnel v2** carries `okou remote exec`, uploads, downloads, directory browsing, file search and loopback TCP forwarding. A new standalone host is private. Where team sharing is enabled, the owner can share it with the organization or selected members. Members grant their own agent permissions per service. Managed transfers require file and command access. Current sharing recipients can view and control the desktop in the web app through a paired native session. See the [wire contract](../../docs/node-tunnel-protocol.md).
 
 By default `okou-node run` is shareable with local activity logging off. Use
 `--no-shareable` to disable sharing and `--activity-log` to opt into local
@@ -23,11 +23,11 @@ shell access. Choose a dedicated account and review local secrets before sharing
 
 ## Native remote desktop on Linux
 
-When the node starts in an X11 or Wayland session, your own account can
-view and control the logged-in desktop without a VNC password. Start
+When the node starts in an X11 or Wayland session, you and authorized
+sharing recipients can view and control the logged-in desktop. Start
 `okou-node run` from that session or ensure the systemd user service inherits
 its display and D-Bus environment. Restart the service after changing its
-environment. Shared members and older viewers still use VNC.
+environment.
 
 The helper uses the distribution's `/usr/bin/python3`, PyGObject and GStreamer.
 On Ubuntu, install the following packages.

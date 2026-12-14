@@ -13,8 +13,6 @@ import { monitorDesktop, type DesktopStats } from "./remote-desktop-stats.ts";
 export type DesktopPhase =
   | "connecting"
   | "connectionFailed"
-  | "login"
-  | "password"
   | "watching"
   | "controlling"
   | "denied"
@@ -22,12 +20,9 @@ export type DesktopPhase =
   | "expired"
   | "unsupported"
   | "nativeUnavailable"
-  | "unavailable"
-  | "failed"
   | "disconnected";
 
 export interface DesktopClient {
-  login(username: string, password: string): void;
   control(enabled: boolean): void;
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
@@ -96,7 +91,6 @@ export async function runDesktopClient(
     readonly authorization: NodeTunnelTicket;
     readonly grant: NodeTunnelPipeGrant;
     readonly pairingKey: string;
-    readonly screen?: "native" | undefined;
   },
   version: string,
   element: HTMLElement,
@@ -105,21 +99,13 @@ export async function runDesktopClient(
 ) {
   let failure: DesktopPhase = "connectionFailed";
   const resources: { close?: () => void; viewer?: RFB } = {};
-  // noVNC retains the supplied object. Release its credential references as
-  // soon as authentication completes or the connection closes.
-  const credentials = { username: "", password: "" };
-  function clearCredentials() {
-    credentials.username = "";
-    credentials.password = "";
-  }
   async function run() {
     const { default: RemoteFramebuffer } = await import("@novnc/novnc");
     signal.throwIfAborted();
-    const native = options.screen === "native";
     const { session, stream } = await openBrowserService({
       ...options,
       version,
-      target: native ? "svc:screen" : "svc:vnc",
+      target: "svc:screen",
       signal,
     });
     const close = () => {
@@ -128,11 +114,11 @@ export async function runDesktopClient(
     resources.close = close;
     signal.addEventListener("abort", close, { once: true });
     signal.throwIfAborted();
-    failure = native ? "nativeUnavailable" : "unavailable";
+    failure = "nativeUnavailable";
     const secure = await secureDesktopStream(
       stream,
       options.pairingKey,
-      native ? "okou-screen-v1" : "okou-vnc-v1",
+      "okou-screen-v1",
     );
     signal.throwIfAborted();
     const channel = binaryChannel(secure, close);
@@ -154,12 +140,6 @@ export async function runDesktopClient(
       monitor(owner, publish) {
         monitorDesktop(element, session, secure, owner, publish);
       },
-      login(username, password) {
-        update("connecting");
-        credentials.username = username;
-        credentials.password = password;
-        viewer.sendCredentials(credentials);
-      },
       control(enabled) {
         viewer.viewOnly = !enabled;
         viewer.focusOnClick = enabled;
@@ -171,17 +151,7 @@ export async function runDesktopClient(
         update(enabled ? "controlling" : "watching", client);
       },
     };
-    viewer.addEventListener("credentialsrequired", (event) => {
-      update(
-        event.detail.types.includes("username") ? "login" : "password",
-        client,
-      );
-    });
-    viewer.addEventListener("securityfailure", () => {
-      failure = "failed";
-    });
     viewer.addEventListener("connect", () => {
-      clearCredentials();
       failure = "disconnected";
       if (embedded) {
         update("watching", client);
@@ -203,7 +173,6 @@ export async function runDesktopClient(
     }
   }
   const [outcome] = await Promise.allSettled([run()]);
-  clearCredentials();
   if (resources.close) {
     signal.removeEventListener("abort", resources.close);
     resources.close();

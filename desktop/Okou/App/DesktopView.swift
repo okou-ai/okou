@@ -322,10 +322,7 @@ struct DesktopView: View {
           if policy.service != .mac {
             Image(systemName: serviceIcon(policy.service)).frame(width: 18)
           }
-          VStack(alignment: .leading, spacing: 2) {
-            Text(policy.title).font(.system(size: 14, weight: .medium))
-            if policy.service == .desktop { ScreenSharingStatus() }
-          }
+          Text(policy.title).font(.system(size: 14, weight: .medium))
           Spacer()
           accessMenu(policy.service, title: policy.title, label: policy.label(at: model.accessNow))
         }.frame(height: 52)
@@ -1354,11 +1351,8 @@ struct DesktopView: View {
         settingsPermissionRow(
           "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
           screen: true)
-        Text("With both permissions, your Okou account can view and control this Mac while online without a VNC password. Shared users still need VNC.")
+        Text("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
           .font(.caption).foregroundStyle(.secondary)
-        if model.accessState?.batchAccess == true || model.accessState?.services?.first?.service == .mac {
-          ScreenSharingStatus()
-        }
       }
       Section("Account") {
         LabeledContent("Email", value: model.email)
@@ -1586,38 +1580,6 @@ private struct WorkspaceButtonStyle: ButtonStyle {
           primary ? .clear : foreground.opacity(0.12), lineWidth: 1 / displayScale)
       }
       .opacity(isEnabled ? 1 : 0.5)
-  }
-}
-
-private struct ScreenSharingStatus: View {
-  @State private var available: Bool?
-  @State private var refresh = 0
-
-  var body: some View {
-    Group {
-      switch available {
-      case nil:
-        Text("Checking Screen Sharing…")
-      case true:
-        Text("Screen Sharing available")
-      case false:
-        HStack(spacing: 5) {
-          Text("Screen Sharing unavailable")
-          Link(
-            "Settings",
-            destination: URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension")!
-          ).foregroundStyle(Color.accentColor)
-        }.fixedSize()
-      }
-    }
-    .font(.system(size: 11)).foregroundStyle(muted)
-    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-      refresh += 1
-    }
-    .task(id: refresh) {
-      let result = await ScreenSharing.isAvailable()
-      if !Task.isCancelled { available = result }
-    }
   }
 }
 

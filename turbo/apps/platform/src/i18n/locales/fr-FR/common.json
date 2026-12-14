@@ -4988,7 +4988,6 @@
     "resourceUnavailable": "Cette configuration n’est pas disponible ou vous n’y avez plus accès."
   },
   "remoteDesktop": {
-    "connect": "Connexion",
     "connecting": "Connexion au bureau…",
     "connectionFailed": "Impossible de se connecter au bureau. Réessayez.",
     "control": "Prendre la main",
@@ -4998,7 +4997,6 @@
     "disconnected": "Connexion interrompue. Vérifiez les droits d’accès avant de vous reconnecter.",
     "download": "Débit descendant",
     "expired": "Session expirée. Vérifiez les droits d’accès et reconnectez-vous.",
-    "failed": "Échec de la connexion. Vérifiez votre identifiant et votre mot de passe.",
     "frames": "Actualisation de l’écran",
     "fullscreen": "Basculer en plein écran",
     "history": "Débit descendant · 60 s",
@@ -5007,21 +5005,15 @@
     "latency": "Aller-retour",
     "nativeUnavailable": "Partage d’écran impossible. Vérifiez la session graphique et les autorisations de contrôle sur l’ordinateur.",
     "offline": "Vérifiez que l’appareil est en ligne.",
-    "password": "Mot de passe",
     "popout": "Ouvrir dans un nouvel onglet",
-    "privacy": "Utilisez les identifiants de votre ordinateur. Okou ne conserve pas votre mot de passe.",
     "received": "Reçu",
     "release": "Rendre la main",
     "retry": "Se reconnecter",
     "sent": "Envoyé",
-    "setupGuide": "Configurer VNC sous macOS ou Linux",
-    "signInTo": "Se connecter à {{name}}",
     "stats": "Statistiques de connexion",
     "title": "Bureau",
-    "unavailable": "Vérifiez que le partage d’écran est activé.",
     "unsupported": "Mettez à jour Okou Desktop pour accéder au bureau à distance.",
     "upload": "Débit montant",
-    "username": "Identifiant",
     "watching": "Lecture seule"
   },
   "remoteDevices": {

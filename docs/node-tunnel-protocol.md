@@ -76,8 +76,8 @@ Interactive sessions have an empty grant set for both owners and sharing
 recipients. Revoking an agent permission leaves these pipes open. Removing
 the device, share or membership still revokes affected pipes.
 Managed nodes must advertise `node.resources.v1` before the API uses the
-user-session mask for files, resources and VNC. Older nodes retain legacy
-file and VNC masks without requiring an agent grant.
+user-session mask for files and resources. Native desktops and terminals
+always use the interactive mask for browser sessions.
 A removal, departure, deletion or service revocation selects affected unexpired
 pipes. The API sends each Worker object a DELETE to `/v1/pipes/{pipeId}?exp={exp}`
 with an `X-Pipe-Revocation` HMAC over `v5:revoke:{pipeId}:{exp}`. The object
@@ -247,7 +247,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
   `svc:fs` and, on capable nodes, `svc:resources`. The API
   verifies ownership or current sharing and organization membership for
   tickets and relay wakes. Agent grants do not affect that decision.
-  The dedicated VNC route applies the same membership checks.
+  The dedicated desktop route applies the same membership checks.
 - Agent tokens (the CLI) need the `computer-use:shell:write` capability and a
   device authorized for the run, and may request device scopes.
 
@@ -259,8 +259,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `svc:meta`            | `svc:meta`      | web, cli                                 |
 | `svc:fs`              | `svc:fs`        | web, cli                                 |
 | `svc:terminal`        | `svc:terminal`  | paired web member or exec-authorized run |
-| `svc:screen`          | `svc:screen`    | paired web device owner, local opt-in    |
-| `svc:vnc`             | `svc:vnc`       | paired web session only                  |
+| `svc:screen`          | `svc:screen`    | paired interactive browser session       |
 | `svc:exec`            | `svc:exec`      | cli                                      |
 | `tcp://<host>:<port>` | `tcp`           | cli (`okou remote pipe`)                 |
 
@@ -292,15 +291,16 @@ A reset terminates the stream. The client and node use these error codes.
 | `going_away`       | Session is draining after GOAWAY                      |
 | `internal`         | Unexpected node failure                               |
 
-Except for `svc:terminal`, `svc:screen` and `svc:vnc`, device service streams carry exactly one HTTP/1.1 request and its response; the node
+Except for `svc:terminal` and `svc:screen`, device service streams carry exactly one HTTP/1.1 request and its response; the node
 sends FIN after the response. `tcp://` streams carry raw bytes.
 
 ### Paired screen sharing
 
 `POST /api/node-tunnel/desktop` accepts a web session and a single
 `connectionId`. The caller must own the device or be a current sharing recipient.
-Shared devices require a managed grant.
-By default the no-store response includes a dedicated `svc:vnc` ticket, client relay
+The host must advertise `node.screen.v1` and the tunnel capability.
+A shared device requires a managed grant bound to the recipient.
+The no-store response includes a dedicated `svc:screen` ticket, client relay
 grant and a fresh 32-byte base64url pairing key. Only the corresponding private
 host wake carries `desktop: {ticketId, pairingKey}`. The key never appears in a
 JWS, relay URL or control frame. The node consumes the pairing by ticket
@@ -311,35 +311,23 @@ Reconnect requires a fresh grant. Unsupported nodes have no fallback.
 After `opened`, the browser and node exchange ephemeral uncompressed P-256
 public keys (65 bytes each, client first). HKDF-SHA256 takes the ECDH secret
 as input, the decoded pairing key as salt and the concatenation of ASCII
-`okou-vnc-v1`, client public key and node public key as info. Split its 64
+`okou-screen-v1`, client public key and node public key as info. Split its 64
 output bytes into client-to-node and node-to-client AES-256-GCM keys in order.
 Each direction starts at sequence zero. A record has a big-endian u16 byte
 length followed by ciphertext and a 16-byte tag. Use at most 16 KiB plaintext,
 empty AAD and a big-endian 96-bit counter nonce. Reject invalid records and
 close on EOF. Each side first sends an authenticated empty record, client
-first. Only after verifying the client does the node dial `127.0.0.1:5900`
-and confirm readiness. Subsequent records carry RFB directly.
-
-A browser can request `?screen=native`. Only the actual device owner with
-`nativeDesktop` enabled and a host advertising `node.screen.v1` receives
-`screen: "native"` and a dedicated `svc:screen` ticket. The API checks host
-ownership separately because a shared member may also use an interactive
-owner-session transport. A missing response field selects VNC, including
-with older APIs. Never retry failed native authentication on another scope.
-
-Native sessions use the same pairing protocol with HKDF label
-`okou-screen-v1`. After checking local consent and the pairing proof,
+first. After verifying the client and checking local screen availability,
 the node speaks RFB 3.8 over the encrypted stream without opening a TCP
 socket. RFB security type None is confined to that authenticated stream.
 The browser advertises continuous updates (-313), JPEG (21) and optionally
 H.264 (50). Each update carries a full image or one Annex B access unit.
 Only keyboard and pointer events reach the local helper. Closing the stream
-closes the helper pipes. Revoking local consent also ends active capture.
+closes the helper pipes. Loss of Mac screen permissions also ends active capture.
 
 The endpoints trust the HTTPS API and authenticated host wake for pairing.
-The pipe relay sees routing metadata, sizes and timing. The browser runs
-noVNC and prompts for credentials locally for VNC sessions. The API never receives the login
-form. The view-only toggle governs browser input and grants no authorization.
+The pipe relay sees routing metadata, sizes and timing. The browser uses
+noVNC to render the native RFB stream. The view-only toggle governs browser input and grants no authorization.
 
 ## L5 HTTP Services
 
@@ -407,7 +395,7 @@ browser tickets nor delegated grants expose terminal access. There are no
 per-terminal permissions. Sharing gives full access to every local shell.
 
 The response and private wake use the single-use pairing and encrypted
-records described for VNC, with HKDF label `okou-terminal-v1`. One stream
+records described for screen sharing, with HKDF label `okou-terminal-v1`. One stream
 represents one viewer. It expires with its ticket (at most 15 minutes).
 Reconnect with a fresh pairing. Never resend input or repeat an operation
 after an uncertain outcome.

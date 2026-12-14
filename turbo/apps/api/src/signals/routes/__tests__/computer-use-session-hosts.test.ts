@@ -1279,7 +1279,6 @@ describe("Native Computer Use session authentication", () => {
       return node.openDesktop({
         headers,
         body: { connectionId },
-        query: { screen: "native" },
       });
     };
     await accept(terminal(), [404]);
@@ -1377,7 +1376,7 @@ describe("Native Computer Use session authentication", () => {
     expect(desktopClaims).toMatchObject({
       owner: true,
       aud: connectionId,
-      scope: ["svc:vnc"],
+      scope: ["svc:screen"],
       link: `relay:${screen.grant.sub}:${screen.grant.port}`,
     });
     await accept(
@@ -1818,7 +1817,14 @@ describe("Native Computer Use session authentication", () => {
     const upgraded = await accept(
       sessionHosts().register({
         headers: hostBHeaders,
-        body: { ...registerBodyB, appVersion: "1.11.0" },
+        body: {
+          ...registerBodyB,
+          appVersion: "1.18.0",
+          supportedCapabilities: [
+            ...registerBodyB.supportedCapabilities,
+            "node.screen.v1",
+          ],
+        },
       }),
       [200],
     );

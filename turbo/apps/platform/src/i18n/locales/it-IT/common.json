@@ -4988,7 +4988,6 @@
     "resourceUnavailable": "Questa configurazione non è disponibile o non hai più accesso."
   },
   "remoteDesktop": {
-    "connect": "Connetti",
     "connecting": "Connessione al desktop…",
     "connectionFailed": "Impossibile connettersi al desktop. Riprova.",
     "control": "Prendi controllo",
@@ -4998,7 +4997,6 @@
     "disconnected": "Disconnesso. Verifica l’accesso prima di riconnetterti.",
     "download": "Download",
     "expired": "Sessione scaduta. Verifica l’accesso e riconnettiti.",
-    "failed": "Accesso non riuscito. Verifica nome utente e password.",
     "frames": "Aggiornamenti schermo",
     "fullscreen": "Attiva o disattiva schermo intero",
     "history": "Download · 60 s",
@@ -5007,21 +5005,15 @@
     "latency": "Andata e ritorno",
     "nativeUnavailable": "Impossibile condividere lo schermo. Controlla la sessione desktop e i permessi di controllo sul computer.",
     "offline": "Verifica che il dispositivo sia online.",
-    "password": "Password",
     "popout": "Apri in una nuova scheda",
-    "privacy": "Usa le credenziali del computer. Okou non salva la password.",
     "received": "Ricevuti",
     "release": "Rilascia",
     "retry": "Riconnetti",
     "sent": "Inviati",
-    "setupGuide": "Configurare VNC su macOS o Linux",
-    "signInTo": "Accedi a {{name}}",
     "stats": "Statistiche di connessione",
     "title": "Desktop",
-    "unavailable": "Verifica che la condivisione dello schermo sia attiva.",
     "unsupported": "Aggiorna Okou Desktop per usare il desktop remoto.",
     "upload": "Upload",
-    "username": "Nome utente",
     "watching": "Sola lettura"
   },
   "remoteDevices": {

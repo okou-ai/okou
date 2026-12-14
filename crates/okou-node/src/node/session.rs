@@ -369,11 +369,7 @@ async fn serve_stream(
             };
             tokio::io::copy_bidirectional(&mut forward, &mut socket).await?;
         }
-        Target::Service(
-            scope @ (super::ticket::SCOPE_SCREEN
-            | super::ticket::SCOPE_VNC
-            | super::ticket::SCOPE_TERMINAL),
-        ) => {
+        Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             let claims = policy.claims();
             let remaining = Duration::from_secs(claims.exp.saturating_sub(now_unix()));
             let _ = timeout(remaining, async {
@@ -385,37 +381,24 @@ async fn serve_stream(
                 if scope == super::ticket::SCOPE_TERMINAL {
                     return super::terminal::serve(stream, secret, &ctx.terminals).await;
                 }
-                if scope == super::ticket::SCOPE_SCREEN {
-                    let mut enabled = ctx.native_screen.subscribe();
-                    if !*enabled.borrow_and_update() {
-                        return Err(io::ErrorKind::PermissionDenied.into());
-                    }
-                    let capture = super::desktop::native(stream, secret, || {
-                        forwards
-                            .lock()
-                            .unwrap_or_else(|err| err.into_inner())
-                            .opened(
-                                "native-screen",
-                                None,
-                                ActivityLabels::new(Some("Native desktop"), None, None),
-                            );
-                    });
-                    return tokio::select! {
-                        result = capture => result,
-                        _ = enabled.changed() => Ok(()),
-                    };
+                let mut enabled = ctx.native_screen.subscribe();
+                if !*enabled.borrow_and_update() {
+                    return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                super::desktop::serve(stream, secret, || {
+                let capture = super::desktop::serve(stream, secret, || {
                     forwards
                         .lock()
                         .unwrap_or_else(|err| err.into_inner())
                         .opened(
-                            "localhost",
-                            Some(5900),
-                            ActivityLabels::new(Some("Remote desktop"), None, None),
+                            "native-screen",
+                            None,
+                            ActivityLabels::new(Some("Native desktop"), None, None),
                         );
-                })
-                .await
+                });
+                tokio::select! {
+                    result = capture => result,
+                    _ = enabled.changed() => Ok(()),
+                }
             })
             .await;
         }

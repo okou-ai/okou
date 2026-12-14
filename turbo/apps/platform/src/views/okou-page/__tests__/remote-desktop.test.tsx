@@ -28,7 +28,7 @@ import { waitForAnimationFrame } from "../../../signals/utils.ts";
 const context = testContext();
 const pairingKey = Buffer.alloc(32).toString("base64url");
 
-// A local VNC peer with the same framing as the Desktop node. Keep the real
+// A local RFB peer with the same framing as the Desktop node. Keep the real
 // transport, cryptography, browser RFB decoder and display queue in the test.
 async function pairStream(stream: TestStream, purpose: string) {
   await stream.accept();
@@ -70,8 +70,8 @@ async function pairStream(stream: TestStream, purpose: string) {
   await send(Buffer.alloc(0));
   return { reader, send, receiveKey: key.subarray(0, 32) };
 }
-async function openScreen(stream: TestStream, purpose = "okou-vnc-v1") {
-  const { reader, send } = await pairStream(stream, purpose);
+async function openScreen(stream: TestStream) {
+  const { reader, send } = await pairStream(stream, "okou-screen-v1");
   // RFB 3.8, security type None, ServerInit, 8 x 8 true colour.
   await send(Buffer.from("RFB 003.008\n"));
   await reader.read();
@@ -158,7 +158,6 @@ function arrangeDesktop(
   open: (
     stream: TestStream,
   ) => Promise<(() => Promise<void>) | undefined> = openScreen,
-  native = false,
 ) {
   const nodeId = crypto.randomUUID();
   const ticketExp = Math.floor(now() / 1000) + 300;
@@ -174,7 +173,6 @@ function arrangeDesktop(
           localPort: null,
         },
         pairingKey,
-        ...(native ? { screen: "native" as const } : {}),
         grant: {
           mode: "tunnel",
           pipeId: "A".repeat(43),
@@ -216,14 +214,8 @@ function arrangeDesktop(
                     version: 2,
                     nodeId,
                     kind: "desktop",
-                    nodeVersion: "1.9.0",
-                    services: [
-                      terminal
-                        ? "svc:terminal"
-                        : native
-                          ? "svc:screen"
-                          : "svc:vnc",
-                    ],
+                    nodeVersion: "1.18.0",
+                    services: [terminal ? "svc:terminal" : "svc:screen"],
                     limits: { maxStreams: 1 },
                     sessionId: "desktop",
                     ticketExp,
@@ -259,13 +251,7 @@ function arrangeDesktop(
 test("a paired native desktop renders a frame and can switch to view only", async () => {
   context.mocks.browser.secureContext();
   const canvas = context.mocks.browser.canvasRendering();
-  const { ready } = arrangeDesktop(
-    undefined,
-    (stream) => {
-      return openScreen(stream, "okou-screen-v1");
-    },
-    true,
-  );
+  const { ready } = arrangeDesktop();
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
@@ -282,11 +268,11 @@ test("a paired native desktop renders a frame and can switch to view only", asyn
   expect(control).toHaveAttribute("aria-pressed", "false");
 });
 
-test("an unreachable desktop links to VNC setup and offers reconnection", async () => {
+test("a failed native session offers reconnection", async () => {
   context.mocks.browser.secureContext();
   context.mocks.browser.canvasRendering();
   arrangeDesktop(undefined, async (stream) => {
-    await pairStream(stream, "okou-vnc-v1");
+    await pairStream(stream, "okou-screen-v1");
     stream.reset();
     return undefined;
   });
@@ -296,17 +282,9 @@ test("an unreachable desktop links to VNC setup and offers reconnection", async 
   });
 
   const desktop = await screen.findByRole("region", { name: "Desktop" });
-  const guide = await findFastControl(
-    "link",
-    "Set up VNC on macOS or Linux",
-    desktop,
-  );
-  expect(guide).toHaveAttribute(
-    "href",
-    "https://www.okou.ai/en/docs/connectors/remote-access#vnc",
-  );
-  expect(guide).toHaveAttribute("target", "_blank");
-  expect(queryFastControl("button", "Reconnect", desktop)).toBeInTheDocument();
+  await expect(
+    findFastControl("button", "Reconnect", desktop),
+  ).resolves.toBeInTheDocument();
 });
 
 test("an authorized desktop starts with input enabled and measures only fresh screen updates", async () => {
