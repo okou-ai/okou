@@ -286,18 +286,15 @@ prefix or add job, crate, branch, or commit namespaces. Use the action only once
 per job so the server keeps the startup credentials for the complete compiler
 lifetime without exposing them to later build steps.
 
-Crates and Desktop Rust jobs (`check`, `check-docs`, `check-guest-production`,
-`check-ably-smoke`, `coverage`, `runner-firewall-contract-test`,
-`guest-home-cleanup-test`, `nbd-cow-test`, `runner-rootfs-process-test`,
-`host-cpu-fairness-build`, `guest-rpc-firecracker-build`, `package-macos`, and
-`deploy-desktop`) consume this architecture-only R2 sccache namespace directly.
-Pushes, merge groups, and same-repository pull requests start the shared action;
-fork and Dependabot pull requests skip the credentialed setup and run the same
-Cargo commands without sccache. A trusted run that selects the action still
-fails when its R2 configuration is missing instead of silently falling back.
-GitHub-Actions-backed `Swatinem/rust-cache` and the separate `prewarm-rust-cache`
-job are retired: sccache shares compilation units across PR, merge-group, and
-main builds without maintaining per-job Cargo `target/` archive caches.
+Crates and Desktop Rust build and test jobs consume this architecture-only R2
+sccache namespace directly (using `x86_64`, `arm64`, or `macos-arm64` according
+to the target architecture). Pushes, merge groups, and same-repository pull
+requests start the shared action; fork and Dependabot pull requests skip the
+credentialed setup and run the same Cargo commands without sccache. A trusted
+run that selects the action still fails when its R2 configuration is missing
+instead of silently falling back. Compilation units are shared across PR,
+merge-group, and main builds through this R2 sccache backend without per-job
+Cargo `target/` archive caches.
 
 ### Production release compilation
 
@@ -412,10 +409,9 @@ Native host CPU placement and guest RPC tests compile after `runner-host-groups`
 resolves the architecture inventory, in parallel with `runner-test-prepare`
 waiting for its selected image. The `host-cpu-fairness-build` and
 `guest-rpc-firecracker-build` jobs both use the `release` profile and the shared
-R2 compiler cache (`host-cpu-fairness-build` uses an 8-core builder and derives
-its cache architecture from the selected target; `guest-rpc-firecracker-build`
-uses its matrix leg's architecture). Compilation does not use a metal host,
-rootfs, or snapshot.
+R2 compiler cache (`host-cpu-fairness-build` derives its cache architecture from
+the selected target; `guest-rpc-firecracker-build` uses its matrix leg's
+architecture). Compilation does not use a metal host, rootfs, or snapshot.
 
 The host CPU artifact compiles for the selected target and executes with the host
 and immutable image hashes supplied by `runner-test-prepare`. The historically
