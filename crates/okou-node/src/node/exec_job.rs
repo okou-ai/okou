@@ -1,8 +1,8 @@
 //! `svc:exec` scripts, which `okou remote exec` sends. A script runs like one
 //! command typed into a terminal: in the user's login shell with the
 //! terminal's environment, in its own session, with stdout and stderr written
-//! to files on the computer. The stream relays those files up to
-//! `maxTransferBytes`; the rest stays in the files. Closing the stream only
+//! to files on the computer. Clients request either a bounded preview at
+//! exit or a live byte stream. Closing the stream only
 //! stops the relay and the command keeps running, as the legacy remote exec
 //! did; a SIGNAL message is the way to stop it.
 
@@ -221,17 +221,21 @@ impl Tail {
                 self.sent += send as u64;
             }
             if send < read {
-                self.truncated = true;
-                let payload = TruncatedPayload {
-                    stream: self.name.to_string(),
-                    bytes_sent: self.sent,
-                    path: self.path.display().to_string(),
-                };
-                io.write_all(&exec_codec::encode_json(exec_codec::TRUNCATED, &payload))
-                    .await?;
+                self.mark_truncated(io).await?;
             }
         }
         Ok(self.truncated)
+    }
+
+    async fn mark_truncated<W: AsyncWrite + Unpin>(&mut self, io: &mut W) -> io::Result<()> {
+        self.truncated = true;
+        let payload = TruncatedPayload {
+            stream: self.name.to_string(),
+            bytes_sent: self.sent,
+            path: self.path.display().to_string(),
+        };
+        io.write_all(&exec_codec::encode_json(exec_codec::TRUNCATED, &payload))
+            .await
     }
 
     async fn pump_to_end<W: AsyncWrite + Unpin>(
@@ -453,13 +457,13 @@ impl PreparedJob {
                 truncated: false,
             },
         ];
-        let limit = request.max_transfer_bytes.unwrap_or(u64::MAX);
+
         let (mut reader, mut writer) = tokio::io::split(io);
         // Client messages are read independently of output, so a SIGNAL reaches
         // the command even while the client is slow to read its output.
         let delivered = tokio::select! {
             biased;
-            sent = send_output(&mut writer, &started, &mut tails, limit, exit_rx) => sent.is_ok(),
+            sent = send_output(&mut writer, &started, &mut tails, &request, exit_rx) => sent.is_ok(),
             () = receive_input(&mut reader, stdin, group_handle) => false,
         };
         if delivered {
@@ -470,40 +474,60 @@ impl PreparedJob {
     }
 }
 
-/// Sends STARTED, the output files as they grow, and EXIT once the command
-/// has exited.
+/// Both delivery modes send STARTED immediately and EXIT after all output.
 async fn send_output<W: AsyncWrite + Unpin>(
     io: &mut W,
     started: &StartedPayload,
     tails: &mut [Tail; 2],
-    limit: u64,
+    request: &ExecRequest,
     mut exit_rx: watch::Receiver<Option<ExitPayload>>,
 ) -> io::Result<()> {
     io.write_all(&exec_codec::encode_json(exec_codec::STARTED, started))
         .await?;
+    let limit = request.max_transfer_bytes.unwrap_or(u64::MAX);
+    io.flush().await?;
     let mut tick = tokio::time::interval(TAIL_INTERVAL);
-    loop {
-        let exit = exit_rx.borrow_and_update().clone();
-        if let Some(exit) = exit {
-            // The command has exited, so its files hold all of its output.
-            for tail in tails.iter_mut() {
-                tail.pump_to_end(io, limit).await?;
-            }
-            io.write_all(&exec_codec::encode_json(exec_codec::EXIT, &exit))
-                .await?;
-            return io.flush().await;
+    let exit = loop {
+        if let Some(exit) = exit_rx.borrow_and_update().clone() {
+            break exit;
         }
-        for tail in tails.iter_mut() {
-            tail.pump(io, limit, READS_PER_TICK).await?;
-        }
-        io.flush().await?;
         tokio::select! {
-            _ = tick.tick() => {}
+            _ = tick.tick(), if request.preview_bytes.is_none() => {
+                for tail in tails.iter_mut() {
+                    tail.pump(io, limit, READS_PER_TICK).await?;
+                }
+                io.flush().await?;
+            }
             changed = exit_rx.changed() => {
                 changed.map_err(|_| io::Error::other("The command supervisor stopped"))?;
             }
         }
+    };
+
+    if let Some(budget) = request.preview_bytes {
+        let stdout = exit.stdout_bytes.unwrap_or_default();
+        let stderr = exit.stderr_bytes.unwrap_or_default();
+        let budgets = super::exec_preview::budgets(budget.min(limit), stdout, stderr);
+        for ((tail, size), bytes) in tails.iter_mut().zip([stdout, stderr]).zip(budgets) {
+            let (output, truncated) =
+                super::exec_preview::read(&mut tail.file, size, bytes).await?;
+            if !output.is_empty() {
+                io.write_all(&exec_codec::encode(tail.message, &output))
+                    .await?;
+                tail.sent = output.len() as u64;
+            }
+            if truncated {
+                tail.mark_truncated(io).await?;
+            }
+        }
+    } else {
+        for tail in tails {
+            tail.pump_to_end(io, limit).await?;
+        }
     }
+    io.write_all(&exec_codec::encode_json(exec_codec::EXIT, &exit))
+        .await?;
+    io.flush().await
 }
 
 /// Handles STDIN, STDIN_EOF, and SIGNAL until the client closes the stream.

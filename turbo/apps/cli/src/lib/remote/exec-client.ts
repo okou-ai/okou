@@ -60,15 +60,10 @@ function appendBounded(
 function formatRemoteTruncationHint(
   remoteStdoutPath: string | null,
   remoteStderrPath: string | null,
-  maxTransferBytes: number,
 ): string | null {
-  const paths = [remoteStdoutPath, remoteStderrPath].filter(
-    (item): item is string => {
-      return Boolean(item);
-    },
-  );
+  const paths = [remoteStdoutPath, remoteStderrPath].filter(Boolean);
   if (paths.length === 0) return null;
-  return `[okou remote exec: remote output exceeded transfer limit (${maxTransferBytes}B); full remote output at ${paths.join(", ")} — inspect via \`okou remote exec\` (rg/sed/tail) or fetch with \`okou remote download\`]`;
+  return `[okou remote exec: partial output. Full output on device: ${paths.join(", ")} — inspect via \`okou remote exec\` (grep/sed/tail) or fetch with \`okou remote download\`]`;
 }
 
 function writePreviewBuffers(
@@ -100,14 +95,20 @@ export async function runDesktopRemoteExec(
 ): Promise<RemoteExecOutcome> {
   const waitSeconds = options.waitSeconds ?? DEFAULT_EXEC_WAIT_SECONDS;
   const maxOutputBytes = options.maxOutputBytes ?? DEFAULT_DISPLAY_MAX_BYTES;
+  // A raw file export and an explicit transfer cap keep streaming original bytes.
+  // Older nodes ignore previewBytes and still honor the per-stream limit.
+  const previewBytes =
+    options.outFile === undefined && options.maxTransferBytes === undefined
+      ? DEFAULT_DISPLAY_MAX_BYTES
+      : undefined;
   const maxTransferBytes =
-    options.maxTransferBytes ?? DEFAULT_TRANSFER_MAX_BYTES;
+    options.maxTransferBytes ?? previewBytes ?? DEFAULT_TRANSFER_MAX_BYTES;
   const sockPath =
     options.socketPath ?? (await ensureRemoteDaemon(options.connectionId));
 
   const stdoutPreview: Buffer[] = [];
   const stderrPreview: Buffer[] = [];
-  let previewBytes = 0;
+  let displayedBytes = 0;
   let displayTruncated = false;
 
   let jobId = "";
@@ -142,24 +143,19 @@ export async function runDesktopRemoteExec(
       reject(error);
     };
 
-    const detachNow = (reason: "wait_elapsed" | "output_limit") => {
+    const detachNow = () => {
       writePreviewBuffers(
         Buffer.concat(stdoutPreview),
         Buffer.concat(stderrPreview),
         true,
       );
       const pidLabel = remotePid !== null ? `pid=${remotePid}, ` : "";
-      const summaryReason =
-        reason === "output_limit"
-          ? `output exceeded ${maxOutputBytes}B`
-          : `still running after ${waitSeconds}s`;
       console.error(
-        `[okou remote exec: ${summaryReason} (${pidLabel}job=${jobId}); live output continues to ${stdoutPath}, ${stderrPath} and status at ${statusPath}]`,
+        `[okou remote exec: still running after ${waitSeconds}s (${pidLabel}job=${jobId}). Check ${statusPath} for exit and remote paths. Output on completion: ${stdoutPath}, ${stderrPath}]`,
       );
       const remoteHint = formatRemoteTruncationHint(
         remoteStdoutTruncatedPath,
         remoteStderrTruncatedPath,
-        maxTransferBytes,
       );
       if (remoteHint) console.error(remoteHint);
       finish({
@@ -179,16 +175,18 @@ export async function runDesktopRemoteExec(
         Buffer.concat(stderrPreview),
         false,
       );
-      if (displayTruncated) {
-        console.error(
-          `[okou remote exec: exited (code=${status.exitCode ?? "null"}, stdout=${status.stdoutBytes}B, stderr=${status.stderrBytes}B); full output at ${stdoutPath}, ${stderrPath} and status at ${statusPath}]`,
-        );
-      }
       const remoteHint = formatRemoteTruncationHint(
         status.remoteStdoutPath,
         status.remoteStderrPath,
-        maxTransferBytes,
       );
+      if (displayTruncated || remoteHint) {
+        const local = displayTruncated
+          ? ` Received output: ${stdoutPath}, ${stderrPath}.`
+          : "";
+        console.error(
+          `[okou remote exec: exited (code=${status.exitCode ?? "null"}, stdout=${status.stdoutBytes}B, stderr=${status.stderrBytes}B).${local}]`,
+        );
+      }
       if (remoteHint) console.error(remoteHint);
       finish({
         exitCode: normalizeExitCode(status.exitCode),
@@ -219,14 +217,13 @@ export async function runDesktopRemoteExec(
             event.stream === "stdout" ? stdoutPreview : stderrPreview;
           const added = appendBounded(
             target,
-            previewBytes,
+            displayedBytes,
             bytes,
             maxOutputBytes,
           );
-          previewBytes = added.nextBytes;
+          displayedBytes = added.nextBytes;
           if (added.exceeded) {
             displayTruncated = true;
-            detachNow("output_limit");
           }
           return;
         }
@@ -241,7 +238,13 @@ export async function runDesktopRemoteExec(
           handleExited(event.status);
           return;
         case "error":
-          fail(new Error(event.message));
+          fail(
+            new Error(
+              remotePid === null
+                ? event.message
+                : `${event.message}. Command outcome unknown (pid=${remotePid}). Check the device before retrying.`,
+            ),
+          );
           return;
       }
     };
@@ -251,7 +254,7 @@ export async function runDesktopRemoteExec(
       waitTimer = setTimeout(
         () => {
           if (jobId) {
-            detachNow("wait_elapsed");
+            detachNow();
           }
         },
         Math.max(0, waitSeconds) * 1000,
@@ -265,6 +268,7 @@ export async function runDesktopRemoteExec(
         ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
         ...(options.reason !== undefined ? { reason: options.reason } : {}),
         maxTransferBytes,
+        ...(previewBytes === undefined ? {} : { previewBytes }),
         ...(options.outFile !== undefined ? { outFile: options.outFile } : {}),
       };
       socket.write(`${JSON.stringify(req)}\n`);
@@ -290,7 +294,9 @@ export async function runDesktopRemoteExec(
     socket.once("close", () => {
       if (!settled) {
         fail(
-          new Error("Remote daemon connection closed before exec completed"),
+          new Error(
+            `Remote daemon disconnected. Command outcome unknown. Check ${statusPath || "the device"} before retrying.`,
+          ),
         );
       }
     });
