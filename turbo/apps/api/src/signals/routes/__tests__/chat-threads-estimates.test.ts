@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { chatThreadEstimatesContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { cronRunEstimatesContract } from "@okouai/api-contracts/contracts/cron";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -6,8 +8,11 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv } from "../../../lib/env";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { flushWaitUntilForTest } from "../../context/wait-until";
+import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { chatThreadEstimatesRoutes } from "../chat-threads-estimates";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
@@ -279,6 +284,125 @@ describe("chat thread run estimates", () => {
         [200],
       );
       expect(read.body).toStrictEqual({ runs: [] });
+    },
+  );
+
+  it.each([
+    { scenario: "uses an unmodified run", steer: false, samples: 1 },
+    { scenario: "excludes a steered run", steer: true, samples: 0 },
+  ])(
+    "chat-threads-estimates-005 pairs completed usage once and $scenario for calibration",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async ({ steer, samples }) => {
+      // Both scheduled operators scan eligible estimates across workspaces.
+      const cron = (
+        await setupApp({
+          context,
+          routes: cronRunEstimatesRoutes,
+          isolatePg: true,
+        })
+      )(cronRunEstimatesContract);
+      const headers = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      const invalid = { headers: { authorization: "Bearer wrong" } };
+      await accept(cron.reconcile(invalid), [401]);
+      await accept(cron.calibrate(invalid), [401]);
+
+      mockClassifier({ kind: "website", images: 3 });
+      const actor = await autoActor();
+      if (!actor.orgId) {
+        throw new Error("Expected the actor's workspace");
+      }
+      await updateFeatureSwitchesForUser(
+        context,
+        { userId: actor.userId, orgId: actor.orgId, orgRole: actor.orgRole },
+        { [FeatureSwitchKey.RunEstimate]: true },
+      );
+      const run = await fixture.sendChatRun(actor, {
+        prompt: "Build a portfolio site and generate three images",
+        model: null,
+      });
+      const initial = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(initial.body.runs).toMatchObject([
+        { estimatedSeconds: 540, estimatedCredits: 420 },
+      ]);
+      const { execution, sandboxHeaders } = await fixture.runExecution(
+        run.runId,
+      );
+      if (steer) {
+        const eventId = randomUUID();
+        await fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId: run.threadId,
+            prompt: "Also add a blog",
+            clientEventId: eventId,
+          },
+          [201],
+        );
+        await flushWaitUntilForTest();
+        const next = await fixture.api.nextSteerableInput(
+          execution.sandboxToken,
+          run.runId,
+        );
+        expect(next.input?.eventId).toBe(eventId);
+        await fixture.api.declareSteeredInput(
+          execution.sandboxToken,
+          run.runId,
+          eventId,
+        );
+      }
+      await fixture.webhooks.requestAgentUsageEvent(
+        {
+          runId: run.runId,
+          events: [
+            {
+              idempotencyKey: randomUUID(),
+              kind: "model",
+              provider: "gpt-6-astra",
+              category: "tokens.output",
+              quantity: 10_000,
+            },
+          ],
+        },
+        sandboxHeaders,
+        [200],
+      );
+      expect(
+        (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
+      ).toBe(0);
+      await fixture.completeChatRunOk(run.runId, sandboxHeaders, {
+        cliAgentType: "pi",
+        cliAgentSessionId: execution.piSessionId,
+      });
+      await flushWaitUntilForTest();
+      expect(
+        (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
+      ).toBe(1);
+      expect(
+        (await accept(cron.reconcile({ headers }), [200])).body.reconciled,
+      ).toBe(0);
+
+      // This run is outside the hot ledger but still in the 21-day fit window.
+      mockNow(now() + 10 * 24 * 60 * 60 * 1000);
+      expect(
+        (await accept(cron.calibrate({ headers }), [200])).body,
+      ).toStrictEqual({
+        success: true,
+        samples,
+        updatedKinds: [],
+      });
+      const after = await accept(
+        readEstimates(actor, run.threadId, [run.runId]),
+        [200],
+      );
+      expect(after.body).toStrictEqual(initial.body);
+      mockNow(now() + 19 * 24 * 60 * 60 * 1000);
+      expect(
+        (await accept(cron.calibrate({ headers }), [200])).body.samples,
+      ).toBe(0);
     },
   );
 });

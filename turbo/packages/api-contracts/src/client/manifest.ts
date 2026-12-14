@@ -276,6 +276,7 @@ export const clientDescriptorManifest = [
       "cronRenewGoogleFormsWatchesContract",
       "cronRenewGoogleWorkspaceEventSubscriptionsContract",
       "cronRetainChatEventsContract",
+      "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
       "cronSyncSkillsContract",

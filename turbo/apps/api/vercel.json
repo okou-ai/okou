@@ -85,6 +85,14 @@
       "schedule": "*/10 * * * *"
     },
     {
+      "path": "/api/cron/reconcile-run-estimates",
+      "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/cron/calibrate-run-estimates",
+      "schedule": "17 0 * * *"
+    },
+    {
       "path": "/api/cron/compact-usage-events",
       "schedule": "* * * * *"
     },

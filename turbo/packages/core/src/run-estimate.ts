@@ -1,0 +1,152 @@
+import type { ChatThreadRunEstimate } from "@okouai/api-contracts/contracts/chat-threads";
+
+export type RunEstimateWorkload = Pick<
+  ChatThreadRunEstimate,
+  "kind" | "pages" | "images"
+>;
+
+interface RunEstimateRates {
+  readonly secondsPerUnit: number;
+  readonly creditsPerUnit: number;
+}
+
+// Change this key when the formula or its fixed terms change. Older versions
+// stay attached to the predictions originally shown to users.
+export const RUN_ESTIMATE_BASELINE = "2026-12-14-v3";
+
+export const INITIAL_RUN_ESTIMATE_RATES: Readonly<
+  Record<RunEstimateWorkload["kind"], RunEstimateRates>
+> = {
+  presentation: { secondsPerUnit: 40, creditsPerUnit: 7 },
+  image: { secondsPerUnit: 150, creditsPerUnit: 100 },
+  document: { secondsPerUnit: 300, creditsPerUnit: 100 },
+  report: { secondsPerUnit: 420, creditsPerUnit: 110 },
+  website: { secondsPerUnit: 480, creditsPerUnit: 120 },
+};
+
+function estimateTerms({ kind, pages, images }: RunEstimateWorkload) {
+  const units = kind === "presentation" ? pages : kind === "image" ? images : 1;
+  if (!units) {
+    throw new Error("An estimate requires a positive unit count");
+  }
+  if (kind === "image") {
+    return { units, fixedSeconds: 0, fixedCredits: 15 };
+  }
+  // Generated illustrations add a minute once, but cost credits per image.
+  return {
+    units,
+    fixedSeconds: images > 0 ? 60 : 0,
+    fixedCredits: (kind === "presentation" ? 20 : 0) + images * 100,
+  };
+}
+
+export function predictRunEstimate(
+  workload: RunEstimateWorkload,
+  rates: RunEstimateRates,
+) {
+  const { units, fixedSeconds, fixedCredits } = estimateTerms(workload);
+  return {
+    estimatedSeconds: fixedSeconds + units * rates.secondsPerUnit,
+    estimatedCredits: fixedCredits + units * rates.creditsPerUnit,
+  };
+}
+
+/** Use the exact band shown in chat when scoring a held-out run. */
+export function runEstimateMinuteRange({
+  kind,
+  estimatedSeconds,
+}: Pick<ChatThreadRunEstimate, "kind" | "estimatedSeconds">) {
+  const minutes = estimatedSeconds / 60;
+  const center = kind === "image" ? minutes : Math.ceil(minutes);
+  return { low: center - 1, high: center + 1 };
+}
+
+export interface RunEstimateSample extends RunEstimateWorkload {
+  readonly actualSeconds: number;
+  readonly actualCredits: number;
+}
+
+function median(values: number[]): number {
+  values.sort((a, b) => {
+    return a - b;
+  });
+  const left = values[Math.floor((values.length - 1) / 2)];
+  const right = values[Math.floor(values.length / 2)];
+  if (left === undefined || right === undefined) {
+    throw new Error("Cannot fit run estimates without observations");
+  }
+  return (left + right) / 2;
+}
+
+function score(samples: readonly RunEstimateSample[], rates: RunEstimateRates) {
+  let secondsError = 0;
+  let creditsError = 0;
+  let hits = 0;
+  for (const sample of samples) {
+    const prediction = predictRunEstimate(sample, rates);
+    secondsError += Math.abs(
+      prediction.estimatedSeconds - sample.actualSeconds,
+    );
+    creditsError += Math.abs(
+      prediction.estimatedCredits - sample.actualCredits,
+    );
+    const { low, high } = runEstimateMinuteRange({
+      kind: sample.kind,
+      estimatedSeconds: prediction.estimatedSeconds,
+    });
+    if (sample.actualSeconds >= low * 60 && sample.actualSeconds <= high * 60) {
+      hits++;
+    }
+  }
+  return { secondsError, creditsError, hits };
+}
+
+/** Fit a single kind. The same validation set makes comparing sums equivalent
+ * to comparing mean absolute errors and hit rates. */
+export function calibrateRunEstimate(
+  current: RunEstimateRates,
+  training: readonly RunEstimateSample[],
+  validation: readonly RunEstimateSample[],
+): RunEstimateRates | null {
+  const first = training[0];
+  if (!first || training.length < 30 || !validation.length) {
+    return null;
+  }
+
+  const seconds: number[] = [];
+  const credits: number[] = [];
+  for (const sample of training) {
+    const { units, fixedSeconds, fixedCredits } = estimateTerms(sample);
+    seconds.push((sample.actualSeconds - fixedSeconds) / units);
+    credits.push((sample.actualCredits - fixedCredits) / units);
+  }
+  // Preserve half-minute image labels and avoid a negative display bound.
+  const step = first.kind === "image" ? 30 : 1;
+  const secondsPerUnit = Math.round(median(seconds) / step) * step;
+  const creditsPerUnit = Math.round(median(credits));
+  const candidate = {
+    secondsPerUnit:
+      secondsPerUnit >= (first.kind === "image" ? 60 : 1)
+        ? secondsPerUnit
+        : current.secondsPerUnit,
+    creditsPerUnit:
+      creditsPerUnit >= 0 ? creditsPerUnit : current.creditsPerUnit,
+  };
+  const previous = score(validation, current);
+  const proposed = score(validation, candidate);
+  const acceptTime =
+    proposed.secondsError < previous.secondsError &&
+    proposed.hits >= previous.hits;
+  const acceptCredits = proposed.creditsError < previous.creditsError;
+  if (!acceptTime && !acceptCredits) {
+    return null;
+  }
+  return {
+    secondsPerUnit: acceptTime
+      ? candidate.secondsPerUnit
+      : current.secondsPerUnit,
+    creditsPerUnit: acceptCredits
+      ? candidate.creditsPerUnit
+      : current.creditsPerUnit,
+  };
+}

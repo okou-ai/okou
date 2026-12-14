@@ -1,9 +1,13 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
   check,
+  date,
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -32,6 +36,7 @@ export const runEstimates = pgTable(
   },
   (table) => {
     return [
+      index("idx_run_estimates_created_at").on(table.createdAt),
       index("idx_run_estimates_chat_thread").on(table.chatThreadId),
       check(
         "run_estimates_kind_check",
@@ -40,6 +45,62 @@ export const runEstimates = pgTable(
       check(
         "run_estimates_non_negative_check",
         sql`${table.images} >= 0 AND ${table.estimatedSeconds} > 0 AND ${table.estimatedCredits} >= 0 AND (${table.pages} IS NULL OR ${table.pages} > 0)`,
+      ),
+    ];
+  },
+);
+
+/** Preserve the settled totals before per-run ledger entries are compacted. */
+export const runEstimateOutcomes = pgTable(
+  "run_estimate_outcomes",
+  {
+    runId: uuid("run_id")
+      .primaryKey()
+      .references(
+        () => {
+          return runEstimates.runId;
+        },
+        { onDelete: "cascade" },
+      ),
+    completedAt: timestamp("completed_at").notNull(),
+    settledAt: timestamp("settled_at").notNull(),
+    actualSeconds: integer("actual_seconds").notNull(),
+    actualCredits: bigint("actual_credits", { mode: "number" }).notNull(),
+    steered: boolean("steered").notNull(),
+  },
+  (table) => {
+    return [
+      index("idx_run_estimate_outcomes_completed_at").on(table.completedAt),
+      check(
+        "run_estimate_outcomes_totals_check",
+        sql`${table.actualSeconds} >= 0 AND ${table.actualCredits} >= 0`,
+      ),
+    ];
+  },
+);
+
+/** Only improvements are published. Each kind uses its latest row for the current baseline. */
+export const runEstimateParameters = pgTable(
+  "run_estimate_parameters",
+  {
+    kind: text("kind").notNull(),
+    baseline: text("baseline").notNull(),
+    asOf: date("as_of").notNull(),
+    secondsPerUnit: integer("seconds_per_unit").notNull(),
+    creditsPerUnit: integer("credits_per_unit").notNull(),
+    trainingRuns: integer("training_runs").notNull(),
+    validationRuns: integer("validation_runs").notNull(),
+  },
+  (table) => {
+    return [
+      primaryKey({ columns: [table.baseline, table.kind, table.asOf] }),
+      check(
+        "run_estimate_parameters_kind_check",
+        sql`${table.kind} IN ('presentation', 'document', 'report', 'website', 'image')`,
+      ),
+      check(
+        "run_estimate_parameters_values_check",
+        sql`${table.secondsPerUnit} > 0 AND ${table.creditsPerUnit} >= 0 AND ${table.trainingRuns} > 0 AND ${table.validationRuns} > 0`,
       ),
     ];
   },
