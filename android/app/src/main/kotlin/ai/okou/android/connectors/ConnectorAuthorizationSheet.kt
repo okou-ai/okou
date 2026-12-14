@@ -550,8 +550,8 @@ private fun ConnectorMethodFields(
     onChooseOption: (String, String) -> Unit,
     googleSecurityWarning: Boolean,
 ) {
-    if (!method.description.isNullOrBlank())
-        Text(method.description, style = connectorFeedbackType())
+    val description = method.description
+    if (!description.isNullOrBlank()) Text(description, style = connectorFeedbackType())
     when (method.grantKind) {
         ConnectorDetailConnectorAuthMethodsItemGrantKind.MANUAL ->
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {

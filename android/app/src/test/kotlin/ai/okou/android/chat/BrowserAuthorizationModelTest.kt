@@ -48,13 +48,14 @@ internal class BrowserAuthorizationModelTest {
                 (uncertain to Entry(ApprovalState.ApprovalUnconfirmed, browserId))
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(400))
-            ApiClient(
+            val api =
+                ApiClient(
                     server.url("/"),
                     { "fixture-token" },
                     version = "0.1.0",
                     allowLoopbackCleartext = true,
                 )
-                .use { api ->
+            api.use {
                 withModel(
                     service = WorkspaceConversationActionService(api),
                     recovered = recovered,

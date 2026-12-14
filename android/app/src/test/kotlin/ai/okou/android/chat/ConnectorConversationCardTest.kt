@@ -848,15 +848,14 @@ class ConnectorConversationCardTest {
         MockWebServer().use { server ->
             server.dispatcher = apiFixture
             server.start()
-            ApiClient(
+            val api =
+                ApiClient(
                     server.url("/"),
                     { "workspace-token" },
                     version = "1.0.0",
                     allowLoopbackCleartext = true,
                 )
-                .use { api ->
-                verify(ConnectorService(api))
-            }
+            api.use { verify(ConnectorService(api)) }
         }
     }
 

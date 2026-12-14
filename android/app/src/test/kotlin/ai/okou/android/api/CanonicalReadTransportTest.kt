@@ -68,7 +68,8 @@ class CanonicalReadTransportTest {
                                 transfers.download(server.url("/archive"), ::readHistoryNdjson)
                             }
                             // The wire deliberately progresses beyond the ordinary call budget;
-                            // synchronization awaits real outcomes, never an elapsed-time assertion.
+                            // synchronization awaits real outcomes, never an elapsed-time
+                            // assertion.
                             val control = failure<ApiFailure.Network> { api.markAllRead() }
                             assertTrue(control.cause is InterruptedIOException)
                             val returned = history.await().events.getValue(CHAT_PERSONAL).single()

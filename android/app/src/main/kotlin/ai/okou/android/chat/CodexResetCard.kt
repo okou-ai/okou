@@ -64,17 +64,18 @@ internal fun CodexResetCard(
     }
     val status =
         when (entry.phase) {
-            Phase.Ready ->
+            Phase.Ready -> {
+                val resetCredits = account?.subscriptionResetCredits
                 when {
                     account?.isCodex != true -> R.string.conversation_reset_unsupported
                     account.needsReconnect -> R.string.conversation_reset_reconnect
                     account.subscriptionResetSupported != true ->
                         R.string.conversation_reset_unsupported
-                    account.subscriptionResetCredits == null ->
-                        R.string.conversation_reset_credits_unknown
-                    account.subscriptionResetCredits <= 0 -> R.string.conversation_reset_no_credit
+                    resetCredits == null -> R.string.conversation_reset_credits_unknown
+                    resetCredits <= 0 -> R.string.conversation_reset_no_credit
                     else -> null
                 }
+            }
             Phase.ReadFailed -> R.string.recovery_read_failed
             Phase.CheckingReset,
             Phase.Applying -> R.string.recovery_checking_reset

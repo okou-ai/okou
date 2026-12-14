@@ -507,8 +507,8 @@ internal constructor(
                 else ArtifactSave(reference, resolved.filename, saveType),
             previewOnly = resolved.downloadAllowed == false,
             linkSource =
-                if (resolved.sharedThreadSnapshot == null && resolved.artifactId != null)
-                    ArtifactLinkSource.File(resolved.artifactId)
+                if (resolved.sharedThreadSnapshot == null)
+                    resolved.artifactId?.let(ArtifactLinkSource::File)
                 else null,
             fileId = resolved.target.id,
         )

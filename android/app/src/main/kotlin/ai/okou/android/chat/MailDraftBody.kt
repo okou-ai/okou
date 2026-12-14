@@ -422,7 +422,8 @@ internal fun MailPartPreview(
     val tooLarge = part.size > MaxChatAttachmentBytes
     val preview by
         produceState<MailPartFile>(MailPartFile.Loading, model, id, part) {
-            if (tooLarge || part.partId == null) {
+            val partId = part.partId
+            if (tooLarge || partId == null) {
                 value = MailPartFile.Failed
                 return@produceState
             }
@@ -432,7 +433,7 @@ internal fun MailPartPreview(
                     withContext(Dispatchers.IO) {
                         createMailPreviewFile(context.cacheDir).also { file = it }
                     }
-                model.downloadPart(id, part.partId, target, MaxChatAttachmentBytes)
+                model.downloadPart(id, partId, target, MaxChatAttachmentBytes)
                 value = MailPartFile.Ready(target)
                 awaitCancellation()
             } catch (_: ApiFailure) {

@@ -428,9 +428,10 @@ internal constructor(
                         } == true
                     BankingWrite.Revoke ->
                         status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
-                    BankingWrite.Connect ->
-                        status.session != null &&
-                            bankingCommitment(status.session.id) != operation.before
+                    BankingWrite.Connect -> {
+                        val session = status.session
+                        session != null && bankingCommitment(session.id) != operation.before
+                    }
                     null -> false
                 }
         val settled =

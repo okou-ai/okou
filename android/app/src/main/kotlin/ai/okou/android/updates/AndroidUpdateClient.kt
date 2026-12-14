@@ -104,10 +104,8 @@ class AndroidUpdateClient(
                     )
                 } ?: throw IOException("Empty Android update response")
             validateRelease(info.release)
-            if (
-                info.minimumSupportedVersion != null &&
-                    !isAndroidVersion(info.minimumSupportedVersion)
-            ) {
+            val minimum = info.minimumSupportedVersion
+            if (minimum != null && !isAndroidVersion(minimum)) {
                 throw UpdateException(UpdateProblem.Check)
             }
             info
