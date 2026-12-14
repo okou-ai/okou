@@ -302,7 +302,7 @@ class ConversationFollowupRouteTest {
         showing: State<Boolean>? = null,
         onFollowup: ((String) -> Unit)? = null,
     ): ChatListModel {
-        val model = compose.runOnIdle {
+        val model = compose.runOnUiThread {
             val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
             cache = storage
             ViewModelProvider(
