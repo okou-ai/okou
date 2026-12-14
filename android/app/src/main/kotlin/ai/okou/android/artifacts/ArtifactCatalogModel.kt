@@ -387,6 +387,11 @@ internal constructor(
             id in ids && chatFailure(threadId) != null
         }
 
+    private fun isPreviewBlockedByUnavailableHistory(id: String): Boolean =
+        evictedChatPreviews.any { (threadId, ids) ->
+            id in ids && threadId in historyUnavailableThreads
+        }
+
     private fun clearEvictedPreview(id: String) {
         val iterator = evictedChatPreviews.entries.iterator()
         while (iterator.hasNext()) {
@@ -481,7 +486,12 @@ internal constructor(
 
     private fun retainDeactivatedPreview(id: String, record: PreviewRecord) {
         if (previewObservers.isMounted(id)) {
-            mountedPreviews[id] = releasePreviewOriginal(record)
+            val unconfirmed = !record.state.hasReadResult && record.state.info == null
+            if (unconfirmed && (workspaceCatalogDenied || isPreviewBlockedByEvictedChat(id))) {
+                mountedPreviews.remove(id)
+            } else {
+                mountedPreviews[id] = releasePreviewOriginal(record)
+            }
         }
     }
 
@@ -609,7 +619,19 @@ internal constructor(
 
     private fun startPreviewReads() {
         selectedPreviewId?.let { id ->
-            if (id in activePreviews) readPreview(id, refresh = true)
+            if (id in activePreviews) {
+                readPreview(id, refresh = true)
+            } else if (
+                previewVisit?.edge != ArtifactPreviewEdge.Denied &&
+                    id !in revokedPreviews &&
+                    activePreviewContextChatId()?.let { it in historyUnavailableThreads } != true &&
+                    !isPreviewBlockedByUnavailableHistory(id)
+            ) {
+                mountedPreviews.remove(id)
+                activePreviews[id] = initialPreviewRecord(id, null, selectedPreviewSourceChatId)
+                syncPreview(id)
+                readPreview(id, refresh = true)
+            }
         }
         previewVisit?.let { visit ->
             visit.clearEdgeFailure()
@@ -867,14 +889,22 @@ internal constructor(
                             }
                         }
                     }
-                } else if (
-                    sourceChatId != previousSourceChatId &&
-                        sourceChatId !in historyUnavailableThreads
-                ) {
-                    mountedPreviews.remove(id)
-                    activePreviews[id] = initialPreviewRecord(id, item, sourceChatId)
-                    syncPreview(id)
-                    readPreview(id, refresh = true)
+                } else {
+                    val effectiveChatId = sourceChatId ?: activePreviewContextChatId()
+                    if (effectiveChatId != null && effectiveChatId in historyUnavailableThreads) {
+                        evictedChatPreviews.getOrPut(effectiveChatId) { mutableSetOf() }.add(id)
+                        syncPreview(id)
+                    } else if (
+                        previewVisit?.edge != ArtifactPreviewEdge.Denied &&
+                            id !in revokedPreviews &&
+                            (sourceChatId != previousSourceChatId ||
+                                !isPreviewBlockedByUnavailableHistory(id))
+                    ) {
+                        mountedPreviews.remove(id)
+                        activePreviews[id] = initialPreviewRecord(id, item, sourceChatId)
+                        syncPreview(id)
+                        readPreview(id, refresh = true)
+                    }
                 }
             }
             return
@@ -1736,9 +1766,10 @@ internal constructor(
         val cursor = if (append) current.page?.nextCursor ?: return else null
         val threadId = query.chatThreadId
         if (threadId != null && threadId in historyUnavailableThreads) {
-            updateCatalog {
-                it.copy(failedRead = ArtifactCatalogFailure.ChatUnavailable, refreshFailure = null)
-            }
+            val failure =
+                if (workspaceCatalogDenied) ArtifactCatalogFailure.Denied
+                else ArtifactCatalogFailure.ChatUnavailable
+            updateCatalog { it.copy(failedRead = failure, refreshFailure = null) }
             return
         }
         catalogJob?.cancel()

@@ -2317,6 +2317,295 @@ class ArtifactCatalogKeyedObservationTest {
             }
         }
 
+    @Test
+    fun evictedSelectedPreviewRecoversOnResumeAndSameIdReselectWhileUnavailableChatStaysFailClosed() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    var chatPersonalCatalogStatus = 200
+                    val detailRequests = CopyOnWriteArrayList<String>()
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when (val path = url.encodedPath) {
+                            "/api/artifacts/catalog" -> {
+                                val threadId = url.queryParameter("chatThreadId")
+                                if (threadId == CHAT_PERSONAL && chatPersonalCatalogStatus != 200) {
+                                    MockResponse().setResponseCode(chatPersonalCatalogStatus)
+                                } else {
+                                    jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                                }
+                            }
+                            "/api/artifacts/catalog/art-project" -> {
+                                detailRequests += "art-project"
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-project",
+                                        title = "Project File",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-project.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            "/api/artifacts/catalog/art-personal" -> {
+                                detailRequests += "art-personal"
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-personal",
+                                        title = "Personal File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-personal.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            else ->
+                                if (path.startsWith("/artifact-bytes/")) {
+                                    MockResponse().setBody("# Body")
+                                } else null
+                        }
+                    }
+
+                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    // 1. After workspace denial, resume() and reopening the same link with the same
+                    // sourceChatId both re-check and reload a healthy preview.
+                    model.select("art-project", sourceChatId = CHAT_IN_PROJECT)
+                    model.setActive(true, showCatalog = false)
+                    model.observePreview("art-project").first {
+                        it?.content is ArtifactContent.Text
+                    }
+
+                    model.evictDeniedCatalogs()
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-project").value?.problem,
+                    )
+
+                    model.pause()
+                    model.resume()
+                    model.observePreview("art-project").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+
+                    model.evictDeniedCatalogs()
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-project").value?.problem,
+                    )
+
+                    model.setActive(false)
+                    model.select("art-project", sourceChatId = CHAT_IN_PROJECT)
+                    model.setActive(true, showCatalog = false)
+                    model.observePreview("art-project").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+
+                    // 2. An unavailable chat stays fail-closed across pause/resume and same-ID
+                    // re-selection while workspace denial remains active, and catalog read keeps
+                    // reporting Denied instead of downgrading to ChatUnavailable.
+                    val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    val queryB = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
+                    model.setActive(false)
+                    model.select(null)
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    model.evictDeniedCatalogs()
+                    runCurrent()
+                    val personalRequestsBefore = detailRequests.count { it == "art-personal" }
+
+                    model.pause()
+                    model.resume()
+                    runCurrent()
+                    assertEquals(
+                        ArtifactCatalogFailure.Denied,
+                        model.observeCatalog(queryA).value.failedRead,
+                    )
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        personalRequestsBefore,
+                        detailRequests.count { it == "art-personal" },
+                    )
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    // 3. A point-in-time 404 chat catalog eviction while a preview is still
+                    // selected does not trap resume() or reopening the same link on Missing.
+                    unavailable.value = emptySet()
+                    model.query(queryB, debounce = false)
+                    model.observeCatalog(queryB).first {
+                        it.page != null && it.reading == null && it.failedRead == null
+                    }
+                    model.query(queryA, debounce = false)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+
+                    chatPersonalCatalogStatus = 404
+                    model.setActive(false)
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first {
+                        it.failedRead == ArtifactCatalogFailure.Missing
+                    }
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    model.setActive(false)
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    model.setActive(true, showCatalog = false)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+
+                    // Re-evict via 404 catalog, then verify pause()/resume() reloads once catalog
+                    // is hidden or recovered.
+                    model.setActive(false)
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first {
+                        it.failedRead == ArtifactCatalogFailure.Missing
+                    }
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    chatPersonalCatalogStatus = 200
+                    model.pause()
+                    model.resume()
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun deactivatingUnconfirmedPreviewDoesNotMaskWorkspaceDenialForMountedObserver() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            val slowStarted = CountDownLatch(1)
+            val releaseSlow = CountDownLatch(1)
+            try {
+                ChatListApiFixture().use { api ->
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when (val path = url.encodedPath) {
+                            "/api/artifacts/catalog/art-slow" -> {
+                                slowStarted.countDown()
+                                check(releaseSlow.await(8, TimeUnit.SECONDS))
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-slow",
+                                        title = "Slow File",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-slow.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            "/api/artifacts/catalog/art-fast" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-fast",
+                                        title = "Fast File",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-fast.md")
+                                                .toString(),
+                                    ),
+                                )
+                            else ->
+                                if (path.startsWith("/artifact-bytes/")) {
+                                    MockResponse().setBody("# Body")
+                                } else null
+                        }
+                    }
+
+                    val model =
+                        ArtifactCatalogModel(api.service.artifacts) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+                    model.setActive(true, showCatalog = false)
+                    model.evictDeniedCatalogs()
+
+                    val slowStates = mutableListOf<ArtifactPreviewState?>()
+                    val collector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview("art-slow").collect { slowStates += it }
+                        }
+                    try {
+                        runCurrent()
+                        assertEquals(ArtifactProblem.Denied, slowStates.last()?.problem)
+
+                        model.select("art-slow", sourceChatId = CHAT_IN_PROJECT)
+                        runCurrent()
+                        check(slowStarted.await(8, TimeUnit.SECONDS))
+
+                        // Switch away before art-slow receives any server response; its mounted
+                        // observer must fall back to Denied instead of retaining an unconfirmed
+                        // blank placeholder.
+                        model.select("art-fast", sourceChatId = CHAT_IN_PROJECT)
+                        model.observePreview("art-fast").first {
+                            it?.content is ArtifactContent.Text && it.problem == null
+                        }
+                        runCurrent()
+                        assertEquals(ArtifactProblem.Denied, slowStates.last()?.problem)
+                        assertNull(slowStates.last()?.content)
+                    } finally {
+                        releaseSlow.countDown()
+                        collector.cancel()
+                    }
+                    model.setActive(false)
+                }
+            } finally {
+                releaseSlow.countDown()
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
     private fun singleCatalog(id: String): String =
         """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
 
