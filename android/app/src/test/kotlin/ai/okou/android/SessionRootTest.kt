@@ -177,13 +177,18 @@ class SessionRootTest {
         val replacementWorkspace = replacementWorkspaces.last()
         try {
             compose.runOnIdle {
+                val base = testAuthenticationState(workspace = null)
                 auth.available = emptyList()
-                auth.state.value = testAuthenticationState(workspace = null)
+                auth.state.value =
+                    base.copy(
+                        session = base.session?.copy(choosingWorkspace = true),
+                        complete = false,
+                    )
             }
             compose.waitUntilExactlyOneExists(hasText(empty), 5_000)
             compose.runOnIdle {
                 auth.membershipsAction = {
-                    if (auth.state.value.membershipAccess != null) restartedCheck.complete(Unit)
+                    if (auth.state.value.complete) restartedCheck.complete(Unit)
                     check.await()
                     error("Workspace check failed")
                 }
@@ -195,9 +200,7 @@ class SessionRootTest {
             compose.onNodeWithText(app.getString(R.string.auth_sign_out)).performClick()
             confirmation.assertIsDisplayed()
 
-            compose.runOnIdle {
-                auth.state.value = auth.state.value.copy(membershipAccess = emptyList())
-            }
+            compose.runOnIdle { auth.state.value = auth.state.value.copy(complete = true) }
             compose.waitUntil(5_000) { restartedCheck.isCompleted }
             confirmation.assertIsDisplayed()
 
