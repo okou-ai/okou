@@ -18,13 +18,42 @@ workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/release-please.yml')], text=True))
 jobs = workflow['jobs']
 release = jobs['release-please']
-job = jobs['publish-android']
-condition = job['if'].removeprefix('${{').removesuffix('}}').strip()
+
+
+def signed_job(caller, workflow_name, job_name):
+    # Repository values bind in the caller. Only cache-specific names enter
+    # the production job, so its own user-storage aliases cannot shadow them.
+    assert 'environment' not in caller
+    assert caller['uses'] == f'./.github/workflows/{workflow_name}.yml'
+    definition = json.loads(subprocess.check_output(
+        ['yq', '-o=json', '.', str(root / caller['uses'])], text=True))
+    assert set(definition['on']) == {'workflow_call'}
+    assert set(definition['jobs']) == {job_name}
+    signed = definition['jobs'][job_name]
+    assert signed['environment'] == 'production'
+    assert caller['with']['cache-bucket'] == '${{ vars.R2_USER_STORAGES_BUCKET_NAME }}'
+    assert caller['with']['cache-account'] == '${{ vars.R2_ACCOUNT_ID }}'
+    assert caller['secrets']['CACHE_ACCESS_KEY_ID'] == '${{ secrets.R2_ACCESS_KEY_ID }}'
+    assert caller['secrets']['CACHE_SECRET_ACCESS_KEY'] == '${{ secrets.R2_SECRET_ACCESS_KEY }}'
+    assert not any(key.startswith('ANDROID_RELEASE_') or key == 'SENTRY_AUTH_TOKEN'
+                   for key in caller['secrets'])
+    assert 'R2_USER_STORAGES_BUCKET_NAME' not in str(signed)
+    assert 'secrets.R2_ACCESS_KEY_ID' not in str(signed)
+    assert 'secrets.R2_SECRET_ACCESS_KEY' not in str(signed)
+    return signed
+
+
+publish_call = jobs['publish-android']
+job = signed_job(publish_call, 'android-publish', 'publish-android')
+assert publish_call['permissions'] == {'contents': 'write'}
+assert publish_call['needs'] == 'release-please'
+condition = publish_call['if'].removeprefix('${{').removesuffix('}}').strip()
 for value, expected in [('true', True), ('false', False), ('', False)]:
     expression = condition.replace('needs.release-please.outputs.android_release_created', repr(value))
     assert eval(expression, {'__builtins__': {}}, {}) is expected
 checkout = next(step for step in job['steps'] if step.get('uses', '').startswith('actions/checkout'))
-assert checkout['with']['ref'] == '${{ needs.release-please.outputs.release_target }}'
+assert publish_call['with']['release-target'] == '${{ needs.release-please.outputs.release_target }}'
+assert checkout['with']['ref'] == '${{ inputs.release-target }}'
 assert checkout['with']['persist-credentials'] is False
 assert checkout['with']['fetch-depth'] == 1
 assert job['env']['ANDROID_RELEASE_SOURCE_SHA'] == checkout['with']['ref']
@@ -72,8 +101,10 @@ assert not sign.get('continue-on-error', False)
 for step in job['steps']:
     if step is not sign:
         assert 'secrets.ANDROID_RELEASE_' not in json.dumps(step)
-assert job['env']['ANDROID_VERSION'] == '${{ needs.release-please.outputs.android_version }}'
-assert job['env']['ANDROID_TAG'] == '${{ needs.release-please.outputs.android_tag }}'
+assert publish_call['with']['android-version'] == '${{ needs.release-please.outputs.android_version }}'
+assert publish_call['with']['android-tag'] == '${{ needs.release-please.outputs.android_tag }}'
+assert job['env']['ANDROID_VERSION'] == '${{ inputs.android-version }}'
+assert job['env']['ANDROID_TAG'] == '${{ inputs.android-tag }}'
 for output, suffix in [('android_version', 'version'), ('android_tag', 'tag_name'),
                        ('android_release_created', 'release_created')]:
     assert release['outputs'][output] == "${{ steps.release.outputs['android--" + suffix + "'] }}"
@@ -88,17 +119,9 @@ screenshots = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))['jobs']['capture']
 manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
-manual_job = manual_workflow['jobs']['build-release-apk']
-
-# The shared development bucket contains executable inputs. Neither signing
-# job should see cache credentials, a restored archive or the production alias.
-for signed in (job, manual_job):
-    assert signed['environment'] == 'production'
-    for step in signed['steps']:
-        assert not step.get('uses', '').startswith('actions/cache')
-        assert 'R2_USER_STORAGES_BUCKET_NAME' not in str(step)
-        assert 'secrets.R2_ACCESS_KEY_ID' not in str(step)
-        assert 'gradle-cache.py' not in str(step)
+manual_call = manual_workflow['jobs']['build-release-apk']
+manual_job = signed_job(manual_call, 'android-build-release-apk', 'build-release-apk')
+assert set(manual_call['secrets']) == {'CACHE_ACCESS_KEY_ID', 'CACHE_SECRET_ACCESS_KEY'}
 
 credentials = {
     'R2_BUCKET_NAME': '${{ vars.R2_USER_STORAGES_BUCKET_NAME }}',
@@ -107,26 +130,41 @@ credentials = {
     'AWS_SECRET_ACCESS_KEY': '${{ secrets.R2_SECRET_ACCESS_KEY }}',
 }
 readers = []
+checksums = []
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
                  android['release-smoke'], screenshots, job, manual_job):
     steps = consumer['steps']
     setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
     assert setup['with']['cache-provider'] == 'external'
-    if consumer is job or consumer is manual_job:
-        continue
-    assert 'environment' not in consumer
     checksum, = (s for s in steps if s.get('id') == 'gradle-checksum')
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
-    bootstrap, = (s for s in steps if s.get('uses', '').startswith('actions/cache/restore@') and s != checksum)
-    assert steps.index(checksum) < steps.index(reader) < steps.index(bootstrap)
-    assert all(s['continue-on-error'] for s in (checksum, reader, bootstrap))
+    assert steps.index(checksum) < steps.index(reader)
+    assert checksum['continue-on-error'] and reader['continue-on-error']
+    checksums.append((checksum['uses'], checksum['with'], reader['env']['GRADLE_INPUTS']))
     assert checksum['with']['path'] == '~/.gradle/android-r2.sha256'
     assert 'gradle-wrapper.properties' in checksum['with']['restore-keys']
     assert checksum['with']['key'].startswith(checksum['with']['restore-keys'])
+    if consumer is job or consumer is manual_job:
+        build = next(s for s in steps if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
+        assert steps.index(reader) < steps.index(build)
+        assert reader['if'] == "steps.gradle-checksum.outputs.cache-matched-key != ''"
+        assert reader['env']['R2_BUCKET_NAME'] == '${{ inputs.cache-bucket }}'
+        assert reader['env']['R2_ACCOUNT_ID'] == '${{ inputs.cache-account }}'
+        assert reader['env']['AWS_ACCESS_KEY_ID'] == '${{ secrets.CACHE_ACCESS_KEY_ID }}'
+        assert reader['env']['AWS_SECRET_ACCESS_KEY'] == '${{ secrets.CACHE_SECRET_ACCESS_KEY }}'
+        for step in steps:
+            if step is not reader:
+                assert 'secrets.CACHE_' not in str(step)
+            assert 'gradle-cache.py publish' not in str(step)
+            assert not step.get('uses', '').startswith('actions/cache/save@')
+        continue
+    assert 'environment' not in consumer
+    bootstrap, = (s for s in steps if s.get('uses', '').startswith('actions/cache/restore@') and s != checksum)
+    assert steps.index(reader) < steps.index(bootstrap) and bootstrap['continue-on-error']
     assert bootstrap['if'] == "steps.gradle-checksum.outputs.cache-matched-key == ''"
     assert bootstrap['with']['key'].startswith('android-instrumentation-gradle-v1-')
     assert credentials.items() <= reader['env'].items()
-    readers.append((checksum['with'], reader['env']['GRADLE_INPUTS'], reader['run'], bootstrap['with']))
+    readers.append((reader['run'], bootstrap['with']))
     if consumer is screenshots:
         screenshot_restore = reader['run']
         assert reader['env']['CACHE_DRIVER'] == '${{ github.workflow_sha }}'
@@ -155,6 +193,7 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
         if step is not reader and step not in writers:
             assert 'secrets.R2_' not in str(step)
 assert all(spec == readers[0] for spec in readers)
+assert all(spec == checksums[0] for spec in checksums)
 
 # A screenshot target can contain its own helper. Exercise the shared restore
 # from that checkout using a local GitHub API fixture for the trusted driver.
@@ -568,7 +607,8 @@ else:
     assert manual_workflow['permissions'] == {'contents': 'read'}
     assert manual_job['environment'] == 'production'
     assert manual_job['permissions'] == {'contents': 'read'}
-    manual_if = manual_job['if'].removeprefix('${{').removesuffix('}}').strip()
+    manual_if = manual_call['if'].removeprefix('${{').removesuffix('}}').strip()
+    assert manual_if == manual_job['if']
     for event_name, ref, expected in [
         ('workflow_dispatch', 'refs/heads/main', True),
         ('workflow_dispatch', 'refs/heads/feature', False),
@@ -651,9 +691,9 @@ else:
         'VERSION_CODE': '${{ steps.build-meta.outputs.version_code }}',
     }
 
-    manual_serialized = json.dumps(manual_workflow)
+    manual_serialized = json.dumps([manual_workflow, manual_job])
     for forbidden in ('gh release', 'publish-android-update.py', 'archive-android-mapping.py',
-                      'R2_', 'slackapi/slack-github-action'):
+                      'R2_STATIC_', 'slackapi/slack-github-action'):
         assert forbidden not in manual_serialized, f'Manual APK workflow must not reference {forbidden}'
 
     # Exercise manual unshallow + build identity + fail-closed DSN + Sentry upload + summary steps.

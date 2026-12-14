@@ -654,21 +654,26 @@ releases or configure FCM credentials.
 
 ### Gradle dependency cache
 
-Android CI and screenshots use the same private R2 bucket as Rust sccache.
-The restore and publish steps use the existing repository variables
+Android CI, screenshots and signed APK builds use the same private R2 bucket
+as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`. Android objects live under
 `android-gradle-dependencies/v1/<os>-<arch>/<wrapper-hash>/`. Gradle resolves
-additional dependencies online when build scripts change. The two signed APK
-jobs resolve directly from upstream because `production` overrides the bucket
-and credentials.
+additional dependencies online when build scripts change.
+
+Both APK callers bind the repository values to `cache-bucket`, `cache-account`,
+`CACHE_ACCESS_KEY_ID` and `CACHE_SECRET_ACCESS_KEY` before invoking their
+reusable workflows. The `production` environment overrides the original R2
+names for user storage. Only the restore step uses the cache aliases. Signing
+and update publication keep their own credentials.
 
 Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
 Maven files and metadata. A conditional upload protects a concurrent winner.
 After a successful upload, the job saves just the SHA-256 in GitHub Actions
 cache. Readers verify that independent checksum before extracting anything
-from the shared bucket. Until a checksum is available, the previous exact
-Actions archive can bootstrap the first seed. No job renews that archive.
+from the shared bucket. Until a checksum is available, CI and screenshots
+can bootstrap from the previous exact Actions archive. No job renews that
+archive. Signed builds without a checksum use normal Gradle downloads.
 Fork and Dependabot PRs skip credentialed reads. Missing credentials, invalid
 archives and unavailable storage leave Gradle online.
 
@@ -742,9 +747,10 @@ Use the APK and mapping from the same build. The command uses the R8 bundled
 with this checkout's AGP, rejects mismatches and preserves the original input.
 
 When the normal release PR is merged, `release-please.yml` creates the
-`android-vX.Y.Z` release. Its single `publish-android` job checks out the exact
-release target, builds an unsigned APK, signs and verifies it, and archives the
-versioned gzip mapping in the GitHub Release before publishing the update to R2.
+`android-vX.Y.Z` release. It calls `android-publish.yml` for one production
+job that checks out the exact release target, builds an unsigned APK, signs
+and verifies it, and archives the versioned gzip mapping in the GitHub Release
+before publishing the update to R2.
 The archive step verifies GitHub's SHA-256 asset digest, accepts an identical
 existing map, and reads back uncertain uploads without repeating them. Missing
 or conflicting mappings block update discovery. The job then uploads
@@ -754,11 +760,12 @@ of this distribution path.
 
 For ad-hoc device testing of `main` without triggering a full release, run the
 manual `.github/workflows/android-release-apk.yml` workflow (`workflow_dispatch`
-on `main`). It runs in a single `production`-approved job with read-only
-repository permissions, reuses the same build, durable signing, shared Gradle
-cache, and Sentry ProGuard mapping upload steps (indexed by the build's unique
-mapping UUID), and uploads only the verified signed APK and `.txt.gz` R8 mapping
-as separate unarchived 1-day Actions artifacts. It does not create tags or
+on `main`). It calls `android-build-release-apk.yml` for one job with
+`production` approval and read-only repository permissions. The job reuses the
+same build, durable signing, shared Gradle cache, and Sentry ProGuard mapping
+upload steps (indexed by the build's unique mapping UUID). It uploads only
+the verified signed APK and `.txt.gz` R8 mapping as separate unarchived 1-day
+Actions artifacts. It does not create tags or
 GitHub Releases, update R2, or post release notifications to Slack. Because
 `versionCode` counts commits along `main` and the updater compares
 `versionName`, a manual `main` APK upgrades cleanly over an older official
