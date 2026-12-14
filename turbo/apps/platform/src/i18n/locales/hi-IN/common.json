@@ -2501,14 +2501,8 @@
       },
       "estimate": {
         "credits": "{{credits}} क्रेडिट",
-        "details": "कार्य का विवरण",
         "duration": "लगभग {{duration}}",
-        "elapsed": "बीता समय",
-        "minutes": "{{range}} मि॰",
-        "takingLonger": "इस बार काफ़ी सामग्री है, हम इसे ध्यान से निखार रहे हैं। थोड़ा और इंतज़ार करें",
-        "title": "कार्य का अनुमान",
-        "totalCredits": "अनुमानित क्रेडिट",
-        "totalTime": "अनुमानित कुल समय"
+        "minutes": "{{range}} मि॰"
       },
       "expandWorkHistory": "कार्य इतिहास का विस्तार करें",
       "fastModelName": "{{model}} Fast",

@@ -2482,14 +2482,8 @@
       },
       "estimate": {
         "credits": "{{credits}}クレジット",
-        "details": "タスクの詳細",
         "duration": "約{{duration}}",
-        "elapsed": "経過時間",
-        "minutes": "{{range}}分",
-        "takingLonger": "内容が多いため、丁寧に仕上げています。もう少々お待ちください",
-        "title": "タスクの見積もり",
-        "totalCredits": "推定クレジット",
-        "totalTime": "推定所要時間"
+        "minutes": "{{range}}分"
       },
       "expandWorkHistory": "作業履歴を展開",
       "fastModelName": "{{model}} Fast",

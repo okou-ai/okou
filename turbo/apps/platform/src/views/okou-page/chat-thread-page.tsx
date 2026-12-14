@@ -2897,53 +2897,48 @@ function RunWorkSectionRow({
   stepCount,
   expanded,
   onToggle,
-  stepsOnly,
-}: RunWorkSectionControl & { stepsOnly: boolean }) {
+}: RunWorkSectionControl) {
   const collapsible = stepCount > 0;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
     <>
-      {!stepsOnly && (
-        <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-          <Hourglass aria-hidden />
-        </span>
-      )}
+      <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
+        <Hourglass aria-hidden />
+      </span>
       <span
         className={cn(
           "inline-flex min-w-0 items-center gap-1",
           CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
         )}
       >
-        {!stepsOnly && (
-          <ElapsedTime
-            className="tabular-nums"
-            startTime={startTime}
-            endTime={endTime}
-          >
-            {(elapsedTime) => {
-              const duration = formatCompactDuration(
-                Math.max(1, Math.round(elapsedTime / 1000)),
-              );
-              return endTime === undefined
-                ? t(
-                    ($) => {
-                      return $.chat.run.workingFor;
-                    },
-                    { duration },
-                  )
-                : t(
-                    ($) => {
-                      return $.chat.run.workedFor;
-                    },
-                    { duration },
-                  );
-            }}
-          </ElapsedTime>
-        )}
+        <ElapsedTime
+          className="tabular-nums"
+          startTime={startTime}
+          endTime={endTime}
+        >
+          {(elapsedTime) => {
+            const duration = formatCompactDuration(
+              Math.max(1, Math.round(elapsedTime / 1000)),
+            );
+            return endTime === undefined
+              ? t(
+                  ($) => {
+                    return $.chat.run.workingFor;
+                  },
+                  { duration },
+                )
+              : t(
+                  ($) => {
+                    return $.chat.run.workedFor;
+                  },
+                  { duration },
+                );
+          }}
+        </ElapsedTime>
         {collapsible ? (
           <>
-            {!stepsOnly && <span aria-hidden>·</span>}
+            <span aria-hidden>·</span>
             <span>
               {t(
                 ($) => {
@@ -6721,40 +6716,32 @@ function RunWorkSectionContent({
   const freePlan =
     useLastResolved(billingStatusAsync$)?.tier === "limited-free-1";
   const numberFormat = useGet(numberFormat$);
-  const showRow = !estimate || section.stepCount > 0;
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
     section.hiddenEvents.length > 0;
   return (
     <>
-      {(showRow || showHistory) && (
-        <div
-          data-chat-run-work-history
-          className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
-        >
-          {showRow && (
-            <RunWorkSectionRow
-              {...section}
-              stepsOnly={estimate !== undefined}
+      <div
+        data-chat-run-work-history
+        className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
+      >
+        <RunWorkSectionRow {...section} />
+        {showHistory ? (
+          <div
+            data-chat-run-work-history-list
+            className={cn(
+              "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
+              CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
+            )}
+          >
+            <AssistantMessages
+              events={section.hiddenEvents}
+              thread={thread}
+              workHistory
             />
-          )}
-          {showHistory ? (
-            <div
-              data-chat-run-work-history-list
-              className={cn(
-                "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
-                CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
-              )}
-            >
-              <AssistantMessages
-                events={section.hiddenEvents}
-                thread={thread}
-                workHistory
-              />
-            </div>
-          ) : null}
-        </div>
-      )}
+          </div>
+        ) : null}
+      </div>
       <div
         key={main.id}
         data-chat-run-work-main

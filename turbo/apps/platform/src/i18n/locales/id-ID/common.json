@@ -2482,14 +2482,8 @@
       },
       "estimate": {
         "credits": "{{credits}} kredit",
-        "details": "Detail tugas",
         "duration": "Sekitar {{duration}}",
-        "elapsed": "Waktu berlalu",
-        "minutes": "{{range}} menit",
-        "takingLonger": "Kali ini isinya cukup banyak, kami sedang menyempurnakannya dengan teliti. Mohon tunggu sebentar lagi.",
-        "title": "Perkiraan tugas",
-        "totalCredits": "Perkiraan kredit",
-        "totalTime": "Perkiraan total waktu"
+        "minutes": "{{range}} menit"
       },
       "expandWorkHistory": "Kembangkan riwayat kerja",
       "fastModelName": "{{model}} Fast",

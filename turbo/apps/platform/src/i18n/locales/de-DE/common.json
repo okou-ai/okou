@@ -2501,14 +2501,8 @@
       },
       "estimate": {
         "credits": "{{credits}} Credits",
-        "details": "Aufgabendetails",
         "duration": "Ca. {{duration}}",
-        "elapsed": "Verstrichene Zeit",
-        "minutes": "{{range}} min",
-        "takingLonger": "Das ist diesmal umfangreich, wir arbeiten sorgfältig daran. Bitte noch einen Moment Geduld.",
-        "title": "Aufwandsschätzung",
-        "totalCredits": "Geschätzte Credits",
-        "totalTime": "Geschätzte Gesamtdauer"
+        "minutes": "{{range}} min"
       },
       "expandWorkHistory": "Arbeitsverlauf ausklappen",
       "fastModelName": "{{model}} Fast",
