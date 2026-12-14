@@ -147,6 +147,8 @@ internal class ArtifactBrowserFocusController(
             ((browserReturned && readSettled) || (actionFocused && unavailable))
 }
 
+private class BrowserFocusResetKey(var value: Any?)
+
 @Composable
 internal fun rememberArtifactBrowserFocusController(
     enabled: Boolean,
@@ -156,9 +158,9 @@ internal fun rememberArtifactBrowserFocusController(
 ): ArtifactBrowserFocusController {
     val restoreReturn = rememberArtifactBrowserFocusReturn()
     val controller = remember(restoreReturn) { ArtifactBrowserFocusController(restoreReturn) }
-    var lastResetKey by remember { mutableStateOf(resetKey) }
-    if (lastResetKey != resetKey) {
-        lastResetKey = resetKey
+    val lastResetKey = remember { BrowserFocusResetKey(resetKey) }
+    if (lastResetKey.value != resetKey) {
+        lastResetKey.value = resetKey
         controller.reset()
     }
     LaunchedEffect(

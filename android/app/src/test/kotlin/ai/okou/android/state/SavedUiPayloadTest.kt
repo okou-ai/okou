@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
@@ -273,21 +274,36 @@ class SavedUiPayloadTest {
         lateinit var page: ArtifactPageState
         var legacyNavKey: String? = null
         var legacyPageKey: String? = null
+        var transformedNav = false
+        var transformedPage = false
+        fun rewriteLegacyMap(saved: Map<*, *>): HashMap<Any?, Any?> {
+            val copy = HashMap<Any?, Any?>(saved)
+            if (copy["hasArtifacts"] == true) {
+                copy.remove("artifactOpening")
+                legacyNavKey?.let { copy[it] = true }
+                transformedNav = true
+            }
+            if (copy["openingFilter"] != null) {
+                copy.remove("openingMode")
+                legacyPageKey?.let { copy[it] = true }
+                transformedPage = true
+            }
+            return copy
+        }
         restoration.setContent {
             ThroughParcel(
                 transform = { saved ->
-                    if (saved is Map<*, *>) {
-                        val copy = HashMap<Any?, Any?>(saved)
-                        if (copy["hasArtifacts"] == true) {
-                            copy.remove("artifactOpening")
-                            legacyNavKey?.let { copy[it] = true }
+                    val rawMap =
+                        when (saved) {
+                            is Map<*, *> -> saved
+                            is MutableState<*> -> saved.value as? Map<*, *>
+                            else -> null
                         }
-                        if (copy["openingFilter"] != null) {
-                            copy.remove("openingMode")
-                            legacyPageKey?.let { copy[it] = true }
-                        }
-                        copy
-                    } else saved
+                    when {
+                        rawMap == null -> saved
+                        saved is MutableState<*> -> mutableStateOf(rewriteLegacyMap(rawMap))
+                        else -> rewriteLegacyMap(rawMap)
+                    }
                 },
             ) {
                 val nav = rememberWorkspaceNavigation()
@@ -314,6 +330,8 @@ class SavedUiPayloadTest {
             compose.runOnIdle {
                 legacyNavKey = navKey
                 legacyPageKey = pageKey
+                transformedNav = false
+                transformedPage = false
                 workspace.value =
                     WorkspaceNavigation(
                         artifacts =
@@ -324,6 +342,8 @@ class SavedUiPayloadTest {
             }
             restoration.emulateSavedInstanceStateRestore()
             compose.runOnIdle {
+                assertTrue(transformedNav)
+                assertTrue(transformedPage)
                 assertEquals(expected, workspace.value.artifacts?.searchResultMode)
                 assertEquals(expected, page.catalogOpening?.mode)
             }

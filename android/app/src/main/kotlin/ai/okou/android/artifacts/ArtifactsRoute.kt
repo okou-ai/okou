@@ -649,9 +649,10 @@ internal fun ArtifactPreviewViewportBody(
 ) {
     when (mode) {
         ArtifactPreviewMode.Image -> {
-            val resolvedZoom = zoom ?: rememberZoomState()
-            val resolvedViewer =
-                imageViewer ?: rememberArtifactImageViewerState(resolvedZoom.zoomable::viewpoint)
+            val resolvedZoom = if (active) zoom ?: rememberZoomState() else null
+            val resolvedViewer = resolvedZoom?.let {
+                imageViewer ?: rememberArtifactImageViewerState(it.zoomable::viewpoint)
+            }
             ImageViewerPage(
                 preview = preview,
                 model = model,
