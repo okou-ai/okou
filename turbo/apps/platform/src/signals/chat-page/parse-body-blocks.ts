@@ -960,14 +960,10 @@ function actionLinksFromTokens(
   let offset = 0;
   for (const token of tokens) {
     let retained = token.raw;
-    if (
-      isLinkToken(token) &&
-      (token.raw.startsWith("[") ||
-        hasUrlTokenBoundary(
-          source,
-          offset + (token.raw.startsWith("<") ? 1 : 0),
-        ))
-    ) {
+    if (isLinkToken(token)) {
+      // Explicit links, `<url>` autolinks, and `createBareUrlExtension` bare
+      // URLs already enforce their leading boundaries (including after bold
+      // punctuation/CJK such as `**请审批：**https://...`).
       const link = actionLinkFromToken(
         source,
         token,

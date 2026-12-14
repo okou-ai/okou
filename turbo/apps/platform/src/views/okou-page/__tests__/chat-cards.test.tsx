@@ -1395,3 +1395,32 @@ test("a bare action URL directly after CJK text preserves balanced parentheses a
   ).not.toBeInTheDocument();
   expect(targets(url)).toStrictEqual([]);
 });
+
+test("a bare action URL directly after bold punctuation becomes a card while ASCII-embedded bold stays literal", async () => {
+  context.mocks.api(
+    bankingWorkspaceContract.accessRequestStatus,
+    ({ respond }) => {
+      return respond(200, {
+        connection: null,
+        session: null,
+        grant: null,
+      });
+    },
+  );
+  const url = `${origin}/banking/access?threadId=${RUN_THREAD_ID}&callbackPrompt=Resume&reason=BoldLabel`;
+  await open(`**请审批：**${url}（确认后继续）\n\n**word**${url}`);
+  const cards = await screen.findAllByTestId("banking-action-card");
+  expect(cards).toHaveLength(1);
+  expect(within(cards[0]!).getByText("BoldLabel")).toBeInTheDocument();
+  expect(
+    screen.getByText("请审批：", { selector: "strong" }).closest("p")
+      ?.textContent,
+  ).toBe("请审批：（确认后继续）");
+  expect(
+    screen.getByText("word", { selector: "strong" }).closest("p")?.textContent,
+  ).toBe(`word${url}`);
+  expect(
+    screen.queryByTestId("unavailable-action-card"),
+  ).not.toBeInTheDocument();
+  expect(targets(url)).toStrictEqual([]);
+});
