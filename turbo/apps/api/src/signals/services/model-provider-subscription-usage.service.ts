@@ -415,6 +415,15 @@ const refreshSubscription$ = command(
       account.type === "codex-oauth-token" &&
       isCodexUsageRequestError(result.error) &&
       result.error.status === 401;
+    let usageRetryAfterMs: number | undefined;
+    if (codexAuthRejected) {
+      usageRetryAfterMs = usageAuthRetryAfterMs(nowMs);
+    } else if (
+      !result.ok &&
+      result.error instanceof AntigravityCloudCodeForbiddenError
+    ) {
+      usageRetryAfterMs = antigravityQuotaRetryAfterMs();
+    }
     const update = {
       ...subscriptionCacheUpdate({
         account,
@@ -427,14 +436,7 @@ const refreshSubscription$ = command(
               startedAtMs: pendingRead.startedAtMs,
             }
           : undefined,
-        retryAfterMs:
-          !result.ok &&
-          result.error instanceof AntigravityCloudCodeForbiddenError
-            ? antigravityQuotaRetryAfterMs()
-            : undefined,
-        usageRetryAfterMs: codexAuthRejected
-          ? usageAuthRetryAfterMs(nowMs)
-          : undefined,
+        usageRetryAfterMs,
       }),
       // Clear tokenExpiresAt on Codex 401 so the hourly grouped refresh cron
       // reconciles this account's shared refresh_token group on its next run.

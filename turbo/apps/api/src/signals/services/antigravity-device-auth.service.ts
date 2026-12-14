@@ -213,7 +213,7 @@ async function readInitialSubscriptionMetadata(
     return error instanceof AntigravityCloudCodeForbiddenError
       ? {
           subscriptionUsageCache: {
-            antigravityQuotaRetryAfterMs: antigravityQuotaRetryAfterMs(),
+            usageRetryAfterMs: antigravityQuotaRetryAfterMs(),
           },
         }
       : {};

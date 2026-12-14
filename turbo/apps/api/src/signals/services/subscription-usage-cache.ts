@@ -30,7 +30,6 @@ const USAGE_AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
-  antigravityQuotaRetryAfterMs: number().optional(),
   usageRetryAfterMs: number().optional(),
   accountEmail: string().nullable().optional(),
   workspaceName: string().nullable().optional(),
@@ -141,12 +140,6 @@ export function subscriptionUsageDue(
   }
   if (forceRefresh) {
     return true;
-  }
-  if (
-    account.type === "antigravity" &&
-    (stored.snapshot?.antigravityQuotaRetryAfterMs ?? 0) > nowMs
-  ) {
-    return false;
   }
   if ((stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
     return false;
@@ -445,7 +438,6 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...reset,
     ...metadataOnlyCredits(ctx),
     // A 200 response clears any prior usage retry-after cooldown.
-    antigravityQuotaRetryAfterMs: undefined,
     usageRetryAfterMs: undefined,
     lastAttemptId: ctx.readId,
   };
@@ -462,7 +454,6 @@ export function subscriptionCacheUpdate(args: {
   readonly readId: string;
   readonly observed?: ObservedSubscription;
   readonly nowMs: number;
-  readonly retryAfterMs?: number;
   readonly usageRetryAfterMs?: number;
 }) {
   const { account, observed, nowMs } = args;
@@ -475,8 +466,6 @@ export function subscriptionCacheUpdate(args: {
       subscriptionUsageCache: {
         ...prior,
         lastAttemptId: args.readId,
-        antigravityQuotaRetryAfterMs:
-          args.retryAfterMs ?? prior?.antigravityQuotaRetryAfterMs,
         usageRetryAfterMs: args.usageRetryAfterMs ?? prior?.usageRetryAfterMs,
       },
       subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
