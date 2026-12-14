@@ -47,7 +47,6 @@ import {
   setupFeishuSetupPage$,
 } from "./okou-page/feishu-settings-page.ts";
 import { setupFeishuOAuthCallbackPage$ } from "./okou-page/feishu-oauth-callback-page.ts";
-import { setupActivityInspectPage$ } from "./activity-page/activity-inspect-page-setup.ts";
 import { setupArtifactsPage$ } from "./artifacts-page/artifacts-page-setup.ts";
 import { setupAuditPage$ } from "./audit-page/audit-page-setup.ts";
 import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
@@ -463,10 +462,6 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.settingsWhatsapp,
     setup: setupAuthSidebarPageWrapper(setupAgentPhoneConnectPage$),
-  },
-  {
-    path: ROUTES.activityInspect,
-    setup: setupAuthSidebarPageWrapper(setupActivityInspectPage$),
   },
   {
     path: ROUTES.works,
