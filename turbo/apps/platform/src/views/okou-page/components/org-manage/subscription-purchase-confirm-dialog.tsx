@@ -1,3 +1,7 @@
+import {
+  AppliedDiscountRows,
+  DiscountDuration,
+} from "./billing-discount-rows.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { UsagePackPurchasePreviewResponse } from "@okouai/api-contracts/contracts/billing";
 import { Button, IconButton, Input } from "@okouai/ui";
@@ -9,6 +13,9 @@ import { useTranslation } from "react-i18next";
 
 import {
   closeSubscriptionPurchasePreview$,
+  editConcurrencyPromotion$,
+  refreshConcurrencyPromotion$,
+  concurrencyConfirmDialog$,
   editSubscriptionPromotion$,
   refreshSubscriptionPromotion$,
   confirmSubscriptionPurchase$,
@@ -111,17 +118,34 @@ function RemovePromotionButton({
   );
 }
 
-function PromotionControl({
-  preview,
-}: {
-  readonly preview: SubscriptionPurchasePreview;
-}) {
-  const { t } = useTranslation();
-  const editor = useGet(subscriptionPurchasePreview$)?.editor;
-  const edit = useSet(editSubscriptionPromotion$);
-  const [loadable, refresh] = useLoadableSet(refreshSubscriptionPromotion$);
+function usePromotionEditor(concurrency: boolean) {
+  const subscription = useGet(subscriptionPurchasePreview$);
+  const dialog = useGet(concurrencyConfirmDialog$);
+  const editor = concurrency
+    ? dialog?.action === "purchase"
+      ? dialog.editor
+      : undefined
+    : subscription?.editor;
+  const edit = useSet(
+    concurrency ? editConcurrencyPromotion$ : editSubscriptionPromotion$,
+  );
+  const [loadable, refresh] = useLoadableSet(
+    concurrency ? refreshConcurrencyPromotion$ : refreshSubscriptionPromotion$,
+  );
   const signal = useGet(pageSignal$);
   const checking = loadable.state === "loading";
+  return { editor, edit, loadable, refresh, signal, checking };
+}
+export function PromotionControl({
+  preview,
+  concurrency = false,
+}: {
+  readonly preview: Pick<SubscriptionPurchasePreview, "promotion" | "currency">;
+  readonly concurrency?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { editor, edit, loadable, refresh, signal, checking } =
+    usePromotionEditor(concurrency);
   const promotion = preview.promotion;
   const format = (amount: number) => {
     return formatPurchaseAmount(amount, preview.currency);
@@ -218,6 +242,7 @@ function PromotionControl({
               −{format(promotion.discountCents)}
             </span>
           </div>
+          {concurrency && <DiscountDuration discount={promotion} />}
         </>
       ) : (
         <Button
@@ -264,7 +289,13 @@ function SubscriptionPromotionSummary({
         </span>
         <span>{planName}</span>
       </div>
-      <PromotionControl preview={preview} />
+      {preview.promotionCodesEnabled && <PromotionControl preview={preview} />}
+      <AppliedDiscountRows
+        discounts={preview.appliedDiscounts}
+        subtotalCents={preview.subtotalCents}
+        totalCents={preview.immediateAmountCents}
+        currency={preview.currency}
+      />
       <div aria-live="polite" className="tabular-nums">
         <div className="flex items-center justify-between gap-3 border-t border-border py-3.5">
           <span>
@@ -361,7 +392,7 @@ function SubscriptionPurchaseConfirmDialogContent({
             })
       }
     >
-      {preview.promotionCodesEnabled ? (
+      {preview.promotionCodesEnabled || preview.appliedDiscounts?.length ? (
         <SubscriptionPromotionSummary preview={preview} planName={planName} />
       ) : (
         <SubscriptionPurchaseSummary preview={preview} planName={planName} />

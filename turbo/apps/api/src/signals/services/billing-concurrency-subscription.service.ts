@@ -52,6 +52,9 @@ import {
   expandedLatestInvoice,
   invoiceLineAmountWithTax as sharedInvoiceLineAmountWithTax,
   invoiceLinePriceId,
+  discountSummary,
+  discountExpansion,
+  purchaseDiscounts,
   latestInvoiceId,
   listCompleteInvoiceLines,
   releaseTwoPhaseScheduleParams,
@@ -60,6 +63,7 @@ import {
   schedulePhaseParamWithItems,
   stripeObjectId,
   subscriptionPhaseItems,
+  subscriptionPhaseItem,
 } from "./stripe-billing-helpers";
 
 const CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX = 1000;
@@ -84,7 +88,28 @@ interface StripeConcurrencySubscriptionChangeArgs extends ConcurrencySubscriptio
   readonly paymentMethod?: BillingPurchasePaymentMethod;
 }
 
+export interface ConcurrencyQuote {
+  readonly subscriptionId: string;
+  readonly currentQuantity: number;
+  readonly prorationTimestamp: number;
+  readonly promotionId?: string;
+}
+
+function acceptsConcurrencyPromotion(
+  subscription: StripeSubscription,
+  item: StripeSubscriptionItem | undefined,
+) {
+  return (
+    !subscription.schedule &&
+    !subscription.cancel_at &&
+    !subscription.cancel_at_period_end &&
+    !subscription.discounts?.length &&
+    !item?.discounts?.length
+  );
+}
+
 interface AddStripeConcurrencySubscriptionItemArgs extends ConcurrencySubscriptionArgs {
+  readonly quote?: ConcurrencyQuote;
   readonly priceId: string;
   readonly quantity: number;
   readonly paymentMethod?: BillingPurchasePaymentMethod;
@@ -619,14 +644,10 @@ function scheduleFutureItems(
   schedule: StripeSubscriptionSchedule | null,
   targetQuantity: number,
 ): StripeSchedulePhaseItemParam[] {
-  const scheduledItems = schedule?.phases[schedule.phases.length - 1]?.items;
-  const baseItems =
-    scheduledItems && scheduledItems.length > 0
-      ? scheduledItems.flatMap((item) => {
-          const price = stripeObjectId(item.price);
-          return price ? [{ price, quantity: item.quantity ?? 1 }] : [];
-        })
-      : subscriptionPhaseItems(subscription);
+  const phase = schedule?.phases.at(-1);
+  const baseItems = phase?.items?.length
+    ? schedulePhaseItems(phase)
+    : subscriptionPhaseItems(subscription);
   const currentItem = concurrencyPriceItem(subscription.items.data);
   if (!currentItem) {
     throw new Error("Concurrency subscription has no active concurrency item");
@@ -636,7 +657,7 @@ function scheduleFutureItems(
       return !isConcurrencyPriceId(item.price);
     }),
     ...(targetQuantity > 0
-      ? [{ price: currentItem.price.id, quantity: targetQuantity }]
+      ? [{ ...subscriptionPhaseItem(currentItem), quantity: targetQuantity }]
       : []),
   ];
 }
@@ -888,6 +909,39 @@ async function scheduleConcurrencyOnSharedSchedule(
   return new Date(effectiveAt * 1000);
 }
 
+function matchesConcurrencyQuote(
+  subscription: StripeSubscription,
+  item: StripeSubscriptionItem | undefined,
+  quote: ConcurrencyQuote | undefined,
+) {
+  return (
+    !quote ||
+    (subscription.id === quote.subscriptionId &&
+      (item?.quantity ?? 0) === quote.currentQuantity &&
+      (!quote.promotionId || acceptsConcurrencyPromotion(subscription, item)))
+  );
+}
+
+// Preview and update must use the same item, promotion scope and proration date.
+function concurrencyPurchaseDetails(
+  item: StripeSubscriptionItem | undefined,
+  priceId: string | undefined,
+  quantity: number,
+  quote: ConcurrencyQuote | undefined,
+) {
+  return {
+    items: [
+      {
+        ...(item ? { id: item.id } : { price: priceId }),
+        quantity,
+        ...purchaseDiscounts(quote?.promotionId),
+      },
+    ],
+    proration_date:
+      quote?.prorationTimestamp ?? Math.floor(nowDate().getTime() / 1000),
+  };
+}
+
 export const addStripeConcurrencySubscriptionItem$ = command(
   async (
     { set },
@@ -928,6 +982,9 @@ export const addStripeConcurrencySubscriptionItem$ = command(
     }
 
     const currentItem = concurrencyPriceItem(subscription.items.data);
+    if (!matchesConcurrencyQuote(subscription, currentItem, args.quote)) {
+      return { ok: false, reason: "pending_update" };
+    }
     if (currentItem?.quantity === args.quantity) {
       return {
         ok: true,
@@ -991,14 +1048,14 @@ export const addStripeConcurrencySubscriptionItem$ = command(
     const updatedSubscription = await stripe.subscriptions.update(
       subscription.id,
       {
-        items: [
-          currentItem
-            ? { id: currentItem.id, quantity: args.quantity }
-            : { price: args.priceId, quantity: args.quantity },
-        ],
+        ...concurrencyPurchaseDetails(
+          currentItem,
+          args.priceId,
+          args.quantity,
+          args.quote,
+        ),
         payment_behavior: "pending_if_incomplete",
         proration_behavior: "always_invoice",
-        proration_date: Math.floor(nowDate().getTime() / 1000),
         expand: ["latest_invoice"],
       },
     );
@@ -1018,7 +1075,15 @@ export const addStripeConcurrencySubscriptionItem$ = command(
 
 function invoiceLineAmountWithTax(line: StripeInvoiceLine): number {
   return sharedInvoiceLineAmountWithTax(line, {
+    subtractDiscounts: true,
     errorMessage: "Stripe concurrency preview line has an invalid amount",
+  });
+}
+
+function concurrencyLinesOnly(lines: readonly StripeInvoiceLine[]) {
+  return lines.filter((line) => {
+    const priceId = invoiceLinePriceId(line);
+    return priceId !== null && isConcurrencyPriceId(priceId);
   });
 }
 
@@ -1027,10 +1092,7 @@ function recurringConcurrencyAmount(
   lines: readonly StripeInvoiceLine[],
   allowNoConcurrencyLines = false,
 ): number {
-  const concurrencyLines = lines.filter((line) => {
-    const priceId = invoiceLinePriceId(line);
-    return priceId !== null && isConcurrencyPriceId(priceId);
-  });
+  const concurrencyLines = concurrencyLinesOnly(lines);
   const amount = concurrencyLines.reduce((total, line) => {
     return total + invoiceLineAmountWithTax(line);
   }, 0);
@@ -1103,6 +1165,7 @@ async function concurrencyPreviewLines(
 }
 
 interface StripeConcurrencySubscriptionPreviewArgs extends ConcurrencySubscriptionArgs {
+  readonly quote?: ConcurrencyQuote;
   readonly priceId?: string;
   readonly quantity: number;
   readonly mode: "absolute" | "increase";
@@ -1146,6 +1209,10 @@ function deferredConcurrencyPreviewResponse(
       currentQuantity: args.currentQuantity,
       targetQuantity: args.targetQuantity,
       immediateAmountCents: 0,
+      ...discountSummary(
+        args.recurringPreview,
+        concurrencyLinesOnly(args.recurringLines),
+      ),
       nextRecurringAmountCents: recurringConcurrencyAmount(
         args.recurringPreview,
         args.recurringLines,
@@ -1214,6 +1281,12 @@ function concurrencyRecurringPreviewParams(
   if (!scheduledPreview) {
     return {
       subscription: subscription.id,
+      ...(subscription.discounts?.length ||
+      subscription.items.data.some((item) => {
+        return !!item.discounts?.length;
+      })
+        ? discountExpansion()
+        : {}),
       preview_mode: "recurring",
       subscription_details: { items, proration_behavior: "none" },
     };
@@ -1538,6 +1611,10 @@ async function previewConcurrencyIncrease(
         immediateLines,
         args.prorationTimestamp,
       ),
+      ...discountSummary(
+        recurringPreview,
+        concurrencyLinesOnly(recurringLines),
+      ),
       nextRecurringAmountCents: recurringConcurrencyAmount(
         recurringPreview,
         recurringLines,
@@ -1548,6 +1625,25 @@ async function previewConcurrencyIncrease(
   };
 }
 
+function withPromotionAvailability(
+  increase: PreviewConcurrencySubscriptionChangeResult,
+  subscription: StripeSubscription,
+  item: StripeSubscriptionItem | undefined,
+  quote: ConcurrencyQuote | undefined,
+): PreviewConcurrencySubscriptionChangeResult {
+  if (
+    quote &&
+    increase.ok &&
+    acceptsConcurrencyPromotion(subscription, item) &&
+    (!increase.preview.appliedDiscounts?.length || quote.promotionId)
+  ) {
+    return {
+      ok: true,
+      preview: { ...increase.preview, promotionCodesEnabled: true },
+    };
+  }
+  return increase;
+}
 export const previewStripeConcurrencySubscriptionChange$ = command(
   async (
     { set },
@@ -1565,6 +1661,9 @@ export const previewStripeConcurrencySubscriptionChange$ = command(
       return { ok: false, reason: "pending_update" };
     }
     const currentQuantity = item?.quantity ?? 0;
+    if (!matchesConcurrencyQuote(subscription, item, args.quote)) {
+      return { ok: false, reason: "pending_update" };
+    }
     const targetQuantity = previewTargetQuantity(currentQuantity, args);
     if (
       !Number.isSafeInteger(targetQuantity) ||
@@ -1592,12 +1691,13 @@ export const previewStripeConcurrencySubscriptionChange$ = command(
       return { ok: false, reason: "no_change" };
     }
 
-    const prorationTimestamp = Math.floor(nowDate().getTime() / 1000);
-    const items = [
-      item
-        ? { id: item.id, quantity: targetQuantity }
-        : { price: args.priceId, quantity: targetQuantity },
-    ];
+    const { proration_date: prorationTimestamp, items } =
+      concurrencyPurchaseDetails(
+        item,
+        args.priceId,
+        targetQuantity,
+        args.quote,
+      );
     const scheduledPreview = scheduledConcurrencyPreview(
       schedulePreparation,
       item,
@@ -1646,19 +1746,22 @@ export const previewStripeConcurrencySubscriptionChange$ = command(
       });
     }
 
-    return await previewConcurrencyIncrease(
+    const increase = await previewConcurrencyIncrease(
       stripe,
       {
         subscription,
         items,
         currentQuantity,
         targetQuantity,
-        recurringPreviewParams,
+        recurringPreviewParams: args.quote
+          ? { ...recurringPreviewParams, ...discountExpansion() }
+          : recurringPreviewParams,
         schedulePreparation,
         prorationTimestamp,
       },
       signal,
     );
+    return withPromotionAvailability(increase, subscription, item, args.quote);
   },
 );
 

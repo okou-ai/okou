@@ -1,3 +1,4 @@
+import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { ArrowLeft, CalendarDays, Check, X } from "lucide-react";
 import {
   Button,
@@ -571,11 +572,13 @@ function LedgerPlanRow({ plan }: { readonly plan: UsagePackPlan }) {
 }
 
 function LedgerTotalRow({
+  listPrice = false,
   bonusCredits,
   comparisonRows,
   credits,
   totalUsd,
 }: {
+  readonly listPrice?: boolean;
   readonly bonusCredits: number;
   readonly comparisonRows?: readonly SubscriptionComparisonRow[];
   readonly credits: number;
@@ -586,7 +589,9 @@ function LedgerTotalRow({
     <div className={`${LEDGER_ROW} border-t border-border py-4 md:py-4`}>
       <span className="min-w-0 text-sm font-medium text-foreground">
         {i18n.t(($) => {
-          return $.billing.plans.usagePacks.monthlyTotal;
+          return listPrice
+            ? $.billing.plans.usagePacks.promotion.listPrice
+            : $.billing.plans.usagePacks.monthlyTotal;
         })}
       </span>
       <span className="col-span-2 row-start-2 min-w-0 text-[13px] leading-5 text-muted-foreground md:col-span-1 md:row-auto md:truncate md:px-3 md:text-sm md:text-foreground">
@@ -614,7 +619,11 @@ function LedgerTotalRow({
             totalUsd={totalUsd}
           />
         ) : (
-          <LedgerPrice strong value={totalUsd} />
+          <LedgerPrice
+            strong
+            fractionDigits={Number.isInteger(totalUsd) ? 0 : 2}
+            value={totalUsd}
+          />
         )}
       </div>
     </div>
@@ -798,6 +807,10 @@ function MemberUsageConfiguration({
     return $.billing.plans.usagePacks.memberUsage;
   });
   const displayedMembers = [...members, ...pendingMembers];
+  const pricing =
+    management?.tier === plan.tier && !comparisonRows
+      ? management.currentPricing
+      : undefined;
 
   return (
     <section
@@ -840,11 +853,21 @@ function MemberUsageConfiguration({
         );
       })}
 
+      <AppliedDiscountRows
+        discounts={pricing?.appliedDiscounts}
+        subtotalCents={pricing?.subtotalCents}
+        totalCents={pricing?.monthlyAmountCents}
+      />
       <LedgerTotalRow
+        listPrice={!!management && !pricing}
         bonusCredits={totals.bonusCredits}
         comparisonRows={comparisonRows}
         credits={totals.totalCredits}
-        totalUsd={plan.basePriceUsd + totals.totalUsd}
+        totalUsd={
+          pricing
+            ? pricing.monthlyAmountCents / 100
+            : plan.basePriceUsd + totals.totalUsd
+        }
       />
     </section>
   );
@@ -1087,6 +1110,7 @@ function PlanHighlights({ tier }: { readonly tier: UsagePackPlanTier }) {
 }
 
 function PlanSelectionCard({
+  pricing,
   action,
   busy,
   catalog,
@@ -1094,6 +1118,7 @@ function PlanSelectionCard({
   onAction,
   plan,
 }: {
+  readonly pricing?: UsagePackManagementResponse["currentPricing"];
   readonly action: PlanSelectionAction;
   readonly busy: boolean;
   readonly catalog: readonly MemberUsagePackOption[];
@@ -1158,11 +1183,27 @@ function PlanSelectionCard({
         {planDescription(plan.tier)}
       </p>
 
-      <PlanPrice
-        tier={plan.tier}
-        basePriceUsd={plan.basePriceUsd}
-        catalog={catalog}
-      />
+      {pricing?.appliedDiscounts.length ? (
+        <div className="-mx-6 mt-4 border-y border-border px-6 py-4">
+          <p className="mb-1 text-sm text-muted-foreground">
+            {i18n.t(($) => {
+              return $.billing.plans.usagePacks.monthlyTotal;
+            })}
+          </p>
+          <LedgerPrice
+            strong
+            value={pricing.monthlyAmountCents / 100}
+            fractionDigits={pricing.monthlyAmountCents % 100 === 0 ? 0 : 2}
+          />
+          <AppliedDiscountRows discounts={pricing.appliedDiscounts} />
+        </div>
+      ) : (
+        <PlanPrice
+          tier={plan.tier}
+          basePriceUsd={plan.basePriceUsd}
+          catalog={catalog}
+        />
+      )}
 
       <PlanHighlights tier={plan.tier} />
 
@@ -1493,10 +1534,12 @@ function CheckoutOrderSummary({
 }
 
 function PlanSelectionStep({
+  management,
   catalog,
   onAction,
   resolveAction,
 }: {
+  readonly management?: UsagePackManagementResponse | null;
   readonly catalog: readonly MemberUsagePackOption[];
   readonly onAction: (
     plan: UsagePackPlanTier,
@@ -1520,6 +1563,11 @@ function PlanSelectionStep({
             <PlanSelectionCard
               key={plan.tier}
               action={action}
+              pricing={
+                management?.tier === plan.tier
+                  ? management.currentPricing
+                  : undefined
+              }
               busy={false}
               catalog={catalog}
               divided={index > 0}
@@ -1710,14 +1758,21 @@ function ReviewTotalRow({
 }
 
 function ManagedSubscriptionSummaryDetails({
+  concurrencySubtotalCents,
+  subtotalCents,
+  appliedDiscounts,
   monthlyTotalCents,
   plan,
   totals,
 }: {
+  readonly appliedDiscounts?: UsagePackSubscriptionChangePreviewResponse["appliedDiscounts"];
+  readonly subtotalCents?: number;
+  readonly concurrencySubtotalCents?: number;
   readonly monthlyTotalCents?: number;
   readonly plan: UsagePackPlan;
   readonly totals: MemberUsageTotals;
 }) {
+  const usdFormat = useGet(usdFormat$);
   const monthlyTotalUsd =
     monthlyTotalCents === undefined
       ? plan.basePriceUsd + totals.totalUsd
@@ -1757,6 +1812,14 @@ function ManagedSubscriptionSummaryDetails({
         })}
         amount={usdWholeFormat.format(totals.totalUsd)}
       />
+      {concurrencySubtotalCents !== undefined && (
+        <ReviewRow
+          label={i18n.t(($) => {
+            return $.billing.plans.usagePacks.concurrentSlots;
+          })}
+          amount={usdFormat.format(concurrencySubtotalCents / 100)}
+        />
+      )}
       <ReviewRow
         label={i18n.t(($) => {
           return $.billing.plans.usagePacks.credits;
@@ -1772,6 +1835,11 @@ function ManagedSubscriptionSummaryDetails({
             }
           : {})}
         amount={numberFormat.format(totals.totalCredits)}
+      />
+      <AppliedDiscountRows
+        discounts={appliedDiscounts}
+        subtotalCents={subtotalCents}
+        totalCents={monthlyTotalCents}
       />
       <ReviewTotalRow
         fractionDigits={Number.isInteger(monthlyTotalUsd) ? 0 : 2}
@@ -2139,6 +2207,7 @@ function UsagePackDowngradeNotice({
 }
 
 interface UsagePackPaymentPreview {
+  readonly appliedDiscounts?: UsagePackSubscriptionChangePreviewResponse["appliedDiscounts"];
   readonly immediateAmountCents: number;
   readonly immediateCreditGrant?: {
     readonly purchasedCredits: number;
@@ -2164,7 +2233,8 @@ function UsagePackChangeCharges({
     preview.immediateCreditGrant.totalCredits > 0
       ? preview.immediateCreditGrant
       : null;
-  const hasImmediateAmount = preview.immediateAmountCents > 0;
+  const hasImmediateAmount =
+    preview.immediateAmountCents > 0 || !!preview.appliedDiscounts?.length;
   if (!hasImmediateAmount && !grant) {
     return null;
   }
@@ -2262,7 +2332,14 @@ function PackageReviewStep({
         })}
       </p>
       <UsagePackChangeCharges preview={preview} />
-      <ManagedSubscriptionSummaryDetails plan={plan} totals={totals} />
+      <ManagedSubscriptionSummaryDetails
+        plan={plan}
+        totals={totals}
+        monthlyTotalCents={preview.nextRecurringAmountCents}
+        appliedDiscounts={preview.appliedDiscounts}
+        concurrencySubtotalCents={preview.concurrencySubtotalCents}
+        subtotalCents={preview.subtotalCents}
+      />
       <div className={STEP_ACTION_BAR}>
         {error && <p className="text-xs text-destructive">{error}</p>}
         <Button
@@ -3559,6 +3636,7 @@ export function UsagePackPricingContent({
         />
       ) : (
         <PlanSelectionStep
+          management={management}
           catalog={catalog}
           onAction={(plan, action) => {
             if (action === "disabled" || action === "unavailable") {

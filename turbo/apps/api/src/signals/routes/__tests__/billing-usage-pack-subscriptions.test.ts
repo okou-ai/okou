@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
@@ -403,6 +405,76 @@ describe("member invitations", () => {
 });
 
 describe("usage pack subscription management", () => {
+  it("billing-usage-pack-subscriptions-060 shows a fully discounted plan without the attached slot price", async () => {
+    const owner = admin();
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    stripeConcurrencyPrice();
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
+    });
+    context.mocks.stripe.invoices.createPreview.mockResolvedValue({
+      currency: "usd",
+      amount_due: 5000,
+      total: 5000,
+      subtotal: 23_000,
+      total_discount_amounts: [
+        {
+          amount: 18_000,
+          discount: {
+            id: "di_org",
+            source: {
+              coupon: {
+                name: "Team benefit",
+                percent_off: 100,
+                duration: "forever",
+                duration_in_months: null,
+              },
+            },
+          },
+        },
+      ],
+      lines: {
+        has_more: false,
+        data: [
+          {
+            price: { id: planPrice("team") },
+            amount: 16_000,
+            discount_amounts: [{ amount: 16_000, discount: "di_org" }],
+          },
+          {
+            price: { id: PRICE_20 },
+            amount: 2000,
+            discount_amounts: [{ amount: 2000, discount: "di_org" }],
+          },
+          { price: { id: CONCURRENCY_PRICE }, amount: 5000 },
+        ],
+      },
+    });
+    const managed = await readManagement(owner);
+    expect(managed.currentPricing).toMatchObject({
+      subtotalCents: 18_000,
+      renewal: {
+        subtotalCents: 23_000,
+        totalCents: 5000,
+        appliedDiscounts: [{ amountCents: 18_000, percentOff: 100 }],
+      },
+      currency: "usd",
+      monthlyAmountCents: 0,
+      appliedDiscounts: [
+        {
+          amountCents: 18_000,
+          name: "Team benefit",
+          duration: "forever",
+          percentOff: 100,
+        },
+      ],
+    });
+  });
   it("billing-usage-pack-subscriptions-058 retains the subscribed Team fee after a price rotation", async () => {
     const owner = admin();
     await purchaseUsagePacks(
@@ -2512,6 +2584,65 @@ async function scheduledHundredPackDowngrade() {
 }
 
 describe("existing subscription changes", () => {
+  it("billing-usage-pack-subscriptions-061 itemizes concurrency in the fully discounted renewal after a package change", async () => {
+    const plan = await teamPlanWithHundredPack("member");
+    context.mocks.stripe.invoices.createPreview.mockResolvedValue({
+      currency: "usd",
+      amount_due: 0,
+      subtotal: 28_000,
+      total_discount_amounts: [
+        {
+          amount: 28_000,
+          discount: {
+            id: "di_all",
+            source: {
+              coupon: {
+                name: "100% Free Forever",
+                duration: "forever",
+                percent_off: 100,
+              },
+            },
+          },
+        },
+      ],
+      lines: {
+        has_more: false,
+        data: [
+          { price: { id: planPrice("team") }, amount: 16_000 },
+          { price: { id: CONCURRENCY_PRICE }, amount: 10_000 },
+          { price: { id: PRICE_20 }, amount: 2000 },
+        ],
+      },
+    });
+    const preview = await accept(
+      plan.management().previewSubscriptionChange({
+        headers,
+        body: {
+          targetTier: "team",
+          memberUsagePacks: [
+            { memberId: plan.owner.userId, usagePackUsd: 0 },
+            { memberId: plan.memberId, usagePackUsd: 20 },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(preview.body).toMatchObject({
+      immediateAmountCents: 0,
+      nextRecurringAmountCents: 0,
+      concurrencySubtotalCents: 10_000,
+      subtotalCents: 28_000,
+      appliedDiscounts: [
+        {
+          name: "100% Free Forever",
+          duration: "forever",
+          percentOff: 100,
+          amountCents: 28_000,
+        },
+      ],
+    });
+  });
+
   it("billing-usage-pack-subscriptions-022 previews a mid-period pack upgrade with prorated credits and a fresh change each time", async () => {
     const plan = await proPlanWithMemberPack("2035-01-01T00:00:00.000Z");
     mockNow(Date.parse("2035-01-16T00:00:00.000Z"));

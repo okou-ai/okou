@@ -1,3 +1,4 @@
+import { isConcurrencyPriceId } from "./org-concurrency-entitlements.service";
 import { command } from "ccstate";
 import { conflictingUsagePackMutationSql } from "./usage-pack-mutation-admission";
 import type { UsagePackDeferredSchedule } from "@okouai/db/jsonb-contracts/usage-pack-deferred-schedule";
@@ -74,6 +75,10 @@ import {
   currentAndFutureSchedulePhases,
   expandedLatestInvoice,
   invoiceLineAmountWithTax as sharedInvoiceLineAmountWithTax,
+  discountExpansion,
+  listCompleteInvoiceLines,
+  discountSummary,
+  subscriptionPhaseDiscounts,
   invoiceLinePriceId,
   invoiceSubscriptionId,
   releaseTwoPhaseScheduleParams,
@@ -490,6 +495,7 @@ function subscriptionUpdateItems(
 
 function invoiceLineAmountWithTax(line: StripeInvoiceLine): number {
   return sharedInvoiceLineAmountWithTax(line, {
+    subtractDiscounts: true,
     errorMessage: `Stripe invoice line ${line.id} has an invalid amount`,
   });
 }
@@ -534,6 +540,9 @@ function scheduledSubscriptionRecurringPreviewParams(
   }
   return {
     customer: customerId,
+    ...(subscription.discounts?.length
+      ? { discounts: subscriptionPhaseDiscounts(subscription) }
+      : {}),
     preview_mode: "recurring",
     subscription_details: {
       items: [...items],
@@ -1397,6 +1406,39 @@ function subscriptionChangeEffectiveAt(
   return new Date(timestamp * 1000);
 }
 
+// A plan change previews the entire subscription. Include the attached
+// concurrency charge among the items that make up the displayed subtotal.
+async function recurringBreakdown(
+  invoice: StripeInvoice | null,
+  signal: AbortSignal,
+) {
+  if (!invoice) {
+    return {};
+  }
+  const lines = await listCompleteInvoiceLines(
+    getStripeClient(),
+    invoice,
+    signal,
+  );
+  const concurrencySubtotalCents = lines.reduce((sum, line) => {
+    const price = invoiceLinePriceId(line);
+    return price && isConcurrencyPriceId(price) ? sum + line.amount : sum;
+  }, 0);
+  return {
+    ...discountSummary(invoice),
+    ...(concurrencySubtotalCents ? { concurrencySubtotalCents } : {}),
+  };
+}
+
+function subscriptionHasDiscounts(subscription: StripeSubscription) {
+  return (
+    subscription.discounts?.length ||
+    subscription.items.data.some((item) => {
+      return !!item.discounts?.length;
+    })
+  );
+}
+
 async function previewSubscriptionChangeInvoices(
   args: {
     readonly prepared: PreparedSubscriptionChange;
@@ -1408,6 +1450,7 @@ async function previewSubscriptionChangeInvoices(
   signal: AbortSignal,
 ): Promise<{
   readonly recurringPreview: StripeInvoice | null;
+  readonly breakdown: Awaited<ReturnType<typeof recurringBreakdown>>;
   readonly immediatePreview: StripeInvoice | null;
 }> {
   const { prepared } = args;
@@ -1416,14 +1459,17 @@ async function previewSubscriptionChangeInvoices(
   const [recurringPreview, immediatePreview] = await Promise.all([
     subscriptionWillEnd
       ? null
-      : stripe.invoices.createPreview(
-          subscriptionChangeRecurringPreviewParams({
+      : stripe.invoices.createPreview({
+          ...subscriptionChangeRecurringPreviewParams({
             prepared,
             finalItems: args.finalItems,
             immediatePackageQuantities: args.immediatePackageQuantities,
             finalPackageQuantities: args.finalPackageQuantities,
           }),
-        ),
+          ...(subscriptionHasDiscounts(prepared.subscription)
+            ? discountExpansion()
+            : {}),
+        }),
     prepared.hasImmediateChanges
       ? stripe.invoices.createPreview({
           subscription: prepared.subscription.id,
@@ -1443,7 +1489,11 @@ async function previewSubscriptionChangeInvoices(
       : null,
   ]);
   signal.throwIfAborted();
-  return { recurringPreview, immediatePreview };
+  return {
+    recurringPreview,
+    immediatePreview,
+    breakdown: await recurringBreakdown(recurringPreview, signal),
+  };
 }
 
 export const previewUsagePackSubscriptionChange$ = command(
@@ -1559,6 +1609,7 @@ export const previewUsagePackSubscriptionChange$ = command(
     return {
       status: "ready",
       preview: {
+        ...invoicePreviews.breakdown,
         changeId: change.id,
         sourceTier: change.sourceTier,
         targetTier: change.targetTier,

@@ -98,6 +98,10 @@ import {
   expandedLatestInvoice,
   invoiceLineAmount,
   invoiceLineDiscountTotal,
+  resolvePurchasePromotion,
+  purchaseDiscounts,
+  discountExpansion,
+  discountSummary,
   invoiceLineExclusiveTax,
   invoiceLineIsProration,
   invoiceLinePriceId,
@@ -1093,58 +1097,6 @@ const publishUsagePackPurchasePreview$ = command(
   },
 );
 
-async function resolvePurchasePromotion(
-  stripe: StripeClient,
-  customerId: string,
-  code: string,
-) {
-  const params = {
-    code,
-    active: true as const,
-    limit: 1,
-    expand: ["data.promotion.coupon"],
-  };
-  const [customer, codes] = await Promise.all([
-    stripe.customers.retrieve(customerId),
-    stripe.promotionCodes.list(params),
-  ]);
-  // An explicit subscription discount overrides the inherited customer discount.
-  if (customer.deleted || customer.discount) {
-    return null;
-  }
-  let candidate = codes.data[0];
-  if (
-    candidate?.customer &&
-    stripeObjectId(candidate.customer) !== customerId
-  ) {
-    const scoped = await stripe.promotionCodes.list({
-      ...params,
-      customer: customerId,
-    });
-    candidate = scoped.data[0];
-  }
-  const coupon = candidate?.promotion.coupon;
-  if (
-    !candidate ||
-    (candidate.customer && stripeObjectId(candidate.customer) !== customerId) ||
-    !coupon ||
-    typeof coupon === "string" ||
-    !coupon.valid
-  ) {
-    return null;
-  }
-  return {
-    id: candidate.id,
-    code: candidate.code,
-    duration: coupon.duration,
-    months: coupon.duration_in_months,
-  };
-}
-
-function purchaseDiscounts(id: string | undefined) {
-  return id ? { discounts: [{ promotion_code: id }] } : {};
-}
-
 function purchaseDiscountAmount(invoice: StripeInvoice) {
   return (
     invoice.total_discount_amounts?.reduce((total, discount) => {
@@ -1157,7 +1109,10 @@ async function quoteUsagePackPurchase(
   stripe: StripeClient,
   customer: string,
   items: readonly { readonly price: string; readonly quantity: number }[],
-  code: string | undefined,
+  {
+    code,
+    showDiscounts,
+  }: { readonly code?: string; readonly showDiscounts?: boolean },
   signal: AbortSignal,
 ) {
   const promotion = code
@@ -1171,6 +1126,7 @@ async function quoteUsagePackPurchase(
     customer,
     subscription_details: { items: [...items] },
     ...purchaseDiscounts(promotion?.id),
+    ...(showDiscounts && !promotion ? discountExpansion() : {}),
   };
   const quotes = await settle(
     Promise.all([
@@ -1204,7 +1160,7 @@ async function quoteUsagePackPurchase(
     currency: immediate.currency,
   };
   if (!promotion) {
-    return { ...amounts, promotion: null };
+    return { ...amounts, promotion: null, ...discountSummary(immediate) };
   }
   const subtotalCents = immediate.subtotal;
   const discountCents = purchaseDiscountAmount(immediate);
@@ -1247,7 +1203,10 @@ const createUsagePackPurchasePreview$ = command(
       stripe,
       route.customerId,
       items,
-      purchase.promotionCode,
+      {
+        code: purchase.promotionCode,
+        showDiscounts: purchase.promotionCodesEnabled,
+      },
       signal,
     );
     if (!quote) {
@@ -1302,13 +1261,25 @@ const createUsagePackPurchasePreview$ = command(
         immediateAmountCents,
         nextRecurringAmountCents,
         currency,
-        ...(purchase.promotionCodesEnabled
+        ...(!quote.promotion &&
+        "appliedDiscounts" in quote &&
+        quote.appliedDiscounts
+          ? {
+              appliedDiscounts: quote.appliedDiscounts,
+              subtotalCents: quote.subtotalCents,
+            }
+          : {}),
+        ...(purchase.promotionCodesEnabled &&
+        !("appliedDiscounts" in quote && quote.appliedDiscounts?.length)
           ? { promotionCodesEnabled: true as const }
           : {}),
         ...(promotion
           ? {
               promotion: {
                 code: promotion.code,
+                ...(promotion.percentOff
+                  ? { percentOff: promotion.percentOff }
+                  : {}),
                 subtotalCents: promotion.subtotalCents,
                 discountCents: promotion.discountCents,
                 duration: promotion.duration,
@@ -1647,7 +1618,7 @@ async function usagePackPurchasePreviewStillMatches(
     stripe,
     preview.customerId,
     items,
-    promotion?.code,
+    { code: promotion?.code },
     signal,
   );
   return (

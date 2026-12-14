@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -1101,23 +1103,29 @@ describe("POST /api/billing/concurrency-checkout", () => {
       metadata: { purpose: "concurrency_subscription" },
       items: {
         data: [
-          concurrencyItem(
-            5,
-            fixture.concurrencyStart,
-            fixture.concurrencyEnd,
-            "si_conc_5",
-          ),
+          {
+            discounts: ["di_slot"],
+            ...concurrencyItem(
+              5,
+              fixture.concurrencyStart,
+              fixture.concurrencyEnd,
+              "si_conc_5",
+            ),
+          },
         ],
       },
     });
     context.mocks.stripe.invoices.createPreview.mockResolvedValue(
       previewInvoice({
         lines: [
-          recurringLine({
-            amount: 30_000,
-            periodStart: fixture.concurrencyEnd,
-            periodEnd: fixture.concurrencyEnd + 30 * DAY_SECONDS,
-          }),
+          {
+            discount_amounts: [{ amount: 30_000, discount: "di_slot" }],
+            ...recurringLine({
+              amount: 30_000,
+              periodStart: fixture.concurrencyEnd,
+              periodEnd: fixture.concurrencyEnd + 30 * DAY_SECONDS,
+            }),
+          },
         ],
       }),
     );
@@ -1155,12 +1163,15 @@ describe("POST /api/billing/concurrency-checkout", () => {
       currentQuantity: 5,
       targetQuantity: 3,
       immediateAmountCents: 0,
-      nextRecurringAmountCents: 30_000,
+      nextRecurringAmountCents: 0,
+      subtotalCents: 30_000,
+      appliedDiscounts: [{ amountCents: 30_000 }],
       currency: "usd",
       effectiveAt,
     });
     expect(context.mocks.stripe.invoices.createPreview).toHaveBeenCalledWith({
       subscription: fixture.concurrencySubscriptionId,
+      expand: ["total_discount_amounts.discount.source.coupon"],
       preview_mode: "recurring",
       subscription_details: {
         items: [{ id: "si_conc_5", quantity: 3 }],
@@ -1198,13 +1209,25 @@ describe("POST /api/billing/concurrency-checkout", () => {
           {
             start_date: fixture.concurrencyStart,
             end_date: fixture.concurrencyEnd,
-            items: [{ price: CONCURRENCY_PRICE, quantity: 5 }],
+            items: [
+              {
+                discounts: [{ discount: "di_slot" }],
+                price: CONCURRENCY_PRICE,
+                quantity: 5,
+              },
+            ],
             proration_behavior: "none",
           },
           {
             start_date: fixture.concurrencyEnd,
             duration: MONTHLY_RECURRING,
-            items: [{ price: CONCURRENCY_PRICE, quantity: 3 }],
+            items: [
+              {
+                discounts: [{ discount: "di_slot" }],
+                price: CONCURRENCY_PRICE,
+                quantity: 3,
+              },
+            ],
             proration_behavior: "none",
           },
         ],
@@ -1743,6 +1766,169 @@ describe("POST /api/billing/concurrency-checkout", () => {
     ).toBeFalsy();
   });
 
+  it.each(["existing", "apply", "expired"] as const)(
+    "billing-concurrency-checkout-049 quotes only slot discounts and verifies them on confirmation (%s)",
+    async (mode) => {
+      const fixedNow = Date.parse("2026-06-01T00:00:00.000Z");
+      mockNow(fixedNow);
+      const prorationTimestamp = Math.floor(fixedNow / 1000);
+      const plan = await seedPlanWorkspace({ tier: "team" });
+      await updateFeatureSwitchesForUser(context, plan, {
+        [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
+      });
+      const stripe = context.mocks.stripe;
+      const subscription = {
+        id: plan.subscriptionId,
+        customer: plan.customerId,
+        status: "active",
+        cancel_at_period_end: false,
+        schedule: null,
+        default_payment_method: "pm_saved_card",
+        discounts: mode === "existing" ? ["di_org"] : [],
+        items: {
+          data: [planItem(TEAM_PRICE, plan.periodStart, plan.periodEnd)],
+        },
+      };
+      stripe.subscriptions.retrieve.mockResolvedValue(subscription);
+      stripe.subscriptions.update.mockResolvedValue({
+        ...subscription,
+        latest_invoice: null,
+      });
+      stripe.customers.retrieve.mockResolvedValue({
+        id: plan.customerId,
+        invoice_settings: { default_payment_method: "pm_saved_card" },
+      });
+      const coupon = {
+        name: "Slot benefit",
+        duration: "forever",
+        duration_in_months: null,
+        valid: true,
+      };
+      stripe.promotionCodes.list.mockResolvedValue({
+        data: [
+          {
+            id: "promo_slots",
+            code: "SLOTS",
+            customer: null,
+            promotion: { coupon },
+          },
+        ],
+      });
+      let due = 0;
+      stripe.invoices.createPreview.mockImplementation((params: unknown) => {
+        if (
+          typeof params === "object" &&
+          params &&
+          "preview_mode" in params &&
+          params.preview_mode === "next"
+        ) {
+          return Promise.resolve(
+            previewInvoice({
+              lines: [
+                prorationLine({
+                  amount: due,
+                  prorationTimestamp,
+                  periodEnd: plan.periodEnd,
+                }),
+              ],
+            }),
+          );
+        }
+        const period = {
+          periodStart: plan.periodEnd,
+          periodEnd: plan.periodEnd + 30 * DAY_SECONDS,
+        };
+        return Promise.resolve({
+          ...previewInvoice({
+            lines: [
+              {
+                ...recurringLine({ ...period, amount: 30_000 }),
+                discount_amounts: [{ amount: 30_000, discount: "di_org" }],
+              },
+              {
+                ...recurringLine({
+                  ...period,
+                  amount: 10_000,
+                  priceId: TEAM_PRICE,
+                }),
+                discount_amounts: [{ amount: 10_000, discount: "di_other" }],
+              },
+            ],
+          }),
+          total_discount_amounts: [
+            { amount: 30_000, discount: { id: "di_org", source: { coupon } } },
+            { amount: 10_000, discount: "di_other" },
+          ],
+        });
+      });
+      clearStripeMocks();
+      const body = {
+        quantity: 3,
+        supportsInAppPreview: true,
+        returnUrl: RETURN_URL,
+      };
+      const preview = await accept(
+        concurrencyCheckout.preview({
+          headers,
+          body:
+            mode === "existing" ? body : { ...body, promotionCode: "SLOTS" },
+        }),
+        [200],
+      );
+      expect(preview.body).toMatchObject({
+        immediateAmountCents: 0,
+        nextRecurringAmountCents: 0,
+      });
+      if (mode === "existing") {
+        expect(preview.body.appliedDiscounts).toStrictEqual([
+          { name: "Slot benefit", duration: "forever", amountCents: 30_000 },
+        ]);
+        expect(preview.body.promotionCodesEnabled).toBeUndefined();
+        await accept(
+          concurrencyCheckout.preview({
+            headers,
+            body: { ...body, promotionCode: "SLOTS" },
+          }),
+          [400],
+        );
+        return;
+      }
+      expect(preview.body.promotion).toMatchObject({
+        code: "SLOTS",
+        discountCents: 30_000,
+      });
+      if (mode === "expired") {
+        due = 100;
+      }
+      const confirm = concurrencyCheckout.create({
+        headers,
+        body: {
+          ...REDIRECTS,
+          quantity: 3,
+          paymentMethodPreviewToken: preview.body.paymentMethodPreviewToken,
+        },
+      });
+      if (mode === "expired") {
+        await accept(confirm, [409]);
+        expect(stripe.subscriptions.update).not.toHaveBeenCalled();
+        return;
+      }
+      await accept(confirm, [200]);
+      expect(stripe.subscriptions.update).toHaveBeenCalledWith(
+        plan.subscriptionId,
+        expect.objectContaining({
+          items: [
+            {
+              price: CONCURRENCY_PRICE,
+              quantity: 3,
+              discounts: [{ promotion_code: "promo_slots" }],
+            },
+          ],
+          proration_date: prorationTimestamp,
+        }),
+      );
+    },
+  );
   it("billing-concurrency-checkout-003 previews a first concurrency purchase on the Plan subscription", async () => {
     const fixedNow = Date.parse("2026-06-01T00:00:00.000Z");
     mockNow(fixedNow);

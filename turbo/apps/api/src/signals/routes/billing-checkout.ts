@@ -1,7 +1,7 @@
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
-import { command, computed } from "ccstate";
+import { command } from "ccstate";
 import {
   billingCheckoutCompletionContract,
   billingUsagePackCatalogContract,
@@ -66,7 +66,7 @@ import {
   prepareUsagePackChangeConfirmation$,
   repairUsagePackConfigurationBeforeConfirmation$,
   getUsagePackManagement$,
-  usagePackManagement,
+  usagePackManagement$,
   previewUsagePackAllocationChange$,
 } from "../services/usage-pack-allocation-change.service";
 import {
@@ -446,6 +446,22 @@ const purchaseFeatures$ = createUserFeatureSwitchContext(
   organizationAuthContext$,
 );
 
+function invalidPromotion(code: string | undefined, enabled: boolean) {
+  return !!code && !enabled;
+}
+
+const subscriptionPromotionsEnabled$ = command(
+  async ({ get }, previewEnabled: boolean) => {
+    return (
+      previewEnabled &&
+      isFeatureEnabled(
+        FeatureSwitchKey.SubscriptionPromotionCodes,
+        await get(purchaseFeatures$),
+      )
+    );
+  },
+);
+
 const usagePackCheckoutAuthed$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -544,13 +560,12 @@ const usagePackCheckoutAuthed$ = command(
       );
     }
 
-    const promotionCodesEnabled =
-      previewEnabled &&
-      isFeatureEnabled(
-        FeatureSwitchKey.SubscriptionPromotionCodes,
-        await get(purchaseFeatures$),
-      );
-    if (body.promotionCode && !promotionCodesEnabled) {
+    const promotionCodesEnabled = await set(
+      subscriptionPromotionsEnabled$,
+      previewEnabled,
+    );
+    signal.throwIfAborted();
+    if (invalidPromotion(body.promotionCode, promotionCodesEnabled)) {
       return badRequestMessage("Promotion codes are unavailable");
     }
     const result = await set(
@@ -682,18 +697,18 @@ const usagePackManagementAccess$ = command(({ get }, signal: AbortSignal) => {
   return { allowed: true as const, auth };
 });
 
-const usagePackManagementOrgId$ = computed((get) => {
-  return get(organizationAuthContext$).orgId;
-});
-const usagePackManagement$ = usagePackManagement(usagePackManagementOrgId$);
-
 const usagePackManagementGetAuthed$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ set }, signal: AbortSignal) => {
     const access = await set(usagePackManagementAccess$, signal);
     if (!access.allowed) {
       return access.response;
     }
-    const management = await get(usagePackManagement$);
+    const management = await set(
+      usagePackManagement$,
+      access.auth.orgId,
+      await set(subscriptionPromotionsEnabled$, true),
+      signal,
+    );
     signal.throwIfAborted();
     if (!management) {
       return notFound("Usage pack subscription not found");

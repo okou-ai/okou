@@ -1,5 +1,12 @@
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import {
+  AppliedDiscountRows,
+  UpcomingPayment,
+} from "./billing-discount-rows.tsx";
+import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import {
   useGet,
   useSet,
@@ -46,6 +53,7 @@ import {
   restoreDialogOpen$,
   restorePlan$,
   usagePackMigrationAsync$,
+  usagePackManagementAsync$,
   type BillingTier,
   type ConcurrencyChangeMode,
   type ConcurrencyConfirmDialogState,
@@ -1220,7 +1228,7 @@ function ConcurrencyQuantityEditor({
       <div className="flex items-center justify-between gap-4 py-3">
         <span className="text-muted-foreground">
           {i18n.t(($) => {
-            return $.billing.concurrency.monthlyTotal;
+            return $.billing.plans.usagePacks.promotion.listPrice;
           })}
         </span>
         <span className="font-medium tabular-nums text-foreground">
@@ -1238,7 +1246,9 @@ function ConcurrencyQuantityEditor({
 
 function ConcurrencyChangeReview({
   preview,
+  editing = false,
 }: {
+  readonly editing?: boolean;
   readonly preview: ConcurrencySubscriptionChangePreviewResponse;
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
@@ -1256,6 +1266,17 @@ function ConcurrencyChangeReview({
           {numberFormat.format(preview.targetQuantity)}
         </span>
       </div>
+      {preview.promotionCodesEnabled && (
+        <div className="py-2">
+          <PromotionControl concurrency preview={preview} />
+        </div>
+      )}
+      <AppliedDiscountRows
+        discounts={preview.appliedDiscounts}
+        subtotalCents={preview.subtotalCents}
+        totalCents={preview.nextRecurringAmountCents}
+        currency={preview.currency}
+      />
       {preview.effectiveAt ? (
         <p className="py-3 text-muted-foreground">
           {i18n.t(
@@ -1273,17 +1294,24 @@ function ConcurrencyChangeReview({
           })}
         </span>
         <span className="font-medium tabular-nums text-foreground">
-          {i18n.t(
-            ($) => {
-              return $.billing.plans.pricePerMonth;
-            },
-            {
-              price: usdFormat.format(preview.nextRecurringAmountCents / 100),
-            },
-          )}
+          {editing
+            ? "—"
+            : i18n.t(
+                ($) => {
+                  return $.billing.plans.pricePerMonth;
+                },
+                {
+                  price: usdFormat.format(
+                    preview.nextRecurringAmountCents / 100,
+                  ),
+                },
+              )}
         </span>
       </div>
-      {preview.immediateAmountCents > 0 && (
+      {(preview.immediateAmountCents > 0 ||
+        preview.appliedDiscounts?.length ||
+        preview.promotion ||
+        editing) && (
         <div className="flex items-center justify-between gap-4 py-3">
           <span className="text-muted-foreground">
             {i18n.t(($) => {
@@ -1291,7 +1319,9 @@ function ConcurrencyChangeReview({
             })}
           </span>
           <span className="text-xl font-semibold tabular-nums tracking-tight text-foreground">
-            {usdFormat.format(preview.immediateAmountCents / 100)}
+            {editing
+              ? "—"
+              : usdFormat.format(preview.immediateAmountCents / 100)}
           </span>
         </div>
       )}
@@ -1496,7 +1526,12 @@ function ConcurrencyPurchaseReviewDialogContent({
           })}
         </DialogTitle>
       </DialogHeader>
-      <ConcurrencyChangeReview preview={dialog.preview} />
+      <div inert={loading}>
+        <ConcurrencyChangeReview
+          preview={dialog.preview}
+          editing={!!dialog.editor}
+        />
+      </div>
       <DialogFooter>
         <Button variant="outline" disabled={loading} onClick={onClose}>
           {i18n.t(($) => {
@@ -1504,7 +1539,7 @@ function ConcurrencyPurchaseReviewDialogContent({
           })}
         </Button>
         <Button
-          disabled={loading}
+          disabled={loading || !!dialog.editor}
           onClick={() => {
             detach(
               checkout(
@@ -1639,7 +1674,7 @@ function ConcurrencyPurchaseDialog({
           <div className="flex items-center justify-between gap-4 py-3">
             <span className="text-muted-foreground">
               {i18n.t(($) => {
-                return $.billing.concurrency.monthlyTotal;
+                return $.billing.plans.usagePacks.promotion.listPrice;
               })}
             </span>
             <span className="font-medium tabular-nums text-foreground">
@@ -2062,6 +2097,40 @@ function UsagePackPricingFlowContent({
   );
 }
 
+function CurrentRenewal({
+  paid,
+  cancelling,
+}: {
+  readonly paid: boolean;
+  readonly cancelling: boolean;
+}) {
+  const showRenewal =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.SubscriptionPromotionCodes
+    ];
+  return showRenewal && paid && !cancelling ? <BillingRenewalSummary /> : null;
+}
+function BillingRenewalSummary() {
+  const management = useLastLoadable(usagePackManagementAsync$);
+  const dateFormat = useGet(monthDayYearFormat$);
+  const data = management.state === "hasData" ? management.data : null;
+  const renewal = data?.currentPricing?.renewal;
+  if (!data || !renewal) {
+    return null;
+  }
+  return (
+    <UpcomingPayment
+      renewal={renewal}
+      planName={planName(data.tier)}
+      date={
+        data.currentPeriodEnd
+          ? dateFormat.format(new Date(data.currentPeriodEnd))
+          : undefined
+      }
+    />
+  );
+}
+
 export function OrgBillingTab({
   standalonePlans = false,
   standaloneOpen,
@@ -2248,6 +2317,7 @@ export function OrgBillingTab({
                   onRestore={handleRestore}
                 />
               </div>
+              <CurrentRenewal paid={isPaid} cancelling={isCancelling} />
               {isCancelling && changeDate && (
                 <>
                   <div className="h-0 border-t border-t-gray-400 mx-5" />

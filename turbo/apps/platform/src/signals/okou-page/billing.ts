@@ -247,6 +247,8 @@ interface ConcurrencySubscriptionConfirmDialogState {
 }
 
 interface ConcurrencyPurchaseConfirmDialogState {
+  readonly editor?: SubscriptionPurchasePreviewState["editor"];
+  readonly returnUrl: string;
   readonly attribution: BillingCheckoutAttribution;
   readonly action: "purchase";
   readonly newTab: boolean;
@@ -443,6 +445,7 @@ export const memberUsagePackOptionsAsync$ = computed(
 );
 
 export const usagePackManagementAsync$ = computed(async (get) => {
+  get(billingReload$);
   get(usagePackManagementReload$);
   const createClient = get(apiClient$);
   const client = createClient(billingUsagePackManagementContract);
@@ -802,7 +805,10 @@ export const editSubscriptionPromotion$ = command(
 );
 
 function matchesPromotion(
-  preview: UsagePackPurchasePreviewResponse,
+  preview: Pick<
+    UsagePackPurchasePreviewResponse,
+    "promotion" | "promotionCodesEnabled"
+  >,
   code: string,
 ) {
   return (
@@ -1304,6 +1310,29 @@ export const confirmCreditPurchase$ = command(
   },
 );
 
+const handleSlotConflict$ = command(
+  (
+    { get, set },
+    dialog: ConcurrencyConfirmDialogState | null,
+    message: string,
+  ) => {
+    if (
+      dialog?.action === "purchase" &&
+      dialog.preview.promotionCodesEnabled &&
+      get(internalConcurrencyConfirmDialog$) === dialog
+    ) {
+      set(internalConcurrencyConfirmDialog$, {
+        ...dialog,
+        editor: {
+          code: dialog.preview.promotion?.code ?? "",
+          status: "expired",
+        },
+      });
+    } else {
+      toast.error(message);
+    }
+  },
+);
 export const startConcurrencyCheckout$ = command(
   async (
     { get, set },
@@ -1313,6 +1342,12 @@ export const startConcurrencyCheckout$ = command(
     signal: AbortSignal,
   ) => {
     const dialog = get(internalConcurrencyConfirmDialog$);
+    if (
+      dialog?.action === "purchase" &&
+      (dialog.editor || dialog.quantity !== quantity)
+    ) {
+      return;
+    }
     if (dialog?.action !== "purchase") {
       set(
         recordBillingEntry$,
@@ -1340,7 +1375,7 @@ export const startConcurrencyCheckout$ = command(
     const createClient = get(apiClient$);
     const client = createClient(billingConcurrencyCheckoutContract);
     const paymentMethodPreviewToken =
-      dialog?.action === "purchase" && dialog.quantity === quantity
+      dialog?.action === "purchase"
         ? dialog.preview.paymentMethodPreviewToken
         : undefined;
     const result = await accept(
@@ -1353,9 +1388,13 @@ export const startConcurrencyCheckout$ = command(
         },
         fetchOptions: { signal },
       }),
-      [200],
+      [200, 409],
     );
     signal.throwIfAborted();
+    if (result.status === 409) {
+      set(handleSlotConflict$, dialog, result.body.error.message);
+      return;
+    }
     if (dialog?.action !== "purchase") {
       captureBillingFunnelEvent("billing_checkout_created", { ...attribution });
       set(markBillingCheckoutStarted$, "concurrency", attribution);
@@ -1379,6 +1418,80 @@ export const startConcurrencyCheckout$ = command(
     } else {
       window.location.href = result.body.url;
     }
+  },
+);
+
+export const editConcurrencyPromotion$ = command(
+  ({ get, set }, code: string) => {
+    const current = get(internalConcurrencyConfirmDialog$);
+    if (
+      current?.action === "purchase" &&
+      current.preview.promotionCodesEnabled
+    ) {
+      set(internalConcurrencyConfirmDialog$, {
+        ...current,
+        editor: { code, status: "editing" },
+      });
+    }
+  },
+);
+
+export const refreshConcurrencyPromotion$ = command(
+  async ({ get, set }, remove: boolean, signal: AbortSignal) => {
+    const current = get(internalConcurrencyConfirmDialog$);
+    if (
+      current?.action !== "purchase" ||
+      !current.preview.promotionCodesEnabled
+    ) {
+      return;
+    }
+    const code = remove ? "" : (current.editor?.code.trim() ?? "");
+    if (!remove && !code) {
+      return;
+    }
+    const pending = {
+      ...current,
+      editor: { code, status: "editing" as const },
+    };
+    set(internalConcurrencyConfirmDialog$, pending);
+    const client = get(apiClient$)(billingConcurrencyCheckoutContract);
+    const result = await accept(
+      client.preview({
+        body: {
+          quantity: current.quantity,
+          returnUrl: current.returnUrl,
+          supportsInAppPreview: true,
+          ...(code ? { promotionCode: code } : {}),
+        },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 409],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (get(internalConcurrencyConfirmDialog$) !== pending) {
+      return;
+    }
+    if (
+      result.status !== 200 ||
+      !result.body.paymentMethodPreviewToken ||
+      !matchesPromotion(result.body, code)
+    ) {
+      set(internalConcurrencyConfirmDialog$, {
+        ...current,
+        editor: {
+          code,
+          status: result.status === 400 && code ? "invalid" : "failed",
+        },
+      });
+      return;
+    }
+    set(internalConcurrencyConfirmDialog$, {
+      ...current,
+      editor: undefined,
+      preview: result.body,
+    });
   },
 );
 
@@ -1426,6 +1539,7 @@ export const openConcurrencyPurchaseReview$ = command(
     }
     set(internalConcurrencyConfirmDialog$, {
       action: "purchase",
+      returnUrl,
       attribution,
       newTab,
       origin,

@@ -52,6 +52,7 @@ export interface StripePrice {
 }
 
 export interface StripeSubscriptionItem {
+  readonly discounts?: readonly StripeRef[];
   readonly id: string;
   readonly price: StripePrice;
   readonly quantity?: number;
@@ -153,6 +154,7 @@ export interface StripeRequestOptions {
 }
 
 export interface StripeSubscriptionUpdateItemParam {
+  readonly discounts?: StripeSchedulePhaseDiscountParam[];
   readonly id?: string;
   readonly price?: string;
   readonly quantity?: number;
@@ -272,10 +274,30 @@ export interface StripeCreditNoteParams {
     "duplicate" | "fraudulent" | "order_change" | "product_unsatisfactory";
 }
 
+interface InvoiceDiscountAmount {
+  readonly amount: number;
+  readonly discount?:
+    | string
+    | {
+        readonly id: string;
+        readonly source?: {
+          readonly coupon:
+            | string
+            | null
+            | {
+                readonly name: string | null;
+                readonly percent_off?: number | null;
+                readonly duration: "once" | "repeating" | "forever";
+                readonly duration_in_months: number | null;
+              };
+        };
+      };
+}
+
 export interface StripeInvoiceLine {
   readonly id?: string;
   readonly amount: number;
-  readonly discount_amounts?: readonly { readonly amount: number }[] | null;
+  readonly discount_amounts?: readonly InvoiceDiscountAmount[] | null;
   readonly subtotal?: number | null;
   readonly metadata?: Record<string, string> | null;
   readonly quantity?: number | null;
@@ -321,8 +343,7 @@ export interface StripeInvoiceLine {
 }
 
 export interface StripeInvoice {
-  readonly total_discount_amounts?:
-    readonly { readonly amount: number }[] | null;
+  readonly total_discount_amounts?: readonly InvoiceDiscountAmount[] | null;
   readonly created?: number;
   readonly total?: number;
   readonly id: string;
@@ -580,6 +601,7 @@ type StripeInvoicePreviewCancellationParams =
     };
 
 export interface StripeInvoiceCreatePreviewParams {
+  readonly expand?: string[];
   readonly customer?: string;
   readonly subscription?: string;
   readonly schedule?: string;
@@ -751,6 +773,7 @@ interface StripePromotionCode {
       | null
       | {
           readonly valid: boolean;
+          readonly percent_off?: number | null;
           readonly duration: "once" | "repeating" | "forever";
           readonly duration_in_months: number | null;
         };
