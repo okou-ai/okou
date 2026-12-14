@@ -5,6 +5,11 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,13 +20,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], application = TestOkouApplication::class)
 class OkouApplicationTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
-    fun isolatedProcessSkipsStartupInitializationAndCacheCleanup() {
+    fun isolatedProcessSkipsStartupInitializationAndCacheCleanup() = runTest {
         val cache = temporary.newFolder("isolated-cache")
         val noBackup = temporary.newFolder("isolated-no-backup")
         val legacyCacheDirs = createLegacyCacheDirs(cache)
@@ -31,10 +37,12 @@ class OkouApplicationTest {
                 isolated = true,
                 testCacheDir = cache,
                 testNoBackupDir = noBackup,
+                dispatcher = StandardTestDispatcher(testScheduler),
             )
         app.attach(ApplicationProvider.getApplicationContext())
 
         app.onCreate()
+        advanceUntilIdle()
 
         assertEquals(0, app.crashReportingStarts.get())
         assertEquals(0, app.authInitializations.get())
@@ -44,7 +52,7 @@ class OkouApplicationTest {
     }
 
     @Test
-    fun mainProcessRunsStartupInitializationAndCacheCleanup() {
+    fun mainProcessRunsStartupInitializationAndCacheCleanup() = runTest {
         val cache = temporary.newFolder("main-cache")
         val noBackup = temporary.newFolder("main-no-backup")
         val legacyCacheDirs = createLegacyCacheDirs(cache)
@@ -54,17 +62,17 @@ class OkouApplicationTest {
                 isolated = false,
                 testCacheDir = cache,
                 testNoBackupDir = noBackup,
+                dispatcher = StandardTestDispatcher(testScheduler),
             )
         app.attach(ApplicationProvider.getApplicationContext())
 
         app.onCreate()
+        advanceUntilIdle()
 
         assertEquals(1, app.crashReportingStarts.get())
         assertEquals(1, app.authInitializations.get())
         assertEquals(1, app.pushRegistrationStarts.get())
-        awaitCondition("Expected legacy caches and reading anchors to be removed") {
-            legacyCacheDirs.none(File::exists) && !legacyAnchor.exists()
-        }
+        assertTrue(legacyCacheDirs.none(File::exists))
         assertFalse(legacyAnchor.exists())
     }
 
@@ -81,19 +89,11 @@ class OkouApplicationTest {
         return chatDir.resolve("${"a".repeat(64)}-reading.json").apply { writeText("{}") }
     }
 
-    private fun awaitCondition(message: String, timeoutMillis: Long = 2_000, check: () -> Boolean) {
-        val deadline = System.nanoTime() + timeoutMillis * 1_000_000
-        while (System.nanoTime() < deadline) {
-            if (check()) return
-            Thread.sleep(20)
-        }
-        assertTrue(message, check())
-    }
-
     private class RecordingOkouApplication(
         private val isolated: Boolean,
         private val testCacheDir: File,
         private val testNoBackupDir: File,
+        private val dispatcher: CoroutineDispatcher,
     ) : OkouApplication() {
         val crashReportingStarts = AtomicInteger(0)
         val authInitializations = AtomicInteger(0)
@@ -102,6 +102,8 @@ class OkouApplicationTest {
         fun attach(base: Context) {
             attachBaseContext(base)
         }
+
+        override fun applicationDispatcher(): CoroutineDispatcher = dispatcher
 
         override fun getCacheDir(): File = testCacheDir
 

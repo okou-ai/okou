@@ -49,6 +49,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,7 +60,11 @@ import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
 open class OkouApplication : Application(), SingletonImageLoader.Factory {
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+    private val applicationScope by lazy {
+        CoroutineScope(SupervisorJob() + applicationDispatcher())
+    }
     private val imageHttp by lazy { OkHttpClient.Builder().cookieJar(CookieJar.NO_COOKIES).build() }
     // The first image transfer clears working files left by a previous process.
     private val imageReadDirectory by lazy {

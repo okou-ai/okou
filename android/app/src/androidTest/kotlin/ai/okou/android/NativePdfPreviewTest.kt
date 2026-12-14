@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfDocument
-import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import androidx.lifecycle.ViewModelProvider
@@ -17,6 +16,7 @@ import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import java.io.ByteArrayOutputStream
@@ -117,45 +117,49 @@ class NativePdfPreviewTest {
                 minGrants: Int = 1,
                 previousViewIdentity: Int? = null,
             ): PdfViewSnapshot {
-                val deadline = SystemClock.uptimeMillis() + 15_000
                 val latest = AtomicReference<PdfViewSnapshot?>(null)
-                while (SystemClock.uptimeMillis() < deadline) {
-                    activeScenario.onActivity { activity ->
-                        val pdfView = findPdfView(activity.window.decorView)
-                        latest.set(
-                            pdfView?.let { view ->
-                                val bg =
-                                    view.fastScrollPageIndicatorBackgroundDrawable
-                                        as? GradientDrawable
-                                PdfViewSnapshot(
-                                    viewIdentity = System.identityHashCode(view),
-                                    pageCount = view.pdfDocument?.pageCount ?: 0,
-                                    attachedAndSized =
-                                        view.isAttachedToWindow &&
-                                            view.width > 0 &&
-                                            view.height > 0,
-                                    saveEnabled = view.isSaveEnabled,
-                                    saveFromParentEnabled = view.isSaveFromParentEnabled,
-                                    indicatorFillResolved =
-                                        bg?.color != null && !bg.canApplyTheme(),
-                                    thumbThemeResolved =
-                                        !view.fastScrollVerticalThumbDrawable.canApplyTheme(),
-                                )
-                            },
-                        )
-                    }
-                    val snapshot = latest.get()
-                    if (
-                        pdfGrants.get() >= minGrants &&
-                            snapshot != null &&
-                            snapshot.viewIdentity != previousViewIdentity &&
-                            snapshot.pageCount == expectedPages &&
-                            snapshot.attachedAndSized
-                    ) {
-                        return snapshot
-                    }
-                    SystemClock.sleep(150)
-                }
+                val ready =
+                    device.wait(
+                        object : Condition<UiDevice, PdfViewSnapshot?> {
+                            override fun apply(device: UiDevice): PdfViewSnapshot? {
+                                activeScenario.onActivity { activity ->
+                                    val pdfView = findPdfView(activity.window.decorView)
+                                    latest.set(
+                                        pdfView?.let { view ->
+                                            val bg =
+                                                view.fastScrollPageIndicatorBackgroundDrawable
+                                                    as? GradientDrawable
+                                            PdfViewSnapshot(
+                                                viewIdentity = System.identityHashCode(view),
+                                                pageCount = view.pdfDocument?.pageCount ?: 0,
+                                                attachedAndSized =
+                                                    view.isAttachedToWindow &&
+                                                        view.width > 0 &&
+                                                        view.height > 0,
+                                                saveEnabled = view.isSaveEnabled,
+                                                saveFromParentEnabled =
+                                                    view.isSaveFromParentEnabled,
+                                                indicatorFillResolved =
+                                                    bg?.color != null && !bg.canApplyTheme(),
+                                                thumbThemeResolved =
+                                                    !view.fastScrollVerticalThumbDrawable
+                                                        .canApplyTheme(),
+                                            )
+                                        },
+                                    )
+                                }
+                                val snapshot = latest.get()
+                                return snapshot?.takeIf {
+                                    pdfGrants.get() >= minGrants &&
+                                        it.viewIdentity != previousViewIdentity &&
+                                        it.pageCount == expectedPages &&
+                                        it.attachedAndSized
+                                }
+                            }
+                        },
+                        15_000,
+                    )
+                if (ready != null) return ready
                 throw AssertionError(
                     "$description; snapshot=${latest.get()} pdfGrants=${pdfGrants.get()} pdfReads=${pdfByteReads.get()}",
                 )
