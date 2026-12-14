@@ -74,7 +74,10 @@ internal data class ArtifactPreviewEntry(
         get() = item?.kind == ArtifactKind.Pdf || isChatAttachmentPdf(source)
 
     val isHostedPresentation: Boolean
-        get() = !isNonHostedArtifactSource(source) && item?.kind == ArtifactKind.Presentation
+        get() =
+            !isNonHostedArtifactSource(source) &&
+                item?.fileBacked != true &&
+                item?.kind == ArtifactKind.Presentation
 
     val isImage: Boolean
         get() =
@@ -628,7 +631,9 @@ private fun ArtifactPreviewSequenceContent(
                             animationScale = animationScale,
                             pagingActions = pagingActions,
                             focusForPaging = active && visit.hasPaging,
-                            preserveEntryFocus = { active && restoreSourceFocus },
+                            preserveEntryFocus = {
+                                active && (restoreSourceFocus || restoreBrowserFocus)
+                            },
                             onViewportFocusRestored =
                                 finishSourceReturn.takeIf {
                                     active &&

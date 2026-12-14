@@ -159,7 +159,9 @@ internal fun ArtifactPresentationViewer(
             modifier = modifier,
             active = true,
             animationScale = animationScale,
-            preserveEntryFocus = { restoreSourceFocus || startupBackFocus?.isFocused == true },
+            preserveEntryFocus = {
+                restoreSourceFocus || restoreBrowserFocus || startupBackFocus?.isFocused == true
+            },
             onViewportFocusRestored =
                 onSourceFocusRestored.takeIf {
                     restoreSourceFocus && preview.hasReadResult && !hasActions

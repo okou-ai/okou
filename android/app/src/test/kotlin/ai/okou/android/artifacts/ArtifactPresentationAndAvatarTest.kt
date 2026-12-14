@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LocalDestinationInteractive
@@ -25,11 +26,13 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,6 +46,7 @@ import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -292,6 +296,219 @@ class ArtifactPresentationAndAvatarTest {
         val hostedEntry = ArtifactPreviewEntry(hostedId, hostedItem.title, item = hostedItem)
         assertTrue(hostedEntry.isHostedPresentation)
         assertTrue(ArtifactPreviewState(hostedId, hostedItem).isHosted)
+    }
+
+    @Test
+    fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears() {
+        ChatListApiFixture().use { api ->
+            val pptxId = "10000000-1000-4000-8000-000000000066"
+            val pptxType =
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            val fileUrl = api.server.url("/artifact-bytes/board-slides.pptx").toString()
+            var revokeDetail = false
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/$pptxId") {
+                    if (revokeDetail) {
+                        MockResponse().setResponseCode(403)
+                    } else {
+                        MockResponse()
+                            .setHeader("Content-Type", "application/json")
+                            .setBody(
+                                """
+                                {
+                                  "id": "$pptxId",
+                                  "kind": "file",
+                                  "title": "Board slides.pptx",
+                                  "thumbnail": null,
+                                  "createdAt": "2026-12-14T08:00:00.000Z",
+                                  "updatedAt": "2026-12-14T08:30:00.000Z",
+                                  "sourceChatThreadId": "thread-1",
+                                  "file": {
+                                    "id": "file-pptx-1",
+                                    "filename": "board-slides.pptx",
+                                    "contentType": "$pptxType",
+                                    "size": 4096,
+                                    "url": "$fileUrl",
+                                    "previewImageUrl": null
+                                  }
+                                }
+                                """
+                                    .trimIndent(),
+                            )
+                    }
+                } else previous(request)
+            }
+
+            val info = runBlocking { api.service.artifacts.info(pptxId) }
+            assertEquals(ArtifactKind.Presentation, info.item.kind)
+            assertTrue(info.item.fileBacked)
+            assertFalse(ArtifactPreviewState(pptxId, info.item, info = info).isHosted)
+            val denied = ArtifactPreviewState(pptxId, info.item, problem = ArtifactProblem.Denied)
+            assertFalse(denied.isHosted)
+            val entry = ArtifactPreviewEntry(pptxId, info.item.title, item = info.item)
+            assertFalse(entry.isHostedPresentation)
+
+            val viewModels = ViewModelStore()
+            val model = compose.runOnUiThread {
+                ViewModelProvider.create(
+                        viewModels,
+                        viewModelFactory {
+                            initializer {
+                                ArtifactCatalogModel(api.service.artifacts) {
+                                    throw AssertionError(it)
+                                }
+                            }
+                        },
+                    )[ArtifactCatalogModel::class]
+                    .apply {
+                        val initialItem =
+                            ArtifactItem(pptxId, "Board slides.pptx", ArtifactKind.File, null)
+                        setActive(true, showCatalog = false)
+                        select(pptxId, initialItem)
+                    }
+            }
+            val page = ArtifactPageState(selectedId = pptxId)
+            try {
+                compose.setContent {
+                    OkouTheme(false) {
+                        val saveLauncher =
+                            rememberLauncherForActivityResult(
+                                ActivityResultContracts.StartActivityForResult(),
+                            ) {}
+                        ArtifactSelectionPreview(
+                            model = model,
+                            page = page,
+                            selectedId = pptxId,
+                            wide = false,
+                            saveLauncher = saveLauncher,
+                            onBack = {},
+                            backLabel = R.string.back,
+                        )
+                    }
+                }
+
+                compose.waitUntil(5_000) {
+                    model.observePreview(pptxId).value?.content == ArtifactContent.Unsupported
+                }
+                val loaded = checkNotNull(model.observePreview(pptxId).value)
+                assertEquals(ArtifactKind.Presentation, loaded.item?.kind)
+                assertTrue(loaded.item?.fileBacked == true)
+                assertFalse(loaded.isHosted)
+                assertFalse(model.knownHostedPresentation(pptxId))
+                compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+                compose.onNodeWithTag("artifact_preview_surface").assertDoesNotExist()
+
+                revokeDetail = true
+                compose.runOnIdle {
+                    model.pause()
+                    model.resume()
+                }
+                compose.waitUntil(5_000) {
+                    model.observePreview(pptxId).value?.problem == ArtifactProblem.Denied
+                }
+                val revoked = checkNotNull(model.observePreview(pptxId).value)
+                assertEquals(ArtifactKind.Presentation, revoked.item?.kind)
+                assertTrue(revoked.item?.fileBacked == true)
+                assertNull(revoked.info)
+                assertFalse(revoked.isHosted)
+                assertFalse(model.knownHostedPresentation(pptxId))
+                compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+                compose.onNodeWithTag("artifact_preview_surface").assertDoesNotExist()
+            } finally {
+                compose.runOnUiThread { viewModels.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun sequencePresentationBrowserReturnSuppressesPagingEntryFocusAfterRestore() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val viewModels = ViewModelStore()
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides =
+                    ArtifactItem(
+                        fixture.slides.id,
+                        fixture.slides.title,
+                        ArtifactKind.Presentation,
+                        null,
+                    )
+                val image =
+                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries = listOf(slides.previewEntry(), image.previewEntry()),
+                        start = 0,
+                    )
+                val model = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            showArtifactVisit(visit)
+                        }
+                }
+                val page = ArtifactPageState(selectedId = fixture.slides.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                val restoration = StateRestorationTester(compose)
+                restoration.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            ArtifactPreviewSequence(
+                                model = model,
+                                visit = visit,
+                                wide = false,
+                                onBack = {},
+                                backLabel = R.string.back,
+                                page = page,
+                                saveLauncher = saveLauncher,
+                            )
+                        }
+                    }
+                }
+
+                val moreActionsMatcher =
+                    hasContentDescription("More actions") and
+                        hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+                val moreActions = compose.onNode(moreActionsMatcher)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(moreActionsMatcher).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithContentDescription(fixture.slides.title).assertIsFocused()
+
+                moreActions.performClick()
+                compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+                val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+                restoration.emulateSavedInstanceStateRestore()
+                compose.onNodeWithContentDescription(fixture.slides.title).assertIsNotFocused()
+
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+                moreActions.assertIsFocused()
+            }
+        } finally {
+            compose.runOnUiThread { viewModels.clear() }
+            instrumentation.resetInTouchMode()
+        }
     }
 
     @Test

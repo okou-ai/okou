@@ -95,6 +95,7 @@ internal data class ArtifactPreviewState(
     val isHosted: Boolean
         get() =
             !isNonHostedArtifactSource(id) &&
+                item?.fileBacked != true &&
                 info?.resource !is ArtifactResource.File &&
                 item?.kind == ArtifactKind.Presentation
 

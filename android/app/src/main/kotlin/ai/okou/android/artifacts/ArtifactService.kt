@@ -78,6 +78,7 @@ internal data class ArtifactItem(
     val createdAt: Long?,
     val thumbnail: String? = null,
     val updatedAt: String? = null,
+    val fileBacked: Boolean = false,
 ) {
     val catalogImageIdentity: String?
         get() = updatedAt?.let { "$id@$it" }
@@ -360,7 +361,7 @@ internal constructor(
                     uploadedImageCacheKey = uploadedAttachmentImageKey(file.id),
                 )
             return ArtifactInfo(
-                ArtifactItem(id, file.filename, kind, null),
+                ArtifactItem(id, file.filename, kind, null, fileBacked = true),
                 null,
                 ArtifactResource.File(id, file.filename, file.contentType, grant.previewImageUrl),
                 resolvedAccess = access,
@@ -412,6 +413,7 @@ internal constructor(
                                 resolved.filename,
                                 fileArtifactKind(resolved.contentType, resolved.filename),
                                 null,
+                                fileBacked = true,
                             ),
                             null,
                             file,
@@ -448,7 +450,7 @@ internal constructor(
                             uploadedImageCacheKey = uploadedAttachmentImageKey(artifact.fileId),
                         )
                     ArtifactInfo(
-                        ArtifactItem(id, displayName, kind, null),
+                        ArtifactItem(id, displayName, kind, null, fileBacked = true),
                         null,
                         ArtifactResource.File(
                             artifact.canonicalLink,
@@ -910,7 +912,7 @@ internal constructor(
                 version = imageVersion("url", artifact.url),
             )
         return ArtifactInfo(
-            ArtifactItem(id, artifact.filename, artifact.kind, null),
+            ArtifactItem(id, artifact.filename, artifact.kind, null, fileBacked = true),
             null,
             ArtifactResource.File(
                 artifact.url.toString(),
@@ -933,7 +935,7 @@ internal constructor(
         val kind = if (videoType != null) ArtifactKind.Video else ArtifactKind.Image
         val type = videoType ?: "image/*"
         return ArtifactInfo(
-            ArtifactItem(id, filename, kind, null),
+            ArtifactItem(id, filename, kind, null, fileBacked = true),
             null,
             ArtifactResource.File(url.toString(), filename, type, null),
             resolvedAccess =
@@ -1211,6 +1213,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                 parseArtifactTimestamp(created),
                 thumbnail,
                 updated,
+                fileBacked = resource is ArtifactResource.File,
             ),
             source,
             resource,

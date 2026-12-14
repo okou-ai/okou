@@ -120,7 +120,7 @@ internal fun ChatMessageAttachments(
                                         kind == ArtifactKind.Audio ||
                                         kind == ArtifactKind.Pdf
                                 },
-                            item = ArtifactItem(id, file.filename, kind, null),
+                            item = ArtifactItem(id, file.filename, kind, null, fileBacked = true),
                         )
                     },
                     start,
