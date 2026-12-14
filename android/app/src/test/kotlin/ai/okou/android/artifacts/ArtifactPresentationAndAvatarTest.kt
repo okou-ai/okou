@@ -389,7 +389,9 @@ class ArtifactPresentationAndAvatarTest {
                 }
 
                 compose.waitUntil(5_000) {
-                    model.observePreview(pptxId).value?.content == ArtifactContent.Unsupported
+                    compose.runOnIdle {
+                        model.observePreview(pptxId).value?.content == ArtifactContent.Unsupported
+                    }
                 }
                 val loaded = checkNotNull(model.observePreview(pptxId).value)
                 assertEquals(ArtifactKind.Presentation, loaded.item?.kind)
@@ -405,7 +407,9 @@ class ArtifactPresentationAndAvatarTest {
                     model.resume()
                 }
                 compose.waitUntil(5_000) {
-                    model.observePreview(pptxId).value?.problem == ArtifactProblem.Denied
+                    compose.runOnIdle {
+                        model.observePreview(pptxId).value?.problem == ArtifactProblem.Denied
+                    }
                 }
                 val revoked = checkNotNull(model.observePreview(pptxId).value)
                 assertEquals(ArtifactKind.Presentation, revoked.item?.kind)
