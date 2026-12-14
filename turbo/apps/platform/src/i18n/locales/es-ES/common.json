@@ -6911,13 +6911,6 @@
       "openPrivateCopy": "Abrir copia privada",
       "overridden": "Sustituido para ti",
       "overrideHelp": "/{{name}} usa tu copia privada. Estás viendo la definición compartida.",
-      "recapChanged": "El flujo de trabajo cambió. Inténtalo de nuevo.",
-      "recapEmpty": "Este flujo de trabajo aún no tiene un resumen.",
-      "recapFailed": "No se pudo generar el resumen. Inténtalo de nuevo.",
-      "recapGenerate": "Generar resumen",
-      "recapGenerating": "Generando resumen…",
-      "recapRegenerate": "Volver a generar el resumen",
-      "recapUnsaved": "Guarda o descarta los cambios primero.",
       "recapVisualization": "Visualización",
       "sharedWith": "Compartido con {{workspace}}",
       "usedFor": "Se usa para /{{name}}"

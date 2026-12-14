@@ -1563,23 +1563,6 @@ export const workflowsDetailContract = c.router({
     },
     summary: "Get a workflow with its instruction and files",
   },
-  regenerateRecap: {
-    method: "POST",
-    path: "/api/workflows/:workflowId/recap/regenerate",
-    pathParams: workflowIdParams,
-    headers: authHeadersSchema,
-    body: object({ expectedUpdatedAt: iso.datetime() }),
-    responses: {
-      200: workflowRecapSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-      409: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary: "Regenerate the display recap without running the workflow",
-  },
   update: {
     method: "PATCH",
     path: "/api/workflows/:workflowId",

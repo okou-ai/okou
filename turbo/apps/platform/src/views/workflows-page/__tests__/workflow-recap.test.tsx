@@ -171,46 +171,38 @@ test("workflow-recap-002 never links from a shared conversation even if the orig
   expect(screen.getByText("Draft replies")).toBeVisible();
 });
 
-test("workflow-recap-003 generates on demand and waits for unsaved instructions", async () => {
-  const work = salesWorkflow(context);
+test("workflow-recap-003 only offers visualization once a saved recap exists and preserves drafts across tabs", async () => {
+  const work = salesWorkflow(context, { recap: null });
   serveWorkflows(context, () => {
     return [work];
   });
-  let requests = 0;
-  context.mocks.api(
-    workflowsDetailContract.regenerateRecap,
-    ({ body, respond }) => {
-      expect(body.expectedUpdatedAt).toBe(work.updatedAt);
-      requests++;
-      work.recap = card.recap;
-      return respond(200, card.recap);
-    },
-  );
+  context.mocks.api(workflowsDetailContract.update, ({ body, respond }) => {
+    work.instruction = body.instruction ?? null;
+    work.recap = card.recap;
+    return respond(200, work);
+  });
   await setupPage({
     context,
-    path: "/workflows/" + work.id + "/instructions",
+    path: "/workflows/" + work.id + "/visualization",
     featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
   });
-  await screen.findByLabelText("Workflow instruction");
-  expect(queryAction("button", "Generate recap")).toBeNull();
+  const editor = await screen.findByLabelText("Workflow instruction");
+  expect(queryAction("tab", "Visualization")).toBeNull();
+  await fill(editor, "Prepare drafts");
+  click(await findAction("button", "Save"));
   click(await findAction("tab", "Visualization"));
-  const button = await findAction("button", "Generate recap");
+  await expect(screen.findByText("Draft replies")).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/workflows/" + work.id + "/visualization");
   expect(screen.queryByLabelText("Workflow instruction")).toBeNull();
-  expect(requests).toBe(0);
-  click(button);
-  await expect(screen.findByText("Draft replies")).resolves.toBeVisible();
-  expect(requests).toBe(1);
-  click(await findAction("tab", "Instructions"));
-  const editor = await screen.findByLabelText("Workflow instruction");
-  expect(screen.queryByText("Draft replies")).toBeNull();
   expect(queryAction("button", "Regenerate recap")).toBeNull();
-  await fill(editor, "Change the steps");
+
+  click(await findAction("tab", "Instructions"));
+  await fill(
+    await screen.findByLabelText("Workflow instruction"),
+    "Change the steps",
+  );
   click(await findAction("tab", "Visualization"));
-  await expect(
-    findAction("button", "Regenerate recap"),
-  ).resolves.toBeDisabled();
-  expect(screen.getByText("Save or discard your changes first.")).toBeVisible();
+  await screen.findByText("Draft replies");
   click(await findAction("tab", "Instructions"));
   await expect(
     screen.findByLabelText("Workflow instruction"),

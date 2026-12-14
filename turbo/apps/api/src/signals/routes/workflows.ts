@@ -55,9 +55,7 @@ import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
 import { publishChatThreadMessageCreated$ } from "../services/chat-event-publication.service";
-import { regenerateWorkflowRecap$ } from "../services/workflow-recap-generation.service";
 import {
-  workflowRecapEnabled$,
   prepareRecapWrite$,
   recapWriteCtes,
   recapNotSent,
@@ -578,7 +576,7 @@ const prepareAndCreateWorkflow$ = command(
       }
       throw publicationPreparation.error;
     }
-    const contentBundle = publicationPreparation.value;
+    const { contentBundle } = publicationPreparation.value;
     const pendingPublication = set(
       commitPreparedWorkflow$,
       { ...args, workflowId, ...prepared, contentBundle },
@@ -687,7 +685,7 @@ const createWorkflowInner$ = command(
       {
         orgId: auth.orgId,
         member,
-        body: { ...bodyResult.data, recap },
+        body: { ...bodyResult.data, recap: recap ?? undefined },
         recapTarget,
         visibility: bodyResult.data.visibility ?? "private",
       },
@@ -796,57 +794,6 @@ const getWorkflowDetailInner$ = command(
   },
 );
 
-const regenerateRecapInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const member = memberFromAuth(auth);
-    const { workflowId } = get(
-      pathParamsOf(workflowsDetailContract.regenerateRecap),
-    );
-    const body = await get(
-      bodyResultOf(workflowsDetailContract.regenerateRecap),
-    );
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    if (!(await get(workflowRecapEnabled$))) {
-      return workflowNotFound(workflowId);
-    }
-    const visible = await set(
-      loadVisibleWorkflowById$,
-      { orgId: auth.orgId, member, workflowId },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!visible) {
-      return workflowNotFound(workflowId);
-    }
-    if (
-      visible.workflow.officialDefinitionName !== null ||
-      !canEditWorkflow(visible.workflow, member)
-    ) {
-      return forbidden(
-        "Only the owner or a shared editor can regenerate a workflow recap",
-      );
-    }
-    const stale = "The workflow changed. Refresh and try again.";
-    if (
-      visible.workflow.updatedAt.toISOString() !== body.data.expectedUpdatedAt
-    ) {
-      return conflict(stale);
-    }
-    const result = await set(regenerateWorkflowRecap$, visible, signal);
-    if (result.kind === "conflict") {
-      return conflict(stale);
-    }
-    if (result.kind === "unavailable") {
-      return providerUnavailable("Could not generate the recap. Try again.");
-    }
-    return { status: 200 as const, body: result.recap };
-  },
-);
-
 const updateWorkflowInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
@@ -908,19 +855,13 @@ const updateWorkflowInner$ = command(
       }
     }
 
-    const { recap, recapTarget } = await set(
-      prepareRecapWrite$,
-      bodyResult.data,
-      signal,
-    );
     const update = await settle(
       set(
         updateWorkflow$,
         {
           workflow: visible.workflow,
           observedXmin: visible.observedXmin,
-          body: { ...bodyResult.data, recap },
-          recapTarget,
+          body: bodyResult.data,
           updatedByUserId: auth.userId,
           member,
         },
@@ -1076,7 +1017,7 @@ const prepareCopiedWorkflowContent$ = command(
       },
       signal,
     );
-    const contentBundle = await set(
+    const { contentBundle } = await set(
       publishWorkflowContentBundle$,
       {
         orgId: args.orgId,
@@ -1714,10 +1655,6 @@ export const workflowsRoutes: readonly RouteEntry[] = [
   {
     route: workflowsDetailContract.get,
     handler: authRoute(workflowReadAuth, getWorkflowDetailInner$),
-  },
-  {
-    route: workflowsDetailContract.regenerateRecap,
-    handler: authRoute(workflowWriteAuth, regenerateRecapInner$),
   },
   {
     route: workflowsDetailContract.update,

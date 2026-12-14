@@ -277,19 +277,6 @@ export const workflowsDetailContract: ClientDescriptor<
       404: true,
     },
   },
-  regenerateRecap: {
-    method: "POST",
-    path: "/api/workflows/:workflowId/recap/regenerate",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-      409: true,
-      503: true,
-    },
-  },
   update: {
     method: "PATCH",
     path: "/api/workflows/:workflowId",

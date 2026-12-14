@@ -161,7 +161,6 @@ import {
   setWorkflowAutomationCreateDialog$,
   scrollTargetedWorkflowAutomationIntoViewRef$,
   saveWorkflowAutomation$,
-  regenerateWorkflowRecap$,
   updateWorkflow$,
   workflowActionDialog$,
   setWorkflowAutomationPickerCategory$,
@@ -837,7 +836,7 @@ function WorkflowDetailContent() {
   const requestedTab = useGet(workflowDetailActiveTab$);
   const showVisualization =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.WorkflowRecap] ===
-    true;
+      true && Boolean(detail?.recap);
   const activeTab =
     requestedTab === "visualization" && !showVisualization
       ? "instructions"
@@ -1205,7 +1204,19 @@ function WorkflowTabContent({
         return <AutomationsSection detail={detail} />;
       }
       case "visualization": {
-        return <WorkflowVisualizationTab key={detail.id} detail={detail} />;
+        return detail.recap ? (
+          <div className="mx-auto max-w-[900px]">
+            <WorkflowRecapView
+              card={{
+                version: 1,
+                name: detail.name,
+                displayName: detail.displayName,
+                recap: detail.recap,
+              }}
+              source="detail"
+            />
+          </div>
+        ) : null;
       }
       case "instructions": {
         return <WorkflowInstructionsTab detail={detail} />;
@@ -1521,96 +1532,6 @@ function WorkflowMetadataForm({
         <UnsavedBar onDiscard={resetForm} onSave={save} saving={saving} />
       ) : null}
     </>
-  );
-}
-
-function WorkflowVisualizationTab({
-  detail,
-}: {
-  readonly detail: WorkflowDetailResponse;
-}) {
-  const canEdit = useWorkflowCanEdit(detail);
-  const draft = useGet(workflowFileDraft$);
-  const pageSignal = useGet(pageSignal$);
-  const [status, generate] = useLoadableSet(regenerateWorkflowRecap$);
-  const dirty =
-    draft?.workflowId === detail.id && draft.content !== draft.sourceContent;
-  const loading = status.state === "loading";
-  return (
-    <div className="mx-auto flex max-w-[900px] flex-col gap-3">
-      {detail.recap ? (
-        <WorkflowRecapView
-          card={{
-            version: 1,
-            name: detail.name,
-            displayName: detail.displayName,
-            recap: detail.recap,
-          }}
-          source="detail"
-        />
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {i18n.t(($) => {
-            return $.workflows.workspace.recapEmpty;
-          })}
-        </p>
-      )}
-      {canEdit && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {dirty ? (
-            <span className="text-sm text-muted-foreground">
-              {i18n.t(($) => {
-                return $.workflows.workspace.recapUnsaved;
-              })}
-            </span>
-          ) : status.state === "hasError" ? (
-            <span role="alert" className="text-sm text-destructive">
-              {i18n.t(($) => {
-                return $.workflows.workspace.recapFailed;
-              })}
-            </span>
-          ) : (
-            status.state === "hasData" &&
-            status.data === 409 && (
-              <span role="status" className="text-sm text-muted-foreground">
-                {i18n.t(($) => {
-                  return $.workflows.workspace.recapChanged;
-                })}
-              </span>
-            )
-          )}
-          <Button
-            variant="neutral"
-            size="sm"
-            type="button"
-            disabled={dirty || loading}
-            onClick={() => {
-              detach(
-                generate(
-                  { id: detail.id, updatedAt: detail.updatedAt },
-                  pageSignal,
-                ),
-                Reason.DomCallback,
-                "generate workflow recap",
-              );
-            }}
-          >
-            {loading && <Loader2 size={14} className="animate-spin" />}
-            {loading
-              ? i18n.t(($) => {
-                  return $.workflows.workspace.recapGenerating;
-                })
-              : detail.recap
-                ? i18n.t(($) => {
-                    return $.workflows.workspace.recapRegenerate;
-                  })
-                : i18n.t(($) => {
-                    return $.workflows.workspace.recapGenerate;
-                  })}
-          </Button>
-        </div>
-      )}
-    </div>
   );
 }
 

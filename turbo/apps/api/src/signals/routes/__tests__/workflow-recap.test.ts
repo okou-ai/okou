@@ -144,6 +144,13 @@ test("workflow-recap-001 saves each card in its originating chat without rewriti
   await expect(cards(second.threadId)).resolves.toMatchObject([
     { name: body.name, recap: revised },
   ]);
+  const manual = { steps: [{ title: "Changed privately" }], outputs: [] };
+  mockGoogleText();
+  server.use(
+    http.post(VERTEX_TEXT_URL, () => {
+      return vertexTextResponse(JSON.stringify(manual));
+    }),
+  );
   const changed = await accept(
     details.update({
       params,
@@ -152,7 +159,7 @@ test("workflow-recap-001 saves each card in its originating chat without rewriti
     }),
     [200],
   );
-  expect(changed.body.recap).toBeNull();
+  expect(changed.body.recap).toStrictEqual(manual);
   await expect(cards(first.threadId)).resolves.toMatchObject([{ recap }]);
   await expect(cards(second.threadId)).resolves.toMatchObject([
     { recap: revised },
@@ -170,7 +177,7 @@ test("workflow-recap-001 saves each card in its originating chat without rewriti
   ).toStrictEqual({ version: 1, name: body.name, displayName: null, recap });
 });
 
-test("workflow-recap-002 checks the editor and saved revision before regenerating", async () => {
+test("workflow-recap-002 refreshes from saved files and instructions only for authorized content changes", async () => {
   const owner = {
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
@@ -199,60 +206,75 @@ test("workflow-recap-002 checks the editor and saved revision before regeneratin
     [201],
   );
   const copyParams = { workflowId: copied.body.id };
-  const stale = { expectedUpdatedAt: new Date(0).toISOString() };
-  await accept(
-    details.regenerateRecap({ params, headers, body: stale }),
-    [409],
-  );
   const viewer = { userId: "user_" + randomUUID(), orgId: owner.orgId };
   await updateFeatureSwitchesForUser(context, viewer, {
     [FeatureSwitchKey.WorkflowRecap]: true,
   });
-  await accept(
-    details.regenerateRecap({
+  const files = [{ path: "step.md", content: "Ask for approval" }];
+  mockGoogleText();
+  const inputs: unknown[] = [];
+  server.use(
+    http.post(VERTEX_TEXT_URL, async ({ request }) => {
+      const { contents } = vertexTextRequest(await request.json(), request.url);
+      inputs.push(JSON.parse(contents[0]!.parts[0]!.text));
+      return vertexTextResponse(
+        JSON.stringify(inputs.length === 1 ? revised : recap),
+      );
+    }),
+  );
+  await accept(details.update({ params, headers, body: { files } }), [403]);
+  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+  const changed = await accept(
+    details.update({ params, headers, body: { files } }),
+    [200],
+  );
+  expect(changed.body.recap).toStrictEqual(revised);
+  const renamed = await accept(
+    details.update({
       params,
       headers,
-      body: { expectedUpdatedAt: saved.body.updatedAt },
+      body: { files, instruction: "Review", displayName: "Inbox" },
     }),
-    [403],
+    [200],
   );
-  createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-  const original = await accept(details.get({ params, headers }), [200]);
-  expect(original.body.recap).toStrictEqual(recap);
-  mockGoogleText();
-  server.use(
-    http.post(VERTEX_TEXT_URL, () => {
-      return vertexTextResponse(JSON.stringify(revised));
-    }),
+  expect(renamed.body.recap).toStrictEqual(revised);
+  const instruction = "Review the inbox";
+  const edited = await accept(
+    details.update({ params, headers, body: { instruction } }),
+    [200],
   );
-  const body = { expectedUpdatedAt: saved.body.updatedAt };
-  await accept(details.regenerateRecap({ params, headers, body }), [200]);
-  const regenerated = await accept(details.get({ params, headers }), [200]);
-  expect(regenerated.body).toStrictEqual({ ...original.body, recap: revised });
-  server.use(
-    http.post(VERTEX_TEXT_URL, () => {
-      return vertexTextResponse("Invalid response");
-    }),
-  );
-  await accept(details.regenerateRecap({ params, headers, body }), [503]);
-  const unchanged = await accept(details.get({ params, headers }), [200]);
-  expect(unchanged.body.recap).toStrictEqual(revised);
+  expect(edited.body.recap).toStrictEqual(recap);
+  expect(inputs).toMatchObject([
+    {
+      instruction: "Review",
+      files,
+      recapLanguageSample: [{ title: "Review requests" }],
+    },
+    {
+      instruction,
+      files,
+      recapLanguageSample: [
+        { title: "Review requests" },
+        { title: "Ask for approval" },
+      ],
+    },
+  ]);
   const copy = await accept(
     details.get({ headers, params: copyParams }),
     [200],
   );
   expect(copy.body.recap).toStrictEqual(recap);
-  const replaced = await accept(
-    details.update({
-      headers,
-      params: copyParams,
-      body: {
-        files: [{ path: "step.md", content: "Replace the approval step" }],
-      },
+  expect(copy.body.instruction).toBe("Review");
+
+  server.use(
+    http.post(VERTEX_TEXT_URL, () => {
+      return vertexTextResponse("Invalid response");
     }),
-    [200],
   );
-  expect(replaced.body.recap).toBeNull();
+  await accept(details.update({ headers, params, body: { files: [] } }), [200]);
+  const persisted = await accept(details.get({ headers, params }), [200]);
+  expect(persisted.body.files).toStrictEqual([]);
+  expect(persisted.body.recap).toBeNull();
 });
 
 test("workflow-recap-003 discards generation that races a private edit", async () => {
@@ -272,7 +294,6 @@ test("workflow-recap-003 discards generation that races a private edit", async (
     [201],
   );
   const params = { workflowId: created.body.id };
-  const original = await accept(details.get({ headers, params }), [200]);
   const started = createDeferredPromise<void>(context.signal);
   const finish = createDeferredPromise<void>(context.signal);
   mockGoogleText();
@@ -283,17 +304,17 @@ test("workflow-recap-003 discards generation that races a private edit", async (
       return vertexTextResponse(JSON.stringify(revised));
     }),
   );
-  const pending = details.regenerateRecap({
+  const pending = details.update({
     params,
     headers,
-    body: { expectedUpdatedAt: original.body.updatedAt },
+    body: { instruction: "A slow edit" },
   });
   await started.promise;
   await accept(
     details.update({
       params,
       headers,
-      body: { instruction: "A different workflow" },
+      body: { instruction: "A different workflow", recap },
     }),
     [200],
   );
@@ -301,10 +322,10 @@ test("workflow-recap-003 discards generation that races a private edit", async (
   await accept(pending, [409]);
   const result = await accept(details.get({ headers, params }), [200]);
   expect(result.body.instruction).toBe("A different workflow");
-  expect(result.body.recap).toBeNull();
+  expect(result.body.recap).toStrictEqual(recap);
 });
 
-test("workflow-recap-004 supplies the saved language sample separately from the current instructions", async () => {
+test("workflow-recap-004 leaves legacy workflows untouched until a content edit, and respects the switch", async () => {
   const owner = {
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
@@ -313,11 +334,14 @@ test("workflow-recap-004 supplies the saved language sample separately from the 
   await updateFeatureSwitchesForUser(context, owner, {
     [FeatureSwitchKey.WorkflowRecap]: true,
   });
-  const instruction = "Review requests and prepare drafts for approval.";
-  const chinese = {
-    steps: [{ title: "整理请求", description: "起草回复并等待审核" }],
-    outputs: ["草稿"],
-  };
+  const created = await accept(
+    collection.create({
+      headers,
+      body: { name: "legacy", instruction: "Review" },
+    }),
+    [201],
+  );
+  const params = { workflowId: created.body.id };
   mockGoogleText();
   const inputs: unknown[] = [];
   server.use(
@@ -327,29 +351,32 @@ test("workflow-recap-004 supplies the saved language sample separately from the 
       return vertexTextResponse(JSON.stringify(revised));
     }),
   );
-  for (const [name, prior] of [
-    ["with-recap", chinese],
-    ["without-recap", undefined],
-  ] as const) {
-    const created = await accept(
-      collection.create({ headers, body: { name, instruction, recap: prior } }),
-      [201],
-    );
-    const params = { workflowId: created.body.id };
-    const saved = await accept(details.get({ params, headers }), [200]);
-    await accept(
-      details.regenerateRecap({
-        params,
-        headers,
-        body: { expectedUpdatedAt: saved.body.updatedAt },
-      }),
-      [200],
-    );
-  }
-  expect(inputs[0]).toMatchObject({
-    instruction,
-    recapLanguageSample: chinese.steps,
+  const before = await accept(details.get({ params, headers }), [200]);
+  expect(before.body.recap).toBeNull();
+  const renamed = await accept(
+    details.update({ headers, params, body: { name: "legacy-renamed" } }),
+    [200],
+  );
+  expect(renamed.body.recap).toBeNull();
+  const instruction = "Review requests and prepare drafts for approval.";
+  await accept(
+    details.update({ headers, params, body: { instruction } }),
+    [200],
+  );
+  const saved = await accept(details.get({ params, headers }), [200]);
+  expect(saved.body.recap).toStrictEqual(revised);
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.WorkflowRecap]: false,
   });
-  expect(inputs[1]).toMatchObject({ instruction });
-  expect(inputs[1]).not.toHaveProperty("recapLanguageSample");
+  const changed = await accept(
+    details.update({
+      headers,
+      params,
+      body: { instruction: "A different task" },
+    }),
+    [200],
+  );
+  expect(changed.body.recap).toBeNull();
+  expect(inputs).toMatchObject([{ instruction }]);
+  expect(inputs[0]).not.toHaveProperty("recapLanguageSample");
 });

@@ -18,10 +18,14 @@ import {
   canonicalChatEventInputQueries,
   canonicalChatEventInsertSql,
 } from "./chat-event-append.service";
+import {
+  generateWorkflowRecap,
+  type RecapDefinition,
+} from "./workflow-recap-generation.service";
 import { prepareChatEvent } from "./chat-event.service";
 
 const context$ = createUserFeatureSwitchContext(organizationAuthContext$);
-export const workflowRecapEnabled$ = computed(async (get) => {
+const workflowRecapEnabled$ = computed(async (get) => {
   return isFeatureEnabled(FeatureSwitchKey.WorkflowRecap, await get(context$));
 });
 
@@ -81,16 +85,29 @@ export type RecapDestination = ReturnType<typeof recapDestination>;
 export const prepareRecapWrite$ = command(
   async (
     { get },
-    body: { recap?: WorkflowRecap; recapOperationId?: string },
+    body: {
+      recap?: WorkflowRecap;
+      recapOperationId?: string;
+      definition?: RecapDefinition;
+    },
     signal: AbortSignal,
   ) => {
-    if (!body.recap || !(await get(workflowRecapEnabled$))) {
-      return { recap: undefined, recapTarget: null };
+    if (
+      (!body.recap && !body.definition) ||
+      !(await get(workflowRecapEnabled$))
+    ) {
+      return { recap: null, recapTarget: null };
     }
-    const source = await get(recapSource$);
+    signal.throwIfAborted();
+    const recap =
+      body.recap ??
+      (body.definition
+        ? await generateWorkflowRecap(body.definition, signal)
+        : null);
+    const source = recap ? await get(recapSource$) : null;
     signal.throwIfAborted();
     return {
-      recap: body.recap,
+      recap,
       recapTarget: recapDestination(source, body.recapOperationId),
     };
   },

@@ -10,7 +10,6 @@ import type { WorkflowRow, WorkflowMember } from "./workflow-data.service";
 import {
   prepareWorkflowAttachments$,
   publishWorkflowContentBundle$,
-  type PreparedWorkflowAttachments,
 } from "./workflow-attachments.service";
 import {
   consumeWorkflowAttachmentCandidateSql,
@@ -22,11 +21,10 @@ import { publishChatThreadMessageCreated$ } from "./chat-event-publication.servi
 import {
   recapWriteCtes,
   recapNotSent,
-  type RecapDestination,
+  prepareRecapWrite$,
 } from "./workflow-recap.service";
 
 interface UpdateWorkflowInput {
-  readonly recapTarget?: RecapDestination;
   readonly workflow: WorkflowRow;
   readonly observedXmin: string;
   readonly body: WorkflowUpdateRequest;
@@ -60,50 +58,60 @@ const prepareWorkflowUpdateContent$ = command(
     if (attachments === null) {
       throw new Error("Workflow attachments have not been migrated");
     }
-    const contentBundle = await set(
+    const definition = {
+      name: body.name ?? workflow.name,
+      displayName:
+        body.displayName === undefined
+          ? workflow.displayName
+          : body.displayName,
+      description:
+        body.description === undefined
+          ? workflow.description
+          : body.description,
+      instruction:
+        body.instruction === undefined
+          ? workflow.instruction
+          : body.instruction,
+    };
+    const { contentBundle, files } = await set(
       publishWorkflowContentBundle$,
       {
         orgId: workflow.orgId,
         workflowId: workflow.id,
-        name: body.name ?? workflow.name,
-        description:
-          body.description === undefined
-            ? workflow.description
-            : body.description,
-        instruction:
-          body.instruction === undefined
-            ? workflow.instruction
-            : body.instruction,
+        ...definition,
         attachments,
-        ...(body.files === undefined ? {} : { files: body.files }),
+        files: body.files,
       },
       signal,
     );
-    return { prepared, contentBundle };
+
+    const filesChanged =
+      prepared !== null &&
+      JSON.stringify(prepared.attachments) !==
+        JSON.stringify(workflow.attachments);
+    const changed =
+      definition.instruction !== workflow.instruction || filesChanged;
+    const { recap, recapTarget: target } = changed
+      ? await set(
+          prepareRecapWrite$,
+          {
+            recap: body.recap,
+            recapOperationId: body.recapOperationId,
+            definition: { ...definition, files, recap: workflow.recap },
+          },
+          signal,
+        )
+      : { recap: workflow.recap, recapTarget: null };
+    return {
+      prepared,
+      contentBundle,
+      recap,
+      target,
+      retiredAttachments: filesChanged ? workflow.attachments : null,
+      definition,
+    };
   },
 );
-
-function recapForUpdate(
-  args: UpdateWorkflowInput,
-  prepared: PreparedWorkflowAttachments | null,
-) {
-  const { body, workflow } = args;
-  const filesChanged =
-    prepared !== null &&
-    JSON.stringify(prepared.attachments) !==
-      JSON.stringify(workflow.attachments);
-  const changed =
-    (body.instruction !== undefined &&
-      body.instruction !== workflow.instruction) ||
-    filesChanged;
-  const recap = changed ? (body.recap ?? null) : workflow.recap;
-  const target = changed && recap ? (args.recapTarget ?? null) : null;
-  return {
-    recap,
-    target,
-    retiredAttachments: filesChanged ? workflow.attachments : null,
-  };
-}
 
 export const updateWorkflow$ = command(
   async (
@@ -111,22 +119,21 @@ export const updateWorkflow$ = command(
     args: UpdateWorkflowInput,
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const { workflow, body } = args;
+    const { workflow } = args;
     if (workflow.officialDefinitionName !== null) {
       throw new Error(OFFICIAL_WORKFLOW_READ_ONLY_MESSAGE);
     }
-    if (workflow.attachments === null && body.files === undefined) {
+    if (workflow.attachments === null && args.body.files === undefined) {
       throw new Error("Workflow attachments have not been migrated");
     }
-    const { prepared, contentBundle } = await set(
-      prepareWorkflowUpdateContent$,
-      args,
-      signal,
-    );
-    const { recap, target, retiredAttachments } = recapForUpdate(
-      args,
+    const {
       prepared,
-    );
+      contentBundle,
+      recap,
+      target,
+      retiredAttachments,
+      definition,
+    } = await set(prepareWorkflowUpdateContent$, args, signal);
     const db = set(writeDb$);
     const candidateId = prepared?.cleanupJobId ?? null;
     const candidate = db
@@ -137,16 +144,7 @@ export const updateWorkflow$ = command(
         .update(workflows)
         .set({
           recap,
-          ...(body.name !== undefined && { name: body.name }),
-          ...(body.displayName !== undefined && {
-            displayName: body.displayName,
-          }),
-          ...(body.description !== undefined && {
-            description: body.description,
-          }),
-          ...(body.instruction !== undefined && {
-            instruction: body.instruction,
-          }),
+          ...definition,
           ...(prepared !== null && { attachments: prepared.attachments }),
           contentBundle,
           updatedBy: args.updatedByUserId,
@@ -206,11 +204,8 @@ export const updateWorkflow$ = command(
         restored,
         ...recapWriteCtes(db, target, sql`${updated}`, {
           id: workflow.id,
-          name: body.name ?? workflow.name,
-          displayName:
-            body.displayName === undefined
-              ? workflow.displayName
-              : body.displayName,
+          name: definition.name,
+          displayName: definition.displayName,
           recap,
         }),
       )
