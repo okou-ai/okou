@@ -1,3 +1,4 @@
+import { imePreviewMode, traceComposer } from "../../lib/composer-ime-trace.ts";
 import {
   createArtifactMentionNode,
   artifactMentionText,
@@ -2074,6 +2075,14 @@ function createSyncWorkflowNamesCommand(
         mountSignal,
         signal,
       );
+      if (imePreviewMode() === "lab") {
+        await Promise.resolve();
+        signal.throwIfAborted();
+        if (!syncSignal.aborted) {
+          applyWorkflowNames(editor, ["example"]);
+        }
+        return;
+      }
       // All composers for this session share recency, including across navigation.
       detach(
         set(setupRecentWorkflowSync$, get(rootSignal$)),
@@ -2612,6 +2621,7 @@ function createMountEditorCommand(options: MountEditorOptions) {
       set(legacyTemplateAttachment.sync$);
       set(templateSelection.sync$);
       editor.mount(element);
+      traceComposer(editor, signal);
       mountLocalizationListener(editor, runtime, signal);
       set(mountComposition$, signal);
       set(

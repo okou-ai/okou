@@ -1,3 +1,7 @@
+import { PreviewEditor } from "./composer-ime-preview.tsx";
+import { createDraftSignals } from "../signals/okou-page/chat-draft.ts";
+import { createWorkflowComposerSignals } from "../signals/okou-page/tiptap-workflow-composer.ts";
+
 import { StrictMode } from "react";
 import type { Store } from "ccstate";
 import { StoreProvider, useGet, useLastResolved, useSet } from "ccstate-react";
@@ -95,9 +99,20 @@ function AppToaster() {
 
 export const setupRouter = (
   store: Store,
-  view: BootstrapView,
+  view: BootstrapView | "ime-preview",
   render: (children: React.ReactNode) => void,
 ) => {
+  if (view === "ime-preview") {
+    const composer = createWorkflowComposerSignals(createDraftSignals(), {
+      autoFocus: true,
+    });
+    render(
+      <StoreProvider value={store}>
+        <PreviewEditor composer={composer} />
+      </StoreProvider>,
+    );
+    return;
+  }
   if (view === "error") {
     render(
       <StoreProvider value={store}>

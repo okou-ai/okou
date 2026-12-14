@@ -12,6 +12,13 @@ import { detach, Reason } from "../signals/utils.ts";
 import { setupRouter } from "../views/main.tsx";
 import { renderUnsupportedBrowserPage } from "../views/unsupported-browser-page.tsx";
 
+import { imePreviewMode } from "./composer-ime-trace.ts";
+import {
+  loadInitialLocaleResources,
+  initializeI18nWithResources,
+} from "../i18n/index.ts";
+import { hideBootstrapSkeleton } from "../signals/app-skeleton.ts";
+import { setRootSignal$ } from "../signals/root-signal.ts";
 // (no-op Platform release marker refreshed for production delivery at 2026-11-06T21:06:45+08:00)
 
 function startApplication(
@@ -54,6 +61,10 @@ export function startPlatformEntrypoint(): void {
     throw new Error("Platform lifecycle was not initialized");
   }
   rootSignal.throwIfAborted();
+  if (imePreviewMode() === "lab") {
+    detach(renderImePreview(rootSignal), Reason.Entrance, "IME preview");
+    return;
+  }
   const store = createStore();
   store.set(captureDiscordApprovalFragment$, rootSignal);
   window.__appBootstrapModuleReady = performance.now();
@@ -72,4 +83,26 @@ export function startPlatformEntrypoint(): void {
   } else {
     startApplication(rootSignal, store);
   }
+}
+
+// An isolated comparison with no account, chat history, submission or remote saves.
+async function renderImePreview(signal: AbortSignal) {
+  const store = createStore();
+  store.set(setRootSignal$, signal);
+  await initializeI18nWithResources(
+    await loadInitialLocaleResources("en-US", signal),
+    signal,
+  );
+  await hideBootstrapSkeleton(signal);
+  const element = document.getElementById("root");
+  if (!element) {
+    throw new Error("Missing preview root");
+  }
+  const root = createRoot(element);
+  setupRouter(store, "ime-preview", (view) => {
+    root.render(view);
+  });
+  signal.addEventListener("abort", () => {
+    return root.unmount();
+  });
 }
