@@ -4,10 +4,8 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
-import ai.okou.android.chat.WorkspaceConversationActionModel.Entry
-import ai.okou.android.chat.WorkspaceConversationActionModel.Phase
+import ai.okou.android.chat.CodexResetModel.Phase
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,15 +18,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal val LocalWorkspaceConversationActions =
-    staticCompositionLocalOf<WorkspaceConversationActionModel?> { null }
+internal val LocalCodexResets = staticCompositionLocalOf<CodexResetModel?> { null }
 
 @Composable
-internal fun WorkspaceConversationActionCard(
-    request: ConversationWorkspaceRequest,
+internal fun CodexResetCard(
+    request: ConversationWorkspaceRequest.Reset,
     modifier: Modifier = Modifier,
 ) {
-    val model = LocalWorkspaceConversationActions.current
+    val model = LocalCodexResets.current
     if (model == null) {
         ConversationActionWithoutModel(modifier)
         return
@@ -37,111 +34,13 @@ internal fun WorkspaceConversationActionCard(
         model.activate(request)
         onPauseOrDispose { model.deactivate(request) }
     }
-    val state by model.state.collectAsStateWithLifecycle()
-    val entry = state[request] ?: Entry(Phase.Reading)
+    val entry by
+        remember(model, request) { model.observe(request) }
+            .collectAsStateWithLifecycle(remember(model, request) { model.currentEntry(request) })
     if (entry.phase == Phase.Unavailable) {
         ConversationUnavailableActionCard(modifier)
         return
     }
-    when (request) {
-        is ConversationWorkspaceRequest.Browser ->
-            BrowserAuthorizationCard(request, model, entry, modifier)
-        is ConversationWorkspaceRequest.Reset -> CodexResetCard(request, model, entry, modifier)
-    }
-}
-
-@Composable
-private fun BrowserAuthorizationCard(
-    request: ConversationWorkspaceRequest.Browser,
-    model: WorkspaceConversationActionModel,
-    entry: Entry,
-    modifier: Modifier,
-) {
-    val phase =
-        if (!entry.browserCompleted || request.prompt == null) entry.phase
-        else
-            entry.phase.withRecordedFollowup(
-                entry.browserId,
-                Phase.Sent,
-                Phase.FollowupRejected,
-                Phase.FollowupRevoked,
-            )
-    val ready = phase == Phase.Ready
-    val checkingApproval = phase == Phase.CheckingBrowserApproval
-    val status =
-        when (phase) {
-            Phase.Ready ->
-                if (entry.browserCompleted) R.string.conversation_browser_allowed else null
-            Phase.ReadFailed -> R.string.conversation_browser_read_failed
-            Phase.Applying,
-            Phase.CheckingBrowserApproval -> R.string.conversation_browser_approving
-            Phase.RetryApply,
-            Phase.BrowserApprovalUnconfirmed -> R.string.conversation_browser_unconfirmed
-            Phase.Sending -> R.string.chat_remote_sending_followup
-            Phase.FollowupUnconfirmed -> R.string.chat_remote_followup_unconfirmed
-            Phase.Authorized -> R.string.conversation_browser_allowed
-            Phase.Sent -> R.string.chat_remote_followup_sent
-            Phase.FollowupRefused,
-            Phase.FollowupRejected -> R.string.chat_followup_rejected
-            Phase.FollowupRevoked -> R.string.chat_followup_revoked
-            Phase.Canceled -> R.string.chat_remote_cancelled
-            else -> null
-        }
-    FailureFeedbackCard(
-        R.string.conversation_browser_title,
-        modifier,
-        R.string.conversation_browser_description.takeIf { ready && !entry.browserCompleted },
-        testTag = "conversation_browser_authorization",
-    ) {
-        if (phase == Phase.Reading) {
-            ConversationActionSkeleton(request, "conversation_browser_skeleton")
-        }
-        status?.let {
-            RecoveryNote(
-                stringResource(it),
-                error =
-                    phase == Phase.RetryApply ||
-                        it == R.string.chat_followup_rejected ||
-                        it == R.string.chat_followup_revoked,
-                announced = true,
-            )
-        }
-        if (checkingApproval || phase == Phase.BrowserApprovalUnconfirmed) {
-            ConversationActionButtons {
-                Button(
-                    onClick = { model.checkBrowserApproval(request) },
-                    enabled = !checkingApproval,
-                ) {
-                    Text(stringResource(R.string.conversation_browser_check_status))
-                }
-            }
-        } else if (ready || phase == Phase.RetryApply) {
-            ConversationActionButtons {
-                Button(onClick = { model.allow(request) }) {
-                    Text(
-                        stringResource(
-                            if (entry.browserCompleted) R.string.recovery_continue
-                            else R.string.conversation_browser_allow,
-                        ),
-                    )
-                }
-                if (ready && !entry.browserCompleted) {
-                    OutlinedButton(onClick = { model.cancel(request) }) {
-                        Text(stringResource(R.string.settings_cancel))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CodexResetCard(
-    request: ConversationWorkspaceRequest.Reset,
-    model: WorkspaceConversationActionModel,
-    entry: Entry,
-    modifier: Modifier,
-) {
     val account = entry.account
     val refreshing = entry.phase == Phase.Reading
     val canReset = entry.phase == Phase.Ready && account?.canReset() == true
