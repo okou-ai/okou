@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.306](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.305...guest-control-tests-v0.12.306) (2026-12-14)
+
+
+### Performance Improvements
+
+* **runner:** execute disjoint storage batches concurrently in guest ([#56139](https://github.com/okou-ai/okou/issues/56139)) ([783baac](https://github.com/okou-ai/okou/commit/783baac1eae2e05f0c332500afde8ebb9af819dd))
+
 ## [0.12.305](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.304...guest-control-tests-v0.12.305) (2026-12-13)
 
 ## [0.12.304](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.303...guest-control-tests-v0.12.304) (2026-12-13)
