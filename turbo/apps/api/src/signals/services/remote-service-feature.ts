@@ -7,3 +7,6 @@ const context$ = createUserFeatureSwitchContext(organizationAuthContext$);
 export const webTerminalEnabled$ = computed(async (get) => {
   return isFeatureEnabled(FeatureSwitchKey.WebTerminal, await get(context$));
 });
+export const nativeDesktopEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(FeatureSwitchKey.NativeDesktop, await get(context$));
+});

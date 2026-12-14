@@ -2131,6 +2131,7 @@
       "file": "[Fichier : {{filename}}]",
       "pauseVoice": "Mettre le message vocal en pause",
       "playVoice": "Lire le message vocal",
+      "retrySend": "Réessayer d’envoyer le message",
       "retryVoice": "Réessayer la lecture",
       "template": "[Modèle : {{title}}]",
       "voice": "Message vocal"
@@ -4996,6 +4997,7 @@
     "idle": "Aucun changement récent à l’écran",
     "input": "Contrôle à distance",
     "latency": "Aller-retour",
+    "nativeUnavailable": "Partage d’écran impossible. Vérifiez la session graphique et les autorisations de contrôle sur l’ordinateur.",
     "offline": "Vérifiez que l’appareil est en ligne.",
     "password": "Mot de passe",
     "popout": "Ouvrir dans un nouvel onglet",
@@ -5169,6 +5171,7 @@
         "label": "Utilisation des abonnements",
         "limitReached": "Limite atteinte",
         "lowUsage": "Utilisation des abonnements : moins de 20 % restants",
+        "modelWeeklyLimit": "Limite hebdomadaire {{model}}",
         "resetTimeUnavailable": "Réinitialisation du temps indisponible",
         "usage": "Utilisation de {{provider}}",
         "usageRemaining": "Il reste {{provider}} {{window}}",
@@ -5231,7 +5234,7 @@
           "title": "Préférences"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "Services proactifs"
         },
         "tools": {
           "title": "Outils"
@@ -5397,9 +5400,12 @@
         "status": {
           "connected": "Connecté",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} restant",
+          "modelWeekly": "{{model}} hebdo",
           "stale": "Attention",
-          "week": "Semaine"
+          "week": "Semaine",
+          "weekShort": "S"
         },
         "useAccount": "Utiliser"
       },

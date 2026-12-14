@@ -90,6 +90,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.NativeDesktop]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Stream your own computer’s desktop directly when enabled on the host.",
+    enabled: true,
+  },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
     description:

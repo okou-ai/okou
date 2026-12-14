@@ -42,6 +42,7 @@ import {
   usagePackAllocations,
   usagePackInvoiceFulfillments,
   usagePackPendingSnapshotGuards,
+  usagePackSubscriptionMigrations,
   usagePackSubscriptions,
 } from "@okouai/db/schema/usage-pack-subscription";
 import { command } from "ccstate";
@@ -60,6 +61,7 @@ import {
 import {
   and,
   asc,
+  desc,
   eq,
   exists,
   count,
@@ -106,6 +108,7 @@ import {
   type StripeInvoiceLineLike,
 } from "./stripe-billing-helpers";
 import {
+  activeOrgUsagePackSubscriptionWhere,
   loadUsagePackSubscriptionsWithAllocations,
   resolveUsagePackSubscriptionId,
   TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
@@ -500,6 +503,57 @@ async function loadValidatedUsagePackPrice(
     options.requireActive,
   );
 }
+
+// A Team renewal or scheduled migration keeps its original Price even when
+// the first configured Price changes for new purchases and Pro upgrades.
+export const teamBasePriceUsd$ = command(async ({ get }, orgId: string) => {
+  const db = get(db$);
+  const [subscription] = await db
+    .select({
+      tier: usagePackSubscriptions.tier,
+      priceId: usagePackSubscriptions.stripePlanPriceId,
+    })
+    .from(usagePackSubscriptions)
+    .where(activeOrgUsagePackSubscriptionWhere(orgId))
+    .orderBy(desc(usagePackSubscriptions.updatedAt))
+    .limit(1);
+  const migration = usagePackSubscriptionMigrations;
+  const [scheduled] = subscription
+    ? []
+    : await db
+        .select({
+          tier: migration.targetTier,
+          priceId: migration.stripePlanPriceId,
+        })
+        .from(migration)
+        .where(
+          and(eq(migration.orgId, orgId), eq(migration.status, "scheduled")),
+        )
+        .orderBy(desc(migration.updatedAt))
+        .limit(1);
+  const current = subscription ?? scheduled;
+  const retained = current?.tier === "team";
+  const priceId = retained
+    ? current.priceId
+    : activeUsagePackPlanPriceId("team");
+  if (!priceId) {
+    throw new Error("Team usage pack plan Price is not configured");
+  }
+  const price = await getStripeClient().prices.retrieve(priceId);
+  if (
+    price.id !== priceId ||
+    (!retained && !price.active) ||
+    price.currency !== "usd" ||
+    price.recurring?.interval !== "month" ||
+    price.recurring.interval_count !== 1 ||
+    price.unit_amount === null ||
+    !Number.isSafeInteger(price.unit_amount) ||
+    price.unit_amount <= 0
+  ) {
+    throw new Error("Invalid monthly Team plan Price");
+  }
+  return price.unit_amount / 100;
+});
 
 export async function loadUsagePackCatalog(): Promise<
   readonly UsagePackCatalogItem[]

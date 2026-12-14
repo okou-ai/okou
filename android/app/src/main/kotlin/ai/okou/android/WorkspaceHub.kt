@@ -246,8 +246,13 @@ internal fun WorkspaceHubPane(
         includeToolbar = false,
         artifactsTab = { clearQuery, fallbackFocus ->
             val artifactState =
-                artifacts?.state?.collectAsStateWithLifecycle()?.value
-                    ?: remember { ArtifactCatalogState() }
+                if (artifacts != null) {
+                    remember(artifacts, artifactQuery) { artifacts.observeCatalog(artifactQuery) }
+                        .collectAsStateWithLifecycle()
+                        .value
+                } else {
+                    remember { ArtifactCatalogState() }
+                }
             val refreshSnackbar =
                 rememberArtifactRefreshFeedback(
                     artifactQuery,

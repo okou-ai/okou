@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.23.1](https://github.com/okou-ai/okou/compare/cli-v11.23.0...cli-v11.23.1) (2026-12-14)
+
+
+### Refactoring
+
+* **presentation:** remove worker scheduling from template guidance ([#56278](https://github.com/okou-ai/okou/issues/56278)) ([7eab8fc](https://github.com/okou-ai/okou/commit/7eab8fc4e84e44bad2a6984e2bc4a2992d9134c2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.39.0
+    * @okouai/core bumped to 8.962.1
+    * @okouai/pi-agent-runtime bumped to 1.55.22
+
 ## [11.23.0](https://github.com/okou-ai/okou/compare/cli-v11.22.3...cli-v11.23.0) (2026-12-14)
 
 

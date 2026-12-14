@@ -45,11 +45,12 @@ import {
   completeCheckoutSession$,
   checkoutTierConflictMessage,
   checkoutWouldReplaceWithSameOrLowerTier,
-  type SubscriptionCheckoutTier,
+  isSameTierPlanGrant,
 } from "../services/billing-checkout.service";
 import {
   confirmUsagePackPurchase$,
   loadUsagePackCatalog,
+  teamBasePriceUsd$,
   startUsagePackPurchase$,
   TERMINAL_USAGE_PACK_SUBSCRIPTION_STATUSES,
   type UsagePackCheckoutAllocation,
@@ -401,28 +402,6 @@ function hasActiveLegacyPlanSubscription(
   );
 }
 
-function usagePackCheckoutTierConflicts(
-  metadata:
-    | {
-        readonly tier: string | null;
-        readonly subscriptionStatus: string | null;
-      }
-    | undefined,
-  targetTier: SubscriptionCheckoutTier,
-): boolean {
-  const configuresGrantedPlan =
-    (metadata?.subscriptionStatus === "atom_grant" ||
-      metadata?.subscriptionStatus === "invoice_grant") &&
-    metadata.tier === targetTier;
-  return (
-    !configuresGrantedPlan &&
-    checkoutWouldReplaceWithSameOrLowerTier({
-      currentTier: metadata?.tier,
-      targetTier,
-    })
-  );
-}
-
 const confirmUsagePackPurchaseForOrg$ = command(
   async (
     { set },
@@ -550,7 +529,13 @@ const usagePackCheckoutAuthed$ = command(
       );
     }
 
-    if (usagePackCheckoutTierConflicts(metadata, body.tier)) {
+    if (
+      !isSameTierPlanGrant(metadata, body.tier) &&
+      checkoutWouldReplaceWithSameOrLowerTier({
+        currentTier: metadata?.tier,
+        targetTier: body.tier,
+      })
+    ) {
       return badRequestMessage(
         checkoutTierConflictMessage({
           currentTier: metadata?.tier,
@@ -624,16 +609,23 @@ const usagePackCheckoutConfirmAuthed$ = command(
 );
 
 const usagePackCatalogAuthed$ = command(
-  async ({ get }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     if (auth.orgRole !== "admin") {
       return adminRequired;
     }
-    const usagePacks = await loadUsagePackCatalog();
+    const [usagePacks, teamBasePriceUsd] = await Promise.all([
+      loadUsagePackCatalog(),
+      set(teamBasePriceUsd$, auth.orgId),
+    ]);
     signal.throwIfAborted();
     return {
       status: 200 as const,
-      body: { usagePacks: [...usagePacks], supportsFreeMembers: true },
+      body: {
+        teamBasePriceUsd,
+        usagePacks: [...usagePacks],
+        supportsFreeMembers: true,
+      },
     };
   },
 );

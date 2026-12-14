@@ -18,7 +18,6 @@ import ai.okou.android.isKeyboardFocus
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
@@ -202,9 +201,8 @@ internal fun ConversationRoute(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-            val selected = model.uiState.collectAsStateWithLifecycle().value
-            val state =
-                retainLivePageContent(interactive || selected.thread?.id == threadId, selected)
+            val state by
+                remember(model, threadId) { model.observe(threadId) }.collectAsStateWithLifecycle()
             val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
             val mailSwitches = mailModel?.switches?.collectAsStateWithLifecycle()?.value
             val showMailCards = mailModel != null || LocalConversationCardModelsPending.current
@@ -233,8 +231,8 @@ internal fun ConversationRoute(
                     derivedStateOf { input?.value?.messagesFor(threadId).orEmpty() }
                 }
             val thread = state.thread?.takeIf { historyAvailable && it.id == threadId }
-            val missing = thread != null && state.phase == HistoryPhase.Missing
-            val transcript = state.transcript.takeIf { thread != null }
+            val missing = historyAvailable && state.phase == HistoryPhase.Missing
+            val transcript = state.transcript.takeIf { thread != null && !missing }
             val presentation =
                 controls?.presentation
                     ?: remember(transcript, output, threadId, localMessages) {

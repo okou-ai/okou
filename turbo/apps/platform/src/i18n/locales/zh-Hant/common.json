@@ -2079,6 +2079,7 @@
       "file": "[檔案：{{filename}}]",
       "pauseVoice": "暫停語音訊息",
       "playVoice": "播放語音訊息",
+      "retrySend": "重新傳送訊息",
       "retryVoice": "重試語音播放",
       "template": "[模板：{{title}}]",
       "voice": "語音訊息"
@@ -4907,6 +4908,7 @@
     "idle": "近期畫面無變化",
     "input": "遠端控制",
     "latency": "往返延遲",
+    "nativeUnavailable": "無法共享螢幕。請確認遠端電腦已登入圖形桌面並允許螢幕控制。",
     "offline": "裝置無法使用。請確認裝置在線上。",
     "password": "密碼",
     "popout": "在新分頁開啟",
@@ -5079,6 +5081,7 @@
         "label": "訂閱用量",
         "limitReached": "額度已用盡",
         "lowUsage": "訂閱用量：剩餘額度低於 20%",
+        "modelWeeklyLimit": "{{model}} 每週額度",
         "resetTimeUnavailable": "重置時間不可用",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩餘用量",
@@ -5141,7 +5144,7 @@
           "title": "偏好設定"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "主動服務"
         },
         "tools": {
           "title": "工具"
@@ -5307,9 +5310,12 @@
         "status": {
           "connected": "已連線",
           "fiveHour": "5 小時",
+          "fiveHourShort": "5h",
           "left": "剩餘 {{percent}}",
+          "modelWeekly": "{{model}} 每週",
           "stale": "需處理",
-          "week": "本週"
+          "week": "本週",
+          "weekShort": "週"
         },
         "useAccount": "使用"
       },

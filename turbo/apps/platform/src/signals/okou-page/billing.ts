@@ -418,7 +418,8 @@ export const usagePackCreditsAsync$ = computed(async (get) => {
   return result.body;
 });
 
-const usagePackCatalogResponse$ = computed(async (get) => {
+export const usagePackCatalogResponse$ = computed(async (get) => {
+  get(usagePackManagementReload$);
   const createClient = get(apiClient$);
   const client = createClient(billingUsagePackCatalogContract);
   const result = await accept(client.get(), [200]);

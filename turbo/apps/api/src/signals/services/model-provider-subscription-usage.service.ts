@@ -117,13 +117,19 @@ export function buildUsageCacheSnapshot(
   }
   const fiveHour = metadata.subscriptionUsage?.fiveHour ?? null;
   const weekly = metadata.subscriptionUsage?.weekly ?? null;
+  const modelWindows = (metadata.subscriptionUsage?.modelWindows ?? []).map(
+    (window) => {
+      return { ...window, resetAt: window.resetAt?.toISOString() ?? null };
+    },
+  );
   return {
     ...snapshotFields(metadata),
     subscriptionUsage:
-      fiveHour || weekly
+      fiveHour || weekly || modelWindows.length > 0
         ? {
             fiveHour: serialize(fiveHour),
             weekly: serialize(weekly),
+            ...(modelWindows.length > 0 ? { modelWindows } : {}),
           }
         : null,
   };

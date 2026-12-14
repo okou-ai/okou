@@ -207,7 +207,7 @@ function createChatEventBuffers(threadId: string) {
     return terminated;
   });
   const optimisticEvents$ = createOptimisticChatEventsForThread(threadId);
-  const pendingInputs$ = computed((get) => {
+  const localInputIds$ = computed((get) => {
     return get(optimisticEvents$).flatMap((entry) => {
       return entry.optimisticUserMessageAssociation === undefined
         ? []
@@ -215,7 +215,12 @@ function createChatEventBuffers(threadId: string) {
     });
   });
   const hasOptimisticUserMessage$ = computed((get) => {
-    return get(pendingInputs$).length > 0;
+    return get(optimisticEvents$).some((entry) => {
+      return (
+        entry.optimisticUserMessageAssociation !== undefined &&
+        !entry.failedRequest
+      );
+    });
   });
   const persistedIds$ = computed((get) => {
     return new Set(
@@ -232,10 +237,14 @@ function createChatEventBuffers(threadId: string) {
     }
     const ids = get(persistedIds$);
     const events: ChatEvent[] = [...persisted];
-    for (const { event, optimisticUserMessageAssociation } of previews) {
+    for (const {
+      event,
+      optimisticUserMessageAssociation,
+      failedRequest,
+    } of previews) {
       if (!ids.has(event.id)) {
         events.push(
-          optimisticUserMessageAssociation === undefined
+          failedRequest || optimisticUserMessageAssociation === undefined
             ? event
             : { ...event, optimisticUserMessageAssociation },
         );
@@ -258,7 +267,7 @@ function createChatEventBuffers(threadId: string) {
     },
   );
   return {
-    pendingInputs$,
+    localInputIds$,
     feedbackHistory,
     chatEvents$,
     persistentChatEvents$,
@@ -274,7 +283,7 @@ export function createChatEventStorageSignals({
 }: {
   threadId: string;
 }) {
-  const { pendingInputs$, feedbackHistory, ...events } =
+  const { localInputIds$, feedbackHistory, ...events } =
     createChatEventBuffers(threadId);
   const { persistentChatEvents$, chatEvents$ } = events;
   const dataKey: ChatEventDataKey = { kind: "chat-event", threadId };
@@ -287,7 +296,7 @@ export function createChatEventStorageSignals({
       const cache = source === "cache-only";
       if (cache) {
         // Keep first-send lineage before cache reconciliation.
-        set(feedbackHistory.captureLocalInputs$, get(pendingInputs$));
+        set(feedbackHistory.captureLocalInputs$, get(localInputIds$));
       }
       signal.throwIfAborted();
       // An earlier refresh may have populated the cache. Only catch-up can
@@ -327,7 +336,7 @@ export function createChatEventStorageSignals({
           hasNewInsufficientCreditsRejection({
             persistentEvents,
             events,
-            pendingUserMessageIds: new Set(get(pendingInputs$)),
+            pendingUserMessageIds: new Set(get(localInputIds$)),
           })
         ) {
           set(reloadBillingStatus$);

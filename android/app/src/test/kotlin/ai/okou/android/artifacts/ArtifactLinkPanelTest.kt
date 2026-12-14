@@ -36,7 +36,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.atomic.AtomicInteger
@@ -156,11 +155,9 @@ class ArtifactLinkPanelTest {
             compose.setContent {
                 CompositionLocalProvider(LocalClipboard provides clipboard) {
                     OkouTheme(dark = false) {
-                        val state = model.state.collectAsStateWithLifecycle().value
                         val page = rememberArtifactPageState()
                         val save = rememberArtifactSaveLauncher(model, page)
-                        val export =
-                            rememberArtifactExportControls(model, state, page, id, save, null)
+                        val export = rememberArtifactExportControls(model, page, id, save, null)
                         Box(Modifier.fillMaxSize()) {
                             ArtifactLinkControls(
                                 id,
@@ -226,10 +223,9 @@ class ArtifactLinkPanelTest {
             lateinit var export: ArtifactExportControls
             compose.setContent {
                 OkouTheme(dark = false) {
-                    val state = model.state.collectAsStateWithLifecycle().value
                     val page = rememberArtifactPageState()
                     val save = rememberArtifactSaveLauncher(model, page)
-                    export = rememberArtifactExportControls(model, state, page, id, save, null)
+                    export = rememberArtifactExportControls(model, page, id, save, null)
                     ArtifactActionFeedback(export.snackbar)
                 }
             }
@@ -306,11 +302,9 @@ class ArtifactLinkPanelTest {
             compose.setContent {
                 CompositionLocalProvider(LocalClipboard provides clipboard) {
                     OkouTheme(dark = false) {
-                        val state = model.state.collectAsStateWithLifecycle().value
                         val page = rememberArtifactPageState()
                         val save = rememberArtifactSaveLauncher(model, page)
-                        val export =
-                            rememberArtifactExportControls(model, state, page, id, save, null)
+                        val export = rememberArtifactExportControls(model, page, id, save, null)
                         Box(Modifier.fillMaxSize()) {
                             ArtifactLinkControls(
                                 id,

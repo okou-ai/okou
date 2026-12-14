@@ -2098,6 +2098,7 @@
       "file": "[File: {{filename}}]",
       "pauseVoice": "Pause voice message",
       "playVoice": "Play voice message",
+      "retrySend": "Retry sending message",
       "retryVoice": "Retry voice playback",
       "template": "[Template: {{title}}]",
       "voice": "Voice message"
@@ -4935,6 +4936,7 @@
     "idle": "No recent screen changes",
     "input": "Remote input",
     "latency": "Round trip",
+    "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
     "offline": "Device unavailable. Check that it’s online.",
     "password": "Password",
     "popout": "Open in a new tab",
@@ -5107,6 +5109,7 @@
         "label": "Subscription usage",
         "limitReached": "Limit reached",
         "lowUsage": "Subscription usage: less than 20% remaining",
+        "modelWeeklyLimit": "{{model}} weekly limit",
         "resetTimeUnavailable": "Reset time unavailable",
         "usage": "{{provider}} usage",
         "usageRemaining": "{{provider}} {{window}} remaining",
@@ -5335,9 +5338,12 @@
         "status": {
           "connected": "Connected",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} left",
+          "modelWeekly": "{{model}} weekly",
           "stale": "Attention",
-          "week": "Week"
+          "week": "Week",
+          "weekShort": "W"
         },
         "useAccount": "Use"
       },

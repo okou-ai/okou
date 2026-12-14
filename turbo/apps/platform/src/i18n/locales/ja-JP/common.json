@@ -2079,6 +2079,7 @@
       "file": "[ファイル: {{filename}}]",
       "pauseVoice": "音声メッセージを一時停止",
       "playVoice": "音声メッセージを再生",
+      "retrySend": "メッセージの送信を再試行",
       "retryVoice": "音声の再生を再試行",
       "template": "[テンプレート: {{title}}]",
       "voice": "音声メッセージ"
@@ -4907,6 +4908,7 @@
     "idle": "最近の画面更新はありません",
     "input": "リモート操作",
     "latency": "往復遅延",
+    "nativeUnavailable": "画面を共有できません。接続先のデスクトップセッションと画面操作の権限を確認してください。",
     "offline": "デバイスがオンラインか確認してください。",
     "password": "パスワード",
     "popout": "新しいタブで開く",
@@ -5079,6 +5081,7 @@
         "label": "サブスクリプションの使用状況",
         "limitReached": "上限に達しました",
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
+        "modelWeeklyLimit": "{{model}} 週間上限",
         "resetTimeUnavailable": "リセット時間は利用不可",
         "usage": "{{provider}}の使用量",
         "usageRemaining": "{{provider}} {{window}} 残り",
@@ -5141,7 +5144,7 @@
           "title": "好み"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "プロアクティブサービス"
         },
         "tools": {
           "title": "ツール"
@@ -5307,9 +5310,12 @@
         "status": {
           "connected": "接続済み",
           "fiveHour": "5時間",
+          "fiveHourShort": "5h",
           "left": "{{percent}} 残り",
+          "modelWeekly": "{{model}} 週間",
           "stale": "注意",
-          "week": "週"
+          "week": "週",
+          "weekShort": "週"
         },
         "useAccount": "使用"
       },

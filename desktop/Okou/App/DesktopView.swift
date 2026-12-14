@@ -1354,6 +1354,9 @@ struct DesktopView: View {
         settingsPermissionRow(
           "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
           screen: true)
+        if let id = model.runtime.hostId {
+          NativeDesktopSetting(hostId: id, model: model).id(id)
+        }
         if model.accessState?.batchAccess == true || model.accessState?.services?.first?.service == .mac {
           ScreenSharingStatus()
         }
@@ -1584,6 +1587,26 @@ private struct WorkspaceButtonStyle: ButtonStyle {
           primary ? .clear : foreground.opacity(0.12), lineWidth: 1 / displayScale)
       }
       .opacity(isEnabled ? 1 : 0.5)
+  }
+}
+
+private struct NativeDesktopSetting: View {
+  @AppStorage private var enabled: Bool
+  @ObservedObject var model: DesktopModel
+
+  init(hostId: String, model: DesktopModel) {
+    _enabled = AppStorage(wrappedValue: false, NodeProcessManager.nativeScreenKey(hostId))
+    self.model = model
+  }
+
+  var body: some View {
+    Toggle(isOn: $enabled) {
+      Text("Allow native remote desktop")
+      Text("When available, your Okou account can view and control this Mac without a VNC password. Shared users still need VNC.")
+        .font(.caption).foregroundStyle(.secondary)
+    }
+    .disabled(!enabled && !model.permissionsReady)
+    .onChange(of: enabled) { _, _ in model.refreshNativeScreen() }
   }
 }
 

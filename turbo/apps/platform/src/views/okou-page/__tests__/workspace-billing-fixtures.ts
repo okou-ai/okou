@@ -83,6 +83,7 @@ export function action(name: string, scope?: ParentNode) {
 export function packages(
   context: TestContext,
   catalogReady: Promise<void> = Promise.resolve(),
+  teamBasePriceUsd = 160,
 ) {
   const option = (usagePackUsd: UsagePackUsd, bonusCredits: number) => {
     return {
@@ -98,6 +99,7 @@ export function packages(
     async ({ respond }) => {
       await catalogReady;
       return respond(200, {
+        teamBasePriceUsd,
         supportsFreeMembers: true,
         usagePacks: [
           option(20, 1234),

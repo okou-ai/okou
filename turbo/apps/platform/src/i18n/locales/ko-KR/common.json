@@ -2079,6 +2079,7 @@
       "file": "[파일: {{filename}}]",
       "pauseVoice": "음성 메시지 일시 정지",
       "playVoice": "음성 메시지 재생",
+      "retrySend": "메시지 전송 다시 시도",
       "retryVoice": "음성 재생 다시 시도",
       "template": "[템플릿: {{title}}]",
       "voice": "음성 메시지"
@@ -4907,6 +4908,7 @@
     "idle": "최근 화면 변경 없음",
     "input": "원격 제어",
     "latency": "왕복 지연 시간",
+    "nativeUnavailable": "화면을 공유할 수 없습니다. 컴퓨터의 데스크톱 세션과 화면 제어 권한을 확인하세요.",
     "offline": "기기가 온라인인지 확인하세요.",
     "password": "비밀번호",
     "popout": "새 탭에서 열기",
@@ -5079,6 +5081,7 @@
         "label": "구독 사용량",
         "limitReached": "한도에 도달했습니다",
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
+        "modelWeeklyLimit": "{{model}} 주간 한도",
         "resetTimeUnavailable": "재설정 시간 사용 불가",
         "usage": "{{provider}} 사용량",
         "usageRemaining": "{{provider}} {{window}} 남음",
@@ -5141,7 +5144,7 @@
           "title": "환경설정"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "선제적 서비스"
         },
         "tools": {
           "title": "도구"
@@ -5307,9 +5310,12 @@
         "status": {
           "connected": "연결됨",
           "fiveHour": "5시간",
+          "fiveHourShort": "5h",
           "left": "{{percent}} 남음",
+          "modelWeekly": "{{model}} 주간",
           "stale": "주의 필요",
-          "week": "주간"
+          "week": "주간",
+          "weekShort": "주"
         },
         "useAccount": "사용"
       },

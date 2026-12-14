@@ -2098,6 +2098,7 @@
       "file": "[Datei: {{filename}}]",
       "pauseVoice": "Sprachnachricht pausieren",
       "playVoice": "Sprachnachricht abspielen",
+      "retrySend": "Nachricht erneut senden",
       "retryVoice": "Wiedergabe erneut versuchen",
       "template": "[Vorlage: {{title}}]",
       "voice": "Sprachnachricht"
@@ -4937,6 +4938,7 @@
     "idle": "Keine aktuellen Bildänderungen",
     "input": "Fernsteuerung",
     "latency": "Umlaufzeit",
+    "nativeUnavailable": "Bildschirmfreigabe fehlgeschlagen. Prüfe die Desktopsitzung und die Berechtigungen für die Fernsteuerung am Computer.",
     "offline": "Prüfe, ob das Gerät online ist.",
     "password": "Passwort",
     "popout": "In neuem Tab öffnen",
@@ -5109,6 +5111,7 @@
         "label": "Abonnementnutzung",
         "limitReached": "Limit erreicht",
         "lowUsage": "Abonnementnutzung: weniger als 20 % verbleibend",
+        "modelWeeklyLimit": "{{model}} Wochenlimit",
         "resetTimeUnavailable": "Rücksetzzeit nicht verfügbar",
         "usage": "{{provider}} Nutzung",
         "usageRemaining": "{{provider}} {{window}} übrig",
@@ -5171,7 +5174,7 @@
           "title": "Einstellungen"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "Proaktive Dienste"
         },
         "tools": {
           "title": "Tools"
@@ -5337,9 +5340,12 @@
         "status": {
           "connected": "Verbunden",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} übrig",
+          "modelWeekly": "{{model}} Woche",
           "stale": "Aufmerksamkeit",
-          "week": "Woche"
+          "week": "Woche",
+          "weekShort": "W"
         },
         "useAccount": "Verwenden"
       },

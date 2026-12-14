@@ -15,6 +15,7 @@ import {
 } from "./chat-event-storage-signals.ts";
 import { nowDate } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
+import { sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import {
   optimisticChatThreadCreateUnsettled,
@@ -72,7 +73,7 @@ function createSendInputChatEvent({
   [SendInputChatEvent, AbortSignal]
 > {
   return command(
-    async ({ get, set }, input: SendInputChatEvent, signal: AbortSignal) => {
+    async ({ set }, input: SendInputChatEvent, signal: AbortSignal) => {
       signal.throwIfAborted();
       const clientEventId = crypto.randomUUID();
       const createdAt = nowDate().toISOString();
@@ -110,25 +111,27 @@ function createSendInputChatEvent({
       );
       await Promise.all([
         optimisticEventChanged,
-        sendChatEvent(
-          get(apiClient$),
+        set(
+          sendRawEvent$,
           {
-            prompt: input.prompt,
-            threadId,
-            hasTextContent: input.hasTextContent,
-            clientEventId,
-            chatThreadSortEventId,
-            ...(input.runOptions === undefined
-              ? {}
-              : { runOptions: input.runOptions }),
-            ...(input.realAgentInPreview === true
-              ? { realAgentInPreview: true }
-              : {}),
-            userMessage,
-            ...(input.source ? { sourceRunId: input.source.runId } : {}),
+            direction: input.suggestionDirection,
+            body: {
+              prompt: input.prompt,
+              threadId,
+              hasTextContent: input.hasTextContent,
+              clientEventId,
+              chatThreadSortEventId,
+              ...(input.runOptions === undefined
+                ? {}
+                : { runOptions: input.runOptions }),
+              ...(input.realAgentInPreview === true
+                ? { realAgentInPreview: true }
+                : {}),
+              userMessage,
+              ...(input.source ? { sourceRunId: input.source.runId } : {}),
+            },
           },
           signal,
-          input.suggestionDirection,
         ),
         (async () => {
           await Promise.resolve(input.onOptimisticSend?.());

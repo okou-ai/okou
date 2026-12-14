@@ -8,6 +8,7 @@ import {
   isBuiltInModelProviderType,
   modelProviderCredentialScopeSchema,
   modelProviderResponseSchema,
+  modelProviderSubscriptionUsageSchema,
   modelProviderTypeSchema,
 } from "../model-providers";
 
@@ -72,6 +73,30 @@ describe("model-provider contracts", () => {
     expect(modelProviderTypeSchema.safeParse("codex-oauth-token").success).toBe(
       true,
     );
+  });
+
+  it("parses optional modelWindows on subscriptionUsage while keeping omission valid", () => {
+    const window = {
+      usedPercent: 35,
+      remainingPercent: 65,
+      resetAt: "2030-01-08T00:00:00.000Z",
+      windowSeconds: 604_800,
+    };
+    const withoutModels = modelProviderSubscriptionUsageSchema.parse({
+      fiveHour: null,
+      weekly: window,
+    });
+    expect(withoutModels).toStrictEqual({ fiveHour: null, weekly: window });
+    expect("modelWindows" in withoutModels).toBe(false);
+
+    const withModels = modelProviderSubscriptionUsageSchema.parse({
+      fiveHour: null,
+      weekly: window,
+      modelWindows: [{ key: "fable", label: "Fable", ...window }],
+    });
+    expect(withModels.modelWindows).toStrictEqual([
+      { key: "fable", label: "Fable", ...window },
+    ]);
   });
 });
 

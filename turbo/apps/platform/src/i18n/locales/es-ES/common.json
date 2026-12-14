@@ -2131,6 +2131,7 @@
       "file": "[Archivo: {{filename}}]",
       "pauseVoice": "Pausar mensaje de voz",
       "playVoice": "Reproducir mensaje de voz",
+      "retrySend": "Reintentar el envío del mensaje",
       "retryVoice": "Reintentar la reproducción",
       "template": "[Plantilla: {{title}}]",
       "voice": "Mensaje de voz"
@@ -4996,6 +4997,7 @@
     "idle": "Sin cambios recientes en pantalla",
     "input": "Control remoto",
     "latency": "Ida y vuelta",
+    "nativeUnavailable": "No se puede compartir la pantalla. Revisa la sesión de escritorio y los permisos de control en el equipo.",
     "offline": "Comprueba que el dispositivo esté en línea.",
     "password": "Contraseña",
     "popout": "Abrir en otra pestaña",
@@ -5169,6 +5171,7 @@
         "label": "Uso de suscripciones",
         "limitReached": "Límite alcanzado",
         "lowUsage": "Uso de suscripciones: queda menos del 20 %",
+        "modelWeeklyLimit": "Límite semanal de {{model}}",
         "resetTimeUnavailable": "Hora de reinicio no disponible",
         "usage": "Uso de {{provider}}",
         "usageRemaining": "{{window}} restante de {{provider}}",
@@ -5231,7 +5234,7 @@
           "title": "Preferencias"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "Servicios proactivos"
         },
         "tools": {
           "title": "Herramientas"
@@ -5397,9 +5400,12 @@
         "status": {
           "connected": "Conectado",
           "fiveHour": "5h",
+          "fiveHourShort": "5h",
           "left": "{{percent}} restante",
+          "modelWeekly": "{{model}} semanal",
           "stale": "Atención",
-          "week": "Semana"
+          "week": "Semana",
+          "weekShort": "S"
         },
         "useAccount": "Usar"
       },

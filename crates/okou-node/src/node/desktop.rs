@@ -181,6 +181,26 @@ pub(super) async fn serve(
     bridge(stream, rx, tx, socket).await
 }
 
+/// A native session never listens on a port. Authenticate before launching
+/// capture and close the private stream on either transport or helper exit.
+pub(super) async fn native(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    secret: [u8; 32],
+    opened: impl FnOnce(),
+) -> io::Result<()> {
+    let (rx, tx) = timeout(
+        Duration::from_secs(10),
+        handshake(&mut stream, secret, b"okou-screen-v1"),
+    )
+    .await??;
+    let (client, host) = tokio::io::duplex(64 * 1024);
+    opened();
+    tokio::select! {
+        result = bridge(stream, rx, tx, client) => result,
+        result = super::screen::serve(host) => result,
+    }
+}
+
 pub(super) async fn terminal_link(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     secret: [u8; 32],

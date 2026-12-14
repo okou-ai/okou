@@ -187,6 +187,7 @@ const usagePackCatalogItemSchema = object({
 });
 
 const usagePackCatalogResponseSchema = object({
+  teamBasePriceUsd: number().positive().optional(),
   usagePacks: array(usagePackCatalogItemSchema),
   supportsFreeMembers: literal(true),
 });

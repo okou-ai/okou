@@ -28,8 +28,9 @@ import {
   zonedDateTimeFormat$,
 } from "../../signals/locale-formatters.ts";
 import {
+  subscriptionUsageDisplayWindows,
   subscriptionUsageWindowRemainingPercent,
-  subscriptionUsageWindows,
+  type SubscriptionUsageDisplayWindow,
 } from "../../lib/subscription-usage-windows.ts";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
@@ -160,9 +161,11 @@ function AccountMenuSubscriptionProviderSection({
   const twoDecimalMaxFormat = useGet(twoDecimalMaxFormat$);
   const isCodex = row.type === "codex-oauth-token";
   const { label } = row;
-  const windows = subscriptionUsageWindows(row.usage).filter(({ kind }) => {
-    return !isCodex || kind === "week";
-  });
+  const windows = subscriptionUsageDisplayWindows(row.usage).filter(
+    ({ kind }) => {
+      return !isCodex || kind === "week";
+    },
+  );
   const weekly = windows.find(({ kind }) => {
     return kind === "week";
   });
@@ -186,15 +189,7 @@ function AccountMenuSubscriptionProviderSection({
         { number: numberFormat, twoDecimalMax: twoDecimalMaxFormat },
       )
     : null;
-  const windowLabel = (kind: "fiveHour" | "week") => {
-    return kind === "fiveHour"
-      ? t(($) => {
-          return $.settings.accountMenu.subscriptions.fiveHourLimit;
-        })
-      : t(($) => {
-          return $.settings.accountMenu.subscriptions.weeklyLimit;
-        });
-  };
+  const windowLabel = useSubscriptionUsageWindowLabel();
   const usageLabel = t(
     ($) => {
       return $.settings.accountMenu.subscriptions.usage;
@@ -231,13 +226,13 @@ function AccountMenuSubscriptionProviderSection({
                 })}
               </span>
             )}
-            {windows.map(({ kind, window }) => {
+            {windows.map((item) => {
               return (
                 <AccountMenuSubscriptionUsageBar
-                  key={kind}
+                  key={subscriptionUsageDisplayWindowKey(item)}
                   providerLabel={label}
-                  windowLabel={windowLabel(kind)}
-                  window={window}
+                  windowLabel={windowLabel(item)}
+                  window={item.window}
                 />
               );
             })}
@@ -327,12 +322,39 @@ function subscriptionInformationTarget(
   return <div tabIndex={0} className={informationClassName} />;
 }
 
+function subscriptionUsageDisplayWindowKey(
+  item: SubscriptionUsageDisplayWindow,
+): string {
+  return item.kind === "model" ? `model:${item.key}` : item.kind;
+}
+
+function useSubscriptionUsageWindowLabel() {
+  const { t } = useTranslation();
+  return (item: SubscriptionUsageDisplayWindow) => {
+    if (item.kind === "model") {
+      return t(
+        ($) => {
+          return $.settings.accountMenu.subscriptions.modelWeeklyLimit;
+        },
+        { model: item.label },
+      );
+    }
+    return item.kind === "fiveHour"
+      ? t(($) => {
+          return $.settings.accountMenu.subscriptions.fiveHourLimit;
+        })
+      : t(($) => {
+          return $.settings.accountMenu.subscriptions.weeklyLimit;
+        });
+  };
+}
+
 function SubscriptionResetTimes({
   windows,
   windowLabel,
 }: {
-  readonly windows: ReturnType<typeof subscriptionUsageWindows>;
-  readonly windowLabel: (kind: "fiveHour" | "week") => string;
+  readonly windows: readonly SubscriptionUsageDisplayWindow[];
+  readonly windowLabel: (item: SubscriptionUsageDisplayWindow) => string;
 }) {
   return (
     <TooltipContent side="right" sideOffset={10} className="text-sm">
@@ -348,8 +370,8 @@ function SubscriptionResetTimesContent({
   windows,
   windowLabel,
 }: {
-  readonly windows: ReturnType<typeof subscriptionUsageWindows>;
-  readonly windowLabel: (kind: "fiveHour" | "week") => string;
+  readonly windows: readonly SubscriptionUsageDisplayWindow[];
+  readonly windowLabel: (item: SubscriptionUsageDisplayWindow) => string;
 }) {
   const { t } = useTranslation();
   const dateFormat = useGet(zonedDateTimeFormat$);
@@ -360,16 +382,19 @@ function SubscriptionResetTimesContent({
         ? t(($) => {
             return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
           })
-        : windows.map(({ kind, window }) => {
+        : windows.map((item) => {
             const reset = formatSubscriptionUsageReset(
-              window.resetAt,
+              item.window.resetAt,
               dateFormat,
               numberFormat,
             );
             return (
-              <div key={kind} className="space-y-0.5">
+              <div
+                key={subscriptionUsageDisplayWindowKey(item)}
+                className="space-y-0.5"
+              >
                 <div className="flex justify-between gap-4">
-                  <span>{windowLabel(kind)}</span>
+                  <span>{windowLabel(item)}</span>
                   <span>
                     {reset === null
                       ? t(($) => {

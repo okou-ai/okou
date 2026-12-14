@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactCatalogState
 import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEdge
@@ -456,7 +455,7 @@ internal fun OkouApp(
         }
     }
     val hubArtifacts = rememberHubArtifactNavigation { id ->
-        artifacts?.state?.value?.preview(id)?.info?.item?.kind
+        artifacts?.observePreview(id)?.value?.info?.item?.kind
     }
     val artifactVisit = hubArtifacts.active
     val artifactPage = artifactVisit.page
@@ -1019,10 +1018,11 @@ internal fun OkouApp(
     val activeFind = findVisit
     if (activeFind != null && chats != null && target is WorkspaceTarget.Chat) {
         LaunchedEffect(chats.history, target.id, activeFind, findVisible) {
-            chats.history.uiState.first { state ->
-                state.thread?.id == target.id &&
-                    (state.phase == HistoryPhase.Missing ||
-                        activeFind.hasLoadedMessages && state.transcript == null)
+            chats.history.observe(target.id).first { state ->
+                state.phase == HistoryPhase.Missing ||
+                    (state.thread?.id == target.id &&
+                        activeFind.hasLoadedMessages &&
+                        state.transcript == null)
             }
             if (findHost.visit === activeFind) {
                 if (findVisible) closeFind() else findHost.visit = null
@@ -4215,11 +4215,6 @@ internal fun OkouApp(
                                     val artifactContent: @Composable () -> Unit = {
                                         ArtifactDetailPane(
                                             model = artifacts,
-                                            state =
-                                                artifacts
-                                                    ?.state
-                                                    ?.collectAsStateWithLifecycle()
-                                                    ?.value ?: remember { ArtifactCatalogState() },
                                             page = previewVisit.page,
                                             selectedId = retainedArtifactId,
                                             fromAllSearch = retainedFromAllSearch,
@@ -4335,13 +4330,9 @@ internal fun OkouApp(
                             if (chatArtifacts == null || chats == null) return@detailPane
                             val resourcesId = page.threadId
                             val history = chats.history
-                            val conversation by history.uiState.collectAsStateWithLifecycle()
-                            val resourcesHistory =
-                                retainLivePageContent(
-                                    LocalDestinationInteractive.current ||
-                                        conversation.thread?.id == resourcesId,
-                                    conversation,
-                                )
+                            val resourcesHistory by
+                                remember(history, resourcesId) { history.observe(resourcesId) }
+                                    .collectAsStateWithLifecycle()
                             InteractiveLifecycleStartEffect(history, resourcesId) {
                                 history.invalidate(resourcesId)
                                 onStopOrDispose {}
@@ -4372,7 +4363,8 @@ internal fun OkouApp(
                                     },
                                     history =
                                         resourcesHistory.takeIf {
-                                            it.thread?.id == resourcesId
+                                            it.thread?.id == resourcesId ||
+                                                it.phase == HistoryPhase.Missing
                                         } ?: ConversationUiState(),
                                     resourceFocusKey = linkFocusKey,
                                     availableRelatedChats = availableChats,

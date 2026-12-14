@@ -38,6 +38,8 @@ enum ControlMessage {
         host_id: Option<String>,
         workspaces: Vec<Workspace>,
         permissions: Permissions,
+        #[serde(default)]
+        native_screen: bool,
     },
     PipeWake {
         payload: serde_json::Value,
@@ -111,7 +113,15 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 host_id,
                 workspaces,
                 permissions,
+                native_screen,
             } => {
+                let enabled =
+                    native_screen && permissions.screen_recording && permissions.accessibility;
+                ctx.native_screen.send_if_modified(|active| {
+                    let changed = *active != enabled;
+                    *active = enabled;
+                    changed
+                });
                 ctx.update_state(|state| {
                     if options.dev_node_id.is_none() {
                         state.node_id = host_id;

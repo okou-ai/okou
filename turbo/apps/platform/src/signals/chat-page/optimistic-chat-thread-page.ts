@@ -1,5 +1,4 @@
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
-import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 import type {
   ChatThreadWorkspace,
   GenerationTemplateRequest,
@@ -13,10 +12,9 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
-import { accept } from "../../lib/accept.ts";
 import { nowDate } from "../../lib/time.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { findUserModel, userModels$ } from "../external/user-models.ts";
 import { logger } from "../log.ts";
@@ -40,6 +38,7 @@ import {
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
+import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
 import { registerOptimisticChatThreadEvent$ } from "./chat-thread-event-sourcing.ts";
@@ -282,59 +281,6 @@ const mintOptimisticThreadWithEvent$ = command(
   },
 );
 
-async function createChatThread(
-  args: {
-    readonly createClient: ApiClientFactory;
-    readonly projectId?: string;
-    readonly title: string | undefined;
-    readonly clientThreadId: string;
-    readonly eventId: string;
-    readonly modelSelection: ModelProviderSelection;
-    readonly models: V2ModelsResponse;
-    readonly workspace?: ChatThreadWorkspace;
-  },
-  signal: AbortSignal,
-): Promise<void> {
-  const { selectedModel } = args.modelSelection;
-  const selectedEffort = requestedNewThreadReasoningEffort(
-    args.modelSelection,
-    findUserModel(args.models, selectedModel),
-  );
-  const client = args.createClient(chatThreadsContract);
-  await accept(
-    client.create({
-      body: {
-        projectId: args.projectId,
-        clientThreadId: args.clientThreadId,
-        eventId: args.eventId,
-        model: selectedModel,
-        serviceTier: apiServiceTierFromSelection(args.modelSelection),
-        ...(selectedEffort === undefined
-          ? {}
-          : { reasoningEffort: selectedEffort }),
-        ...(args.title ? { title: args.title } : {}),
-        ...(args.workspace ? { workspace: args.workspace } : {}),
-      },
-      fetchOptions: { signal },
-    }),
-    [201],
-    signal,
-  );
-  signal.throwIfAborted();
-}
-
-/** The thread row, created alongside the send it is about to carry. */
-async function createNewThreadRecord(
-  args: Parameters<typeof createChatThread>[0],
-  signal: AbortSignal,
-): Promise<void> {
-  await createChatThread(args, signal);
-  L.debug("sendNewThreadMessage$ POST chat-threads 201", {
-    threadId: args.clientThreadId,
-  });
-  signal.throwIfAborted();
-}
-
 const mintNewThreadSubmission$ = command(
   async (
     { set },
@@ -475,28 +421,28 @@ const clearSubmittedNewThreadDraft$ = command(
   },
 );
 
-function newThreadRecordOptions(args: {
-  readonly createClient: ApiClientFactory;
-  readonly request: SendNewThreadMessageRequest;
-  readonly identity: {
-    readonly threadId: string;
-    readonly chatThreadEventId: string;
-  };
-  readonly resolved: {
-    readonly modelSelection: ModelProviderSelection;
-    readonly models: V2ModelsResponse;
-  };
-}): Parameters<typeof createChatThread>[0] {
-  const { createClient, request, identity, resolved } = args;
+function newThreadBody(
+  request: SendNewThreadMessageRequest,
+  identity: Pick<PendingThreadIdentity, "threadId" | "chatThreadEventId">,
+  modelSelection: ModelProviderSelection,
+  models: V2ModelsResponse,
+) {
+  const { selectedModel } = modelSelection;
+  const selectedEffort = requestedNewThreadReasoningEffort(
+    modelSelection,
+    findUserModel(models, selectedModel),
+  );
   return {
-    createClient,
     projectId: request.projectId,
-    title: request.title,
     clientThreadId: identity.threadId,
     eventId: identity.chatThreadEventId,
-    modelSelection: resolved.modelSelection,
-    models: resolved.models,
-    workspace: request.workspace,
+    model: selectedModel,
+    serviceTier: apiServiceTierFromSelection(modelSelection),
+    ...(selectedEffort === undefined
+      ? {}
+      : { reasoningEffort: selectedEffort }),
+    ...(request.title ? { title: request.title } : {}),
+    ...(request.workspace ? { workspace: request.workspace } : {}),
   };
 }
 
@@ -561,20 +507,17 @@ const sendNewThreadMessage$ = command(
       );
     const createClient = get(apiClient$);
     L.debug("sendNewThreadMessage$ POST chat-threads start", { threadId });
-    const creation = newThreadRecordOptions({
-      createClient,
+    const creation = newThreadBody(
       request,
-      identity: { threadId, chatThreadEventId },
-      resolved,
-    });
-    const createResult = requiresThreadBeforeSend(request, customDirection)
-      ? createNewThreadRecord(creation, signal)
-      : null;
+      { threadId, chatThreadEventId },
+      resolvedModelSelection,
+      resolved.models,
+    );
+    const createFirst = requiresThreadBeforeSend(request, customDirection);
     // Phone Use grants and explicit chat destinations require the Chat to
     // exist before publishing or clearing the composer.
-    if (createResult) {
-      await createResult;
-      signal.throwIfAborted();
+    if (createFirst) {
+      await createNewThreadRecord(createClient, creation, signal);
     }
     const sendBody = newThreadSendBody({
       threadId,
@@ -615,19 +558,23 @@ const sendNewThreadMessage$ = command(
       },
       signal,
     );
-    const sendResult = (async (): Promise<void> => {
-      await Promise.all([
-        clearDraftResult,
-        createResult ?? createNewThreadRecord(creation, signal),
-      ]);
-      signal.throwIfAborted();
+    if (createFirst) {
       set(draft.confirmThreadIdentity$, threadId);
-      if (!customDirection) {
-        await sendChatEvent(createClient, sendBody, signal, direction);
-      }
-      signal.throwIfAborted();
-      L.debug("sendNewThreadMessage$ POST chat/events 201", { threadId });
-    })();
+    }
+    const sendResult = customDirection
+      ? clearDraftResult
+      : set(
+          sendRawEvent$,
+          {
+            clearDraft: clearDraftResult,
+            body: sendBody,
+            direction,
+            creation: createFirst
+              ? undefined
+              : { body: creation, confirm$: draft.confirmThreadIdentity$ },
+          },
+          signal,
+        );
     return { threadId, sendResult };
   },
 );

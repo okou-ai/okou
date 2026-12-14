@@ -2098,6 +2098,7 @@
       "file": "[फ़ाइल: {{filename}}]",
       "pauseVoice": "वॉइस मैसेज रोकें",
       "playVoice": "वॉइस मैसेज चलाएँ",
+      "retrySend": "मैसेज भेजने की फिर से कोशिश करें",
       "retryVoice": "वॉइस मैसेज फिर से चलाएँ",
       "template": "[टेम्पलेट: {{title}}]",
       "voice": "वॉइस मैसेज"
@@ -4937,6 +4938,7 @@
     "idle": "हाल में स्क्रीन में कोई बदलाव नहीं",
     "input": "रिमोट नियंत्रण",
     "latency": "राउंड ट्रिप समय",
+    "nativeUnavailable": "स्क्रीन शेयर नहीं हो सकी। कंप्यूटर पर डेस्कटॉप सत्र और स्क्रीन नियंत्रण की अनुमतियाँ जाँचें।",
     "offline": "जाँचें कि डिवाइस ऑनलाइन है।",
     "password": "पासवर्ड",
     "popout": "नए टैब में खोलें",
@@ -5109,6 +5111,7 @@
         "label": "सदस्यता का उपयोग",
         "limitReached": "सीमा पूरी हो गई",
         "lowUsage": "सदस्यता का उपयोग: 20% से कम शेष",
+        "modelWeeklyLimit": "{{model}} साप्ताहिक सीमा",
         "resetTimeUnavailable": "रीसेट समय अनुपलब्ध",
         "usage": "{{provider}} उपयोग",
         "usageRemaining": "{{provider}} {{window}} शेष",
@@ -5171,7 +5174,7 @@
           "title": "वरीयता"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "सक्रिय सेवाएँ"
         },
         "tools": {
           "title": "टूल"
@@ -5337,9 +5340,12 @@
         "status": {
           "connected": "जुड़े हुए",
           "fiveHour": "5 घंटे",
+          "fiveHourShort": "5h",
           "left": "{{percent}} बायां",
+          "modelWeekly": "{{model}} साप्ताहिक",
           "stale": "ध्यान",
-          "week": "सप्ताह"
+          "week": "सप्ताह",
+          "weekShort": "स"
         },
         "useAccount": "उपयोग करें"
       },

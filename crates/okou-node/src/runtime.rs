@@ -78,6 +78,11 @@ pub async fn run_node_service(
     });
 
     let mut capabilities = supported_capabilities();
+    #[cfg(target_os = "linux")]
+    if std::env::var("OKOU_NATIVE_DESKTOP").as_deref() == Ok("1") {
+        node.native_screen.send_replace(true);
+        capabilities.push("node.screen.v1".to_string());
+    }
     if options.shareable {
         capabilities.push("node.team.v1".to_string());
         capabilities.push("node.webrtc.managed.v1".to_string());

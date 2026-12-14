@@ -2079,6 +2079,7 @@
       "file": "[File: {{filename}}]",
       "pauseVoice": "Jeda pesan suara",
       "playVoice": "Putar pesan suara",
+      "retrySend": "Coba kirim ulang pesan",
       "retryVoice": "Coba putar kembali",
       "template": "[Template: {{title}}]",
       "voice": "Pesan suara"
@@ -4907,6 +4908,7 @@
     "idle": "Tidak ada perubahan layar baru-baru ini",
     "input": "Kontrol jarak jauh",
     "latency": "Waktu bolak-balik",
+    "nativeUnavailable": "Layar tidak dapat dibagikan. Periksa sesi desktop dan izin kontrol layar di komputer.",
     "offline": "Pastikan perangkat online.",
     "password": "Kata sandi",
     "popout": "Buka di tab baru",
@@ -5079,6 +5081,7 @@
         "label": "Penggunaan langganan",
         "limitReached": "Batas tercapai",
         "lowUsage": "Penggunaan langganan: tersisa kurang dari 20%",
+        "modelWeeklyLimit": "Batas mingguan {{model}}",
         "resetTimeUnavailable": "Waktu reset tidak tersedia",
         "usage": "Penggunaan {{provider}}",
         "usageRemaining": "Sisa {{provider}} {{window}}",
@@ -5141,7 +5144,7 @@
           "title": "Preferensi"
         },
         "proactiveLearning": {
-          "title": "Proactive"
+          "title": "Layanan proaktif"
         },
         "tools": {
           "title": "Alat"
@@ -5307,9 +5310,12 @@
         "status": {
           "connected": "Terhubung",
           "fiveHour": "5 jam",
+          "fiveHourShort": "5h",
           "left": "Sisa {{percent}}",
+          "modelWeekly": "{{model}} mingguan",
           "stale": "Perhatian",
-          "week": "Minggu"
+          "week": "Minggu",
+          "weekShort": "M"
         },
         "useAccount": "Gunakan"
       },

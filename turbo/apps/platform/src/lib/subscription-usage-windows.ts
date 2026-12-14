@@ -8,10 +8,22 @@ type SubscriptionUsageWindow = NonNullable<SubscriptionUsage["fiveHour"]>;
 const FIVE_HOUR_WINDOW_SECONDS = 18_000;
 const WEEK_WINDOW_SECONDS = 604_800;
 
+export type SubscriptionUsageDisplayWindow =
+  | {
+      readonly kind: "fiveHour" | "week";
+      readonly window: SubscriptionUsageWindow;
+    }
+  | {
+      readonly kind: "model";
+      readonly key: string;
+      readonly label: string;
+      readonly window: SubscriptionUsageWindow;
+    };
+
 export function fallbackSubscriptionUsage(
   provider: ModelProviderResponse,
 ): SubscriptionUsage | null {
-  if (subscriptionUsageWindows(provider.subscriptionUsage).length > 0) {
+  if (subscriptionUsageDisplayWindows(provider.subscriptionUsage).length > 0) {
     return provider.subscriptionUsage ?? null;
   }
   if (provider.needsReconnect) {
@@ -60,12 +72,8 @@ export function subscriptionUsageWindows(
 }[] {
   const fiveHour = usage?.fiveHour;
   const weekly = usage?.weekly;
-  const weeklyRemaining = remainingPercent(weekly);
   // Both windows constrain availability; an exhausted week blocks 5h usage.
-  const weekExhausted =
-    weeklyRemaining !== null &&
-    Number.isFinite(weeklyRemaining) &&
-    weeklyRemaining <= 0;
+  const weekExhausted = isWeekExhausted(weekly);
   const resetAt =
     !isValidResetAt(fiveHour?.resetAt) && isValidResetAt(weekly?.resetAt)
       ? weekly.resetAt
@@ -91,15 +99,49 @@ export function subscriptionUsageWindows(
       kind: "fiveHour" | "week";
       window: SubscriptionUsageWindow;
     } => {
-      const window = item.window;
-      return (
-        window !== null &&
-        (window.remainingPercent !== null ||
-          window.usedPercent !== null ||
-          window.resetAt !== null)
-      );
+      return isVisibleWindow(item.window);
     },
   );
+}
+
+export function subscriptionUsageModelWindows(
+  usage: SubscriptionUsage | null | undefined,
+): readonly Extract<SubscriptionUsageDisplayWindow, { kind: "model" }>[] {
+  const weekly = usage?.weekly;
+  // Model-scoped weekly limits draw from the shared weekly pool, so an
+  // exhausted overall week also blocks them. Exhausting a single model window
+  // does not block the overall 5h or weekly windows.
+  const weekExhausted = isWeekExhausted(weekly);
+  return (usage?.modelWindows ?? [])
+    .map((window) => {
+      const resetAt =
+        !isValidResetAt(window.resetAt) && isValidResetAt(weekly?.resetAt)
+          ? weekly.resetAt
+          : window.resetAt;
+      return {
+        kind: "model" as const,
+        key: window.key,
+        label: window.label,
+        window: {
+          usedPercent: weekExhausted ? 100 : window.usedPercent,
+          remainingPercent: weekExhausted ? 0 : window.remainingPercent,
+          resetAt,
+          windowSeconds: window.windowSeconds,
+        },
+      };
+    })
+    .filter((item) => {
+      return isVisibleWindow(item.window);
+    });
+}
+
+export function subscriptionUsageDisplayWindows(
+  usage: SubscriptionUsage | null | undefined,
+): readonly SubscriptionUsageDisplayWindow[] {
+  return [
+    ...subscriptionUsageWindows(usage),
+    ...subscriptionUsageModelWindows(usage),
+  ];
 }
 
 interface LimitingSubscriptionUsageWindow {
@@ -141,6 +183,28 @@ export function limitingSubscriptionUsageWindow(
     }
   }
   return limiting;
+}
+
+function isWeekExhausted(
+  weekly: SubscriptionUsageWindow | null | undefined,
+): boolean {
+  const weeklyRemaining = remainingPercent(weekly);
+  return (
+    weeklyRemaining !== null &&
+    Number.isFinite(weeklyRemaining) &&
+    weeklyRemaining <= 0
+  );
+}
+
+function isVisibleWindow(
+  window: SubscriptionUsageWindow | null,
+): window is SubscriptionUsageWindow {
+  return (
+    window !== null &&
+    (window.remainingPercent !== null ||
+      window.usedPercent !== null ||
+      window.resetAt !== null)
+  );
 }
 
 function remainingPercent(window: SubscriptionUsageWindow | null | undefined) {

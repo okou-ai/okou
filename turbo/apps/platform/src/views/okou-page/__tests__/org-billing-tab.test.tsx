@@ -61,7 +61,7 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
   setBilling(context, () => {
     return billing("limited-free-1");
   });
-  packages(context);
+  packages(context, Promise.resolve(), 400);
   const chooser = await compare();
   const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
   const team = within(chooser).getByRole("article", { name: "Team plan" });
@@ -74,7 +74,7 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
   expect(pro).toHaveTextContent("Scheduled & app automations");
   expect(pro).toHaveTextContent("from $20/month · 21,234 credits");
   expect(pro).toHaveTextContent("Member packages $20–$200 each");
-  expect(team).toHaveTextContent("from $180/month · 21,234 credits");
+  expect(team).toHaveTextContent("from $420/month · 21,234 credits");
   expect(team).toHaveTextContent("Member packages $20–$200 each");
   expect(chooser).toHaveTextContent(
     "Choose a paid package for each member in the next step, or select No package.",

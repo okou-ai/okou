@@ -58,7 +58,7 @@ function stripeUsagePackCatalog(): void {
         active: true,
         currency: "usd",
         type: "recurring",
-        unit_amount: 2000,
+        unit_amount: id === PLAN_TEAM ? 40_000 : 2000,
         recurring: { interval: "month", interval_count: 1 },
         product: "prod_usage_pack_plan",
       });
@@ -345,6 +345,7 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     const response = await accept(catalog.get({ headers }), [200]);
 
     expect(response.body).toStrictEqual({
+      teamBasePriceUsd: 400,
       supportsFreeMembers: true,
       usagePacks: [
         {

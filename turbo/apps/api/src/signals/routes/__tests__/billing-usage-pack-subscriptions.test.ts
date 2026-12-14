@@ -5,6 +5,7 @@ import {
   billingConcurrencyCheckoutContract,
   billingRestoreContract,
   billingStatusContract,
+  billingUsagePackCatalogContract,
   billingUsagePackCreditsContract,
   billingUsagePackManagementContract,
   billingUsagePackCheckoutContract,
@@ -402,6 +403,43 @@ describe("member invitations", () => {
 });
 
 describe("usage pack subscription management", () => {
+  it("billing-usage-pack-subscriptions-058 retains the subscribed Team fee after a price rotation", async () => {
+    const owner = admin();
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    const original = planPrice("team");
+    const next = "price_new_team";
+    mockEnv("OKOU_PRICE_USAGE_PACK_PLAN_TEAM", `${next},${original}`);
+    const packs = context.mocks.stripe.prices.retrieve.getMockImplementation();
+    context.mocks.stripe.prices.retrieve.mockImplementation((id: unknown) => {
+      if (id !== original && id !== next) {
+        if (!packs) {
+          throw new Error(`Unexpected price ${String(id)}`);
+        }
+        return packs(id);
+      }
+      return Promise.resolve({
+        id,
+        active: id === next,
+        currency: "usd",
+        type: "recurring",
+        recurring: { interval: "month", interval_count: 1 },
+        unit_amount: id === original ? 16_000 : 40_000,
+      });
+    });
+    const catalog = billingCheckoutApp(billingUsagePackCatalogContract);
+    signIn(owner);
+    const renewal = await accept(catalog.get({ headers }), [200]);
+    expect(renewal.body.teamBasePriceUsd).toBe(160);
+    signIn(admin());
+    const purchase = await accept(catalog.get({ headers }), [200]);
+    expect(purchase.body.teamBasePriceUsd).toBe(400);
+  });
+
   it("billing-usage-pack-subscriptions-011 keeps each workspace's allocations isolated across alternating reads", async () => {
     const proAdmin = admin();
     const teamAdmin = admin();
