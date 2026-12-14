@@ -2546,9 +2546,15 @@
         "secondsShort_other": "{{count}} s"
       },
       "estimate": {
-        "credits": "etwa {{credits}} Credits",
-        "duration": "voraussichtlich etwa {{duration}}",
-        "takingLonger": "Das ist diesmal umfangreich, wir arbeiten sorgfältig daran. Bitte noch einen Moment Geduld."
+        "credits": "{{credits}} Credits",
+        "details": "Aufgabendetails",
+        "duration": "Ca. {{duration}}",
+        "elapsed": "Verstrichene Zeit",
+        "minutes": "{{range}} min",
+        "takingLonger": "Das ist diesmal umfangreich, wir arbeiten sorgfältig daran. Bitte noch einen Moment Geduld.",
+        "title": "Aufwandsschätzung",
+        "totalCredits": "Geschätzte Credits",
+        "totalTime": "Geschätzte Gesamtdauer"
       },
       "expandWorkHistory": "Arbeitsverlauf ausklappen",
       "fastModelName": "{{model}} Fast",

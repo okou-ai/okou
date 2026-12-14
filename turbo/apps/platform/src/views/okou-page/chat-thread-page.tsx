@@ -28,6 +28,7 @@ import { ChatResourcesButton } from "./chat-resources.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
 import { CapabilityHomeContent } from "./capability-home-page.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
+import { RunEstimateChip } from "./run-estimate-chip.tsx";
 import { MessagePdfAction } from "./message-pdf-action.tsx";
 import { VisualizationPreferencesChip } from "./visualization-preferences-chip.tsx";
 import type { ThinkingMessage } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
@@ -150,7 +151,6 @@ import {
 import type {
   ChatEventUsagePayload,
   ChatRecommendedFollowup,
-  ChatThreadRunEstimate,
   GenerationTemplateRequest,
   FeedbackNotePart,
   UserMessageDocument,
@@ -2891,147 +2891,59 @@ function modelChangeLabel(
         });
 }
 
-/** Past this multiple of the estimate, the row reassures instead of predicting. */
-const RUN_ESTIMATE_OVERRUN_RATIO = 2;
-
-function RunWorkSectionEstimateRow({
-  control,
-  thread,
-}: {
-  control: RunWorkSectionControl;
-  thread: ChatPanelSignals;
-}) {
-  const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
-    return run.runId === control.runId;
-  });
-  const estimate = useLastResolved(
-    runUsage?.estimate$ ?? emptyChatRunEstimate$,
-  );
-  const freePlan =
-    useLastResolved(billingStatusAsync$)?.tier === "limited-free-1";
-  return (
-    <RunWorkSectionRow
-      {...control}
-      estimate={estimate}
-      showEstimatedCredits={freePlan}
-    />
-  );
-}
-
-function runWorkElapsedLabel(
-  t: TFunction<"common">,
-  numberFormat: Intl.NumberFormat,
-  {
-    elapsedTime,
-    endTime,
-    estimate,
-    showEstimatedCredits,
-  }: {
-    readonly elapsedTime: number;
-    readonly endTime: number | undefined;
-    readonly estimate: ChatThreadRunEstimate | undefined;
-    readonly showEstimatedCredits: boolean;
-  },
-): string {
-  const duration = formatCompactDuration(
-    Math.max(1, Math.round(elapsedTime / 1000)),
-  );
-  if (endTime !== undefined) {
-    return t(
-      ($) => {
-        return $.chat.run.workedFor;
-      },
-      { duration },
-    );
-  }
-  const working = t(
-    ($) => {
-      return $.chat.run.workingFor;
-    },
-    { duration },
-  );
-  if (estimate === undefined) {
-    return working;
-  }
-  if (
-    elapsedTime / 1000 >
-    estimate.estimatedSeconds * RUN_ESTIMATE_OVERRUN_RATIO
-  ) {
-    return `${working} · ${t(($) => {
-      return $.chat.run.estimate.takingLonger;
-    })}`;
-  }
-  const expected = t(
-    ($) => {
-      return $.chat.run.estimate.duration;
-    },
-    {
-      duration:
-        estimate.kind === "image"
-          ? t(
-              ($) => {
-                return $.chat.run.duration.minutesShort;
-              },
-              { count: estimate.estimatedSeconds / 60 },
-            )
-          : formatCompactDuration(
-              Math.ceil(estimate.estimatedSeconds / 60) * 60,
-            ),
-    },
-  );
-  return showEstimatedCredits
-    ? `${working} / ${expected} · ${t(
-        ($) => {
-          return $.chat.run.estimate.credits;
-        },
-        { credits: numberFormat.format(estimate.estimatedCredits) },
-      )}`
-    : `${working} / ${expected}`;
-}
-
 function RunWorkSectionRow({
   startTime,
   endTime,
   stepCount,
   expanded,
   onToggle,
-  estimate,
-  showEstimatedCredits = false,
-}: RunWorkSectionControl & {
-  readonly estimate?: ChatThreadRunEstimate;
-  readonly showEstimatedCredits?: boolean;
-}) {
+  stepsOnly,
+}: RunWorkSectionControl & { stepsOnly: boolean }) {
   const collapsible = stepCount > 0;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
     <>
-      <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-        <Hourglass aria-hidden />
-      </span>
+      {!stepsOnly && (
+        <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
+          <Hourglass aria-hidden />
+        </span>
+      )}
       <span
         className={cn(
           "inline-flex min-w-0 items-center gap-1",
           CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
         )}
       >
-        <ElapsedTime
-          className="tabular-nums"
-          startTime={startTime}
-          endTime={endTime}
-        >
-          {(elapsedTime) => {
-            return runWorkElapsedLabel(t, numberFormat, {
-              elapsedTime,
-              endTime,
-              estimate,
-              showEstimatedCredits,
-            });
-          }}
-        </ElapsedTime>
+        {!stepsOnly && (
+          <ElapsedTime
+            className="tabular-nums"
+            startTime={startTime}
+            endTime={endTime}
+          >
+            {(elapsedTime) => {
+              const duration = formatCompactDuration(
+                Math.max(1, Math.round(elapsedTime / 1000)),
+              );
+              return endTime === undefined
+                ? t(
+                    ($) => {
+                      return $.chat.run.workingFor;
+                    },
+                    { duration },
+                  )
+                : t(
+                    ($) => {
+                      return $.chat.run.workedFor;
+                    },
+                    { duration },
+                  );
+            }}
+          </ElapsedTime>
+        )}
         {collapsible ? (
           <>
-            <span aria-hidden>·</span>
+            {!stepsOnly && <span aria-hidden>·</span>}
             <span>
               {t(
                 ($) => {
@@ -6783,6 +6695,95 @@ function AssistantMessages({
   });
 }
 
+function RunWorkSectionContent({
+  group,
+  thread,
+  section,
+  main,
+}: {
+  group: ChatEventGroup;
+  thread: ChatPanelSignals;
+  section: RunWorkSectionControl;
+  main: EnrichedChatEvent;
+}) {
+  const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
+    return run.runId === section.runId;
+  });
+  const resolved = useLastResolved(
+    runUsage?.estimate$ ?? emptyChatRunEstimate$,
+  );
+  const estimate =
+    group.showRunUsage &&
+    section.endTime === undefined &&
+    resolved?.runId === section.runId
+      ? resolved
+      : undefined;
+  const freePlan =
+    useLastResolved(billingStatusAsync$)?.tier === "limited-free-1";
+  const numberFormat = useGet(numberFormat$);
+  const showRow = !estimate || section.stepCount > 0;
+  const showHistory =
+    (section.expanded || section.stepCount === 0) &&
+    section.hiddenEvents.length > 0;
+  return (
+    <>
+      {(showRow || showHistory) && (
+        <div
+          data-chat-run-work-history
+          className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
+        >
+          {showRow && (
+            <RunWorkSectionRow
+              {...section}
+              stepsOnly={estimate !== undefined}
+            />
+          )}
+          {showHistory ? (
+            <div
+              data-chat-run-work-history-list
+              className={cn(
+                "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
+                CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
+              )}
+            >
+              <AssistantMessages
+                events={section.hiddenEvents}
+                thread={thread}
+                workHistory
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
+      <div
+        key={main.id}
+        data-chat-run-work-main
+        className={CHAT_THREAD_RESPONSE_STACK_CLASS}
+      >
+        <PagedAssistantEventItem event={main} thread={thread} />
+        <PagedGroupActions
+          group={group}
+          content={main.content ?? ""}
+          thread={thread}
+          shareEvents={[main]}
+          estimateAction={
+            estimate && (
+              <RunEstimateChip
+                estimate={estimate}
+                startTime={section.startTime}
+                showCredits={freePlan}
+                numberFormat={numberFormat}
+              />
+            )
+          }
+          relatedArtifacts={section.remainingArtifactCards}
+          embedded
+        />
+      </div>
+    </>
+  );
+}
+
 function PagedRunWorkAssistantContent({
   group,
   thread,
@@ -6793,51 +6794,15 @@ function PagedRunWorkAssistantContent({
   // Folding starts a group at every anchor. Its history contains only visible
   // assistant outputs; model switches belong to the input that opened a phase.
   const main = section ? group.events[0]! : undefined;
-  const showHistory =
-    section &&
-    (section.expanded || section.stepCount === 0) &&
-    section.hiddenEvents.length > 0;
   return (
     <>
       {section && main ? (
-        <>
-          <div
-            data-chat-run-work-history
-            className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
-          >
-            <RunWorkSectionEstimateRow control={section} thread={thread} />
-            {showHistory ? (
-              <div
-                data-chat-run-work-history-list
-                className={cn(
-                  "ml-2 w-[calc(100%-0.5rem)] border-l border-border/70 pl-[15px]",
-                  CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS,
-                )}
-              >
-                <AssistantMessages
-                  events={section.hiddenEvents}
-                  thread={thread}
-                  workHistory
-                />
-              </div>
-            ) : null}
-          </div>
-          <div
-            key={main.id}
-            data-chat-run-work-main
-            className={CHAT_THREAD_RESPONSE_STACK_CLASS}
-          >
-            <PagedAssistantEventItem event={main} thread={thread} />
-            <PagedGroupActions
-              group={group}
-              content={main.content ?? ""}
-              thread={thread}
-              shareEvents={[main]}
-              relatedArtifacts={section.remainingArtifactCards}
-              embedded
-            />
-          </div>
-        </>
+        <RunWorkSectionContent
+          group={group}
+          thread={thread}
+          section={section}
+          main={main}
+        />
       ) : (
         <AssistantMessages
           events={
@@ -7311,10 +7276,10 @@ function RelatedArtifactsDialog({
 }
 
 function PagedGroupPrimaryActions({
-  firstRunId,
   hasContent,
-  showRunUsage,
+  usageRunId,
   thread,
+  estimateAction,
   onCopy,
   onShare,
   onFork,
@@ -7323,10 +7288,10 @@ function PagedGroupPrimaryActions({
   responseFeedback,
   relatedArtifacts,
 }: {
-  firstRunId: string | undefined;
   hasContent: boolean;
-  showRunUsage: boolean;
+  usageRunId: string | undefined;
   thread: ChatPanelSignals;
+  estimateAction?: ReactNode;
   onCopy: () => Promise<boolean>;
   onShare: ((audience: SharedThreadAudience) => void) | undefined;
   onFork?: () => void;
@@ -7339,7 +7304,7 @@ function PagedGroupPrimaryActions({
   return (
     <div
       className={cn(
-        "flex items-center gap-1",
+        "flex min-w-0 flex-wrap items-center gap-1",
         // Icon buttons keep their 28px hit target centered around the 16px
         // glyph. Let the target overhang so the visible glyph, not its box,
         // starts on the response column.
@@ -7410,9 +7375,8 @@ function PagedGroupPrimaryActions({
       {relatedArtifacts ? (
         <RelatedArtifactsDialog cards={relatedArtifacts} />
       ) : null}
-      {showRunUsage && firstRunId && (
-        <RunUsageChip runId={firstRunId} thread={thread} />
-      )}
+      {estimateAction ??
+        (usageRunId && <RunUsageChip runId={usageRunId} thread={thread} />)}
     </div>
   );
 }
@@ -7422,6 +7386,7 @@ function PagedGroupActions({
   content,
   thread,
   shareEvents,
+  estimateAction,
   relatedArtifacts,
   embedded = false,
 }: {
@@ -7430,6 +7395,7 @@ function PagedGroupActions({
   thread: ChatPanelSignals;
   /** The assistant events this action bar shares, with their user prompt. */
   shareEvents: readonly EnrichedChatEvent[];
+  estimateAction?: ReactNode;
   relatedArtifacts?: RunWorkSectionControl["remainingArtifactCards"];
   embedded?: boolean;
 }) {
@@ -7501,10 +7467,10 @@ function PagedGroupActions({
   const actions = (
     <div className={CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_CLASS}>
       <PagedGroupPrimaryActions
-        firstRunId={firstRunId}
         hasContent={hasContent}
-        showRunUsage={group.showRunUsage ?? false}
+        usageRunId={group.showRunUsage ? firstRunId : undefined}
         thread={thread}
+        estimateAction={estimateAction}
         onCopy={handleCopy}
         onShare={handleShare}
         onFork={handleFork}

@@ -2546,9 +2546,15 @@
         "secondsShort_other": "{{count}} sec"
       },
       "estimate": {
-        "credits": "about {{credits}} credits",
-        "duration": "about {{duration}} expected",
-        "takingLonger": "This one has a lot in it, and we're polishing it carefully. Thanks for your patience."
+        "credits": "{{credits}} credits",
+        "details": "Task details",
+        "duration": "Est. {{duration}}",
+        "elapsed": "Elapsed",
+        "minutes": "{{range}} min",
+        "takingLonger": "This one has a lot in it, and we're polishing it carefully. Thanks for your patience.",
+        "title": "Task estimate",
+        "totalCredits": "Estimated credits",
+        "totalTime": "Estimated total time"
       },
       "expandWorkHistory": "Expand work history",
       "fastModelName": "{{model}} Fast",

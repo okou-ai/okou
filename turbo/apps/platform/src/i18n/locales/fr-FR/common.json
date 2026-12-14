@@ -2599,9 +2599,15 @@
         "secondsShort_other": "{{count}} s"
       },
       "estimate": {
-        "credits": "environ {{credits}} crédits",
-        "duration": "environ {{duration}} prévues",
-        "takingLonger": "Il y a beaucoup de contenu cette fois, nous le peaufinons avec soin. Merci de votre patience."
+        "credits": "{{credits}} crédits",
+        "details": "Détails de la tâche",
+        "duration": "Env. {{duration}}",
+        "elapsed": "Temps écoulé",
+        "minutes": "{{range}} min",
+        "takingLonger": "Il y a beaucoup de contenu cette fois, nous le peaufinons avec soin. Merci de votre patience.",
+        "title": "Estimation de la tâche",
+        "totalCredits": "Crédits estimés",
+        "totalTime": "Durée totale estimée"
       },
       "expandWorkHistory": "Développer l'historique du travail",
       "fastModelName": "{{model}} Fast",

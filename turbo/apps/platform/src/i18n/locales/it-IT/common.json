@@ -2599,9 +2599,15 @@
         "secondsShort_other": "{{count}} s"
       },
       "estimate": {
-        "credits": "circa {{credits}} crediti",
-        "duration": "circa {{duration}} previsti",
-        "takingLonger": "Questa volta c'è molto contenuto e lo stiamo rifinendo con cura. Grazie per la pazienza."
+        "credits": "{{credits}} crediti",
+        "details": "Dettagli attività",
+        "duration": "Circa {{duration}}",
+        "elapsed": "Tempo trascorso",
+        "minutes": "{{range}} min",
+        "takingLonger": "Questa volta c'è molto contenuto e lo stiamo rifinendo con cura. Grazie per la pazienza.",
+        "title": "Stima attività",
+        "totalCredits": "Crediti stimati",
+        "totalTime": "Tempo totale stimato"
       },
       "expandWorkHistory": "Espandi la storia lavorativa",
       "fastModelName": "{{model}} Fast",

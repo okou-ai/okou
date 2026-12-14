@@ -2527,9 +2527,15 @@
         "secondsShort_other": "{{count}} 秒"
       },
       "estimate": {
-        "credits": "約 {{credits}} 積分",
-        "duration": "預計約 {{duration}}",
-        "takingLonger": "這次內容比較多，正在認真打磨，請再稍等一下"
+        "credits": "{{credits}} 積分",
+        "details": "任務詳情",
+        "duration": "預計 {{duration}}",
+        "elapsed": "已用時間",
+        "minutes": "{{range}} 分鐘",
+        "takingLonger": "這次內容比較多，正在認真打磨，請再稍等一下",
+        "title": "任務預估",
+        "totalCredits": "預計積分",
+        "totalTime": "預計總耗時"
       },
       "expandWorkHistory": "展開工作記錄",
       "fastModelName": "{{model}}快速模式",

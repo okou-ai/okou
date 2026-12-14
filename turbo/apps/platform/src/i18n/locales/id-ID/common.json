@@ -2527,9 +2527,15 @@
         "secondsShort_other": "{{count}} detik"
       },
       "estimate": {
-        "credits": "sekitar {{credits}} kredit",
-        "duration": "perkiraan sekitar {{duration}}",
-        "takingLonger": "Kali ini isinya cukup banyak, kami sedang menyempurnakannya dengan teliti. Mohon tunggu sebentar lagi."
+        "credits": "{{credits}} kredit",
+        "details": "Detail tugas",
+        "duration": "Sekitar {{duration}}",
+        "elapsed": "Waktu berlalu",
+        "minutes": "{{range}} menit",
+        "takingLonger": "Kali ini isinya cukup banyak, kami sedang menyempurnakannya dengan teliti. Mohon tunggu sebentar lagi.",
+        "title": "Perkiraan tugas",
+        "totalCredits": "Perkiraan kredit",
+        "totalTime": "Perkiraan total waktu"
       },
       "expandWorkHistory": "Kembangkan riwayat kerja",
       "fastModelName": "{{model}} Fast",
