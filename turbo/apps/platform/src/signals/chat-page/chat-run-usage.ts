@@ -1,4 +1,4 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import {
   chatThreadEstimatesContract,
   chatThreadUsageContract,
@@ -9,7 +9,7 @@ import type {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { accept } from "../../lib/accept.ts";
-import { now } from "../../lib/time.ts";
+import { monotonicNow } from "../../lib/time.ts";
 import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
@@ -41,7 +41,7 @@ export interface ChatRunUsageSignals {
 }
 
 interface InternalChatRunUsageSignals extends ChatRunUsageSignals {
-  readonly refreshEstimate$: Command<void, []>;
+  readonly estimateRefresh$: State<{ count: number; at: number }>;
 }
 
 function createRunUsageSignals(
@@ -70,10 +70,9 @@ function createRunUsageSignals(
       return run.runId === runId;
     })?.usage;
   });
-  const internalEstimateRefreshes$ = state(0);
-  const internalEstimateRefreshedAt$ = state(now());
+  const estimateRefresh$ = state({ count: 0, at: monotonicNow() });
   const estimate$ = computed(async (get) => {
-    get(internalEstimateRefreshes$);
+    get(estimateRefresh$);
     if (get(isTerminated$)) {
       return undefined;
     }
@@ -93,20 +92,7 @@ function createRunUsageSignals(
       return run.runId === runId;
     });
   });
-  const refreshEstimate$ = command(({ get, set }): void => {
-    const refreshes = get(internalEstimateRefreshes$);
-    const current = now();
-    if (
-      get(isTerminated$) ||
-      refreshes >= ESTIMATE_REFRESH_LIMIT ||
-      current - get(internalEstimateRefreshedAt$) < ESTIMATE_REFRESH_INTERVAL_MS
-    ) {
-      return;
-    }
-    set(internalEstimateRefreshedAt$, current);
-    set(internalEstimateRefreshes$, refreshes + 1);
-  });
-  return { runId, usage$, estimate$, refreshEstimate$ };
+  return { runId, usage$, estimate$, estimateRefresh$ };
 }
 
 /** Only visible runs own usage graphs; responses stay in their async computeds. */
@@ -123,9 +109,11 @@ export function createChatRunUsageSignals(
   const usageRevision$ = computed((get) => {
     return get(internalUsageRevision$);
   });
-  const visibleRunUsageSignals$ = computed((get) => {
-    return get(internalVisibleRuns$);
-  });
+  const visibleRunUsageSignals$ = computed(
+    (get): readonly ChatRunUsageSignals[] => {
+      return get(internalVisibleRuns$);
+    },
+  );
   const reloadUsage$ = command(({ get, set }): void => {
     set(internalUsageRevision$, get(internalUsageRevision$) + 1);
   });
@@ -166,9 +154,18 @@ export function createChatRunUsageSignals(
       }
       // A transcript update for an already visible active run may follow
       // its estimate write; newly visible runs read it on first use.
+      const terminated = get(terminatedRunIds$);
+      const current = monotonicNow();
       for (const run of next) {
-        if (previous.includes(run)) {
-          set(run.refreshEstimate$);
+        if (terminated.has(run.runId)) {
+          continue;
+        }
+        const { count, at } = get(run.estimateRefresh$);
+        if (
+          count < ESTIMATE_REFRESH_LIMIT &&
+          current - at >= ESTIMATE_REFRESH_INTERVAL_MS
+        ) {
+          set(run.estimateRefresh$, { count: count + 1, at: current });
         }
       }
     },
