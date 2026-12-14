@@ -88,7 +88,7 @@ import { cronCleanupBackgroundJobsRoutes } from "./routes/cron-cleanup-backgroun
 import { cronProcessBackgroundJobsRoutes } from "./routes/cron-process-background-jobs";
 import { cronCheckMailBouncesRoutes } from "./routes/cron-check-mail-bounces";
 import { cronProcessGmailSendQueueRoutes } from "./routes/cron-process-gmail-send-queue";
-import { cronProcessMarketingRewardJobsRoutes } from "./routes/cron-process-marketing-reward-jobs";
+import { cronProcessGetStartedTasksRoutes } from "./routes/cron-process-marketing-reward-jobs";
 import { cronProcessUserExportsRoutes } from "./routes/cron-process-user-exports";
 import { cronReconcileImageGenerationsRoutes } from "./routes/cron-reconcile-image-generations";
 import { cronProcessUsageEventsRoutes } from "./routes/cron-process-usage-events";
@@ -278,7 +278,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronProcessBackgroundJobsRoutes,
   ...cronCheckMailBouncesRoutes,
   ...cronProcessGmailSendQueueRoutes,
-  ...cronProcessMarketingRewardJobsRoutes,
+  ...cronProcessGetStartedTasksRoutes,
   ...cronProcessUserExportsRoutes,
   ...cronCleanupBackgroundJobsRoutes,
   ...cronReconcileImageGenerationsRoutes,

@@ -726,17 +726,16 @@ export const cronProcessBackgroundJobsContract = c.router({
   },
 });
 
-export const cronProcessMarketingRewardJobsContract = c.router({
+export const cronProcessGetStartedTasksContract = c.router({
   process: {
     method: "GET",
-    path: "/api/cron/process-marketing-reward-jobs",
+    path: "/api/cron/process-get-started-tasks",
     headers: authHeadersSchema,
     responses: {
       200: object({ processed: number() }),
       401: apiErrorSchema,
     },
-    summary:
-      "Observe marketing invitations and deliver pending reward and workflow events",
+    summary: "Observe pending invitations and archive Get Started task history",
   },
 });
 
