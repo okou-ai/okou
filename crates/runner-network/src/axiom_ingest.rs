@@ -6,7 +6,7 @@ use reqwest::{Client, StatusCode, redirect::Policy};
 use serde::{Deserialize, de::IgnoredAny};
 use tokio::{
     sync::mpsc,
-    time::{MissedTickBehavior, interval, timeout},
+    time::{Instant, MissedTickBehavior, interval_at, timeout},
 };
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
@@ -128,7 +128,7 @@ impl AxiomIngest {
         close: CancellationToken,
         flush_interval: Duration,
     ) {
-        let mut tick = interval(flush_interval);
+        let mut tick = interval_at(Instant::now() + flush_interval, flush_interval);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut draining = false;
         loop {
@@ -284,5 +284,40 @@ mod tests {
         ingest.push(b"1234567".to_vec()).await;
         ingest.flush().await;
         pending_flush.assert_calls_async(1).await;
+    }
+
+    struct RawItem(Vec<u8>);
+
+    impl IngestItem for RawItem {
+        fn events(&mut self) -> impl Iterator<Item = Vec<u8>> + Send {
+            std::iter::once(std::mem::take(&mut self.0))
+        }
+    }
+
+    #[tokio::test]
+    async fn spawn_defers_first_interval_tick_so_initial_items_batch_together() {
+        let server = MockServer::start_async().await;
+        let combined = server
+            .mock_async(|when, then| {
+                when.method(POST).path("/ingest").body("[1,2]");
+                then.status(200)
+                    .json_body(json!({"ingested": 2, "failed": 0}));
+            })
+            .await;
+        let ingest = AxiomIngest::new(
+            server.url("/ingest"),
+            "test-token".into(),
+            64,
+            10,
+            |failure| {
+                panic!("unexpected ingest failure: {failure:?}");
+            },
+        )
+        .unwrap();
+        let (queue, guard) = ingest.spawn(4, Duration::from_secs(60));
+        queue.try_send(RawItem(b"1".to_vec())).unwrap();
+        queue.try_send(RawItem(b"2".to_vec())).unwrap();
+        guard.shutdown().await;
+        combined.assert_calls_async(1).await;
     }
 }
