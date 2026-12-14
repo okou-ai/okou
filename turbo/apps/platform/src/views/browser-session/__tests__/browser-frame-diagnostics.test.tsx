@@ -57,8 +57,7 @@ function reportText(report: unknown) {
   });
 }
 
-test("browser-frame-diagnostics-01 active lease revalidation with zero frames exhausts in frame-receipt and recovers via Retry live image", async () => {
-  const advance = browserRecoveryClock(context.signal);
+test("browser-frame-diagnostics-01 same-binding revalidation gates input and resumes live stream without restarting screencast", async () => {
   const telemetry = observeDiagnostics();
   const page = arrangeNativePage(context);
   const { browser } = page.viewer;
@@ -81,7 +80,14 @@ test("browser-frame-diagnostics-01 active lease revalidation with zero frames ex
   function snapshot() {
     return { browser, viewer: page.viewer };
   }
-  context.mocks.api(browserContract.get, ({ respond }) => {
+  let revalidating = false;
+  const revalidationEntered = context.mocks.deferred<void>();
+  const releaseRevalidation = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.get, async ({ respond }) => {
+    if (revalidating) {
+      revalidationEntered.resolve();
+      await releaseRevalidation.promise;
+    }
     return respond(200, snapshot());
   });
   context.mocks.api(browserContract.open, ({ respond }) => {
@@ -111,32 +117,106 @@ test("browser-frame-diagnostics-01 active lease revalidation with zero frames ex
     expect(leaseRenewals).toBeGreaterThanOrEqual(1);
   });
 
-  let capture = page.cdp.holdNext("Page.startScreencast");
-  const revalidatedCapture = page.cdp.holdTargetFrames("example-page");
+  const startCountBefore = page.cdp.requests.filter((entry) => {
+    return entry.method === "Page.startScreencast";
+  }).length;
+  const stopCountBefore = page.cdp.requests.filter((entry) => {
+    return entry.method === "Page.stopScreencast";
+  }).length;
+  const detachCountBefore = page.cdp.requests.filter((entry) => {
+    return entry.method === "Target.detachFromTarget";
+  }).length;
+
+  const surface = screen
+    .getByRole<HTMLCanvasElement>("img", { name: "Live browser view" })
+    .getContext("2d");
+  if (!surface) {
+    throw new Error("Missing visible browser canvas");
+  }
+  let paintedWidth = 0;
+  vi.spyOn(surface, "drawImage").mockImplementation((source) => {
+    paintedWidth = (source as ImageBitmap).width;
+  });
+
+  // Hold any unexpected future frames to verify resumption does not require a new first frame.
+  page.cdp.holdTargetFrames("example-page");
+  revalidating = true;
   context.mocks.ably.trigger("browserSessionChanged", {
     threadId: browser.threadId,
   });
-  await capture.received;
-  await revalidatedCapture.received;
-  expect(proxyInput()).toBeDisabled();
-  await acknowledgeReply(capture);
+  await revalidationEntered.promise;
+  await waitFor(() => {
+    expect(proxyInput()).toBeDisabled();
+  });
 
-  const initialStop = page.cdp.holdNext("Page.stopScreencast");
-  advance(30_001);
+  releaseRevalidation.resolve();
+  await expectStreamingAt("https://example.com");
+  const input = proxyInput();
+  expect(input).toBeEnabled();
+  input.focus();
+  fireEvent.input(input, {
+    data: "resumed",
+    inputType: "insertText",
+    target: { value: "resumed" },
+  });
+  await waitFor(() => {
+    expect(page.cdp.inputForTarget("example-page")).toContainEqual(
+      expect.objectContaining({
+        method: "Input.insertText",
+        params: { text: "resumed" },
+      }),
+    );
+  });
+
+  // Verify subsequent live frames still paint (display sync did not leave geometry suspended).
+  page.cdp.frame("AAAA", page.cdp.pageSession("example-page"), 1491, 2);
+  await waitFor(() => {
+    expect(paintedWidth).toBe(1491);
+  });
+
+  expect(
+    page.cdp.requests.filter((entry) => {
+      return entry.method === "Page.startScreencast";
+    }),
+  ).toHaveLength(startCountBefore);
+  expect(
+    page.cdp.requests.filter((entry) => {
+      return entry.method === "Page.stopScreencast";
+    }),
+  ).toHaveLength(stopCountBefore);
+  expect(
+    page.cdp.requests.filter((entry) => {
+      return entry.method === "Target.detachFromTarget";
+    }),
+  ).toHaveLength(detachCountBefore);
+  expect(page.cdp.connections()).toBe(1);
+  expect(telemetry.reports).toStrictEqual([]);
+});
+
+test("browser-frame-diagnostics-02 zero frames after screencast start exhausts in frame-receipt and recovers via Retry live image", async () => {
+  const advance = browserRecoveryClock(context.signal);
+  const telemetry = observeDiagnostics();
+  const { cdp, viewer, openPage } = arrangeNativePage(context);
+
+  await openPage();
+  await expectStreamingAt("https://example.com");
+
+  const initialStop = cdp.holdNext("Page.stopScreencast");
+  cdp.frame("!corrupt", cdp.pageSession("example-page"));
   await initialStop.received;
   await screen.findByText("Reconnecting…");
   expect(proxyInput()).toBeDisabled();
   await acknowledgeReply(initialStop);
 
   for (const backoff of [1000, 2000, 4000]) {
-    capture = page.cdp.holdNext("Page.startScreencast");
-    const attempt = page.cdp.holdTargetFrames("example-page");
+    const capture = cdp.holdNext("Page.startScreencast");
+    const attempt = cdp.holdTargetFrames("example-page");
     advance(backoff);
     await capture.received;
     await attempt.received;
     expect(proxyInput()).toBeDisabled();
     await acknowledgeReply(capture);
-    const stop = page.cdp.holdNext("Page.stopScreencast");
+    const stop = cdp.holdNext("Page.stopScreencast");
     advance(30_001);
     await stop.received;
     await acknowledgeReply(stop);
@@ -167,16 +247,12 @@ test("browser-frame-diagnostics-01 active lease revalidation with zero frames ex
               phase: "frame-receipt",
             },
             browser_frame: {
-              stage: "frame-receipt",
               phase: "awaiting-frame",
               frames_received: 0,
+              frames_dropped: 0,
               frames_pushed: 0,
               decode_started: 0,
               frames_rejected: 0,
-              dropped_before_fence: 0,
-              dropped_out_of_order: 0,
-              dropped_suspended: 0,
-              dropped_not_accepting: 0,
               admitted: true,
               fenced: true,
             },
@@ -188,16 +264,16 @@ test("browser-frame-diagnostics-01 active lease revalidation with zero frames ex
 
   const external = reportText(telemetry.reports);
   for (const sensitive of [
-    page.viewer.cdpUrl,
-    page.cdp.pageSession("example-page"),
-    page.viewer.extension.runtimeId,
+    viewer.cdpUrl,
+    cdp.pageSession("example-page"),
+    viewer.extension.runtimeId,
     "example.com",
   ]) {
     expect(external).not.toContain(sensitive);
   }
 
   const reportedCount = telemetry.reports.length;
-  const manualRetry = page.cdp.holdTargetFrames("example-page");
+  const manualRetry = cdp.holdTargetFrames("example-page");
   click(retryButton);
   await manualRetry.received;
   manualRetry.release();
@@ -212,18 +288,18 @@ test("browser-frame-diagnostics-01 active lease revalidation with zero frames ex
     target: { value: "recovered" },
   });
   await waitFor(() => {
-    expect(page.cdp.inputForTarget("example-page")).toContainEqual(
+    expect(cdp.inputForTarget("example-page")).toContainEqual(
       expect.objectContaining({
         method: "Input.insertText",
         params: { text: "recovered" },
       }),
     );
   });
-  expect(page.cdp.connections()).toBe(1);
+  expect(cdp.connections()).toBe(1);
   expect(telemetry.reports).toHaveLength(reportedCount);
 });
 
-test("browser-frame-diagnostics-02 screencast start rejection reports screencast-start without leaking provider details", async () => {
+test("browser-frame-diagnostics-03 screencast start rejection reports screencast-start without leaking provider details", async () => {
   const telemetry = observeDiagnostics();
   const { cdp, viewer, openPage } = arrangeNativePage(context);
   const privateError = "internal-screencast-secret-419 at " + viewer.cdpUrl;
@@ -275,7 +351,7 @@ test("browser-frame-diagnostics-02 screencast start rejection reports screencast
   }
 });
 
-test("browser-frame-diagnostics-03 pre-fence frames dropped during retries report frame-dropped with dropped_before_fence", async () => {
+test("browser-frame-diagnostics-04 pre-fence frames dropped during retries report frame-dropped with last_drop_reason", async () => {
   const advance = browserRecoveryClock(context.signal);
   const telemetry = observeDiagnostics();
   const { cdp, openPage } = arrangeNativePage(context);
@@ -330,16 +406,13 @@ test("browser-frame-diagnostics-03 pre-fence frames dropped during retries repor
               phase: "frame-receipt",
             },
             browser_frame: {
-              stage: "frame-receipt",
               phase: "frame-dropped",
               frames_received: 1,
+              frames_dropped: 1,
+              last_drop_reason: "before-fence",
               frames_pushed: 0,
               decode_started: 0,
               frames_rejected: 0,
-              dropped_before_fence: 1,
-              dropped_out_of_order: 0,
-              dropped_suspended: 0,
-              dropped_not_accepting: 0,
               admitted: true,
               fenced: true,
             },
@@ -350,7 +423,7 @@ test("browser-frame-diagnostics-03 pre-fence frames dropped during retries repor
   });
 });
 
-test("browser-frame-diagnostics-04 repeated decode failures exhaust in accepted-image with decode-failed", async () => {
+test("browser-frame-diagnostics-05 repeated decode failures exhaust in accepted-image with decode-failed", async () => {
   const advance = browserRecoveryClock(context.signal);
   const telemetry = observeDiagnostics();
   const { cdp, openPage } = arrangeNativePage(context);
@@ -394,16 +467,12 @@ test("browser-frame-diagnostics-04 repeated decode failures exhaust in accepted-
               phase: "accepted-image",
             },
             browser_frame: {
-              stage: "accepted-image",
               phase: "decode-failed",
               frames_received: 1,
+              frames_dropped: 0,
               frames_pushed: 1,
               decode_started: 1,
               frames_rejected: 0,
-              dropped_before_fence: 0,
-              dropped_out_of_order: 0,
-              dropped_suspended: 0,
-              dropped_not_accepting: 0,
               admitted: true,
               fenced: true,
             },
@@ -414,7 +483,7 @@ test("browser-frame-diagnostics-04 repeated decode failures exhaust in accepted-
   });
 });
 
-test("browser-frame-diagnostics-05 a stalled image decode exhausts in accepted-image with decoding", async () => {
+test("browser-frame-diagnostics-06 a stalled image decode exhausts in accepted-image with decoding", async () => {
   const advance = browserRecoveryClock(context.signal);
   const telemetry = observeDiagnostics();
   const { cdp, openPage } = arrangeNativePage(context);
@@ -483,16 +552,12 @@ test("browser-frame-diagnostics-05 a stalled image decode exhausts in accepted-i
               phase: "accepted-image",
             },
             browser_frame: {
-              stage: "accepted-image",
               phase: "decoding",
               frames_received: 1,
+              frames_dropped: 0,
               frames_pushed: 1,
               decode_started: 1,
               frames_rejected: 0,
-              dropped_before_fence: 0,
-              dropped_out_of_order: 0,
-              dropped_suspended: 0,
-              dropped_not_accepting: 0,
               admitted: true,
               fenced: true,
             },
@@ -503,7 +568,7 @@ test("browser-frame-diagnostics-05 a stalled image decode exhausts in accepted-i
   });
 });
 
-test("browser-frame-diagnostics-06 split-transport screencast start timeout exhausts in screencast-start with request metadata", async () => {
+test("browser-frame-diagnostics-07 split-transport screencast start timeout exhausts in screencast-start with request metadata", async () => {
   const advance = browserRecoveryClock(context.signal);
   const telemetry = observeDiagnostics();
   const { cdp, viewer, openPage } = arrangeNativePage(context);

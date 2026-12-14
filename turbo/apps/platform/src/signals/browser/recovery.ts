@@ -36,7 +36,11 @@ type RecoveryPhase =
 
 function recoveryPhase(error: ViewerError): RecoveryPhase {
   if (error.frame) {
-    return error.frame.stage;
+    return error.frame.phase === "decoding" ||
+      error.frame.phase === "frame-rejected" ||
+      error.frame.phase === "decode-failed"
+      ? "accepted-image"
+      : "frame-receipt";
   }
   if (
     error.request?.method === "Page.startScreencast" ||

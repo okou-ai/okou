@@ -817,7 +817,12 @@ function createControllerState(
     return get(connectedState$) && !get(disposedState$);
   });
   const available$ = computed((get) => {
-    return get(connected$) && get(authority$) && !get(model.intent$).paused;
+    return (
+      get(connected$) &&
+      get(authority$) &&
+      !get(atoms.authorityRevoked$) &&
+      !get(model.intent$).paused
+    );
   });
   const crashed$ = computed((get) => {
     const crash = get(atoms.crashedSelection$);
@@ -1320,6 +1325,7 @@ function createSelectedSessionsGraph(
   context: ControllerContext<
     | "attachedState$"
     | "authority$"
+    | "authorityRevoked$"
     | "connected$"
     | "captureStartedState$"
     | "captureUpdated$"
@@ -1345,6 +1351,7 @@ function createSelectedSessionsGraph(
     captureStartedState$,
     captureUpdated$,
     authority$,
+    authorityRevoked$,
     connected$,
     settings$,
     directory$,
@@ -1373,16 +1380,14 @@ function createSelectedSessionsGraph(
       return null;
     }
     const alive$ = computed((get) => {
-      return (
-        get(connected$) &&
-        get(authority$) &&
-        get(selectedOwner$) === attached.owner
-      );
+      return get(connected$) && get(selectedOwner$) === attached.owner;
     });
     const admitted$ = computed((get) => {
       const discovery = get(get(links$).discovery$);
       return (
         get(alive$) &&
+        get(authority$) &&
+        !get(authorityRevoked$) &&
         !!discovery &&
         get(discovery.admitted$) &&
         get(discovery.selectedTargetId$) === attached.owner.targetId
@@ -4786,30 +4791,64 @@ function createVisibilitySettingsGraph(
 
 function createAuthoritySettingsGraph(
   context: ControllerContext<
+    | "attachedState$"
     | "authority$"
     | "authorityRevoked$"
     | "bootstrapping$"
     | "disposedState$"
     | "model"
+    | "nativeHost"
+    | "readinessFailure$"
+    | "selectedOwner$"
     | "wake$"
   >,
   links$: ControllerDependencies<
-    "displayGraph$" | "restoreSelection$" | "retireCurrent$"
+    | "cancelCapture$"
+    | "displayGraph$"
+    | "restoreSelection$"
+    | "retireCurrent$"
+    | "scheduleCapture$"
+    | "selectedSession$"
   >,
 ) {
-  const { model, authority$, disposedState$, authorityRevoked$, wake$ } =
-    context;
-  // Retirement writes its releases synchronously. Reattaching a target still
-  // waits for that target's own retirement; revocation never does.
+  const {
+    model,
+    authority$,
+    disposedState$,
+    authorityRevoked$,
+    nativeHost,
+    wake$,
+  } = context;
+  const retainableSession$ = computed((get): SelectedSession | null => {
+    const selected = get(get(links$).selectedSession$);
+    return selected &&
+      get(selected.alive$) &&
+      !get(model.imageRecovery$) &&
+      !get(model.intent$).paused &&
+      get(selected.readiness.established$) &&
+      get(selected.presentation.presenting$)
+      ? selected
+      : null;
+  });
+  // Retain established live resources across descriptor revalidation; gate
+  // admission and release held input synchronously without restarting capture.
   const revokeAuthority$ = command(({ get, set }) => {
     if (get(disposedState$)) {
       return;
     }
     set(authorityRevoked$, true);
-    set(get(links$).retireCurrent$, "target-replaced", true);
+    const retained = get(retainableSession$);
+    if (retained) {
+      set(retained.input.revoke$);
+      set(retained.readiness.transition$, "admission-changed");
+      set(get(links$).cancelCapture$);
+      set(nativeHost.synchronize$);
+    } else {
+      set(get(links$).retireCurrent$, "target-replaced", true);
+    }
     const display = get(get(links$).displayGraph$);
     if (display) {
-      set(display.setSuspended$, true);
+      set(display.setSuspended$, true, Boolean(retained));
     }
     set(wake$);
   });
@@ -4826,12 +4865,50 @@ function createAuthoritySettingsGraph(
       if (!get(authorityRevoked$)) {
         return;
       }
+      const retained = get(retainableSession$);
+      if (retained) {
+        const [cleanup] = await Promise.allSettled([
+          set(retained.input.suspend$, signal),
+        ]);
+        signal.throwIfAborted();
+        if (!get(authority$) || get(disposedState$)) {
+          throw cancelled();
+        }
+        if (
+          cleanup.status === "rejected" &&
+          get(context.attachedState$) === retained.attached &&
+          get(context.selectedOwner$) === retained.attached.owner
+        ) {
+          set(context.readinessFailure$, cleanup.reason);
+          set(get(links$).retireCurrent$, "target-replaced", false, true);
+          set(model.transition$, {
+            type: "failed",
+            error: diagnostic(cleanup.reason),
+          });
+          set(wake$);
+          throw cleanup.reason;
+        }
+      }
       set(authorityRevoked$, false);
-      set(wake$);
       const display = get(get(links$).displayGraph$);
       if (display) {
-        set(display.setSuspended$, get(model.intent$).paused);
+        set(
+          display.setSuspended$,
+          get(model.intent$).paused || get(model.imageRecovery$) !== null,
+        );
       }
+      const current = get(retainableSession$);
+      if (current) {
+        set(current.readiness.transition$, "admission-changed");
+        set(current.stream.present$);
+        if (get(current.admitted$) && get(current.readiness.initialized$)) {
+          set(get(links$).scheduleCapture$);
+        }
+        set(nativeHost.synchronize$);
+        set(wake$);
+        return;
+      }
+      set(wake$);
       // Bootstrap owns its initial selection; the runtime separately joins
       // actual readiness after either installation or authority restoration.
       if (!get(context.bootstrapping$)) {
@@ -4845,6 +4922,7 @@ function createAuthoritySettingsGraph(
 function createSettingsGraph(
   context: ControllerContext<
     | "assertAvailable$"
+    | "attachedState$"
     | "authority$"
     | "authorityRevoked$"
     | "available$"

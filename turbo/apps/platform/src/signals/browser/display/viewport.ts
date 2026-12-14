@@ -99,7 +99,7 @@ export interface FrameReceipt {
   readonly observation: NativeObservation | null;
 }
 
-export type FrameDropReason = "suspended" | "before-fence" | "out-of-order";
+type FrameDropReason = "suspended" | "before-fence" | "out-of-order";
 
 type FrameAdmissionResult =
   | { readonly accepted: true; readonly receipt: FrameReceipt }
