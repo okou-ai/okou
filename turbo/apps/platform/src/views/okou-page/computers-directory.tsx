@@ -19,7 +19,6 @@ import { openQueueDrawer$ } from "../../signals/queue-page/queue-drawer-state.ts
 import {
   computersData$,
   monitorComputers$,
-  queueData$,
   reloadQueueData$,
 } from "../../signals/queue-page/queue-signals.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -29,29 +28,6 @@ import {
   RemoteAccessDirectory,
   ResourceControls,
 } from "./remote-access-directory.tsx";
-
-export function ComputerUsageLink() {
-  const { t } = useTranslation();
-  const usage = useLastResolved(queueData$)?.concurrency;
-  return (
-    <Link
-      pathname="/computers"
-      className="flex items-center justify-between rounded-lg p-2 text-sm hover:bg-state-hover"
-    >
-      {usage && usage.limit > 0
-        ? t(
-            ($) => {
-              return $.computers.usage;
-            },
-            { active: usage.active, limit: usage.limit },
-          )
-        : t(($) => {
-            return $.computers.view;
-          })}
-      <ArrowUpRight size={15} />
-    </Link>
-  );
-}
 
 function ActivityBar({ data }: { readonly data: QueueResponse }) {
   const { active, limit, available } = data.concurrency;
@@ -152,7 +128,7 @@ function Capacity({ data }: { readonly data: QueueResponse }) {
       </div>
       <ActivityBar data={data} />
       <details className="group text-sm">
-        <summary className="flex cursor-pointer flex-wrap items-center gap-3 rounded-lg py-1 hover:bg-state-hover">
+        <summary className="flex flex-wrap items-center gap-3 rounded-lg py-1 hover:bg-state-hover">
           {mine !== undefined && (
             <>
               <span className="inline-flex items-center gap-2">
@@ -208,7 +184,7 @@ function ActiveComputers({ data }: { readonly data: QueueResponse }) {
     return null;
   }
   return (
-    <section className="grid min-w-0 gap-2">
+    <section className="grid min-w-0 grid-cols-1 gap-2">
       <h2 className="text-sm font-semibold">
         {t(($) => {
           return $.computers.active;

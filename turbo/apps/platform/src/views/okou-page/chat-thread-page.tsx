@@ -3603,21 +3603,36 @@ interface ServerThinkingLabel {
   readonly messages: readonly ThinkingMessage[];
 }
 
-function WaitingComputer() {
+function ComputerQueueLabel() {
   const { t } = useTranslation();
   const usage = useLastResolved(queueData$)?.concurrency;
+  const openQueueDrawer = useSet(openQueueDrawer$);
+  const full = usage && usage.limit > 0 && usage.available === 0;
   return (
-    <>
-      {t(($) => {
-        return $.computers.waiting;
-      })}
-      {usage && usage.limit > 0 && (
-        <>
-          {" "}
-          · {usage.active}/{usage.limit}
-        </>
+    <p
+      className={cn(
+        CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS,
+        "flex min-w-0 items-center gap-1",
       )}
-    </>
+    >
+      <ShimmerText as="span" className="flex-initial">
+        {t(($) => {
+          return full ? $.computers.busy : $.computers.waiting;
+        })}
+      </ShimmerText>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        onClick={() => {
+          openQueueDrawer();
+        }}
+        className="shrink-0 underline underline-offset-2"
+      >
+        {t(($) => {
+          return $.computers.members;
+        })}
+      </button>
+    </p>
   );
 }
 
@@ -3636,6 +3651,9 @@ function ThinkingLabel({
 
   // The server holds input without a run. The queue drawer shows the org's
   // slot usage by member and how to add slots.
+  if (isQueued && computers) {
+    return <ComputerQueueLabel />;
+  }
   if (isQueued) {
     const waitingIn = t(($) => {
       return $.chat.run.waitingIn;
@@ -3645,7 +3663,7 @@ function ThinkingLabel({
     });
     return (
       <ShimmerText className={CHAT_THREAD_RESPONSE_SUPPORTING_TEXT_CLASS}>
-        {!computers && <>{waitingIn} </>}
+        {waitingIn}{" "}
         <button
           type="button"
           onClick={() => {
@@ -3653,7 +3671,7 @@ function ThinkingLabel({
           }}
           className="underline underline-offset-2"
         >
-          {computers ? <WaitingComputer /> : queueEllipsis}
+          {queueEllipsis}
         </button>
       </ShimmerText>
     );

@@ -1,4 +1,3 @@
-import { ComputerUsageLink } from "./computers-directory.tsx";
 import {
   computerDirectoryPath$,
   computersEnabled$,
@@ -234,8 +233,6 @@ function DeviceList({
   readonly thread: ChatPanelSignals;
   readonly search: string;
 }) {
-  const directoryPath =
-    useLastResolved(computerDirectoryPath$) ?? "/connectors";
   const { t } = useTranslation();
   const computers = useLastResolved(computersEnabled$);
   const { mount, devices, load, expiry, time } = useComposerDevices();
@@ -279,24 +276,25 @@ function DeviceList({
   return (
     <section ref={mount}>
       {expiry}
-      <div className="flex items-center gap-2">
-        <h3 className="min-w-0 flex-1 text-sm font-medium">
-          {t(($) => {
-            return computers ? $.computers.okou : $.remoteDevices.title;
-          })}
-        </h3>
-        <Link
-          pathname={directoryPath}
-          options={computers ? undefined : deviceLink()}
-          aria-label={t(($) => {
-            return $.remoteDevices.manage;
-          })}
-          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-        >
-          <Settings2 size={16} />
-        </Link>
-      </div>
-      {computers && <ComputerUsageLink />}
+      {!computers && (
+        <div className="flex items-center gap-2">
+          <h3 className="min-w-0 flex-1 text-sm font-medium">
+            {t(($) => {
+              return $.remoteDevices.title;
+            })}
+          </h3>
+          <Link
+            pathname="/connectors"
+            options={deviceLink()}
+            aria-label={t(($) => {
+              return $.remoteDevices.manage;
+            })}
+            className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+          >
+            <Settings2 size={16} />
+          </Link>
+        </div>
+      )}
       {load.state === "hasError" && <RemoteDeviceLoadError />}
       {load.state === "loading" && !devices && (
         <Skeleton className="h-20 w-full" />
@@ -313,7 +311,7 @@ function DeviceList({
           ref={sidebar ? monitor : undefined}
           className={
             computers
-              ? "min-w-0 pt-3"
+              ? "min-w-0"
               : "min-w-0 divide-y divide-divider rounded-xl border border-divider bg-card"
           }
         >

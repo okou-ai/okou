@@ -1,3 +1,4 @@
+import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { publicArtifactUrl } from "./chat-attachment-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
@@ -243,19 +244,38 @@ test("prompt-link-008 A separate composer retains Claude Sonnet 5.5 after the li
   await expect(screen.findByText(next)).resolves.toBeVisible();
 });
 
-test("A queued prompt in the Computers beta leads to workspace usage", async () => {
-  installRunChat({
-    chatEvents: [
-      promptEvent({ id: "before-claim", text: "Review the API", seqId: 1 }),
-    ],
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
-  });
-  await click(await findFastControl("button", /Waiting for an Okou Computer/));
-  await expect(
-    findFastControl("link", "View computers"),
-  ).resolves.toHaveAttribute("href", "/computers");
-});
+test.each([
+  { active: 10, status: "All Okou Computers are busy" },
+  { active: 1, status: "Waiting for an Okou Computer" },
+])(
+  "A queued prompt shows '$status' beside a separate usage action",
+  async ({ active, status }) => {
+    context.mocks.api(runsQueueContract.getQueue, ({ respond }) => {
+      return respond(200, {
+        concurrency: {
+          tier: "team",
+          limit: 10,
+          active,
+          available: 10 - active,
+          memberUsage: [],
+        },
+        runningTasks: [],
+      });
+    });
+    installRunChat({
+      chatEvents: [
+        promptEvent({ id: "before-claim", text: "Review the API", seqId: 1 }),
+      ],
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      featureSwitches: { [FeatureSwitchKey.Computers]: true },
+    });
+    await screen.findByText(status);
+    await click(await findFastControl("button", "View usage"));
+    await expect(
+      findFastControl("link", "View computers"),
+    ).resolves.toHaveAttribute("href", "/computers");
+  },
+);

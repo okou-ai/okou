@@ -592,6 +592,8 @@ test("Computers in the chat sidebar keeps the draft and separates owned and shar
   const sidebar = within(panel);
   await sidebar.findByText("My Computers");
   await sidebar.findByText("Team Computers");
+  expect(sidebar.queryByText("Okou Computers")).toBeNull();
+  expect(sidebar.queryByText(/active in workspace/)).toBeNull();
   await sidebar.findByText("Office Mac");
   expect(editor).toHaveTextContent("Keep this draft");
 });
