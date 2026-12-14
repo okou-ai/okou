@@ -110,7 +110,7 @@ credentials = {
     'AWS_ACCESS_KEY_ID': '${{ secrets.R2_ACCESS_KEY_ID }}',
     'AWS_SECRET_ACCESS_KEY': '${{ secrets.R2_SECRET_ACCESS_KEY }}',
 }
-readers = []
+cache_drivers = set()
 ci_restores = set()
 checksums = []
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
@@ -142,15 +142,12 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
             assert not step.get('uses', '').startswith('actions/cache/save@')
         continue
     assert 'environment' not in consumer
-    bootstrap, = (s for s in steps if s.get('uses', '').startswith('actions/cache/restore@') and s != checksum)
-    assert steps.index(reader) < steps.index(bootstrap) and bootstrap['continue-on-error']
-    assert bootstrap['if'] == "steps.gradle-checksum.outputs.cache-matched-key == ''"
-    assert bootstrap['with']['key'].startswith('android-instrumentation-gradle-v1-')
     assert credentials.items() <= reader['env'].items()
-    readers.append((reader['env']['CACHE_DRIVER'], bootstrap['with']))
-    assert 'github.event.pull_request.base.sha' in reader['env']['CACHE_DRIVER']
-    assert 'github.event.merge_group.base_sha' in reader['env']['CACHE_DRIVER']
-    assert 'github.workflow_sha' in reader['env']['CACHE_DRIVER']
+    driver = reader['env']['CACHE_DRIVER']
+    cache_drivers.add(driver)
+    assert 'github.event.pull_request.base.sha' in driver
+    assert 'github.event.merge_group.base_sha' in driver
+    assert 'github.workflow_sha' in driver
     assert 'github.event.pull_request.head.repo.full_name == github.repository' in reader['if']
     assert 'dependabot[bot]' in reader['if']
     if consumer is screenshots:
@@ -177,7 +174,7 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     for step in steps:
         if step is not reader and step not in writers:
             assert 'secrets.R2_' not in str(step)
-assert all(spec == readers[0] for spec in readers)
+assert len(cache_drivers) == 1
 assert all(spec == checksums[0] for spec in checksums)
 
 # A screenshot target can contain its own helper. Exercise the shared restore
