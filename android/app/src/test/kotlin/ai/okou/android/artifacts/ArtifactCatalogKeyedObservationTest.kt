@@ -1327,6 +1327,380 @@ class ArtifactCatalogKeyedObservationTest {
             }
         }
 
+    @Test
+    fun activeAndFailClosedEvictedPreviewsRecoverAcrossForegroundPausedAndInactiveStates() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val detailRequests = CopyOnWriteArrayList<String>()
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when {
+                            url.encodedPath == "/api/artifacts/catalog" -> {
+                                val threadId = url.queryParameter("chatThreadId")
+                                jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                            }
+                            url.encodedPath.startsWith("/api/artifacts/catalog/") -> {
+                                val id = url.encodedPath.removePrefix("/api/artifacts/catalog/")
+                                detailRequests += id
+                                val sourceChatId = if (id == "art-shared") null else CHAT_PERSONAL
+                                jsonResponse(
+                                    fileDetail(
+                                        id = id,
+                                        title = "File $id",
+                                        sourceChatId = sourceChatId,
+                                        fileUrl =
+                                            api.server.url("/artifact-bytes/$id.md").toString(),
+                                    ),
+                                )
+                            }
+                            url.encodedPath.startsWith("/artifact-bytes/") ->
+                                MockResponse().setBody("# Recovered")
+                            else -> null
+                        }
+                    }
+                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+
+                    // 1. Active foreground preview reloads automatically when its chat recovers.
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    unavailable.value = emptySet()
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+
+                    // 2. Active paused preview drops synthetic Missing without hitting the network
+                    // and reloads once resumed.
+                    model.pause()
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    val requestsWhilePaused = detailRequests.count { it == "art-personal" }
+                    unavailable.value = emptySet()
+                    runCurrent()
+                    val pausedRecovered = model.observePreview("art-personal").value
+                    assertNotNull(pausedRecovered)
+                    assertNull(pausedRecovered?.problem)
+                    assertNull(pausedRecovered?.content)
+                    assertEquals(
+                        requestsWhilePaused,
+                        detailRequests.count { it == "art-personal" },
+                    )
+
+                    model.resume()
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+                    assertTrue(detailRequests.count { it == "art-personal" } > requestsWhilePaused)
+
+                    // 3. Inactive preview evicted without select(null) clears to null on recovery
+                    // and allows re-selecting the same artifact ID.
+                    val inactiveStates = mutableListOf<ArtifactPreviewState?>()
+                    val inactiveCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview("art-personal").collect { inactiveStates += it }
+                        }
+                    try {
+                        unavailable.value = setOf(CHAT_PERSONAL)
+                        runCurrent()
+                        assertEquals(ArtifactProblem.Missing, inactiveStates.last()?.problem)
+                        model.setActive(false)
+                        unavailable.value = emptySet()
+                        runCurrent()
+                        assertNull(inactiveStates.last())
+
+                        model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                        model.setActive(true, showCatalog = false)
+                        model.observePreview("art-personal").first {
+                            it?.content is ArtifactContent.Text && it.problem == null
+                        }
+                    } finally {
+                        inactiveCollector.cancel()
+                    }
+
+                    // 4. Fail-closed readPreview records eviction so both mounted-inactive and
+                    // active previews recover when the chat becomes available again.
+                    model.select(null)
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+
+                    model.select("art-uncached-1", sourceChatId = CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-uncached-1").value?.problem,
+                    )
+                    assertEquals(0, detailRequests.count { it == "art-uncached-1" })
+
+                    val failClosedInactiveStates = mutableListOf<ArtifactPreviewState?>()
+                    val failClosedCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview("art-uncached-1").collect {
+                                failClosedInactiveStates += it
+                            }
+                        }
+                    try {
+                        model.select(null)
+                        runCurrent()
+                        assertEquals(
+                            ArtifactProblem.Missing,
+                            failClosedInactiveStates.last()?.problem,
+                        )
+
+                        model.select("art-uncached-2", sourceChatId = CHAT_PERSONAL)
+                        runCurrent()
+                        assertEquals(
+                            ArtifactProblem.Missing,
+                            model.observePreview("art-uncached-2").value?.problem,
+                        )
+                        assertEquals(0, detailRequests.count { it == "art-uncached-2" })
+
+                        unavailable.value = emptySet()
+                        runCurrent()
+                        assertNull(failClosedInactiveStates.last())
+                        model.observePreview("art-uncached-2").first {
+                            it?.content is ArtifactContent.Text && it.problem == null
+                        }
+                        assertEquals(1, detailRequests.count { it == "art-uncached-2" })
+                    } finally {
+                        failClosedCollector.cancel()
+                    }
+
+                    // 5. Re-selecting the same artifact ID from a healthy chat reloads even when
+                    // the earlier selection inherited chat context from the active catalog query.
+                    model.select(null)
+                    model.setActive(false)
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+                    model.select("art-shared")
+                    model.observePreview("art-shared").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-shared").value?.problem,
+                    )
+                    model.select("art-shared", sourceChatId = CHAT_IN_PROJECT)
+                    model.observePreview("art-shared").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun workspaceDenialRecoveryReloadsActivePreviewAndDemotesUnavailableChatPreviewsToMissing() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    val detailRequests = CopyOnWriteArrayList<String>()
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when {
+                            url.encodedPath == "/api/artifacts/catalog" -> {
+                                val threadId = url.queryParameter("chatThreadId")
+                                jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                            }
+                            url.encodedPath == "/api/artifacts/catalog/art-personal" -> {
+                                detailRequests += "art-personal"
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-personal",
+                                        title = "Personal File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-personal.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            url.encodedPath == "/api/artifacts/catalog/art-project" -> {
+                                detailRequests += "art-project"
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-project",
+                                        title = "Project File",
+                                        sourceChatId = CHAT_IN_PROJECT,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-project.md")
+                                                .toString(),
+                                    ),
+                                )
+                            }
+                            url.encodedPath.startsWith("/artifact-bytes/") ->
+                                MockResponse().setBody("# Content")
+                            else -> null
+                        }
+                    }
+                    val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    val queryB = ArtifactQuery(chatThreadId = CHAT_IN_PROJECT)
+                    val queryAll = ArtifactQuery(ArtifactFilter.All)
+
+                    // 1. Healthy active preview reloads on workspace denial recovery while a
+                    // mounted inactive preview from an unavailable chat transitions Denied ->
+                    // Missing and then Missing -> null once its chat recovers.
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    model.select(null)
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+
+                    model.query(queryB, debounce = false)
+                    model.observeCatalog(queryB).first { it.page != null && it.reading == null }
+                    model.select("art-project", sourceChatId = CHAT_IN_PROJECT)
+                    model.observePreview("art-project").first {
+                        it?.content is ArtifactContent.Text
+                    }
+
+                    val personalStates = mutableListOf<ArtifactPreviewState?>()
+                    val personalCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.observePreview("art-personal").collect { personalStates += it }
+                        }
+                    try {
+                        runCurrent()
+                        assertEquals(ArtifactProblem.Missing, personalStates.last()?.problem)
+
+                        model.evictDeniedCatalogs()
+                        runCurrent()
+                        assertEquals(ArtifactProblem.Denied, personalStates.last()?.problem)
+                        assertEquals(
+                            ArtifactProblem.Denied,
+                            model.observePreview("art-project").value?.problem,
+                        )
+
+                        val personalRequestsBeforeRecovery = detailRequests.count {
+                            it == "art-personal"
+                        }
+                        model.query(queryAll, debounce = false)
+                        model.observeCatalog(queryAll).first {
+                            it.page != null && it.reading == null && it.failedRead == null
+                        }
+                        model.observePreview("art-project").first {
+                            it?.content is ArtifactContent.Text && it.problem == null
+                        }
+                        runCurrent()
+                        assertEquals(ArtifactProblem.Missing, personalStates.last()?.problem)
+                        assertEquals(
+                            personalRequestsBeforeRecovery,
+                            detailRequests.count { it == "art-personal" },
+                        )
+
+                        unavailable.value = emptySet()
+                        runCurrent()
+                        assertNull(personalStates.last())
+                    } finally {
+                        personalCollector.cancel()
+                    }
+
+                    // 2. Active preview belonging to a still-unavailable chat transitions Denied ->
+                    // Missing without hitting the network when workspace denial clears, and reloads
+                    // once its chat recovers.
+                    model.select(null)
+                    model.query(queryA, debounce = false)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+
+                    unavailable.value = setOf(CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    model.evictDeniedCatalogs()
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Denied,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    val requestsBeforeWorkspaceRecovery = detailRequests.count {
+                        it == "art-personal"
+                    }
+                    model.query(queryB, debounce = false)
+                    model.observeCatalog(queryB).first {
+                        it.page != null && it.reading == null && it.failedRead == null
+                    }
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+                    assertEquals(
+                        requestsBeforeWorkspaceRecovery,
+                        detailRequests.count { it == "art-personal" },
+                    )
+
+                    unavailable.value = emptySet()
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+                    assertEquals(
+                        requestsBeforeWorkspaceRecovery + 1,
+                        detailRequests.count { it == "art-personal" },
+                    )
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
     private fun singleCatalog(id: String): String =
         """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
 

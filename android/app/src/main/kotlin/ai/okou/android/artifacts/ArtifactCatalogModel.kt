@@ -329,7 +329,11 @@ internal constructor(
                     ) {
                         unavailableChatFailures.remove(threadId)
                     }
-                    clearRecoveredEvictedPreviews(evictedChatPreviews.remove(threadId).orEmpty())
+                    val recoveredPreviewIds =
+                        if (threadId !in unavailableChatFailures) {
+                            evictedChatPreviews.remove(threadId).orEmpty()
+                        } else emptySet()
+                    clearRecoveredEvictedPreviews(recoveredPreviewIds)
                     val query = ArtifactQuery(chatThreadId = threadId)
                     if (mutable.value.query == query) {
                         if (mutable.value.failedRead == ArtifactCatalogFailure.ChatUnavailable) {
@@ -365,21 +369,111 @@ internal constructor(
         }
     }
 
-    private fun clearRecoveredEvictedPreviews(recoveredIds: Set<String>) {
-        for (id in recoveredIds) {
-            if (evictedChatPreviews.values.none { id in it }) {
-                previewObservers.updateIfMounted(id) { mounted ->
-                    if (
-                        mounted != null &&
-                            mounted.problem == ArtifactProblem.Missing &&
-                            mounted.content == null &&
-                            mounted.info == null &&
-                            mounted.item == null
-                    ) {
-                        snapshotPreview(id)
-                    } else mounted
-                }
+    private fun ArtifactPreviewState.isSyntheticEviction(
+        expectedProblem: ArtifactProblem,
+    ): Boolean =
+        problem == expectedProblem &&
+            item == null &&
+            info == null &&
+            content == null &&
+            access == null
+
+    private fun blockedChatThreadForPreview(
+        id: String,
+        state: ArtifactCatalogState,
+    ): String? {
+        activePreviewContextChatId(state)
+            ?.takeIf { it in historyUnavailableThreads || it in unavailableChatFailures }
+            ?.let {
+                return it
             }
+        return evictedChatPreviews.entries
+            .firstOrNull { (threadId, ids) ->
+                id in ids &&
+                    (threadId in historyUnavailableThreads || threadId in unavailableChatFailures)
+            }
+            ?.key
+    }
+
+    private fun clearRecoveredEvictedPreviews(recoveredIds: Set<String>) {
+        if (recoveredIds.isEmpty()) return
+        recoverSyntheticEvictedPreviews(ArtifactProblem.Missing) { id ->
+            id in recoveredIds && evictedChatPreviews.values.none { id in it }
+        }
+    }
+
+    private fun recoverSyntheticEvictedPreviews(
+        expectedProblem: ArtifactProblem,
+        matches: (String) -> Boolean,
+    ) {
+        val current = mutable.value
+        val activePreview =
+            current.preview?.takeIf {
+                it.isSyntheticEviction(expectedProblem) &&
+                    it.id !in revokedPreviews &&
+                    matches(it.id)
+            }
+        val recoveredAdjacentIds =
+            current.adjacentPreviews.entries
+                .filter { (id, preview) ->
+                    preview.isSyntheticEviction(expectedProblem) &&
+                        id !in revokedPreviews &&
+                        matches(id)
+                }
+                .mapTo(mutableSetOf()) { it.key }
+
+        val activeBlockedThread = activePreview?.let { blockedChatThreadForPreview(it.id, current) }
+        val activeCanRetain = active && previewVisit?.edge != ArtifactPreviewEdge.Denied
+        val reloadId = activePreview?.id?.takeIf { activeCanRetain && activeBlockedThread == null }
+
+        if (activePreview != null || recoveredAdjacentIds.isNotEmpty()) {
+            val skipped = buildSet {
+                addAll(recoveredAdjacentIds)
+                if (activePreview != null && !activeCanRetain) add(activePreview.id)
+            }
+            if (activePreview != null && activeBlockedThread != null) {
+                evictedChatPreviews
+                    .getOrPut(activeBlockedThread) { mutableSetOf() }
+                    .add(activePreview.id)
+            }
+            val nextPreview =
+                when {
+                    activePreview == null -> current.preview
+                    !activeCanRetain -> {
+                        selectedPreviewSourceChatId = null
+                        null
+                    }
+                    activeBlockedThread != null ->
+                        ArtifactPreviewState(
+                            activePreview.id,
+                            null,
+                            problem = ArtifactProblem.Missing,
+                        )
+                    else -> ArtifactPreviewState(activePreview.id, null)
+                }
+            updateActiveState(skipDeactivatePreviewIds = skipped) { state ->
+                state.copy(
+                    preview = nextPreview,
+                    adjacentPreviews =
+                        if (recoveredAdjacentIds.isEmpty()) state.adjacentPreviews
+                        else state.adjacentPreviews.filterKeys { it !in recoveredAdjacentIds },
+                )
+            }
+        }
+
+        previewObservers.forEachMounted { id, mounted, publish ->
+            if (
+                mounted != null &&
+                    mounted.isSyntheticEviction(expectedProblem) &&
+                    id !in revokedPreviews &&
+                    matches(id)
+            ) {
+                publish(snapshotPreview(id))
+            }
+        }
+
+        if (reloadId != null && foreground) {
+            readPreview(reloadId, refresh = true)
         }
     }
 
@@ -807,12 +901,17 @@ internal constructor(
             if (id != null) {
                 val previousSourceChatId = selectedPreviewSourceChatId
                 selectedPreviewSourceChatId = sourceChatId
+                val currentPreview = mutable.value.preview
+                val previousUnavailable =
+                    (previousSourceChatId != null &&
+                        (previousSourceChatId in historyUnavailableThreads ||
+                            previousSourceChatId in unavailableChatFailures)) ||
+                        evictedChatPreviews.values.any { id in it }
                 if (
                     sourceChatId != previousSourceChatId &&
-                        previousSourceChatId != null &&
-                        (previousSourceChatId in historyUnavailableThreads ||
-                            previousSourceChatId in unavailableChatFailures) &&
-                        mutable.value.preview?.problem == ArtifactProblem.Missing
+                        previousUnavailable &&
+                        currentPreview != null &&
+                        currentPreview.isSyntheticEviction(ArtifactProblem.Missing)
                 ) {
                     readPreview(id, refresh = true)
                 }
@@ -1655,17 +1754,7 @@ internal constructor(
                             publish(snapshotCatalog(observedQuery))
                         }
                     }
-                    previewObservers.forEachMounted { id, mounted, publish ->
-                        if (
-                            mounted != null &&
-                                mounted.problem == ArtifactProblem.Denied &&
-                                mounted.content == null &&
-                                mounted.info == null &&
-                                mounted.item == null
-                        ) {
-                            publish(snapshotPreview(id))
-                        }
-                    }
+                    recoverSyntheticEvictedPreviews(ArtifactProblem.Denied) { true }
                 }
                 clearRecoveredEvictedPreviews(recoveredPreviewIds)
             } catch (cancelled: CancellationException) {
@@ -1776,6 +1865,13 @@ internal constructor(
         if (evictActivePreview) {
             evictedPreviews[currentPreview.id] = currentPreview
             recordEvictedLinkSources(currentPreview)
+        } else if (
+            workspaceCatalogDenied &&
+                currentPreview != null &&
+                currentPreview.isSyntheticEviction(ArtifactProblem.Denied) &&
+                (evictActiveByCatalog || activeContextChatId == threadId)
+        ) {
+            evictedChatPreviews.getOrPut(threadId) { mutableSetOf() }.add(currentPreview.id)
         }
         val evictedAdjacentIds = mutableSetOf<String>()
         for ((id, adjacent) in current.adjacentPreviews) {
@@ -1936,7 +2032,6 @@ internal constructor(
         workflowsCache.clear()
         previews.clear()
         revokedPreviews.clear()
-        evictedChatPreviews.clear()
         thumbnails.evictAll()
         thumbnailRevision++
         inlineImages.invalidate()
@@ -2099,6 +2194,7 @@ internal constructor(
         val previewThreadId = before.info?.sourceChatId ?: activePreviewContextChatId()
         if (previewThreadId != null && previewThreadId in historyUnavailableThreads) {
             evictPreviewLinkEditors(id, before)
+            evictedChatPreviews.getOrPut(previewThreadId) { mutableSetOf() }.add(id)
             val missing = ArtifactPreviewState(id, null, problem = ArtifactProblem.Missing)
             updateActiveState { state ->
                 when {
