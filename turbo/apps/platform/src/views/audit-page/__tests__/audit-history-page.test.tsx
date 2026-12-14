@@ -5,7 +5,7 @@ import {
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -233,7 +233,7 @@ function mockDevices() {
   });
 }
 
-test("shows precise grants before metadata loads, then enriches their descriptions and icons", async () => {
+test("shows a readable permission summary and preserves exact grants in the details", async () => {
   mockDevices();
   const metadataReady = createDeferredPromise<void>(context.signal);
   context.mocks.api(
@@ -287,19 +287,14 @@ test("shows precise grants before metadata loads, then enriches their descriptio
     featureSwitches: AUDIT_ENABLED,
   });
   await page.content;
-  await expect(screen.findByText("repos.read")).resolves.toBeInTheDocument();
-  expect(screen.getByText("future.permission")).toBeInTheDocument();
+  await findControl("button", /Permission updated/u);
   metadataReady.resolve();
   await page.ready;
-  await expect(
-    screen.findByText("Read repository data"),
-  ).resolves.toBeInTheDocument();
-  const row = getControl("button", /Read repository data.*Permission updated/u);
-  expect(within(row).getByText("repos.read")).toBeInTheDocument();
-  expect(
-    within(row).getByText(/Permission allowed · Until/u),
-  ).toBeInTheDocument();
-  expect(within(row).getByText("Permission denied")).toBeInTheDocument();
+  const row = await findControl(
+    "button",
+    /Read repository data.*Permission updated/u,
+  );
+  expect(row).toHaveTextContent("Read repository data");
   expect(within(row).getByAltText("")).toHaveAttribute(
     "src",
     "https://example.test/github-audit.svg",
@@ -313,6 +308,60 @@ test("shows precise grants before metadata loads, then enriches their descriptio
     within(details).getByText("future.permission (deny)"),
   ).toBeInTheDocument();
   expect(within(details).getByText(/Until.*2026/u)).toBeInTheDocument();
+});
+
+test("shows a permission batch once with its expiry and copyable audit references", async () => {
+  mockDevices();
+  const expiresAt = "2026-12-09T11:07:58.000Z";
+  const event: AuditEvent = {
+    ...SAMPLE_EVENTS[1],
+    requestId: "0196d2e4-89b2-7000-8123-4a5a0a90d321",
+    relatedEventIds: [SAMPLE_EVENTS[2].id],
+    details: {
+      permissions: [
+        { permission: "repos.read", action: "allow", expiresAt },
+        { permission: "repos.write", action: "allow", expiresAt },
+      ],
+    },
+  };
+  context.mocks.api(
+    connectorCatalogContract.permissions,
+    ({ params, respond }) => {
+      return respond(200, {
+        permissions: {
+          connectorSlug: params.connectorSlug,
+          label: "GitHub",
+          icon: {
+            url: "https://example.test/github.svg",
+            invertInDarkMode: true,
+          },
+          permissions: [
+            { name: "repos.read", description: "Read repository data" },
+            { name: "repos.write", description: "Update repository data" },
+          ],
+          permissionCount: 2,
+          categories: null,
+          defaultPolicy: { permissionDefault: "ask", unknownPolicy: "ask" },
+        },
+      });
+    },
+  );
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [event], nextCursor: null });
+  });
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  const row = await findControl("button", /GitHub · 2 permissions granted/u);
+  expect(row).toHaveTextContent("GitHub · 2 permissions granted");
+  click(row);
+  const details = within(
+    await screen.findByRole("complementary", { name: "Audit event details" }),
+  );
+  expect(details.getByText("Read repository data")).toBeVisible();
+  expect(details.getByText("Update repository data")).toBeVisible();
+  expect(details.getByText(/Until.*2026/u)).toBeVisible();
+  click(details.getByText("Technical details"));
+  expect(details.getAllByLabelText("Copy event ID")).toHaveLength(2);
+  expect(details.getByLabelText("Copy request ID")).toBeVisible();
 });
 
 test("keeps same-title conversations separate and renders added and deleted accounts by snapshot name", async () => {
@@ -352,26 +401,21 @@ test("keeps same-title conversations separate and renders added and deleted acco
     });
   });
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
-  await findControl("link", "Shared title");
-  const conversations = queryAllByRoleFast("link").filter((link) => {
-    return controlLabel(link) === "Shared title";
-  });
-  expect(conversations).toHaveLength(2);
-  expect(conversations[0]).toHaveAttribute("href", `/chats/${THREAD_DEPLOY}`);
-  expect(conversations[1]).toHaveAttribute("href", `/chats/${THREAD_MEETINGS}`);
-  expect(
-    within(conversations[0].closest("article") as HTMLElement).getByText(
-      "Yuma Mac",
-    ),
-  ).toBeInTheDocument();
-  expect(
-    within(conversations[1].closest("article") as HTMLElement).getByText(
-      "Work account",
-    ),
-  ).toBeInTheDocument();
+  for (const [name, thread] of [
+    ["Yuma Mac", THREAD_DEPLOY],
+    ["Work account", THREAD_MEETINGS],
+  ] as const) {
+    click(await screen.findByText(name));
+    await expect(findControl("link", "Shared title")).resolves.toHaveAttribute(
+      "href",
+      `/chats/${thread}`,
+    );
+    click(getControl("button", "Close event details"));
+  }
   expect(screen.getByText("Removed finance account")).toBeInTheDocument();
   expect(screen.getByText("New finance account")).toBeInTheDocument();
-  click(getControl("radio", "Connectors"));
+  click(await findControl("button", "Filters"));
+  click(await findControl("radio", "Connectors"));
   await findControl(
     "button",
     /Removed finance account · Account disconnected/u,
@@ -403,10 +447,12 @@ test("hides the Audit rail entry and renders NotFound when AuditEvents is disabl
   const rail = await screen.findByTestId("labeled-nav-rail");
   expect(within(rail).queryByLabelText("Audit")).toBeNull();
   expect(requested).toBeFalsy();
-  expect(screen.queryByRole("heading", { name: "Audit history" })).toBeNull();
+  expect(
+    screen.queryByRole("heading", { name: "Activity history" }),
+  ).toBeNull();
 });
 
-test("groups allowed changes by conversation and opens their sidebar on selection", async () => {
+test("opens the originating conversation and permission details from a daily entry", async () => {
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockDevices();
   context.mocks.api(auditEventsContract.list, ({ respond }) => {
@@ -417,38 +463,21 @@ test("groups allowed changes by conversation and opens their sidebar on selectio
   const rail = await screen.findByTestId("labeled-nav-rail");
   click(await within(rail).findByLabelText("Audit"));
 
-  await screen.findByRole("heading", { name: "Audit history" });
+  await screen.findByRole("heading", { name: "Activity history" });
   expect(window.location.pathname).toBe("/audit");
 
-  const threadLink = await findControl("link", "Review deployment");
-  expect(threadLink).toHaveAttribute("href", `/chats/${THREAD_DEPLOY}`);
-
-  expect(threadLink.closest("[data-audit-layout='journey']")).not.toBeNull();
-  expect(screen.getByText("3 records on this page")).toBeInTheDocument();
-  expect(screen.getByText("Other changes")).toBeInTheDocument();
-
-  const deployCard = threadLink.closest("article");
-  expect(deployCard).not.toBeNull();
-  const stepButtons = queryAllByRoleFast("button", deployCard as HTMLElement);
-  expect(
-    stepButtons.map((button) => {
-      return button.getAttribute("aria-label");
-    }),
-  ).toStrictEqual([
-    "Yuma Mac · Connection access allowed on Yuma Mac",
-    "repos.write · Permission updated on Github",
-    "Yuma Mac · Device access approved on Yuma Mac",
-  ]);
-
-  click(stepButtons[1]);
+  click(await findControl("button", /Permission granted on Github/u));
+  await expect(
+    findControl("link", "Review deployment"),
+  ).resolves.toHaveAttribute("href", `/chats/${THREAD_DEPLOY}`);
   const detailRegion = await screen.findByRole("complementary", {
     name: "Audit event details",
   });
+  expect(within(detailRegion).getByRole("listitem")).toHaveTextContent(
+    "repos.write",
+  );
   expect(
-    within(detailRegion).getByText("repos.write (allow)"),
-  ).toBeInTheDocument();
-  expect(
-    within(detailRegion).getByRole("heading", { name: "repos.write" }),
+    within(detailRegion).getByRole("heading", { name: "Work account" }),
   ).toBeInTheDocument();
   expect(
     within(detailRegion).getByText(
@@ -473,9 +502,9 @@ test("opens one page sidebar for either resource type and returns focus on close
     return respond(200, { events, nextCursor: null });
   });
   await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
-  await findControl("link", "Review deployment");
 
-  click(getControl("radio", "Connectors"));
+  click(await findControl("button", "Filters"));
+  click(await findControl("radio", "Connectors"));
   const row = await findControl(
     "button",
     /Project account · Account disconnected/u,
@@ -518,6 +547,87 @@ test("opens one page sidebar for either resource type and returns focus on close
   });
 });
 
+test("shows the Node action and saved name even after removal and describes command access", async () => {
+  mockDevices();
+  const events: AuditEvent[] = [
+    {
+      ...SAMPLE_EVENTS[0],
+      action: "connection.node_removed",
+      deviceName: null,
+      details: { displayName: "Build server" },
+    },
+    {
+      ...SAMPLE_EVENTS[2],
+      action: "connection.node_shared",
+      deviceName: null,
+      details: { displayName: "Build server" },
+    },
+    {
+      ...SAMPLE_EVENTS[4],
+      action: "connection.node_added",
+      deviceName: null,
+      details: { displayName: "Build server" },
+    },
+    {
+      ...SAMPLE_EVENTS[3],
+      type: "remote_device",
+      action: "device.access_changed",
+      details: {
+        displayName: "Build server",
+        permission: "exec",
+        allowed: true,
+      },
+    },
+  ];
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events, nextCursor: null });
+  });
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  for (const label of [
+    "Node added",
+    "Node shared",
+    "Node removed",
+    "Run commands",
+  ]) {
+    const row = await findControl("button", new RegExp(label, "u"));
+    expect(row).toHaveTextContent("Build server");
+    expect(row).toHaveTextContent(label);
+  }
+});
+
+test("distinguishes a default account change from a temporary access grant", async () => {
+  mockDevices();
+  const events: AuditEvent[] = [
+    {
+      ...SAMPLE_EVENTS[1],
+      action: "account.default_changed",
+      details: { displayName: "Personal", isDefault: true },
+    },
+    {
+      ...SAMPLE_EVENTS[3],
+      action: "account.access_changed",
+      details: {
+        displayName: "Work",
+        allowed: true,
+        expiresAt: "2026-12-09T11:00:00.000Z",
+      },
+    },
+  ];
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events, nextCursor: null });
+  });
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  const changed = await findControl("button", /Default account changed/u);
+  expect(changed).toHaveTextContent("Personal");
+  const grant = getControl("button", /Account access allowed/u);
+  expect(grant).toHaveTextContent("Work");
+  click(grant);
+  const details = await screen.findByRole("complementary", {
+    name: "Audit event details",
+  });
+  expect(within(details).getByText(/Until.*2026/u)).toBeInTheDocument();
+});
+
 test("offers account lifecycle and explicit allow event filters for each resource type", async () => {
   mockDevices();
   const actions: (string | undefined)[] = [];
@@ -531,6 +641,7 @@ test("offers account lifecycle and explicit allow event filters for each resourc
     featureSwitches: AUDIT_ENABLED,
   });
   const user = userEvent.setup();
+  await user.click(await findControl("button", "Filters"));
   const eventsSelect = await screen.findByRole("combobox", {
     name: "All events",
   });
@@ -543,8 +654,12 @@ test("offers account lifecycle and explicit allow event filters for each resourc
     "All events",
     "Account connected",
     "Account disconnected",
+    "Default account changed",
     "Account access updated",
     "Permission updated",
+    "Node added",
+    "Node removed",
+    "Node shared",
     "Device access updated",
     "Connection access updated",
   ]);
@@ -561,25 +676,23 @@ test("offers account lifecycle and explicit allow event filters for each resourc
     }),
   ).toStrictEqual([
     "All events",
+    "Node added",
+    "Node removed",
+    "Node shared",
     "Device access updated",
     "Connection access updated",
   ]);
 });
 
-test("supports debounced search, cursor pagination, and error retry recovery", async () => {
+test("supports cursor pagination and error retry recovery", async () => {
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockDevices();
 
   const cursorTwo = "0196d2e4-89b2-7000-8123-4a5a0a90d335";
   const seenBefore: (string | undefined)[] = [];
-  const seenSearch: (string | undefined)[] = [];
 
   context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
     seenBefore.push(query.before);
-    seenSearch.push(query.q);
-    if (query.q === "not-found-token") {
-      return respond(200, { events: [], nextCursor: null });
-    }
     if (query.before === cursorTwo) {
       return respond(200, { events: [SAMPLE_EVENTS[3]], nextCursor: null });
     }
@@ -616,66 +729,4 @@ test("supports debounced search, cursor pagination, and error retry recovery", a
   click(getControl("button", "Previous"));
   await screen.findByText("Showing 1–3");
   expect(seenBefore).toStrictEqual([undefined, cursorTwo, undefined]);
-
-  const user = userEvent.setup();
-  const searchBox = screen.getByPlaceholderText(
-    "Search resources, events, or IDs",
-  );
-  await user.type(searchBox, "not-found-token");
-  await screen.findByRole("heading", { name: "No matching activity" });
-  expect(seenSearch.at(-1)).toBe("not-found-token");
-
-  click(getControl("button", "Clear filters"));
-  await screen.findByText("Showing 1–3");
-});
-
-test("keeps loading without entering an error state when typing while a search fetch is in flight", async () => {
-  mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
-  mockDevices();
-
-  const initialSearchStarted = createDeferredPromise<void>(context.signal);
-  const initialSearchGate = createDeferredPromise<void>(context.signal);
-  let initialSearchAborted = false;
-
-  context.mocks.api(
-    auditEventsContract.list,
-    async ({ query, request, respond }) => {
-      if (query.q === "git") {
-        request.signal.addEventListener(
-          "abort",
-          () => {
-            initialSearchAborted = true;
-          },
-          { once: true },
-        );
-        initialSearchStarted.resolve();
-        await initialSearchGate.promise;
-        return respond(200, { events: [SAMPLE_EVENTS[1]], nextCursor: null });
-      }
-      return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
-    },
-  );
-
-  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
-  await screen.findByText("Showing 1–6");
-
-  const user = userEvent.setup();
-  const searchBox = screen.getByPlaceholderText(
-    "Search resources, events, or IDs",
-  );
-  await user.type(searchBox, "git");
-  await initialSearchStarted.promise;
-
-  fireEvent.change(searchBox, { target: { value: "gith" } });
-  fireEvent.change(searchBox, { target: { value: "git" } });
-  expect(initialSearchAborted).toBeFalsy();
-  expect(
-    screen.queryByRole("heading", { name: "Couldn’t load activity" }),
-  ).toBeNull();
-
-  initialSearchGate.resolve();
-  await screen.findByText("Showing 1–1");
-  expect(
-    screen.queryByRole("heading", { name: "Couldn’t load activity" }),
-  ).toBeNull();
 });

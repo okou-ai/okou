@@ -839,6 +839,9 @@
       "deviceCreated": "डिवाइस जोड़ा गया",
       "deviceDeleted": "डिवाइस हटाया गया",
       "deviceRenamed": "डिवाइस का नाम बदला गया",
+      "nodeAdded": "नोड जोड़ा गया",
+      "nodeRemoved": "नोड हटाया गया",
+      "nodeShared": "नोड शेयर किया गया",
       "operationCompleted": "रिमोट ऑपरेशन पूरा हुआ",
       "permissionChanged": "अनुमति अपडेट की गई",
       "requestCompleted": "कनेक्टर अनुरोध पूरा हुआ",
@@ -856,12 +859,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "आज, {{date}}",
       "yesterday": "कल, {{date}}"
     },
     "deletedMarker": "हटाया गया",
-    "description": "अपने कनेक्टर और रिमोट डिवाइस की गतिविधि देखें।",
     "detail": {
       "access": "पहुँच",
       "accessAllowed": "अनुमत",
@@ -871,9 +872,9 @@
       "authMethod": "प्रमाणीकरण विधि",
       "changedFields": "बदले गए फ़ील्ड",
       "close": "ईवेंट विवरण बंद करें",
-      "connectionSubtitle": "{{kind}} कनेक्शन",
       "conversation": "बातचीत",
       "copyEventId": "ईवेंट ID कॉपी करें",
+      "copyRequestId": "अनुरोध आईडी कॉपी करें",
       "copyRunId": "रन ID कॉपी करें",
       "copySessionId": "सत्र ID कॉपी करें",
       "eventId": "ईवेंट ID",
@@ -887,11 +888,13 @@
       "permissions": "अनुमतियाँ",
       "reason": "कारण",
       "request": "अनुरोध",
+      "requestId": "अनुरोध आईडी",
       "resource": "संसाधन",
       "run": "रन",
       "scopeNotice": "इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
       "sessionId": "सत्र ID",
-      "status": "स्थिति"
+      "status": "स्थिति",
+      "technicalDetails": "तकनीकी विवरण"
     },
     "eventTitles": {
       "accountAccessAllowed": "खाता पहुँच अनुमत",
@@ -902,6 +905,8 @@
       "deviceAccessRevoked": "डिवाइस पहुँच रद्द",
       "operationBlocked": "रिमोट ऑपरेशन अवरुद्ध",
       "operationFailed": "रिमोट ऑपरेशन विफल",
+      "permissionGranted": "अनुमति दी गई",
+      "permissionsGranted": "{{total}} अनुमतियाँ दी गईं",
       "requestBlocked": "कनेक्टर अनुरोध अवरुद्ध",
       "requestFailed": "कनेक्टर अनुरोध विफल"
     },
@@ -917,23 +922,15 @@
       "allResults": "सभी परिणाम",
       "anyTime": "कभी भी",
       "clearRunFilter": "रन फ़िल्टर हटाएँ",
-      "clearSearch": "खोज साफ़ करें",
       "clearThreadFilter": "बातचीत फ़िल्टर हटाएँ",
       "deletedResourceOption": "{{name}} (हटाया गया)",
       "refresh": "इतिहास रीफ़्रेश करें",
       "runChip": "रन {{id}}",
-      "searchAriaLabel": "ऑडिट इतिहास खोजें",
-      "searchPlaceholder": "संसाधन, ईवेंट या ID खोजें",
+      "showFilters": "फ़िल्टर",
       "threadChip": "बातचीत {{id}}",
       "typeAriaLabel": "ऑडिट प्रकार"
     },
     "inspectEventAriaLabel": "{{resource}} पर {{event}}",
-    "journey": {
-      "backgroundRun": "रन {{id}}",
-      "otherChanges": "अन्य बदलाव",
-      "recordsOnPage_one": "इस पेज पर {{count}} रिकॉर्ड",
-      "recordsOnPage_other": "इस पेज पर {{count}} रिकॉर्ड"
-    },
     "outcomes": {
       "denied": "अस्वीकृत",
       "failure": "विफल",
@@ -952,15 +949,6 @@
       "default": "डिफ़ॉल्ट",
       "deny": "अस्वीकार करें"
     },
-    "scope": {
-      "currentWorkspace": "इस कार्यक्षेत्र में आपकी गतिविधि",
-      "inWorkspace": "{{workspace}} में आपकी गतिविधि"
-    },
-    "scopeBadges": {
-      "connector": "कनेक्टर",
-      "mixed": "कनेक्टर + रिमोट डिवाइस",
-      "remoteDevice": "रिमोट डिवाइस"
-    },
     "states": {
       "clearFilters": "फ़िल्टर साफ़ करें",
       "emptyDescription": "आपके कनेक्टर और रिमोट डिवाइस की गतिविधि यहाँ दिखाई देगी।",
@@ -971,15 +959,9 @@
       "errorTitle": "गतिविधि लोड नहीं हो सकी",
       "loadingFooter": "गतिविधि लोड हो रही है…",
       "loadingHeader": "आपकी गतिविधि",
-      "noResultsDescription": "कोई अन्य खोज आज़माएँ या अपने फ़िल्टर साफ़ करें।",
       "noResultsTitle": "कोई मिलती गतिविधि नहीं",
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"
-    },
-    "summary": {
-      "permissionAllowed": "अनुमति दी गई",
-      "permissionDefault": "डिफ़ॉल्ट ऐक्सेस बहाल",
-      "permissionDenied": "अनुमति अस्वीकृत"
     },
     "tabs": {
       "all": "सभी गतिविधियाँ",
@@ -992,7 +974,7 @@
       "last30Days": "पिछले 30 दिन",
       "last7Days": "पिछले 7 दिन"
     },
-    "title": "ऑडिट इतिहास"
+    "title": "गतिविधि का इतिहास"
   },
   "auth": {
     "documentTitles": {

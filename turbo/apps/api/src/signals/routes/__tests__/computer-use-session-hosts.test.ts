@@ -1,6 +1,8 @@
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { projectRoutes } from "../projects";
 import { v7 } from "uuid";
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
@@ -809,6 +811,60 @@ describe("Native Computer Use session authentication", () => {
     );
     return register.body.hostId;
   }
+
+  it("keeps Node additions, shares and removals in the owner's history only", async () => {
+    const { owner, oauthHeaders } = standaloneOwner();
+    const recipient = {
+      ...createBddApi(context).user({ orgRole: "org:member" }),
+      orgId: owner.orgId,
+    };
+    const deviceId = await registerShareableNode(oauthHeaders);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const headers = sessionHeaders;
+    const params = { deviceId };
+    const history = async () => {
+      const result = await accept(
+        audit.list({ headers, query: { deviceId } }),
+        [200],
+      );
+      return result.body.events.map((event) => {
+        return [event.action, event.details.displayName];
+      });
+    };
+    for (const actor of [owner, recipient]) {
+      await updateFeatureSwitchesForUser(context, actor, {
+        [FeatureSwitchKey.AuditEvents]: true,
+      });
+    }
+    setProviderAuthority(recipient, "sess_" + recipient.userId);
+    setAuthToken(owner, "sess_" + owner.userId);
+    const share = () => {
+      return accept(
+        devices.setSharing({
+          headers,
+          params,
+          body: { scope: "members", userIds: [recipient.userId] },
+        }),
+        [204],
+      );
+    };
+    await share();
+    await share();
+    signInDesktop(recipient);
+    await expect(history()).resolves.toStrictEqual([]);
+    signInDesktop(owner);
+    await accept(devices.delete({ headers, params, body: undefined }), [204]);
+    await expect(history()).resolves.toStrictEqual([
+      ["connection.node_removed", "Shared Linux"],
+      ["connection.node_shared", "Shared Linux"],
+      ["connection.node_added", "Shared Linux"],
+    ]);
+  });
 
   it(
     "inspects a node's audience and live status without granting access to the Run",

@@ -1,3 +1,7 @@
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { auditEventsRoutes } from "../audit-events";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
@@ -87,6 +91,65 @@ async function readAccountPolicies(
 }
 
 describe("member connector permissions", () => {
+  it("keeps each Slack approval together across one-row history pages", async () => {
+    const orgId = `org_${randomUUID()}`;
+    const owner = bdd.user({ orgId });
+    await connectSlack(owner);
+    await updateFeatureSwitchesForUser(
+      context,
+      { userId: owner.userId, orgId },
+      {
+        [FeatureSwitchKey.AuditEvents]: true,
+      },
+    );
+    mockNow(SLACK_RULES_START);
+    for (const expiresIn of ["1h", "24h"] as const) {
+      await access.applyPermissions(owner, {
+        target: slackTarget,
+        mode: "patch",
+        grants: [
+          { permission: "conversations:read", action: "allow", expiresIn },
+          { permission: "chat:write", action: "allow", expiresIn },
+          { permission: FALLBACK, action: "deny" },
+        ],
+      });
+    }
+    const history = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const readPage = async (before?: string) => {
+      const result = await accept(
+        history.list({
+          headers: sessionHeaders(owner),
+          query: { action: "permission.changed", limit: 1, before },
+        }),
+        [200],
+      );
+      return result.body;
+    };
+    const first = await readPage();
+    expect(first.nextCursor).toBeTruthy();
+    const second = await readPage(first.nextCursor ?? undefined);
+    expect(second.nextCursor).toBeNull();
+    expect(first.events[0]?.requestId).not.toBe(second.events[0]?.requestId);
+    for (const [page, hours] of [
+      [first, 24],
+      [second, 1],
+    ] as const) {
+      const expiresAt = new Date(
+        SLACK_RULES_START + hours * HOUR,
+      ).toISOString();
+      expect(page.events).toHaveLength(1);
+      expect(page.events[0]?.relatedEventIds).toHaveLength(1);
+      expect(
+        byPermission(page.events[0]?.details.permissions ?? []),
+      ).toStrictEqual([
+        { permission: "chat:write", action: "allow", expiresAt },
+        { permission: "conversations:read", action: "allow", expiresAt },
+      ]);
+    }
+  });
+
   it("connector-permissions-004 keeps fallback rules separate per member and organization without a Chat", async () => {
     const start = Date.parse("2026-06-01T08:00:00.000Z");
     mockNow(start);

@@ -11,11 +11,7 @@ import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
 import { useAuditEventPresentation } from "./audit-event-row.tsx";
 import { auditPermissionActionText } from "./audit-labels.ts";
-import {
-  AuditActor,
-  AuditOutcome,
-  useAuditResourceLine,
-} from "./audit-shared.tsx";
+import { AuditActor, AuditOutcome } from "./audit-shared.tsx";
 
 function DetailRow({
   label,
@@ -94,10 +90,62 @@ function RunIdDetailRow({
   );
 }
 
-function AuditEventAccessRows({
-  event,
+function GrantedPermissions({
+  grants,
   formatters,
 }: {
+  readonly grants: NonNullable<
+    ReturnType<typeof useAuditEventPresentation>["grants"]
+  >;
+  readonly formatters: AuditFormatters;
+}) {
+  const { t } = useTranslation();
+  const sharedExpiry = grants.every((grant) => {
+    return grant.expiresAt === grants[0]?.expiresAt;
+  })
+    ? grants[0]?.expiresAt
+    : null;
+  const until = (date: string) => {
+    return t(
+      ($) => {
+        return $.auditHistory.detail.expiresAt;
+      },
+      { date: formatters.fullDateTime.format(new Date(date)) },
+    );
+  };
+  return (
+    <DetailRow
+      label={t(($) => {
+        return $.auditHistory.detail.permissions;
+      })}
+    >
+      <ul className="space-y-2">
+        {grants.map((grant) => {
+          return (
+            <li key={grant.permission}>
+              {grant.label}
+              {!sharedExpiry && grant.expiresAt && (
+                <div className="text-muted-foreground">
+                  {until(grant.expiresAt)}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {sharedExpiry && (
+        <p className="mt-2 text-muted-foreground">{until(sharedExpiry)}</p>
+      )}
+    </DetailRow>
+  );
+}
+
+function AuditEventAccessRows({
+  event,
+  grants,
+  formatters,
+}: {
+  readonly grants: ReturnType<typeof useAuditEventPresentation>["grants"];
   readonly event: AuditEvent;
   readonly formatters: AuditFormatters;
 }) {
@@ -105,47 +153,52 @@ function AuditEventAccessRows({
   const { details } = event;
   return (
     <>
-      {details.permissions && details.permissions.length > 0 && (
-        <DetailRow
-          label={t(($) => {
-            return $.auditHistory.detail.permissions;
-          })}
-        >
-          <ul className="space-y-1">
-            {details.permissions.map((grant) => {
-              return (
-                <li
-                  key={`${grant.permission}:${grant.action}:${grant.expiresAt ?? ""}`}
-                  className="font-mono"
-                >
-                  {t(
-                    ($) => {
-                      return $.auditHistory.detail.permissionGrantItem;
-                    },
-                    {
-                      permission: grant.permission,
-                      action: auditPermissionActionText(grant.action),
-                    },
-                  )}
-                  {grant.expiresAt && (
-                    <span className="mt-0.5 block text-muted-foreground">
-                      {t(
-                        ($) => {
-                          return $.auditHistory.detail.expiresAt;
-                        },
-                        {
-                          date: formatters.fullDateTime.format(
-                            new Date(grant.expiresAt),
-                          ),
-                        },
-                      )}
-                    </span>
-                  )}
-                </li>
-              );
+      {grants ? (
+        <GrantedPermissions grants={grants} formatters={formatters} />
+      ) : (
+        details.permissions &&
+        details.permissions.length > 0 && (
+          <DetailRow
+            label={t(($) => {
+              return $.auditHistory.detail.permissions;
             })}
-          </ul>
-        </DetailRow>
+          >
+            <ul className="space-y-1">
+              {details.permissions.map((grant) => {
+                return (
+                  <li
+                    key={`${grant.permission}:${grant.action}:${grant.expiresAt ?? ""}`}
+                    className="font-mono"
+                  >
+                    {t(
+                      ($) => {
+                        return $.auditHistory.detail.permissionGrantItem;
+                      },
+                      {
+                        permission: grant.permission,
+                        action: auditPermissionActionText(grant.action),
+                      },
+                    )}
+                    {grant.expiresAt && (
+                      <span className="mt-0.5 block text-muted-foreground">
+                        {t(
+                          ($) => {
+                            return $.auditHistory.detail.expiresAt;
+                          },
+                          {
+                            date: formatters.fullDateTime.format(
+                              new Date(grant.expiresAt),
+                            ),
+                          },
+                        )}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </DetailRow>
+        )
       )}
       {details.allowed !== undefined && (
         <DetailRow
@@ -182,13 +235,7 @@ function AuditEventAccessRows({
   );
 }
 
-function AuditEventDetailExtras({
-  event,
-  formatters,
-}: {
-  readonly event: AuditEvent;
-  readonly formatters: AuditFormatters;
-}) {
+function AuditEventDetailExtras({ event }: { readonly event: AuditEvent }) {
   const { t } = useTranslation();
   const { details } = event;
   const requestTarget = [details.method, details.host]
@@ -224,7 +271,7 @@ function AuditEventDetailExtras({
           <span className="font-mono">{details.permission}</span>
         </DetailRow>
       )}
-      <AuditEventAccessRows event={event} formatters={formatters} />
+
       {details.authMethod && (
         <DetailRow
           label={t(($) => {
@@ -273,17 +320,6 @@ function AuditEventTraceRows({
   readonly onFilterByRun: (runId: string) => void;
 }) {
   const { t } = useTranslation();
-  const threadLabel =
-    event.threadTitle?.trim() ||
-    (event.threadId
-      ? t(
-          ($) => {
-            return $.auditHistory.fallbacks.conversation;
-          },
-          { id: formatShortId(event.threadId, 4, 4) },
-        )
-      : null);
-
   return (
     <>
       {event.sessionId && (
@@ -300,38 +336,80 @@ function AuditEventTraceRows({
           />
         </DetailRow>
       )}
-      {event.threadId && threadLabel && (
-        <DetailRow
-          label={t(($) => {
-            return $.auditHistory.detail.conversation;
-          })}
-        >
-          <Link
-            pathname={ROUTES.chat}
-            options={{ pathParams: { threadId: event.threadId } }}
-            className="inline-flex max-w-full items-center gap-1 text-foreground no-underline hover:underline"
-          >
-            <span className="truncate">{threadLabel}</span>
-            <ArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
-          </Link>
-        </DetailRow>
-      )}
       {event.runId && (
         <RunIdDetailRow runId={event.runId} onFilterByRun={onFilterByRun} />
       )}
-      <DetailRow
-        label={t(($) => {
-          return $.auditHistory.detail.eventId;
-        })}
-      >
-        <CopyableIdValue
-          value={event.id}
-          copyLabel={t(($) => {
-            return $.auditHistory.detail.copyEventId;
+      {event.requestId && (
+        <DetailRow
+          label={t(($) => {
+            return $.auditHistory.detail.requestId;
           })}
-        />
-      </DetailRow>
+        >
+          <CopyableIdValue
+            value={event.requestId}
+            copyLabel={t(($) => {
+              return $.auditHistory.detail.copyRequestId;
+            })}
+          />
+        </DetailRow>
+      )}
+      {[...(event.relatedEventIds ?? []), event.id].map((id, index) => {
+        const permission =
+          event.details.permissions?.length ===
+          (event.relatedEventIds?.length ?? 0) + 1
+            ? event.details.permissions[index]
+            : null;
+        return (
+          <DetailRow
+            key={id}
+            label={t(($) => {
+              return $.auditHistory.detail.eventId;
+            })}
+          >
+            {permission && (
+              <div className="font-mono">{permission.permission}</div>
+            )}
+            <CopyableIdValue
+              value={id}
+              copyLabel={t(($) => {
+                return $.auditHistory.detail.copyEventId;
+              })}
+            />
+          </DetailRow>
+        );
+      })}
     </>
+  );
+}
+
+function ConversationRow({ event }: { readonly event: AuditEvent }) {
+  const { t } = useTranslation();
+  if (!event.threadId) {
+    return null;
+  }
+  const threadLabel =
+    event.threadTitle?.trim() ||
+    t(
+      ($) => {
+        return $.auditHistory.fallbacks.conversation;
+      },
+      { id: formatShortId(event.threadId, 4, 4) },
+    );
+  return (
+    <DetailRow
+      label={t(($) => {
+        return $.auditHistory.detail.conversation;
+      })}
+    >
+      <Link
+        pathname={ROUTES.chat}
+        options={{ pathParams: { threadId: event.threadId } }}
+        className="inline-flex max-w-full items-center gap-1 text-foreground no-underline hover:underline"
+      >
+        <span className="truncate">{threadLabel}</span>
+        <ArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
+      </Link>
+    </DetailRow>
   );
 }
 
@@ -348,9 +426,9 @@ export function AuditEventDetailPanel({
 }) {
   const { t } = useTranslation();
   const detailRef = useSet(auditEventDetailRef$);
-  const presentation = useAuditEventPresentation(event, formatters);
+  const presentation = useAuditEventPresentation(event);
   const heading = presentation.title;
-  const resource = useAuditResourceLine(event);
+  const resource = presentation.resource;
   const operationText = event.details.operation ?? event.action;
 
   return (
@@ -366,7 +444,7 @@ export function AuditEventDetailPanel({
         <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">{heading}</h2>
           <p className="mt-1 break-words text-xs text-muted-foreground">
-            {presentation.heading} · {resource.line}
+            {presentation.heading}
           </p>
         </div>
         <IconButton
@@ -406,43 +484,39 @@ export function AuditEventDetailPanel({
           </DetailRow>
           <DetailRow
             label={t(($) => {
-              return $.auditHistory.detail.operation;
-            })}
-          >
-            <span className="font-mono">{operationText}</span>
-          </DetailRow>
-          <DetailRow
-            label={t(($) => {
               return $.auditHistory.detail.resource;
             })}
           >
-            <span>{resource.primary}</span>
-            {resource.secondary && (
-              <span className="mt-0.5 block text-muted-foreground">
-                {resource.secondary}
-              </span>
-            )}
-            {resource.kindLabel && (
-              <span className="mt-0.5 block text-muted-foreground">
-                {t(
-                  ($) => {
-                    return $.auditHistory.detail.connectionSubtitle;
-                  },
-                  { kind: resource.kindLabel },
-                )}
-              </span>
-            )}
-            {resource.deleted && (
-              <span className="mt-0.5 block text-muted-foreground">
-                {t(($) => {
-                  return $.auditHistory.deletedMarker;
-                })}
-              </span>
-            )}
+            {resource.line}
           </DetailRow>
-          <AuditEventDetailExtras event={event} formatters={formatters} />
-          <AuditEventTraceRows event={event} onFilterByRun={onFilterByRun} />
+          <ConversationRow event={event} />
+          <AuditEventAccessRows
+            event={event}
+            formatters={formatters}
+            grants={presentation.grants}
+          />
         </dl>
+        <details
+          key={event.id}
+          className="mt-5 border-t border-divider/50 pt-4 text-xs"
+        >
+          <summary className="cursor-pointer text-muted-foreground">
+            {t(($) => {
+              return $.auditHistory.detail.technicalDetails;
+            })}
+          </summary>
+          <dl className="mt-4 grid grid-cols-[96px_1fr] gap-x-3 gap-y-3.5">
+            <DetailRow
+              label={t(($) => {
+                return $.auditHistory.detail.operation;
+              })}
+            >
+              <span className="font-mono">{operationText}</span>
+            </DetailRow>
+            <AuditEventDetailExtras event={event} />
+            <AuditEventTraceRows event={event} onFilterByRun={onFilterByRun} />
+          </dl>
+        </details>
       </DialogBody>
 
       <p className="mt-5 shrink-0 border-t border-divider/50 pt-4 text-xs text-muted-foreground">

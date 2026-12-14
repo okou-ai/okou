@@ -62,6 +62,9 @@ export const auditEvents = pgTable(
         t.userId,
         t.sequence,
       ),
+      index("idx_audit_events_request_sequence")
+        .on(t.requestId, t.sequence)
+        .where(sql`${t.requestId} IS NOT NULL`),
       index("idx_audit_events_account").on(
         t.orgId,
         t.userId,

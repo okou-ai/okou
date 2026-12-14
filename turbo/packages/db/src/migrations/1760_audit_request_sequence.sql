@@ -1,0 +1,2 @@
+-- okou:non-transactional
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "idx_audit_events_request_sequence" ON "audit_events" USING btree ("request_id","sequence") WHERE "audit_events"."request_id" IS NOT NULL;

@@ -209,7 +209,6 @@ describe("member audit history", () => {
         headers,
         query: {
           action: "permission.changed",
-          q: UNKNOWN_PERMISSION_GRANT,
           limit: 1,
         },
       }),
@@ -380,7 +379,7 @@ describe("member audit history", () => {
     ]);
   });
 
-  it("filters by actorType, time bounds, and escaped search terms while resolving live device names", async () => {
+  it("filters by actorType and time bounds while resolving live device names", async () => {
     const owner = actor();
     await signIn(owner);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
@@ -410,57 +409,14 @@ describe("member audit history", () => {
         [204],
       );
     }
-    const manual = setupApp({ context, routes: builtinConnectorsRoutes })(
-      builtinConnectorManualGrantContract,
-    );
-    await accept(
-      manual.connect({
-        headers,
-        params: { connectorSlug: "openai" },
-        body: {
-          authMethod: "api-token",
-          values: { apiKey: "audit-search-key-1" },
-          account: { intent: "add", displayName: "Billing 100%_Key" },
-        },
-      }),
+    const byDevice = await accept(
+      history().list({ headers, query: { deviceId } }),
       [200],
     );
-    await accept(
-      manual.connect({
-        headers,
-        params: { connectorSlug: "openai" },
-        body: {
-          authMethod: "api-token",
-          values: { apiKey: "audit-search-key-2" },
-          account: { intent: "add", displayName: "Billing 1000XKey" },
-        },
-      }),
-      [200],
-    );
-
-    const byWildcardLiteral = await accept(
-      history().list({ headers, query: { q: "100%_key" } }),
-      [200],
-    );
-    expect(byWildcardLiteral.body.events).toHaveLength(1);
-    expect(byWildcardLiteral.body.events[0]?.details.displayName).toBe(
-      "Billing 100%_Key",
-    );
-
-    const byLiveDeviceName = await accept(
-      history().list({ headers, query: { q: "studio mac" } }),
-      [200],
-    );
-    expect(byLiveDeviceName.body.events).toHaveLength(2);
-    for (const event of byLiveDeviceName.body.events) {
+    expect(byDevice.body.events).toHaveLength(2);
+    for (const event of byDevice.body.events) {
       expect(event.deviceName).toBe("Live Studio Mac");
     }
-
-    const byPartialId = await accept(
-      history().list({ headers, query: { q: deviceId.slice(0, 8) } }),
-      [200],
-    );
-    expect(byPartialId.body.events).toHaveLength(2);
 
     const asAgent = await accept(
       history().list({ headers, query: { actorType: "agent" } }),
@@ -479,17 +435,100 @@ describe("member audit history", () => {
       history().list({ headers, query: { until: futureCutoff } }),
       [200],
     );
-    expect(beforeFuture.body.events).toHaveLength(4);
+    expect(beforeFuture.body.events).toHaveLength(2);
 
-    // Peer member in the same workspace cannot search or see the owner's rows.
+    // Peer member in the same workspace cannot see the owner's rows.
     const peer = actor(owner.orgId);
     await signIn(peer);
-    const peerSearch = await accept(
-      history().list({ headers, query: { q: "studio mac" } }),
+    const peerHistory = await accept(
+      history().list({ headers, query: { deviceId } }),
       [200],
     );
-    expect(peerSearch.body.events).toStrictEqual([]);
+    expect(peerHistory.body.events).toStrictEqual([]);
   });
+  it("records only actual default switches and keeps a one-hour grant on the selected account", async () => {
+    await signIn(actor());
+    mockNow(new Date("2026-12-10T08:00:00.000Z"));
+    const target = { kind: "builtin", connectorSlug: "openai" } as const;
+    const connector = setupApp({ context, routes: builtinConnectorsRoutes })(
+      builtinConnectorManualGrantContract,
+    );
+    const add = async (displayName: string) => {
+      const response = await accept(
+        connector.connect({
+          headers,
+          params: { connectorSlug: "openai" },
+          body: {
+            authMethod: "api-token",
+            values: { apiKey: randomUUID() },
+            account: { intent: "add", displayName },
+          },
+        }),
+        [200],
+      );
+      return response.body.connectionId;
+    };
+    const work = await add("Work");
+    const personal = await add("Personal");
+    const access = setupApp({ context, routes: chatConnectorAccessRoutes })(
+      chatConnectorAccessContract,
+    );
+    await accept(
+      access.updateAccountPolicy({
+        headers,
+        params: { connectionId: personal },
+        body: { target, policy: "allow-1h" },
+      }),
+      [200],
+    );
+    for (const connectionId of [work, personal, personal, work]) {
+      await accept(
+        accounts().setDefault({
+          headers,
+          params: { connectionId },
+          body: { target },
+        }),
+        [200],
+      );
+    }
+    const switches = await accept(
+      history().list({ headers, query: { action: "account.default_changed" } }),
+      [200],
+    );
+    expect(switches.body.events).toMatchObject([
+      { accountId: work, details: { displayName: "Work", isDefault: true } },
+      {
+        accountId: personal,
+        details: { displayName: "Personal", isDefault: true },
+      },
+    ]);
+    const grants = await accept(
+      history().list({ headers, query: { action: "account.access_changed" } }),
+      [200],
+    );
+    expect(grants.body.events).toMatchObject([
+      {
+        accountId: personal,
+        details: { allowed: true, expiresAt: "2026-12-10T09:00:00.000Z" },
+      },
+    ]);
+    mockNow(new Date("2026-12-10T09:00:00.000Z"));
+    const policies = await accept(
+      access.accountPolicies({ headers, query: target }),
+      [200],
+    );
+    expect(policies.body).toStrictEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ connectionId: personal, enabled: false }),
+        expect.objectContaining({
+          connectionId: work,
+          enabled: true,
+          expiresAt: null,
+        }),
+      ]),
+    );
+  });
+
   it("records account allow transitions and expiry changes once while preserving approval responses", async () => {
     const owner = actor();
     await signIn(owner);
