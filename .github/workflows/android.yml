@@ -207,16 +207,11 @@ jobs:
         run: |
           pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
           node scripts/theme/generate.mjs --check
-      - name: Run source checks, lint, and build the Debug APK
+      - name: Run source checks and lint
         working-directory: android
-        run: bash scripts/check.sh --no-daemon --exclude-task :app:testDebugUnitTest --stacktrace
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: okou-android-debug-${{ github.sha }}
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 1
+        run: >-
+          bash scripts/check.sh --no-daemon
+          --exclude-task :app:testDebugUnitTest --exclude-task :app:assembleDebug --stacktrace
 
   instrumentation:
     needs: detect
@@ -260,8 +255,13 @@ jobs:
           set -euo pipefail
           export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
           mkdir -p build/reports/instrumentation
+          # Device tests already package the app. Assembly also audits the merged manifest.
+          assembly=()
+          if [[ "$SHARD_INDEX" == 2 ]]; then
+            assembly=(:app:assembleDebug)
+          fi
           python3 scripts/run-native-tests.py build/reports/instrumentation/logcat -- \
-            ./gradlew :app:pixel2Api35DebugAndroidTest --no-daemon \
+            ./gradlew "${assembly[@]}" :app:pixel2Api35DebugAndroidTest --no-daemon \
             "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$SHARD_INDEX" \
             "-Pandroid.testInstrumentationRunnerArguments.numShards=$SHARD_COUNT" \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
@@ -286,6 +286,18 @@ jobs:
           path: |
             android/app/build/outputs/androidTest-results/managedDevice/debug/pixel2Api35/TEST-pixel2Api35.xml
             android/app/build/outputs/androidTest-results/managedDevice/debug/pixel2Api35/test-result-exit-code.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - name: Retain the Debug APK
+        # After a test failure, retain the APK only if AGP wrote its output metadata.
+        if: >-
+          matrix.shard == 2 && !cancelled() &&
+          (success() || hashFiles('android/app/build/outputs/apk/debug/output-metadata.json') != '')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: okou-android-debug-${{ github.sha }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           overwrite: true
           retention-days: 1

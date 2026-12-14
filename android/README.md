@@ -565,9 +565,13 @@ dialog, test results and exit status intact. Check the emulator log and failure
 captures alongside the original assertions. An incomplete log can omit the
 diagnosis.
 
-CI also runs three `build-test` shards on separate runners with two test JVMs
-each. All three run the same command with different shard indices. The `build`
-job runs format and policy checks, Android lint, and Debug APK assembly.
+Device shard 2 requests
+`:app:assembleDebug` alongside its managed tests to audit the merged authentication
+manifest and reuse the application APK that the tests already package.
+
+The `build` job runs format and policy checks and Android lint. CI also runs three
+`build-test` shards on separate runners with two test JVMs each. All three run the
+same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
@@ -659,9 +663,10 @@ commits skip Android validation after release-context detection succeeds. The
 production release job independently builds, signs and verifies its exact-target
 APK; it does not consume validation artifacts. Ordinary change selection includes
 Android sources/docs, CI inputs, Web semantic colors, and shared font/color-evaluator
-assets. Three jobs run the Debug JVM suite. The `build` job uploads the Debug
-APK for one day. Separate Linux/KVM jobs run the three Debug device shards and
-the Release smoke tests. The Release job
+assets. Three jobs run the Debug JVM suite. Separate Linux/KVM jobs run the
+three Debug device shards and the Release smoke tests. Device shard 2 retains
+the Debug application APK as `okou-android-debug-<revision>` for one day,
+including when device tests fail after packaging. The Release job
 uploads the unsigned APK and compressed R8 map for one day.
 The final `ci-gate-android` check always reports an aggregate result. For
 non-release changes it requires successful change detection and every selected
