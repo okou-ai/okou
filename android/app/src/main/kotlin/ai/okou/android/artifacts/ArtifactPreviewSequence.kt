@@ -97,7 +97,6 @@ internal class ArtifactPreviewVisit(
     val initialLink = entries[start].source
     val opensImage = entries[start].isImage
     val readingHistory = ArtifactPreviewPageHistory()
-    val documentStack = ArtifactDocumentStack()
     var selectedIndex = start
     var entries by mutableStateOf(entries)
         private set
@@ -113,6 +112,8 @@ internal class ArtifactPreviewVisit(
 
     val imagesOnly: Boolean =
         (cursor == null || query?.filter == ArtifactFilter.Images) && entries.all { it.isImage }
+    val canHostDocumentOverlay: Boolean =
+        cursor != null || entries.any { !it.isImage && !it.isVideo }
     val hasPaging = entries.size > 1 || cursor != null
 
     fun mediaState(source: String): ArtifactPreviewMediaState =
@@ -148,7 +149,6 @@ internal class ArtifactPreviewVisit(
     }
 
     fun denyAccess() {
-        documentStack.clear()
         receivedPage = null
         edge = ArtifactPreviewEdge.Denied
     }
@@ -240,7 +240,9 @@ internal fun ArtifactPreviewSequence(
     onSource: ((ConversationLink.Chat) -> Unit)? = null,
     scopeTitle: String? = null,
     initiallyExpanded: Boolean = false,
-    depth: Int = 0,
+    returnOwner: ArtifactCatalogModel = model,
+    inOverlay: Boolean = false,
+    onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
 ) {
     val content: @Composable () -> Unit = {
         ArtifactPreviewSequenceContent(
@@ -255,11 +257,13 @@ internal fun ArtifactPreviewSequence(
             onSource = onSource,
             scopeTitle = scopeTitle,
             initiallyExpanded = initiallyExpanded,
-            depth = depth,
+            returnOwner = returnOwner,
+            inOverlay = inOverlay,
+            onReplaceDocumentVisit = onReplaceDocumentVisit,
         )
     }
-    if (depth == 0 && !visit.imagesOnly) {
-        ArtifactDocumentHost(model, wide, threads, onSource, content)
+    if (visit.canHostDocumentOverlay) {
+        ArtifactDocumentHost(model, wide, threads, onSource, returnOwner, content)
     } else {
         content()
     }
@@ -278,7 +282,9 @@ private fun ArtifactPreviewSequenceContent(
     onSource: ((ConversationLink.Chat) -> Unit)?,
     scopeTitle: String?,
     initiallyExpanded: Boolean,
-    depth: Int,
+    returnOwner: ArtifactCatalogModel,
+    inOverlay: Boolean,
+    onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)?,
 ) {
     // The preview slot can host another visit. Resume only this visit's settled page.
     val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
@@ -287,14 +293,14 @@ private fun ArtifactPreviewSequenceContent(
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
     val pendingSourceReturn =
-        model.documentStack.pendingReturn?.takeIf {
-            it.fromSourceButton && it.depth == depth && it.artifactId == selected
+        returnOwner.documentReturn?.takeIf {
+            it.fromSourceButton && it.inOverlay == inOverlay && it.artifactId == selected
         }
     val restoreSourceFocus = page.restoreSourceArtifactId == selected || pendingSourceReturn != null
     val catalog by model.state.collectAsStateWithLifecycle()
     val state =
         retainLivePageContent(
-            LocalDestinationInteractive.current || model.activeVisit === visit,
+            LocalDestinationInteractive.current || model.previewVisit === visit,
             catalog,
         )
     val current = state.preview(selected)
@@ -307,15 +313,15 @@ private fun ArtifactPreviewSequenceContent(
     val export =
         rememberArtifactExportControls(model, state, page, selected, saveLauncher, original)
     val unavailableChat =
-        model.documentStack.unavailableChat?.takeIf {
-            it.depth == depth && it.artifactId == selected
+        returnOwner.documentReturn?.takeIf {
+            it.chatUnavailable && it.inOverlay == inOverlay && it.artifactId == selected
         }
     LaunchedWhenInteractive(unavailableChat) {
         if (unavailableChat != null) {
             export.onLinkCopyFeedback(
                 CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
             )
-            model.documentStack.consumeChatUnavailable(depth, selected)
+            returnOwner.consumeDocumentChatUnavailable(selected, inOverlay)
         }
     }
     if (LocalDestinationInteractive.current && currentMarkdown?.hasInlineMedia == true) {
@@ -326,10 +332,10 @@ private fun ArtifactPreviewSequenceContent(
         }
     }
     val currentStarted = current?.hasReadResult == true || revoked != null
-    LaunchedWhenInteractive(model, visit, selectedEntry, settledPage, depth) {
+    LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = settledPage
-        model.select(selected, selectedEntry.item, depth = depth)
+        model.select(selected, selectedEntry.item)
     }
     LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {
         model.prepareNeighbors(visit, settledPage, currentStarted)
@@ -368,12 +374,12 @@ private fun ArtifactPreviewSequenceContent(
         if (onSource == null) return
         export.leavePreview()
         page.restoreSourceArtifactId = selected
-        model.openDocumentSourceChat(depth, selected)
+        returnOwner.openDocumentSourceChat(selected, inOverlay)
         onSource(ConversationLink.Chat(source.id, null))
     }
     val finishSourceReturn: () -> Unit = {
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
-        model.documentStack.finishReturn(pendingSourceReturn)
+        returnOwner.finishDocumentReturn(pendingSourceReturn)
     }
     val mediaSource =
         sourceChat(current).takeIf { fullScreenMedia && revoked == null && onSource != null }
@@ -508,13 +514,15 @@ private fun ArtifactPreviewSequenceContent(
                                 rememberDocumentActions(
                                     model = model,
                                     id = entry.source,
-                                    depth = depth,
                                     revision = markdown.revision,
                                     expanded = expanded.value,
                                     export = export,
                                     threads = threads,
                                     onSource = onSource,
                                     active = active,
+                                    returnOwner = returnOwner,
+                                    inOverlay = inOverlay,
+                                    onReplaceDocumentVisit = onReplaceDocumentVisit,
                                 )
                             else null
                         val paging =
@@ -523,7 +531,15 @@ private fun ArtifactPreviewSequenceContent(
                                 val activated = rememberDestinationActivated()
                                 val restoringDocument =
                                     actions?.restoring == true ||
-                                        model.documentStack.hasPendingReturn(depth, entry.source)
+                                        model.hasPendingDocumentReturn(
+                                            entry.source,
+                                            inOverlay = false,
+                                        ) ||
+                                        (returnOwner !== model &&
+                                            returnOwner.hasPendingDocumentReturn(
+                                                entry.source,
+                                                inOverlay = inOverlay,
+                                            ))
                                 val focusOnEntry =
                                     remember(activated) {
                                         activated && !restoreSourceFocus && !restoringDocument

@@ -9,6 +9,7 @@ import ai.okou.android.api.retryBoundedReadWithRemaining
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationCodeTarget
+import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.isFreshMemorySnapshot
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
+import okio.ByteString
 
 internal const val ArtifactCatalogSearchDebounceMillis = 250L
 
@@ -135,11 +137,10 @@ internal data class ArtifactCatalogState(
     val workflows: WorkflowResourcesState = WorkflowResourcesState(),
     val preview: ArtifactPreviewState? = null,
     val adjacentPreviews: Map<String, ArtifactPreviewState> = emptyMap(),
-    val stackPreviews: Map<String, ArtifactPreviewState> = emptyMap(),
     val saveResult: Pair<String, ArtifactSaveResult>? = null,
 ) {
     fun preview(id: String): ArtifactPreviewState? =
-        preview?.takeIf { it.id == id } ?: adjacentPreviews[id] ?: stackPreviews[id]
+        preview?.takeIf { it.id == id } ?: adjacentPreviews[id]
 
     val page: ArtifactPage?
         get() = catalog?.page
@@ -160,6 +161,8 @@ internal constructor(
     private val onCatalogDenied: () -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
     sharedLinkEditors: ArtifactLinkCache? = null,
+    private val onOverlayDocumentReconciled: ((String, ByteString?, Boolean, Boolean) -> Unit)? =
+        null,
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ArtifactCatalogState())
@@ -168,16 +171,12 @@ internal constructor(
         private set
 
     private var sourceReturnVisit: ArtifactPreviewVisit? = null
-    private var sourceReturnRootId: String? = null
-    private var sourceReturnStack: ArtifactDocumentStack? = null
 
-    private var rootPreviewId: String? = null
-    private var standaloneDocumentStack by mutableStateOf(ArtifactDocumentStack())
-    internal val documentStack
-        get() = previewVisit?.documentStack ?: standaloneDocumentStack
+    internal var documentOverlay by mutableStateOf<ArtifactDocumentOverlay?>(null)
+        private set
 
-    internal val activeVisit: ArtifactPreviewVisit?
-        get() = documentStack.topVisit ?: previewVisit
+    internal var documentReturn by mutableStateOf<ArtifactDocumentReturn?>(null)
+        private set
 
     private val revokedPreviews = mutableStateMapOf<String, ArtifactProblem>()
     private val replacedPreviewImages = mutableStateSetOf<String>()
@@ -252,7 +251,6 @@ internal constructor(
                     val state = mutable.value
                     state.preview?.let { readPreview(it.id, refresh = true) }
                     state.adjacentPreviews.keys.forEach { readPreview(it, refresh = true) }
-                    state.stackPreviews.keys.forEach { readPreview(it, refresh = true) }
                 }
                 if (changes.resync || changes.list || threadId in changes.messageThreads) {
                     refreshRelatedChats()
@@ -283,19 +281,8 @@ internal constructor(
     }
 
     private fun startPreviewReads() {
-        val activeId = activePreviewId()
-        if (activeId != null) {
-            val current = mutable.value
-            val ancestors = retainedStackIds(exclude = activeId)
-            if (current.preview?.id != activeId || ancestors.any { it !in current.stackPreviews }) {
-                mutable.value = promoteStateForStack(current)
-            }
-            readPreview(activeId, refresh = true)
-            ancestors.forEach { readPreview(it, refresh = true) }
-        } else {
-            mutable.value.preview?.let { readPreview(it.id, refresh = true) }
-        }
-        activeVisit?.let { visit ->
+        mutable.value.preview?.let { readPreview(it.id, refresh = true) }
+        previewVisit?.let { visit ->
             visit.clearEdgeFailure()
             val index = visit.selectedIndex
             val id = visit.entries[index].source
@@ -474,45 +461,24 @@ internal constructor(
         readCatalog(append = true)
     }
 
-    internal fun select(id: String?, item: ArtifactItem? = null, depth: Int = 0) {
-        if (depth == 0) {
-            if (id != rootPreviewId) {
-                rootPreviewId = id
-                if (previewVisit == null) {
-                    if (standaloneDocumentStack.hasState) {
-                        standaloneDocumentStack = ArtifactDocumentStack()
-                    }
-                } else if (id != null && previewVisit?.entries?.any { it.source == id } == true) {
-                    previewVisit?.documentStack?.clear()
-                }
-            }
-            if (documentStack.layers.isNotEmpty()) return
-        } else if (depth != documentStack.layers.size) {
-            return
-        } else {
-            documentStack.clearPendingForOtherArtifact(depth, id)
-        }
+    internal fun select(id: String?, item: ArtifactItem? = null) {
         if (mutable.value.preview?.id == id) {
             if (id != null && previewJobs[id] == null) readPreview(id)
             return
         }
         clearSaveConfirmation()
-        val currentVisit = activeVisit
-        val ancestors = retainedStackIds(exclude = id)
-        if (id == null || (currentVisit == null && ancestors.isEmpty())) cancelPreviewReads()
+        documentOverlay = null
+        if (documentReturn?.let { it.inOverlay || it.artifactId != id } == true) {
+            documentReturn = null
+        }
+        if (id == null || previewVisit == null) cancelPreviewReads()
         val current = mutable.value
         val initial = id?.let { current.preview(it) ?: initialPreview(it, item) }
         mutable.update {
-            val nextStack =
-                if (ancestors.isEmpty()) emptyMap()
-                else
-                    ancestors.associateWith { ancestorId ->
-                        it.preview(ancestorId) ?: initialPreview(ancestorId, null)
-                    }
             it.copy(
                 preview = initial,
                 adjacentPreviews =
-                    if (id == null || currentVisit == null) emptyMap()
+                    if (id == null || previewVisit == null) emptyMap()
                     else
                         buildMap {
                             putAll(it.adjacentPreviews)
@@ -523,7 +489,6 @@ internal constructor(
                                 }
                             remove(id)
                         },
-                stackPreviews = nextStack,
                 saveResult = it.saveResult?.takeIf { result -> it.saving || result.first == id },
             )
         }
@@ -532,48 +497,19 @@ internal constructor(
 
     internal fun retainSourcePreview() {
         sourceReturnVisit = previewVisit
-        if (previewVisit == null && (rootPreviewId != null || standaloneDocumentStack.hasState)) {
-            sourceReturnRootId = rootPreviewId
-            sourceReturnStack = standaloneDocumentStack
-        } else {
-            sourceReturnRootId = null
-            sourceReturnStack = null
-        }
     }
 
     internal fun finishSourceDetour(restore: Boolean) {
-        val retainedVisit = sourceReturnVisit
-        val retainedRootId = sourceReturnRootId
-        val retainedStack = sourceReturnStack
+        val retained = sourceReturnVisit
         sourceReturnVisit = null
-        sourceReturnRootId = null
-        sourceReturnStack = null
-        if (!restore) return
-        if (retainedVisit != null) {
-            showArtifactVisit(retainedVisit)
-        } else if (retainedStack != null) {
-            restoreStandaloneDocumentStack(retainedRootId, retainedStack)
-        } else {
-            showArtifactVisit(null)
-        }
+        if (restore) showArtifactVisit(retained)
     }
 
     internal fun showArtifactVisit(visit: ArtifactPreviewVisit?) {
         if (previewVisit === visit) {
-            if (visit == null && (rootPreviewId != null || standaloneDocumentStack.hasState)) {
-                clearSaveConfirmation()
-                cancelPreviewReads()
-                revokedPreviews.clear()
-                replacedPreviewImages.clear()
-                rootPreviewId = null
-                standaloneDocumentStack = ArtifactDocumentStack()
-                mutable.update {
-                    it.copy(
-                        preview = null,
-                        adjacentPreviews = emptyMap(),
-                        stackPreviews = emptyMap(),
-                    )
-                }
+            if (visit == null && (documentOverlay != null || documentReturn != null)) {
+                documentOverlay = null
+                documentReturn = null
             }
             return
         }
@@ -581,32 +517,10 @@ internal constructor(
         cancelPreviewReads()
         revokedPreviews.clear()
         replacedPreviewImages.clear()
-        rootPreviewId = visit?.entries?.getOrNull(visit.selectedIndex)?.source
-        standaloneDocumentStack = ArtifactDocumentStack()
+        documentOverlay = null
+        documentReturn = null
         previewVisit = visit
-        mutable.update {
-            it.copy(preview = null, adjacentPreviews = emptyMap(), stackPreviews = emptyMap())
-        }
-        if (visit != null) {
-            mutable.update(::promoteStateForStack)
-        }
-    }
-
-    internal fun restoreStandaloneDocumentStack(rootId: String?, stack: ArtifactDocumentStack) {
-        clearSaveConfirmation()
-        cancelPreviewReads()
-        revokedPreviews.clear()
-        replacedPreviewImages.clear()
-        previewVisit = null
-        rootPreviewId =
-            rootId
-                ?: stack.layers.firstOrNull()?.openerArtifactId
-                ?: stack.pendingReturn?.artifactId
-        standaloneDocumentStack = stack
-        mutable.update {
-            it.copy(preview = null, adjacentPreviews = emptyMap(), stackPreviews = emptyMap())
-        }
-        mutable.update(::promoteStateForStack)
+        mutable.update { it.copy(preview = null, adjacentPreviews = emptyMap()) }
     }
 
     internal fun previewVisitProblem(id: String): ArtifactProblem? = revokedPreviews[id]
@@ -616,102 +530,23 @@ internal constructor(
     internal fun independentThumbnailUrl(preview: ArtifactPreviewState): String? =
         service.independentThumbnailUrl(preview.info, preview.access?.url)
 
-    private fun activePreviewEntry(): ArtifactPreviewEntry? =
-        when (val top = documentStack.top) {
-            is ArtifactDocumentLayer.Visit -> top.visit.entries.getOrNull(top.visit.selectedIndex)
-            is ArtifactDocumentLayer.Diagram,
-            is ArtifactDocumentLayer.FullCode -> null
-            null -> previewVisit?.let { it.entries.getOrNull(it.selectedIndex) }
-        }
-
-    private fun activePreviewId(): String? =
-        when (val top = documentStack.top) {
-            is ArtifactDocumentLayer.Visit ->
-                top.visit.entries.getOrNull(top.visit.selectedIndex)?.source
-            is ArtifactDocumentLayer.Diagram -> top.openerArtifactId
-            is ArtifactDocumentLayer.FullCode -> top.openerArtifactId
-            null ->
-                previewVisit?.let { it.entries.getOrNull(it.selectedIndex)?.source }
-                    ?: rootPreviewId
-        }
-
-    private fun retainedStackIds(exclude: String?): Set<String> {
-        val ids = documentStack.ancestorDocumentIds()
-        if (exclude != null) ids.remove(exclude)
-        return ids
-    }
-
-    private fun isInCurrentVisit(id: String): Boolean =
-        previewVisit?.entries?.any { it.source == id } == true ||
-            documentStack.layers.any { layer ->
-                layer is ArtifactDocumentLayer.Visit && layer.visit.entries.any { it.source == id }
-            }
-
-    private fun promoteStateForStack(state: ArtifactCatalogState): ArtifactCatalogState {
-        val activeId = activePreviewId()
-        val activeItem = activePreviewEntry()?.item
-        val nextPreview = activeId?.let { state.preview(it) ?: initialPreview(it, activeItem) }
-        val ancestorIds = retainedStackIds(exclude = activeId)
-        val nextStack =
-            if (ancestorIds.isEmpty()) emptyMap()
-            else
-                ancestorIds.associateWith { ancestorId ->
-                    state.preview(ancestorId) ?: initialPreview(ancestorId, null)
-                }
-        val activeVisitNeighbors =
-            activeVisit?.let { visit ->
-                val index = visit.selectedIndex
-                listOfNotNull(
-                        visit.entries.getOrNull(index - 1),
-                        visit.entries.getOrNull(index + 1),
-                    )
-                    .map { it.source }
-                    .filter { it != activeId }
-                    .toSet()
-            } ?: emptySet()
-        val nextAdjacent = state.adjacentPreviews.filterKeys { it in activeVisitNeighbors }
-        return state.copy(
-            preview = nextPreview,
-            adjacentPreviews = nextAdjacent,
-            stackPreviews = nextStack,
-            saveResult =
-                state.saveResult?.takeIf { result -> state.saving || result.first == activeId },
-        )
-    }
-
-    private fun pushDocumentLayer(depth: Int, layer: ArtifactDocumentLayer): Boolean {
-        if (!documentStack.push(depth, layer)) return false
-        if (layer is ArtifactDocumentLayer.Visit) {
-            clearSaveConfirmation()
-            mutable.update(::promoteStateForStack)
-            activePreviewId()?.let { readPreview(it) }
-        }
-        return true
-    }
-
-    internal fun popDocumentLayer() {
-        if (documentStack.pop() == null) return
-        clearSaveConfirmation()
-        val nextState = promoteStateForStack(mutable.value)
-        mutable.value = nextState
-        val activeId = activePreviewId()
-        val keep =
-            retainedStackIds(exclude = activeId) +
-                nextState.adjacentPreviews.keys +
-                listOfNotNull(activeId)
-        previewJobs.keys.filter { it !in keep }.forEach { previewJobs.remove(it)?.cancel() }
-        if (activeId != null) readPreview(activeId)
-    }
+    internal fun documentOverlayModel(visit: ArtifactPreviewVisit) =
+        ArtifactCatalogModel(
+                service,
+                sharedInlineImages = inlineImages,
+                sharedLinkEditors = linkEditors,
+                onOverlayDocumentReconciled = ::reconcileOverlayReturn,
+                sessionFailure = sessionFailure,
+            )
+            .apply { showArtifactVisit(visit) }
 
     internal fun openDocumentImages(
-        depth: Int,
         id: String,
         focus: String,
         initiallyExpanded: Boolean = false,
         autoPlay: Boolean = false,
     ): Boolean {
-        if (depth != documentStack.layers.size) return false
-        val parent = mutable.value.preview(id) ?: return false
+        val parent = mutable.value.preview?.takeIf { it.id == id } ?: return false
         val document = (parent.content as? ArtifactContent.Text)?.markdown ?: return false
         val scope = artifactDocumentImageScope(id)
         val unavailable = inlineImages.unavailableSources(scope)
@@ -728,7 +563,6 @@ internal constructor(
             entry.copy(description = description, item = item)
         }
         return openDocumentVisit(
-            depth,
             id,
             focus,
             ArtifactPreviewVisit(scope, pages, start, autoPlayInitial = autoPlay),
@@ -737,19 +571,18 @@ internal constructor(
     }
 
     internal fun openDocumentVisit(
-        depth: Int,
         id: String,
         focus: String,
         visit: ArtifactPreviewVisit,
         initiallyExpanded: Boolean = false,
     ): Boolean {
-        if (depth != documentStack.layers.size) return false
-        val parent = mutable.value.preview(id) ?: return false
+        val parent = mutable.value.preview?.takeIf { it.id == id } ?: return false
         val document = (parent.content as? ArtifactContent.Text)?.markdown ?: return false
         val single = visit.entries.singleOrNull()
-        val layer =
+        documentReturn = null
+        documentOverlay =
             if (single?.diagram != null) {
-                ArtifactDocumentLayer.Diagram(
+                ArtifactDocumentOverlay.Diagram(
                     openerArtifactId = id,
                     openerRevision = document.revision,
                     openingFocus = focus,
@@ -758,7 +591,7 @@ internal constructor(
                     initiallyExpanded = initiallyExpanded,
                 )
             } else {
-                ArtifactDocumentLayer.Visit(
+                ArtifactDocumentOverlay.Visit(
                     openerArtifactId = id,
                     openerRevision = document.revision,
                     openingFocus = focus,
@@ -766,48 +599,214 @@ internal constructor(
                     initiallyExpanded = initiallyExpanded,
                 )
             }
-        return pushDocumentLayer(depth, layer)
+        return true
+    }
+
+    internal fun replaceDocumentOverlayVisit(
+        current: ArtifactDocumentOverlay.Visit,
+        visit: ArtifactPreviewVisit,
+        initiallyExpanded: Boolean = false,
+    ): Boolean {
+        if (documentOverlay !== current) return false
+        if (documentReturn?.inOverlay == true) documentReturn = null
+        documentOverlay =
+            ArtifactDocumentOverlay.Visit(
+                openerArtifactId = current.openerArtifactId,
+                openerRevision = current.openerRevision,
+                openingFocus = current.openingFocus,
+                visit = visit,
+                initiallyExpanded = initiallyExpanded,
+            )
+        return true
     }
 
     internal fun openDocumentFullCode(
-        depth: Int,
         id: String,
         target: ConversationCodeTarget,
         previewOffsetPx: Int,
         initiallyExpanded: Boolean = false,
     ): Boolean {
-        if (depth != documentStack.layers.size) return false
-        val parent = mutable.value.preview(id) ?: return false
+        val parent = mutable.value.preview?.takeIf { it.id == id } ?: return false
         val document = (parent.content as? ArtifactContent.Text)?.markdown ?: return false
         if (document.codeAt(target) == null) return false
-        return pushDocumentLayer(
-            depth,
-            ArtifactDocumentLayer.FullCode(
+        documentReturn = null
+        documentOverlay =
+            ArtifactDocumentOverlay.FullCode(
                 openerArtifactId = id,
                 openerRevision = document.revision,
                 openingFocus = "",
                 target = target,
                 previewOffsetPx = previewOffsetPx,
                 initiallyExpanded = initiallyExpanded,
-            ),
-        )
+            )
+        return true
     }
 
-    internal fun openDocumentChat(depth: Int, id: String, focus: String): Boolean {
-        if (depth != documentStack.layers.size) return false
-        val parent = mutable.value.preview(id) ?: return false
-        val document = (parent.content as? ArtifactContent.Text)?.markdown ?: return false
-        return documentStack.openChat(depth, id, document.revision, focus)
+    internal fun closeDocumentOverlay(opened: ArtifactDocumentOverlay? = documentOverlay) {
+        val current = documentOverlay ?: return
+        if (opened != null && current !== opened) return
+        documentOverlay = null
+        documentReturn =
+            when (current) {
+                is ArtifactDocumentOverlay.FullCode ->
+                    ArtifactDocumentReturn(
+                        artifactId = current.openerArtifactId,
+                        revision = current.openerRevision,
+                        codeVisit =
+                            ConversationCodeVisit(
+                                current.openerArtifactId,
+                                current.target,
+                                anchor = null,
+                                previewOffsetPx = current.previewOffsetPx,
+                            ),
+                    )
+                is ArtifactDocumentOverlay.Visit,
+                is ArtifactDocumentOverlay.Diagram ->
+                    ArtifactDocumentReturn(
+                        artifactId = current.openerArtifactId,
+                        revision = current.openerRevision,
+                        openingFocus = current.openingFocus,
+                    )
+            }
     }
 
-    internal fun openDocumentSourceChat(depth: Int, id: String) {
-        documentStack.openSourceChat(depth, id)
+    internal fun openDocumentChat(
+        id: String,
+        revision: ByteString,
+        focus: String,
+        inOverlay: Boolean = false,
+    ): Boolean {
+        if (inOverlay && documentOverlay !is ArtifactDocumentOverlay.Visit) return false
+        documentReturn =
+            ArtifactDocumentReturn(
+                artifactId = id,
+                revision = revision,
+                openingFocus = focus,
+                inOverlay = inOverlay,
+            )
+        return true
+    }
+
+    internal fun openDocumentSourceChat(id: String, inOverlay: Boolean = false) {
+        if (inOverlay && documentOverlay !is ArtifactDocumentOverlay.Visit) return
+        documentReturn =
+            ArtifactDocumentReturn(
+                artifactId = id,
+                fromSourceButton = true,
+                inOverlay = inOverlay,
+            )
+    }
+
+    internal fun reportDocumentChatUnavailable(): Boolean {
+        val current = documentReturn ?: return false
+        if (current.inOverlay && documentOverlay !is ArtifactDocumentOverlay.Visit) return false
+        documentReturn = current.copy(chatUnavailable = true)
+        return true
+    }
+
+    internal fun consumeDocumentChatUnavailable(artifactId: String, inOverlay: Boolean) {
+        val current = documentReturn ?: return
+        if (
+            current.chatUnavailable &&
+                current.inOverlay == inOverlay &&
+                current.artifactId == artifactId
+        ) {
+            documentReturn =
+                if (current.openingFocus != null || current.fromSourceButton)
+                    current.copy(chatUnavailable = false)
+                else null
+        }
+    }
+
+    internal fun hasPendingDocumentReturn(artifactId: String, inOverlay: Boolean): Boolean =
+        documentReturn?.let {
+            !it.fromSourceButton &&
+                it.inOverlay == inOverlay &&
+                it.artifactId == artifactId &&
+                (it.openingFocus != null || it.codeVisit != null)
+        } == true
+
+    internal fun finishDocumentReturn(returning: ArtifactDocumentReturn?) {
+        if (returning == null) return
+        val current = documentReturn ?: return
+        if (
+            current.inOverlay == returning.inOverlay &&
+                current.artifactId == returning.artifactId &&
+                current.revision == returning.revision &&
+                current.openingFocus == returning.openingFocus &&
+                current.codeVisit == returning.codeVisit &&
+                current.fromSourceButton == returning.fromSourceButton
+        ) {
+            documentReturn =
+                if (current.chatUnavailable)
+                    current.copy(openingFocus = null, codeVisit = null, fromSourceButton = false)
+                else null
+        }
+    }
+
+    internal fun finishDocumentCodeReturn(visit: ConversationCodeVisit) {
+        val current = documentReturn ?: return
+        if (!current.inOverlay && current.codeVisit == visit) {
+            documentReturn = if (current.chatUnavailable) current.copy(codeVisit = null) else null
+        }
+    }
+
+    internal fun reconcileDocumentState(
+        artifactId: String,
+        markdownRevision: ByteString?,
+        hasContent: Boolean,
+        unavailable: Boolean,
+    ) {
+        val overlay = documentOverlay
+        if (
+            overlay != null &&
+                overlay.openerArtifactId == artifactId &&
+                (unavailable || (hasContent && overlay.openerRevision != markdownRevision))
+        ) {
+            documentOverlay = null
+            if (documentReturn?.inOverlay == true) documentReturn = null
+        }
+        val pending = documentReturn
+        if (
+            pending != null &&
+                !pending.inOverlay &&
+                pending.artifactId == artifactId &&
+                (unavailable ||
+                    (pending.revision != null &&
+                        hasContent &&
+                        pending.revision != markdownRevision))
+        ) {
+            documentReturn = null
+        }
+    }
+
+    private fun reconcileOverlayReturn(
+        artifactId: String,
+        markdownRevision: ByteString?,
+        hasContent: Boolean,
+        unavailable: Boolean,
+    ) {
+        val pending = documentReturn ?: return
+        if (
+            pending.inOverlay &&
+                pending.artifactId == artifactId &&
+                (unavailable ||
+                    (pending.revision != null &&
+                        hasContent &&
+                        pending.revision != markdownRevision))
+        ) {
+            documentReturn = null
+        }
     }
 
     private fun invalidateDocuments(ids: Set<String>) {
         if (ids.isEmpty()) return
         inlineImages.invalidate(ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope))
-        documentStack.invalidate(ids)
+        if (documentOverlay?.openerArtifactId in ids) {
+            documentOverlay = null
+            if (documentReturn?.inOverlay == true) documentReturn = null
+        }
+        if (documentReturn?.artifactId in ids) documentReturn = null
     }
 
     private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
@@ -829,16 +828,15 @@ internal constructor(
             }
 
     internal fun prepareNeighbors(visit: ArtifactPreviewVisit, index: Int, ready: Boolean) {
-        if (activeVisit !== visit || visit.edge == ArtifactPreviewEdge.Denied) return
+        if (previewVisit !== visit || visit.edge == ArtifactPreviewEdge.Denied) return
         val selected = visit.entries[index].source
         val neighbors =
             listOfNotNull(visit.entries.getOrNull(index - 1), visit.entries.getOrNull(index + 1))
                 .filter { it.source != selected }
         val adjacent = neighbors.map { it.source }.toSet()
-        val ancestors = retainedStackIds(exclude = selected)
         val state = mutable.value
         previewJobs.keys
-            .filter { it != selected && it !in adjacent && it !in ancestors }
+            .filter { it != selected && it !in adjacent }
             .forEach {
                 previewJobs.remove(it)?.cancel()
             }
@@ -847,9 +845,7 @@ internal constructor(
             if (ready)
                 neighbors.associate { entry ->
                     entry.source to
-                        (retained[entry.source]
-                            ?: state.stackPreviews[entry.source]
-                            ?: initialPreview(entry.source, entry.item))
+                        (retained[entry.source] ?: initialPreview(entry.source, entry.item))
                 }
             else retained
         if (new != state.adjacentPreviews) mutable.value = state.copy(adjacentPreviews = new)
@@ -859,7 +855,7 @@ internal constructor(
     internal fun loadPreviewEdge(visit: ArtifactPreviewVisit) {
         val query = visit.query ?: return
         val cursor = visit.nextCursor ?: return
-        if (!active || !foreground || activeVisit !== visit || previewPageJob?.isActive == true)
+        if (!active || !foreground || previewVisit !== visit || previewPageJob?.isActive == true)
             return
         if (!visit.beginAppend()) return
         previewPageJob = viewModelScope.launch {
@@ -894,7 +890,6 @@ internal constructor(
             state.copy(
                 preview = state.preview?.let(::release),
                 adjacentPreviews = state.adjacentPreviews.mapValues { release(it.value) },
-                stackPreviews = state.stackPreviews.mapValues { release(it.value) },
             )
         }
     }
@@ -1171,10 +1166,6 @@ internal constructor(
                     if (id in current.adjacentPreviews && withoutExport != null)
                         current.adjacentPreviews + (id to withoutExport)
                     else current.adjacentPreviews,
-                stackPreviews =
-                    if (id in current.stackPreviews && withoutExport != null)
-                        current.stackPreviews + (id to withoutExport)
-                    else current.stackPreviews,
                 saveResult =
                     if (saveDenied) id to ArtifactSaveResult.Denied else current.saveResult,
             )
@@ -1184,7 +1175,7 @@ internal constructor(
     private fun revokeChatImage(id: String, problem: ArtifactProblem) {
         mutable.value.preview(id)?.let(::forgetImage)
         inlineImages.revoke(inlineImageRevokeSource(id) ?: id)
-        if (isInCurrentVisit(id)) revokedPreviews[id] = problem
+        if (previewVisit?.entries?.any { it.source == id } == true) revokedPreviews[id] = problem
     }
 
     private fun isUploadedVisual(id: String): Boolean =
@@ -1523,8 +1514,7 @@ internal constructor(
         val trackedPreviews =
             previews.values.map { it.state } +
                 listOfNotNull(mutable.value.preview) +
-                mutable.value.adjacentPreviews.values +
-                mutable.value.stackPreviews.values
+                mutable.value.adjacentPreviews.values
         trackedPreviews
             .filter { it.info?.sourceChatId == threadId }
             .forEach { evictLinkEditor(it.linkSource) }
@@ -1548,11 +1538,8 @@ internal constructor(
             val state = mutable.value
             evictLinkEditor(state.preview?.linkSource)
             state.adjacentPreviews.values.forEach { evictLinkEditor(it.linkSource) }
-            state.stackPreviews.values.forEach { evictLinkEditor(it.linkSource) }
             invalidateDocuments(
-                state.adjacentPreviews.keys +
-                    state.stackPreviews.keys +
-                    listOfNotNull(state.preview?.id),
+                state.adjacentPreviews.keys + listOfNotNull(state.preview?.id),
             )
         }
         mutable.update {
@@ -1561,7 +1548,6 @@ internal constructor(
                 relatedChats = RelatedChatResourcesState(),
                 workflows = WorkflowResourcesState(),
                 adjacentPreviews = emptyMap(),
-                stackPreviews = if (catalogVisible) emptyMap() else it.stackPreviews,
                 preview =
                     if (catalogVisible)
                         it.preview?.let { preview ->
@@ -1586,9 +1572,6 @@ internal constructor(
         workflowRefresh.cancel()
         previewVisit?.denyAccess()
         sourceReturnVisit?.denyAccess()
-        sourceReturnRootId = null
-        sourceReturnStack?.clear()
-        sourceReturnStack = null
         cancelPreviewReads()
         clearLinkEditors()
         catalogs.clear()
@@ -1596,8 +1579,8 @@ internal constructor(
         thumbnails.evictAll()
         thumbnailRevision++
         inlineImages.invalidate()
-        rootPreviewId = null
-        standaloneDocumentStack = ArtifactDocumentStack()
+        documentOverlay = null
+        documentReturn = null
         cache?.let {
             storeCatalog {
                 it.deleteArtifactCatalog()
@@ -1610,7 +1593,6 @@ internal constructor(
                 relatedChats = RelatedChatResourcesState(),
                 workflows = WorkflowResourcesState(),
                 adjacentPreviews = emptyMap(),
-                stackPreviews = emptyMap(),
                 preview =
                     it.preview?.let { preview ->
                         ArtifactPreviewState(preview.id, null, problem = ArtifactProblem.Denied)
@@ -1697,7 +1679,7 @@ internal constructor(
                 evictLinkEditor(previews[id]?.state?.linkSource)
                 previewJobs.remove(id)?.cancel()
                 updatePreview(id) {
-                    if (isInCurrentVisit(id)) {
+                    if (previewVisit?.entries?.any { it.source == id } == true) {
                         revokedPreviews[id] = errorType
                     }
                     when {
@@ -1993,7 +1975,11 @@ internal constructor(
                             forgetImage(failedPreview)
                         val discardContent = revoked || errorType == ArtifactProblem.Unsupported
                         updatePreview(id) {
-                            if (revoked && !isUploadedVisual(id) && isInCurrentVisit(id))
+                            if (
+                                revoked &&
+                                    !isUploadedVisual(id) &&
+                                    previewVisit?.entries?.any { it.source == id } == true
+                            )
                                 revokedPreviews[id] = errorType
                             if (revoked && isUploadedVisual(id)) {
                                 revokeChatImage(id, errorType)
@@ -2101,36 +2087,11 @@ internal constructor(
         if ((previous != null && previous.revision != replacement?.revision) || unavailable) {
             inlineImages.invalidate(setOf(artifactDocumentImageScope(id)))
         }
-        val removed =
-            documentStack.reconcile(
-                artifactId = id,
-                markdownRevision = replacement?.revision,
-                hasContent = hasContent,
-                unavailable = unavailable,
-            )
-        val updated =
-            current.copy(
-                preview = if (current.preview?.id == id) next else current.preview,
-                adjacentPreviews =
-                    if (id in current.adjacentPreviews) current.adjacentPreviews + (id to next)
-                    else current.adjacentPreviews,
-                stackPreviews =
-                    if (id in current.stackPreviews) current.stackPreviews + (id to next)
-                    else current.stackPreviews,
-            )
-        if (removed.isEmpty()) {
-            mutable.value = updated
-        } else {
-            val promoted = promoteStateForStack(updated)
-            mutable.value = promoted
-            val activeId = activePreviewId()
-            val keep =
-                retainedStackIds(exclude = activeId) +
-                    promoted.adjacentPreviews.keys +
-                    listOfNotNull(activeId)
-            previewJobs.keys.filter { it !in keep }.forEach { previewJobs.remove(it)?.cancel() }
-            if (activeId != null) readPreview(activeId)
-        }
+        reconcileDocumentState(id, replacement?.revision, hasContent, unavailable)
+        onOverlayDocumentReconciled?.invoke(id, replacement?.revision, hasContent, unavailable)
+        mutable.value =
+            if (current.preview?.id == id) current.copy(preview = next)
+            else current.copy(adjacentPreviews = current.adjacentPreviews + (id to next))
     }
 
     private fun problem(error: Exception): ArtifactProblem {

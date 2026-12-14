@@ -35,9 +35,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.mockwebserver.MockResponse
-import okio.ByteString.Companion.encodeUtf8
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -250,7 +247,7 @@ class ArtifactPreviewVisitTest {
     }
 
     @Test
-    fun sourceDetourPreservesStandaloneStackAndSelectNullKeepsVisitStack() {
+    fun sourceDetourRestoresVisitAndSwitchingSelectionClearsOverlay() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api).apply { install() }
             val model = compose.runOnIdle {
@@ -267,51 +264,26 @@ class ArtifactPreviewVisitTest {
                 ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
             val checklist =
                 ArtifactItem(fixture.checklist.id, fixture.checklist.title, ArtifactKind.File, null)
-            val rev = "rev-1".encodeUtf8()
-            val nestedLayer =
-                ArtifactDocumentLayer.Visit(
-                    openerArtifactId = summary.id,
-                    openerRevision = rev,
-                    openingFocus = "link:checklist",
-                    visit = ArtifactPreviewVisit(null, listOf(checklist.previewEntry()), 0),
-                    initiallyExpanded = false,
+            val visit =
+                ArtifactPreviewVisit(
+                    CHAT_PERSONAL,
+                    listOf(summary.previewEntry(), checklist.previewEntry()),
+                    0,
                 )
 
             compose.runOnIdle {
-                model.select(summary.id, summary)
-                assertTrue(model.documentStack.push(0, nestedLayer))
-                assertTrue(model.documentStack.openChat(1, checklist.id, rev, "link:chat"))
-                val originalStack = model.documentStack
-
+                model.showArtifactVisit(visit)
                 model.retainSourcePreview()
                 model.showArtifactVisit(null)
-                assertTrue(model.documentStack !== originalStack)
-                assertTrue(model.documentStack.layers.isEmpty())
-                assertEquals(1, originalStack.layers.size)
+                assertNull(model.previewVisit)
 
                 model.finishSourceDetour(restore = true)
-                assertSame(originalStack, model.documentStack)
-                assertEquals(1, model.documentStack.layers.size)
-                assertEquals("link:chat", model.documentStack.pendingReturn?.openingFocus)
+                assertSame(visit, model.previewVisit)
 
                 model.retainSourcePreview()
                 model.showArtifactVisit(null)
                 model.finishSourceDetour(restore = false)
-                assertTrue(model.documentStack.layers.isEmpty())
-
-                val visit =
-                    ArtifactPreviewVisit(
-                        CHAT_PERSONAL,
-                        listOf(summary.previewEntry(), checklist.previewEntry()),
-                        0,
-                    )
-                model.showArtifactVisit(visit)
-                assertTrue(visit.documentStack.push(0, nestedLayer))
-                model.select(null)
-                assertEquals(1, visit.documentStack.layers.size)
-
-                model.select(checklist.id, checklist)
-                assertTrue(visit.documentStack.layers.isEmpty())
+                assertNull(model.previewVisit)
             }
         }
     }
@@ -379,7 +351,7 @@ class ArtifactPreviewVisitTest {
             val unavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
             compose.waitUntil(10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                model.documentStack.layers.isEmpty() &&
+                model.documentOverlay == null &&
                     compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithTag("conversation_full_code").assertDoesNotExist()
@@ -440,58 +412,6 @@ class ArtifactPreviewVisitTest {
             compose
                 .onNodeWithText(compose.activity.getString(R.string.artifact_link_unavailable))
                 .assertDoesNotExist()
-        }
-    }
-
-    @Test
-    fun selectingAnotherArtifactAtNestedDepthClearsPreviousPendingReturn() {
-        ChatListApiFixture().use { api ->
-            val fixture = ArtifactApiFixture(api).apply { install() }
-            val model = compose.runOnIdle {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
-            val summary =
-                ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
-            val checklist =
-                ArtifactItem(fixture.checklist.id, fixture.checklist.title, ArtifactKind.File, null)
-            val nestedGallery =
-                ArtifactDocumentLayer.Visit(
-                    openerArtifactId = summary.id,
-                    openerRevision = "rev-1".encodeUtf8(),
-                    openingFocus = "img:0",
-                    visit =
-                        ArtifactPreviewVisit(
-                            null,
-                            listOf(summary.previewEntry(), checklist.previewEntry()),
-                            0,
-                        ),
-                    initiallyExpanded = false,
-                )
-
-            compose.runOnIdle {
-                model.select(summary.id, summary)
-                assertTrue(model.documentStack.push(0, nestedGallery))
-                model.openDocumentSourceChat(1, summary.id)
-                assertTrue(model.documentStack.reportChatUnavailable())
-                assertNotNull(model.documentStack.pendingReturn)
-                assertNotNull(model.documentStack.unavailableChat)
-
-                model.select(summary.id, summary, depth = 1)
-                assertNotNull(model.documentStack.pendingReturn)
-                assertNotNull(model.documentStack.unavailableChat)
-
-                model.select(checklist.id, checklist, depth = 1)
-                assertEquals(1, model.documentStack.layers.size)
-                assertNull(model.documentStack.pendingReturn)
-                assertNull(model.documentStack.unavailableChat)
-            }
         }
     }
 

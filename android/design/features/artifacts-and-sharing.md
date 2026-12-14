@@ -158,16 +158,17 @@ when a document leaves the neighboring pages and loads again. Show local
 times on the first layout so they do not move the opener after Back.
 
 Browse inline images and videos together in document order, excluding
-media with an active outer link. Back from a reader, viewer or linked
-destination restores the document page, scroll position and keyboard
-focus at the opener. When a paragraph or table cell contains several
-links, focus returns to the exact link that opened the destination. If a
-linked chat, message or run is unavailable, return to the opening
-document, restore focus at the opener and report the failure in its
-Snackbar. After following several file links (up to 16 nested levels)
-into a chat, return through the files in reverse order. If a file
-changes or becomes unavailable, stop there and discard the remaining
-path.
+media with an active outer link. Full Code, Mermaid diagrams, inline media
+galleries and linked artifacts open in a single overlay level; following
+another artifact link inside that overlay replaces the overlay in place
+rather than stacking deeper. Back from a reader, viewer or linked
+destination restores the opening document page, scroll position and
+keyboard focus at the opener. When a paragraph or table cell contains
+several links, focus returns to the exact link that opened the
+destination. If a linked chat, message or run is unavailable, return to
+the opening document, restore focus at the opener and report the failure
+in its Snackbar. If the opening document changes or becomes unavailable,
+close the overlay and show the updated state.
 
 ### Loading neighboring results
 
@@ -489,10 +490,12 @@ cancelling system UI restores item, zoom, scroll and focus.
   with a table and long code on a trip to the adjacent file.
 - Follow a file link below a paragraph of local times at the end of a
   document. Go back and verify the times and link keep their positions.
-- Follow two file links and then a chat link. Press Back three times and
-  verify the opening link has focus at each step. Repeat after replacing
-  the middle file while in chat. Back should show the updated file and
-  skip its former child.
+- Follow a file link, then follow a second file link inside it. Press Back
+  and verify the second file replaces the single overlay and Back returns
+  directly to the opening document with focus restored on its opener link.
+- Open a linked file or viewer from a document, replace or revoke the
+  opening document, and verify the overlay closes to show the updated
+  document state.
 - Open a published website from its preview in the system browser. Fail
   the launch and verify the preview Snackbar appears while the existing
   preview content and action stay available.

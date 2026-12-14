@@ -287,8 +287,8 @@ internal fun ArtifactSelectionPreview(
         ArtifactDocumentHost(model, wide, threads, onSource) {
             val contentInteractive = LocalDestinationInteractive.current
             val pendingSourceReturn =
-                model.documentStack.pendingReturn?.takeIf {
-                    it.fromSourceButton && it.depth == 0 && it.artifactId == id
+                model.documentReturn?.takeIf {
+                    it.fromSourceButton && !it.inOverlay && it.artifactId == id
                 }
             val restoreSourceFocus =
                 page.restoreSourceArtifactId == id || pendingSourceReturn != null
@@ -310,13 +310,15 @@ internal fun ArtifactSelectionPreview(
                     original,
                 )
             val unavailableChat =
-                model.documentStack.unavailableChat?.takeIf { it.depth == 0 && it.artifactId == id }
+                model.documentReturn?.takeIf {
+                    it.chatUnavailable && !it.inOverlay && it.artifactId == id
+                }
             LaunchedWhenInteractive(unavailableChat) {
                 if (unavailableChat != null) {
                     export.onLinkCopyFeedback(
                         CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
                     )
-                    model.documentStack.consumeChatUnavailable(0, id)
+                    model.consumeDocumentChatUnavailable(id, inOverlay = false)
                 }
             }
             val source =
@@ -330,12 +332,12 @@ internal fun ArtifactSelectionPreview(
             val openSource: (ConfirmedChat) -> Unit = {
                 export.leavePreview()
                 page.restoreSourceArtifactId = id
-                model.openDocumentSourceChat(0, id)
+                model.openDocumentSourceChat(id)
                 onSource?.invoke(ConversationLink.Chat(it.id, null))
             }
             val finishSourceReturn: () -> Unit = {
                 if (page.restoreSourceArtifactId == id) page.restoreSourceArtifactId = null
-                model.documentStack.finishReturn(pendingSourceReturn)
+                model.finishDocumentReturn(pendingSourceReturn)
             }
             ArtifactLinkControls(
                 id,
@@ -417,7 +419,6 @@ internal fun ArtifactSelectionPreview(
                             rememberDocumentActions(
                                 model = model,
                                 id = id,
-                                depth = 0,
                                 revision = markdown.revision,
                                 expanded = expanded,
                                 export = export,

@@ -1662,15 +1662,8 @@ internal fun OkouApp(
         linkPosition =
             ConversationLinkPosition(source = source.source).takeUnless { source.fromPreview }
         linkFocusKey = source.source.key.takeUnless { source.fromPreview }
-        if (source.fromPreview) {
-            if (source.preview != null) chatArtifacts?.showArtifactVisit(source.preview)
-            else if (source.documentStack != null) {
-                chatArtifacts?.restoreStandaloneDocumentStack(
-                    source.navigation.chatArtifactLink,
-                    source.documentStack,
-                )
-            }
-        }
+        if (source.fromPreview && source.preview != null)
+            chatArtifacts?.showArtifactVisit(source.preview)
         val search =
             if (navigation.search == SearchRoute.OpenBeforeLink) source.navigation.search
             else navigation.search
@@ -1725,7 +1718,7 @@ internal fun OkouApp(
                     MessageLinkAnchor(destination.id, destination.isRun),
                 )
         returnFromLink()
-        if (source.fromPreview && chatArtifacts?.documentStack?.reportChatUnavailable() == true) {
+        if (source.fromPreview && chatArtifacts?.reportDocumentChatUnavailable() == true) {
             return
         }
         showConversationNavigationError(source.threadId, linkUnavailable)
@@ -1781,8 +1774,6 @@ internal fun OkouApp(
                 }
                 if (destination.id == current.id && link.anchor == null && !fromArtifact) return
                 val preview = chatArtifacts?.previewVisit.takeIf { fromArtifact }
-                val documentStack =
-                    chatArtifacts?.documentStack?.takeIf { fromArtifact && preview == null }
                 val next =
                     linkReturns +
                         ConversationLinkReturn(
@@ -1791,12 +1782,10 @@ internal fun OkouApp(
                             source,
                             fromArtifact,
                             preview,
-                            documentStack,
                         )
                 linkReturns = next.takeLast(16)
                 linkDepth++
                 retireLinkPages(next.dropLast(16))
-                if (fromArtifact) chatArtifacts?.showArtifactVisit(null)
                 linkPosition =
                     ConversationLinkPosition(
                         destination =
@@ -2110,7 +2099,7 @@ internal fun OkouApp(
 
     fun returnFromUnavailableDocumentLink(sourceId: String) {
         if (artifactSource != sourceId) return
-        artifacts?.documentStack?.reportChatUnavailable()
+        artifacts?.reportDocumentChatUnavailable()
         returnFromArtifactSource()
     }
 
@@ -2132,7 +2121,7 @@ internal fun OkouApp(
             if (artifactSource != null) {
                 if (thread != null) listOwner?.history?.open(thread)
                 else if (selection.missingFromReadyList) {
-                    artifacts?.documentStack?.reportChatUnavailable()
+                    artifacts?.reportDocumentChatUnavailable()
                     returnFromArtifactSource()
                 }
             } else if (pending != null && navigation.target == target) {

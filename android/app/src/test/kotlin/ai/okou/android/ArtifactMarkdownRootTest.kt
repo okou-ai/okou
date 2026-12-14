@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.MaxArtifactDocumentDepth
 import ai.okou.android.auth.SessionModel
 import android.content.ClipboardManager
 import androidx.activity.ComponentDialog
@@ -235,30 +234,33 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun nestedDocumentLinksStopAtMaximumDepth() {
-        openDocument(markdown = "[Next checklist](/artifacts/checklist1.md)")
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist")
-                MockResponse().setBody("[Back to summary](/artifacts/artifacts2.md)")
-            else respond(request)
+    fun secondArtifactLinkReplacesSingleOverlayAndReturnsToOpeningDocument() =
+        withHardwareKeyboard {
+            val secondUrl = app.fixture.server.url("/artifact-bytes/second")
+            openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
+            val respond = app.fixture.commandResponse
+            app.fixture.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/artifact-bytes/checklist" ->
+                        MockResponse().setBody("[Second doc](/artifacts/seconddoc1.md)")
+                    "/api/artifact-references/seconddoc1.md" ->
+                        jsonResponse(
+                            """{"artifactId":"10000000-1000-4000-8000-000000000098","url":"$secondUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$secondUrl","downloadAllowed":true,"filename":"seconddoc1.md","contentType":"text/markdown","target":{"kind":"file","id":"10000000-1000-4000-8000-000000000098"}}""",
+                        )
+                    "/artifact-bytes/second" -> MockResponse().setBody("Second linked file body")
+                    else -> respond(request)
+                }
+            }
+            awaitText("Checklist")
+            compose.onNodeWithText("Checklist").performFirstLinkClick()
+            awaitText("Second doc")
+            compose.onNodeWithText("Second doc").performFirstLinkClick()
+            awaitText("Second linked file body")
+            // Back returns directly to the opening document rather than stepping through a deep
+            // stack.
+            compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+            assertLinkFocused("Checklist")
         }
-        for (depth in 1..MaxArtifactDocumentDepth) {
-            val label = if (depth % 2 == 1) "Next checklist" else "Back to summary"
-            awaitText(label, partial = true)
-            compose.onNodeWithText(label, substring = true).performFirstLinkClick()
-        }
-        val capLabel =
-            if (MaxArtifactDocumentDepth % 2 == 0) "Next checklist" else "Back to summary"
-        val previousLabel =
-            if (MaxArtifactDocumentDepth % 2 == 0) "Back to summary" else "Next checklist"
-        awaitText(capLabel, partial = true)
-        compose.onNodeWithText(capLabel, substring = true).performFirstLinkClick()
-        awaitText(app.getString(R.string.artifact_link_unavailable))
-        compose.onNodeWithText(capLabel, substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
-        awaitText(previousLabel, partial = true)
-    }
 
     @Test
     fun unavailableSourceConversationReturnsToDocumentWithFeedback() {
@@ -299,77 +301,6 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun resourcesNestedDocumentSurvivesLinkedChatResourcesDetour() = withHardwareKeyboard {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        val previousEvents = app.fixture.events
-        app.fixture.events = { request ->
-            if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
-                jsonResponse(
-                    """{"events":[${chatEventWire(title = fixture.sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, title = "Second chat")}],"hasMore":false}""",
-                )
-            } else previousEvents(request)
-        }
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    "input-second",
-                    18,
-                    CHAT_IN_PROJECT,
-                    "input.prompt",
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Second prompt"}]}}""",
-                ),
-                historyEventWire(
-                    "output-second",
-                    25,
-                    CHAT_IN_PROJECT,
-                    payload = """{"content":"Second chat reply."}""",
-                ),
-                historyEventWire(
-                    "88888888-8888-4888-8888-888888888889",
-                    38,
-                    CHAT_IN_PROJECT,
-                    "run.completed",
-                    "null",
-                ),
-            ),
-        )
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            when (request.requestUrl?.encodedPath) {
-                "/artifact-bytes/summary" ->
-                    MockResponse().setBody("[Checklist](/artifacts/checklist1.md)")
-                "/artifact-bytes/checklist" ->
-                    MockResponse().setBody("[Second chat](/chats/$CHAT_IN_PROJECT)")
-                else -> respond(request)
-            }
-        }
-
-        awaitSourceChat(fixture.sourceTitle)
-        openChatResources(fixture.sourceTitle)
-        awaitText(fixture.summary.title)
-        compose.onNodeWithText(fixture.summary.title).performClick()
-        awaitText("Checklist")
-        compose.onNodeWithText("Checklist").performFirstLinkClick()
-        awaitText("Second chat", partial = true)
-        compose.onNodeWithText("Second chat", substring = true).performFirstLinkClick()
-        awaitText("Second chat reply.")
-
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        compose.onNodeWithText("Chat resources").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("chat_artifact_resources"), 10_000)
-        compose.onNodeWithContentDescription("Back").performClick()
-        awaitText("Second chat reply.")
-
-        val back = compose.onNodeWithContentDescription("Back to artifact preview")
-        back.performClick()
-        assertLinkFocused("Second chat")
-        back.performClick()
-        assertLinkFocused("Checklist")
-    }
-
-    @Test
     fun oversizedAncestorReplacementRetiresNestedDocument() {
         openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
         val respond = app.fixture.commandResponse
@@ -406,70 +337,46 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     @Test
-    fun chatDetourPreservesTheFullDocumentPath() = withHardwareKeyboard {
-        openChatThroughLinkedDocuments()
-        val back = compose.onNodeWithContentDescription("Back to artifact preview")
-        back.performClick()
-        assertLinkFocused("Discussion")
-        back.performClick()
-        assertLinkFocused("Overview")
-        back.performClick()
-        assertLinkFocused("Checklist")
-    }
-
-    @Test
-    fun returningFromChatStopsAtAReplacedDocument() {
-        openChatThroughLinkedDocuments()
+    fun replacingOpeningDocumentRetiresLinkedOverlay() {
+        openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
         val respond = app.fixture.commandResponse
+        val replaced = AtomicBoolean()
         app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist")
-                MockResponse().setBody("Updated checklist")
-            else respond(request)
+            if (replaced.get() && request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                MockResponse().setBody("Updated summary body")
+            } else respond(request)
         }
-        val back = compose.onNodeWithContentDescription("Back to artifact preview")
-        back.performClick()
-        awaitText("Updated checklist")
-        compose.onNodeWithText("Discussion", substring = true).assertDoesNotExist()
-        back.performClick()
         awaitText("Checklist")
+        compose.onNodeWithText("Checklist").performFirstLinkClick()
+        awaitText("Check the release notes")
+
+        replaced.set(true)
+        resumeArtifactRoute()
+        awaitText("Updated summary body")
+        compose.onNodeWithText("Check the release notes").assertDoesNotExist()
     }
 
     @Test
-    fun returningFromChatStopsAtARevokedDocument() {
-        openChatThroughLinkedDocuments()
+    fun revokingOpeningDocumentRetiresLinkedOverlay() {
+        openDocument(markdown = "[Checklist](/artifacts/checklist1.md)")
         val respond = app.fixture.commandResponse
+        val revoked = AtomicBoolean()
         app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/api/artifact-references/checklist1.md")
+            if (
+                revoked.get() &&
+                    request.requestUrl?.encodedPath == "/api/artifact-references/artifacts2.md"
+            ) {
                 MockResponse().setResponseCode(403)
-            else respond(request)
+            } else respond(request)
         }
-        val back = compose.onNodeWithContentDescription("Back to artifact preview")
-        back.performClick()
-        awaitText("You don’t have access to this artifact")
-        compose.onNodeWithText("Discussion", substring = true).assertDoesNotExist()
-        back.performClick()
         awaitText("Checklist")
-    }
+        compose.onNodeWithText("Checklist").performFirstLinkClick()
+        awaitText("Check the release notes")
 
-    private fun openChatThroughLinkedDocuments() {
-        openDocument(
-            markdown =
-                "[Checklist](/artifacts/checklist1.md)\n\n[Discussion](/chats/$CHAT_PERSONAL)",
-        )
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/artifact-bytes/checklist")
-                MockResponse().setBody("[Overview](/artifacts/artifacts2.md)")
-            else respond(request)
-        }
-        fun follow(label: String) {
-            awaitText(label, partial = true)
-            compose.onNodeWithText(label, substring = true).performFirstLinkClick()
-        }
-        follow("Checklist")
-        follow("Overview")
-        follow("Discussion")
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        revoked.set(true)
+        resumeArtifactRoute()
+        awaitText("You don’t have access to this artifact")
+        compose.onNodeWithText("Check the release notes").assertDoesNotExist()
     }
 
     @Test
@@ -899,102 +806,6 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         compose
             .onNodeWithText(app.getString(R.string.conversation_link_unavailable))
             .assertDoesNotExist()
-    }
-
-    @Test
-    fun messageCardNestedDocumentSurvivesOtherArtifactInLinkedChat() = withHardwareKeyboard {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        val previousEvents = app.fixture.events
-        app.fixture.events = { request ->
-            if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
-                jsonResponse(
-                    """{"events":[${chatEventWire(title = fixture.sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, title = "Second chat")}],"hasMore":false}""",
-                )
-            } else previousEvents(request)
-        }
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                historyEventWire(
-                    "input",
-                    17,
-                    CHAT_PERSONAL,
-                    "input.prompt",
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello history"}]}}""",
-                ),
-                historyEventWire(
-                    "output",
-                    23,
-                    CHAT_PERSONAL,
-                    payload =
-                        """{"content":"Summary ready.\n\n[${fixture.summary.title}](/artifacts/artifacts2.md)"}""",
-                ),
-                historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_PERSONAL, "run.completed", "null"),
-            ),
-        )
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    "input-second",
-                    18,
-                    CHAT_IN_PROJECT,
-                    "input.prompt",
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Second prompt"}]}}""",
-                ),
-                historyEventWire(
-                    "output-second",
-                    25,
-                    CHAT_IN_PROJECT,
-                    payload =
-                        """{"content":"Detour ready.\n\n[Detour notes](/artifacts/detournote.md)"}""",
-                ),
-                historyEventWire(
-                    "88888888-8888-4888-8888-888888888889",
-                    38,
-                    CHAT_IN_PROJECT,
-                    "run.completed",
-                    "null",
-                ),
-            ),
-        )
-        val detourUrl = app.fixture.server.url("/artifact-bytes/detour")
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            when (request.requestUrl?.encodedPath) {
-                "/artifact-bytes/summary" ->
-                    MockResponse().setBody("[Checklist](/artifacts/checklist1.md)")
-                "/artifact-bytes/checklist" ->
-                    MockResponse().setBody("[Second chat](/chats/$CHAT_IN_PROJECT)")
-                "/api/artifact-references/detournote.md" ->
-                    jsonResponse(
-                        """{"artifactId":"10000000-1000-4000-8000-000000000099","url":"$detourUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$detourUrl","downloadAllowed":true,"filename":"detournote.md","contentType":"text/markdown","target":{"kind":"file","id":"10000000-1000-4000-8000-000000000099"}}""",
-                    )
-                "/artifact-bytes/detour" -> MockResponse().setBody("Detour document body")
-                else -> respond(request)
-            }
-        }
-
-        awaitSourceChat(fixture.sourceTitle)
-        compose.onNodeWithText(fixture.sourceTitle).performClick()
-        awaitText(fixture.summary.title)
-        compose.onNodeWithText(fixture.summary.title).performClick()
-        awaitText("Checklist")
-        compose.onNodeWithText("Checklist").performFirstLinkClick()
-        awaitText("Second chat", partial = true)
-        compose.onNodeWithText("Second chat", substring = true).performFirstLinkClick()
-        awaitText("Detour notes")
-        compose.onNodeWithText("Detour notes").performClick()
-        awaitText("Detour document body")
-        compose.onNodeWithContentDescription("Back").performClick()
-        awaitText("Detour notes")
-
-        val back = compose.onNodeWithContentDescription("Back to artifact preview")
-        back.performClick()
-        assertLinkFocused("Second chat")
-        back.performClick()
-        assertLinkFocused("Checklist")
     }
 
     private fun assertClipboard(expected: String) {
