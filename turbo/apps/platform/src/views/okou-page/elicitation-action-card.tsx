@@ -304,8 +304,10 @@ const FIELD_ERROR_KEYS = {
 
 function ElicitationFieldError({
   issue,
+  answered,
 }: {
   readonly issue: McpElicitationFieldIssue;
+  readonly answered: boolean;
 }) {
   const { t } = useTranslation();
   const key =
@@ -313,7 +315,11 @@ function ElicitationFieldError({
       ? FORMAT_ERROR_KEYS[issue.format]
       : FIELD_ERROR_KEYS[issue.code];
   return (
-    <p className="text-xs text-destructive" role="alert">
+    <p
+      className="text-xs text-destructive aria-hidden:invisible"
+      role={answered ? undefined : "alert"}
+      aria-hidden={answered}
+    >
       {t(($) => {
         return $.chat.elicitation.validation[key];
       }, issue)}
@@ -412,10 +418,9 @@ function ElicitationCardContent({
     propertyEntries.length === 1 &&
     isSingleSelectEnumField(propertyEntries[0]![1]) &&
     !validation.valid;
+  // A reply from another client can arrive while local errors occupy space.
   const fieldIssues =
-    !isAnswered && showValidation && !validation.valid
-      ? validation.fieldIssues
-      : undefined;
+    showValidation && !validation.valid ? validation.fieldIssues : undefined;
 
   const handleResponse = (action: McpElicitationAction) => {
     if (!controlsDisabled && (action !== "accept" || !needsChoice)) {
@@ -503,7 +508,7 @@ function ElicitationCardContent({
 function ElicitationBooleanField({
   label,
   description,
-  issue,
+  hasError,
   required,
   checked,
   disabled,
@@ -511,20 +516,20 @@ function ElicitationBooleanField({
 }: {
   readonly label: string;
   readonly description?: string;
-  readonly issue?: McpElicitationFieldIssue;
+  readonly hasError: boolean;
   readonly required: boolean;
   readonly checked: boolean;
   readonly disabled: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="space-y-1">
+    <>
       <label className="flex cursor-default items-start gap-2.5 text-sm text-foreground has-data-disabled:cursor-not-allowed">
         <Checkbox
           checked={checked}
           disabled={disabled}
           aria-description={description}
-          aria-invalid={issue !== undefined || undefined}
+          aria-invalid={hasError || undefined}
           className="mt-0.5"
           onCheckedChange={(nextChecked) => {
             onCheckedChange(nextChecked === true);
@@ -544,8 +549,7 @@ function ElicitationBooleanField({
           {description}
         </p>
       )}
-      {issue && <ElicitationFieldError issue={issue} />}
-    </div>
+    </>
   );
 }
 
@@ -578,20 +582,27 @@ function ElicitationFormField({
 }) {
   const label = field.title ?? fieldKey;
   const value = answered ? undefined : draftValue;
+  const hasError = !answered && issue !== undefined;
+  const error = issue && (
+    <ElicitationFieldError issue={issue} answered={answered} />
+  );
 
   if (field.type === "boolean") {
     return (
-      <ElicitationBooleanField
-        label={label}
-        description={field.description}
-        issue={issue}
-        required={required}
-        checked={value === true}
-        disabled={disabled}
-        onCheckedChange={(checked) => {
-          onValueChange(checked);
-        }}
-      />
+      <div className="space-y-1">
+        <ElicitationBooleanField
+          label={label}
+          description={field.description}
+          hasError={hasError}
+          required={required}
+          checked={value === true}
+          disabled={disabled}
+          onCheckedChange={(checked) => {
+            onValueChange(checked);
+          }}
+        />
+        {error}
+      </div>
     );
   }
 
@@ -621,7 +632,7 @@ function ElicitationFormField({
       field={field}
       value={draftValue}
       answered={answered}
-      hasError={issue !== undefined}
+      hasError={hasError}
       disabled={disabled}
       onValueChange={onValueChange}
     />
@@ -632,7 +643,7 @@ function ElicitationFormField({
       field={field}
       value={value}
       numericText={numericText}
-      hasError={issue !== undefined}
+      hasError={hasError}
       disabled={disabled}
       onValueChange={onValueChange}
       onNumericTextChange={onNumericTextChange}
@@ -654,7 +665,7 @@ function ElicitationFormField({
         </label>
       )}
 
-      {issue && <ElicitationFieldError issue={issue} />}
+      {error}
     </div>
   );
 }
@@ -771,8 +782,10 @@ function ElicitationSingleSelectControl({
     );
   }
 
+  // Disabling the trigger alone leaves an open menu covering the receipt.
   return (
     <Select
+      key={answered ? "answered" : "pending"}
       items={options}
       value={currentValue}
       disabled={disabled}

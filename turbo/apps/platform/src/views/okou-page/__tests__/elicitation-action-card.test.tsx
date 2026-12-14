@@ -825,10 +825,19 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
     payload: {
       v: 1,
       title: "Second approval",
-      message: "Confirm deploying from another tab?",
+      message: "Choose a deployment region and project.",
       requestedSchema: {
         type: "object",
-        properties: {},
+        properties: {
+          region: {
+            type: "string",
+            title: "Region",
+            enum: ["Sydney", "Tokyo", "Paris", "London", "Seoul", "Dublin"],
+            default: "Paris",
+          },
+          project: { type: "string", title: "Project" },
+        },
+        required: ["region", "project"],
       },
     },
   });
@@ -893,18 +902,31 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   // First card is already answered in transcript -> rendered submitted with zero status fetch.
   await expectSubmitted(within(firstCard));
   expect(queryButton("Submit", firstCard)).toBeNull();
-  await findEnabledButton("Submit", secondCard);
+  const secondView = within(secondCard);
+  click(await findEnabledButton("Submit", secondCard));
+  await expect(secondView.findByRole("alert")).resolves.toHaveTextContent(
+    "This field is required",
+  );
+  click(secondView.getByLabelText("Region"));
+  await expect(screen.findByRole("listbox")).resolves.toBeInTheDocument();
 
   // Simulate submission from another tab (e.g. standalone /elicitation/:id) arriving over Ably.
   events.push(
     promptEvent({
       id: pendingId,
       seqId: 6,
-      text: 'Submitted response for "Second approval".',
+      text: 'Submitted response for "Second approval": Region: Tokyo; Project: Portal.',
     }),
   );
   publishRunUpdate(RUN_THREAD_ID);
 
-  await expectSubmitted(within(secondCard));
+  await expectSubmitted(secondView);
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(secondView.getByLabelText("Region")).toBeDisabled();
+  expect(secondView.queryByRole("alert")).toBeNull();
+  expect(secondView.getByLabelText("Project")).not.toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
   expect(queryButton("Submit", secondCard)).toBeNull();
 });
