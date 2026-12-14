@@ -170,6 +170,7 @@ internal constructor(
     private val onCatalogDenied: () -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
     sharedLinkEditors: ArtifactLinkCache? = null,
+    initialUnavailableThreads: Set<String> = emptySet(),
     private val sessionFailure: (Exception) -> Unit,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ArtifactCatalogState())
@@ -240,6 +241,7 @@ internal constructor(
     internal var thumbnailRevision by mutableStateOf(0L)
         private set
 
+    private val ownsInlineImages = sharedInlineImages == null
     internal val inlineImages =
         sharedInlineImages
             ?: InlineArtifactImages(service, viewModelScope) { error ->
@@ -260,7 +262,7 @@ internal constructor(
     private var previewPageJob: Job? = null
     // A picker and its write can outlive the preview that opened them.
     private var saveConfirmationId: String? = null
-    private var historyUnavailableThreads: Set<String> = emptySet()
+    private var historyUnavailableThreads: Set<String> = initialUnavailableThreads
     private val catalogMissingChats = mutableSetOf<String>()
     private val evictedChatPreviews = mutableMapOf<String, MutableSet<String>>()
     private var workspaceCatalogDenied = false
@@ -377,7 +379,9 @@ internal constructor(
                     }
                 }
                 for (threadId in added) {
-                    inlineImages.invalidate(setOf(threadId), clearUploadedPreviews = true)
+                    if (ownsInlineImages) {
+                        inlineImages.invalidate(setOf(threadId), clearUploadedPreviews = true)
+                    }
                     evictChatCatalog(threadId, ArtifactCatalogFailure.ChatUnavailable)
                 }
             }
@@ -1070,12 +1074,10 @@ internal constructor(
                 unavailableThreads = unavailableThreads,
                 sharedInlineImages = inlineImages,
                 sharedLinkEditors = linkEditors,
+                initialUnavailableThreads = historyUnavailableThreads,
                 sessionFailure = sessionFailure,
             )
-            .apply {
-                historyUnavailableThreads = this@ArtifactCatalogModel.historyUnavailableThreads
-                showArtifactVisit(visit)
-            }
+            .apply { showArtifactVisit(visit) }
 
     internal fun openDocumentImages(
         id: String,

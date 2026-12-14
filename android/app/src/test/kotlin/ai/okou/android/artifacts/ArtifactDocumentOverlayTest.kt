@@ -9,10 +9,12 @@ import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
+import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
 import android.os.Looper
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -44,7 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
@@ -602,6 +606,83 @@ class ArtifactDocumentOverlayTest {
                 assertTrue(rootPreview?.content is ArtifactContent.Text)
             } finally {
                 compose.runOnIdle { overlayModel.setActive(false) }
+            }
+        }
+    }
+
+    @Test
+    fun documentOverlayModelPreservesActiveUploadedVisualPreviewsWhenAnotherChatIsUnavailable() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val unavailable = MutableStateFlow(setOf(CHAT_IN_PROJECT))
+            val model = compose.runOnIdle {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                unavailableThreads = unavailable,
+                                sessionFailure = {},
+                            )
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val png =
+                Base64.decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                    Base64.DEFAULT,
+                )
+            val attachment =
+                ChatAttachmentReference(
+                    id = "uploaded-active-chat-img",
+                    filename = "photo.png",
+                    contentType = "image/png",
+                    size = png.size.toLong(),
+                )
+            val staged = File.createTempFile("overlay-upload-", ".png", compose.activity.cacheDir)
+            try {
+                staged.writeBytes(png)
+                runBlocking { api.service.artifacts.cacheUploadedVisual(attachment, staged) }
+                assertNotNull(
+                    api.service.artifacts.uploadedPreviewMemoryKey(
+                        attachment.attachmentPreviewId(),
+                    ),
+                )
+
+                val overlayModel = compose.runOnIdle {
+                    model.documentOverlayModel(documentVisit(fixture.checklist.id)).apply {
+                        setActive(true, showCatalog = false)
+                        select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
+                    }
+                }
+                try {
+                    compose.waitUntil(5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        overlayModel.observePreview(fixture.checklist.id).value?.problem ==
+                            ArtifactProblem.Missing
+                    }
+                    assertNotNull(
+                        api.service.artifacts.uploadedPreviewMemoryKey(
+                            attachment.attachmentPreviewId(),
+                        ),
+                    )
+                    compose.runOnIdle { unavailable.value = setOf(CHAT_IN_PROJECT, CHAT_PERSONAL) }
+                    compose.waitUntil(5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        api.service.artifacts.uploadedPreviewMemoryKey(
+                            attachment.attachmentPreviewId(),
+                        ) == null
+                    }
+                } finally {
+                    compose.runOnIdle { overlayModel.setActive(false) }
+                }
+            } finally {
+                staged.delete()
             }
         }
     }
