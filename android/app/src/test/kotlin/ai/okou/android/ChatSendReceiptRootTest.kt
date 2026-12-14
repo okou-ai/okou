@@ -638,6 +638,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val reply = "A provisional reply.\n\n$url\n\n| ID | Task |\n| --- | --- |\n| 1 | Ship |"
         val table = "ID\tTask\n1\tShip"
         val wholeReply = "A provisional reply.\n\n$url\n\n$table"
+        app.fixture.chats.historyCatchUp = {
+            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+        }
         val previous = app.fixture.chats.commandResponse
         app.fixture.chats.commandResponse = { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
