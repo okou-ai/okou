@@ -18,7 +18,6 @@ import {
   ChevronRight,
   CircleSlash,
   Clock,
-  Laptop,
   Monitor,
   SquareTerminal,
 } from "lucide-react";
@@ -42,7 +41,7 @@ import {
   serviceSummary,
 } from "../okou-page/remote-service-permissions.tsx";
 import {
-  DeviceStatus,
+  DeviceIdentity,
   useDeviceExpiry,
 } from "../okou-page/remote-device-directory.tsx";
 import { permissionDurationLabel } from "../okou-page/components/settings/permissions-dialog.tsx";
@@ -98,14 +97,8 @@ function DeviceMenuContent({ signals, device, threadId, connectionId }: Props) {
   return (
     <div ref={mount}>
       {expiry}
-      <div
-        ref={monitor}
-        className="mb-1 flex items-center gap-2.5 border-b border-divider px-2 py-2"
-      >
-        <span className="grid size-9 place-items-center rounded-lg border border-divider bg-gray-50">
-          <Laptop size={18} aria-hidden />
-        </span>
-        <DeviceStatus device={device} paired={paired} />
+      <div ref={monitor} className="mb-1 border-b border-divider p-2">
+        <DeviceIdentity device={device} paired={paired} />
       </div>
       {pane === "actions" ? (
         <>

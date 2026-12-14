@@ -48,14 +48,6 @@ export const focusDeviceMenuControl$ = onRef(
   }),
 );
 
-const serviceEditorId$ = state<string | null>(null);
-export const editingServices$ = computed((get) => {
-  return get(serviceEditorId$);
-});
-export const editServices$ = command(({ set }, id: string | null) => {
-  set(serviceEditorId$, id);
-});
-
 const renameDraft$ = state<{
   readonly deviceId: string;
   readonly name: string | null;
@@ -114,9 +106,6 @@ export const mountRemoteDeviceRename$ = onRef(
     signal.addEventListener(
       "abort",
       () => {
-        if (get(serviceEditorId$) === id) {
-          set(serviceEditorId$, null);
-        }
         if (get(renameDraft$)?.deviceId === id) {
           set(renameDraft$, null);
         }
