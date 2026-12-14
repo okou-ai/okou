@@ -52,8 +52,11 @@ internal enum class FollowupState {
     val isFinalReceipt: Boolean
         get() = this == Rejected || this == Revoked
 
+    val isReceipt: Boolean
+        get() = this == Sent || isFinalReceipt
+
     val isSettled: Boolean
-        get() = this == Sent || this == Refused || isFinalReceipt
+        get() = isReceipt || this == Refused
 
     val isInFlight: Boolean
         get() = this == Checking || this == Sending

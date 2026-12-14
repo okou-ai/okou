@@ -3082,6 +3082,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Accès refusé à ce dossier.",
       "retry": "Réessayer",
+      "searchComputers": "Rechercher un ordinateur…",
       "updateDesktopToBrowse": "Mettez à jour Okou Desktop pour parcourir les dossiers.",
       "upOneLevel": "Dossier parent"
     }
@@ -5225,6 +5226,7 @@
     "search": "Search projects…",
     "searchLocation": "Rechercher un projet, un appareil ou un dossier",
     "selectFolder": "Sélectionner le dossier",
+    "selectNamedFolder": "Sélectionner « {{name}} »",
     "selectProject": "Choisir un projet",
     "showPath": "Afficher le chemin complet",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",

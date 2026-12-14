@@ -3002,6 +3002,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Izin ditolak untuk folder ini.",
       "retry": "Coba lagi",
+      "searchComputers": "Cari komputer…",
       "updateDesktopToBrowse": "Perbarui Okou Desktop untuk menelusuri folder.",
       "upOneLevel": "Folder induk"
     }
@@ -5126,6 +5127,7 @@
     "search": "Search projects…",
     "searchLocation": "Cari proyek, perangkat, atau folder",
     "selectFolder": "Pilih folder",
+    "selectNamedFolder": "Pilih “{{name}}”",
     "selectProject": "Pilih proyek",
     "showPath": "Tampilkan jalur lengkap",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",

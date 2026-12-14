@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -32,13 +35,25 @@ private const val RecentBatchMissLimit = 64
 class MailDraftModel
 internal constructor(
     private val service: MailDraftService,
-    private val readEnabledSwitches: suspend () -> List<String>,
+    private val featureSwitches: WorkspaceFeatureSwitches,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    internal val authorization: ConnectorModel? = null,
+    private val overlayAuthorization: ConversationConnectorAuthorization? = null,
     private val providerMark: suspend (MailDraftProvider) -> ConnectorBrandIcon? = { null },
     changes: Flow<ChatChanges> = emptyFlow(),
     recoveredWrites: Map<String, PendingWrite> = emptyMap(),
 ) : ViewModel() {
+    internal val authorization: ConnectorModel?
+        get() = overlayAuthorization?.connector
+
+    internal val overlayOccupiedByOtherOwner: Flow<Boolean> =
+        overlayAuthorization
+            ?.owner
+            ?.map { it != null && it != ConversationAuthorizationOwner.MailDraft }
+            ?.distinctUntilChanged() ?: flowOf(false)
+
+    internal fun isOverlayOccupiedByOtherOwner(): Boolean =
+        overlayAuthorization?.isAvailableFor(ConversationAuthorizationOwner.MailDraft) == false
+
     internal enum class Error {
         ReadFailed,
         RateLimited,
@@ -147,10 +162,13 @@ internal constructor(
     private var pendingSwitchRead = false
 
     init {
-        if (authorization != null) {
+        if (overlayAuthorization != null) {
             viewModelScope.launch {
-                authorization.uiState.collect { state ->
+                overlayAuthorization.connector.uiState.collect { state ->
                     val pending = reconnecting.value ?: return@collect
+                    if (!overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.MailDraft)) {
+                        return@collect
+                    }
                     val action = state.action
                     val verified =
                         action?.result == ConnectorResult.Authorized &&
@@ -158,13 +176,33 @@ internal constructor(
                             (pending.connectionId == null ||
                                 action.target.connectionId == pending.connectionId)
                     if (verified) {
-                        clearReconnect(authorization)
+                        clearReconnect(overlayAuthorization)
                         refresh(pending.draftId)
                     } else if (!pending.presented) {
                         closeReconnect(pending.draftId)
                     }
                 }
             }
+        }
+        viewModelScope.launch {
+            featureSwitches.snapshot
+                .map { it["mailBatchSend"] to it["mailBounceStatus"] }
+                .distinctUntilChanged()
+                .collect { (batch, bounce) ->
+                    if (batch == null && bounce == null) return@collect
+                    val current = mutableSwitches.value
+                    mutableSwitches.value =
+                        Switches(
+                            batchEnabled = batch ?: current.batchEnabled,
+                            bounceEnabled =
+                                when {
+                                    bounce == false -> false
+                                    resumedSwitchObservers > 0 && bounce != null -> bounce
+                                    else -> current.bounceEnabled
+                                },
+                            failed = if (batch != null && bounce != null) false else current.failed,
+                        )
+                }
         }
         viewModelScope.launch {
             changes.collect { change ->
@@ -200,7 +238,7 @@ internal constructor(
     }
 
     internal fun openReconnect(draftId: String, reviewed: MailDraft) {
-        val connector = authorization ?: return
+        val overlay = overlayAuthorization ?: return
         if (mutable.value[draftId]?.draft != reviewed) return
         val request =
             Reconnect(draftId, reviewed.provider.connectorSlug, reviewed.reconnectConnectionId)
@@ -209,23 +247,23 @@ internal constructor(
             if (current.copy(presented = true) == request) reconnecting.value = request
             return
         }
-        connector.setOpen(true, loadBrowse = false)
-        connector.select(request.slug)
+        if (!overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, request.slug)) return
         reconnecting.value = request
     }
 
     internal fun closeReconnect(draftId: String): Boolean {
         if (reconnecting.value?.draftId != draftId) return true
-        val connector = checkNotNull(authorization)
-        if (connector.uiState.value.action?.canDismissConversationPanel == false) return false
-        clearReconnect(connector)
+        val overlay = checkNotNull(overlayAuthorization)
+        if (overlay.isOwnedBy(ConversationAuthorizationOwner.MailDraft) && !overlay.canDismiss) {
+            return false
+        }
+        clearReconnect(overlay)
         return true
     }
 
-    private fun clearReconnect(connector: ConnectorModel) {
+    private fun clearReconnect(overlay: ConversationConnectorAuthorization) {
         reconnecting.value = null
-        connector.dismissAction()
-        connector.setOpen(false)
+        overlay.release(ConversationAuthorizationOwner.MailDraft)
     }
 
     internal fun hideReconnect(draftId: String? = null) {
@@ -310,7 +348,7 @@ internal constructor(
                 try {
                     val enabled =
                         readWithBoundedRetry({ resumedSwitchObservers > 0 }) {
-                            readEnabledSwitches()
+                            featureSwitches.read()
                         }
                     currentCoroutineContext().ensureActive()
                     mutableSwitches.value =

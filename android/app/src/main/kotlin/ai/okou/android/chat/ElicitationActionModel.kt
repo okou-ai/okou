@@ -5,12 +5,11 @@ import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -76,7 +75,7 @@ internal data class ElicitationCardState(
 class ElicitationActionModel
 internal constructor(
     composer: ChatComposerService,
-    private val featureEnabled: suspend () -> Boolean,
+    private val featureSwitches: WorkspaceFeatureSwitches,
     private val history: StateFlow<ConversationUiState>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
@@ -96,7 +95,6 @@ internal constructor(
     private val jobs = mutableMapOf<ElicitationReceiptKey, Job>()
     private val queuedReads = mutableMapOf<ElicitationReceiptKey, Boolean>()
     private val potentiallySent = recovered.toMutableSet()
-    private var switchRead: Deferred<Boolean>? = null
     private var retired = false
 
     init {
@@ -405,12 +403,7 @@ internal constructor(
             key.requestId in current.transcript?.answeredInputIds.orEmpty()
     }
 
-    private suspend fun isEnabled(): Boolean {
-        val read =
-            switchRead?.takeIf { it.isActive }
-                ?: viewModelScope.async { featureEnabled() }.also { switchRead = it }
-        return read.await()
-    }
+    private suspend fun isEnabled(): Boolean = "mcpFormElicitation" in featureSwitches.read()
 
     private fun refresh(
         key: ElicitationReceiptKey,
@@ -539,6 +532,5 @@ internal constructor(
         jobs.clear()
         queuedReads.clear()
         potentiallySent.clear()
-        switchRead = null
     }
 }

@@ -27,6 +27,7 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatCacheStore
@@ -938,8 +939,10 @@ internal class OkouLiveTransitionTest {
             }
         val viewModels = ViewModelStore()
         try {
+            val switches =
+                WorkspaceFeatureSwitches({ emptySet() }).also { viewModels.put("switches", it) }
             val mailModel =
-                MailDraftModel(service, { emptyList() }, { throw AssertionError(it) }).also {
+                MailDraftModel(service, switches, { throw AssertionError(it) }).also {
                     viewModels.put("mail", it)
                 }
             val block =
@@ -1134,8 +1137,10 @@ internal class OkouLiveTransitionTest {
         val findTarget = ConversationFindTarget(replyId, null)
         val readVisit = mutableStateOf<ai.okou.android.chat.ConversationReadSession?>(null)
         try {
+            val switches =
+                WorkspaceFeatureSwitches({ emptySet() }).also { viewModels.put("switches", it) }
             val mailModel =
-                MailDraftModel(mailService, { emptyList() }, { throw AssertionError(it) }).also {
+                MailDraftModel(mailService, switches, { throw AssertionError(it) }).also {
                     viewModels.put("mail", it)
                 }
             compose.runOnUiThread { history.open(chat) }
@@ -1793,9 +1798,11 @@ internal class OkouLiveTransitionTest {
             }
         val viewModels = ViewModelStore()
         try {
-            val enabled = listOf("mailBatchSend", "mailBounceStatus")
+            val enabled = setOf("mailBatchSend", "mailBounceStatus")
+            val switches =
+                WorkspaceFeatureSwitches({ enabled }).also { viewModels.put("switches", it) }
             val mailModel =
-                MailDraftModel(service, { enabled }, { throw AssertionError(it) }).also {
+                MailDraftModel(service, switches, { throw AssertionError(it) }).also {
                     viewModels.put("mail", it)
                 }
             // A previous visit confirmed batches. Bounce visibility requires a fresh check.

@@ -6,7 +6,8 @@ use guest_contracts::storage_files::{self, StorageFile};
 use guest_control_proto::{
     ExecCapturedOutput, ExecTermination, FileWriteStage, FileWriteStatus, MSG_ERROR,
     MSG_FILE_WRITE_STATUS, MSG_FILE_WRITE_STATUS_RESULT, MSG_GUEST_STORAGE_MANIFEST,
-    MSG_GUEST_STORAGE_MANIFEST_NEXT, MSG_GUEST_STORAGE_MANIFEST_RESULT,
+    MSG_GUEST_STORAGE_MANIFEST_CONCURRENT, MSG_GUEST_STORAGE_MANIFEST_NEXT,
+    MSG_GUEST_STORAGE_MANIFEST_RESULT,
 };
 use nix::sys::socket::{setsockopt, sockopt};
 use sandbox::{StorageManifestPayload, StorageManifestRequestTiming};
@@ -894,6 +895,7 @@ async fn storage_manifest_pipeline_writes_next_before_predecessor_completes_and_
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Binary(&vectored),
@@ -901,6 +903,7 @@ async fn storage_manifest_pipeline_writes_next_before_predecessor_completes_and_
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{\"b\":2}"),
@@ -908,6 +911,7 @@ async fn storage_manifest_pipeline_writes_next_before_predecessor_completes_and_
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 3];
@@ -980,6 +984,7 @@ async fn storage_manifest_pipeline_drains_queued_error_after_predecessor_failure
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{}"),
@@ -987,6 +992,7 @@ async fn storage_manifest_pipeline_drains_queued_error_after_predecessor_failure
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1053,6 +1059,7 @@ async fn storage_manifest_pipeline_awaits_active_batch_when_successor_fails_befo
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{}"),
@@ -1060,6 +1067,7 @@ async fn storage_manifest_pipeline_awaits_active_batch_when_successor_fails_befo
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1143,6 +1151,7 @@ async fn storage_manifest_pipeline_gives_promoted_batch_full_timeout_budget() {
             runtime_dir: "/run",
             process_timeout_ms: 1_500,
             request_timeout: budget,
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{}"),
@@ -1150,6 +1159,7 @@ async fn storage_manifest_pipeline_gives_promoted_batch_full_timeout_budget() {
             runtime_dir: "/run",
             process_timeout_ms: 1_500,
             request_timeout: budget,
+            allow_concurrent_with_predecessor: false,
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1236,6 +1246,7 @@ async fn storage_manifest_pipeline_bounds_stalled_abort_drain_and_marks_non_park
             runtime_dir: "/run",
             process_timeout_ms: 55_000,
             request_timeout: Duration::from_secs(60),
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{}"),
@@ -1243,6 +1254,7 @@ async fn storage_manifest_pipeline_bounds_stalled_abort_drain_and_marks_non_park
             runtime_dir: "/run",
             process_timeout_ms: 55_000,
             request_timeout: Duration::from_secs(60),
+            allow_concurrent_with_predecessor: false,
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1349,6 +1361,7 @@ async fn gated_pipeline_overlaps_0x2a_when_gate_opens_while_active_and_chains_ta
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{\"b\":1}"),
@@ -1356,6 +1369,7 @@ async fn gated_pipeline_overlaps_0x2a_when_gate_opens_while_active_and_chains_ta
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{\"b\":2}"),
@@ -1363,6 +1377,7 @@ async fn gated_pipeline_overlaps_0x2a_when_gate_opens_while_active_and_chains_ta
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 3];
@@ -1466,6 +1481,7 @@ async fn gated_pipeline_sends_fresh_0x18_when_gate_opens_after_active_succeeds()
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{\"b\":1}"),
@@ -1473,6 +1489,7 @@ async fn gated_pipeline_sends_fresh_0x18_when_gate_opens_after_active_succeeds()
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
         GuestStorageManifestPipelineRequest {
             payload: StorageManifestPayload::Json(b"{\"b\":2}"),
@@ -1480,6 +1497,7 @@ async fn gated_pipeline_sends_fresh_0x18_when_gate_opens_after_active_succeeds()
             runtime_dir: "/run",
             process_timeout_ms: 1_000,
             request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
         },
     ];
     let mut timings = [StorageManifestRequestTiming::default(); 3];
@@ -1562,6 +1580,7 @@ async fn gated_pipeline_declined_or_dropped_while_active_awaits_active_without_s
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{\"b\":1}"),
@@ -1569,6 +1588,7 @@ async fn gated_pipeline_declined_or_dropped_while_active_awaits_active_without_s
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1659,6 +1679,7 @@ async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{}"),
@@ -1666,6 +1687,7 @@ async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1732,6 +1754,7 @@ async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{}"),
@@ -1739,6 +1762,7 @@ async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1805,6 +1829,7 @@ async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{}"),
@@ -1812,6 +1837,7 @@ async fn gated_pipeline_handles_declined_after_active_and_active_failure_before_
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1881,6 +1907,7 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{}"),
@@ -1888,6 +1915,7 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -1952,6 +1980,7 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{}"),
@@ -1959,6 +1988,7 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [StorageManifestRequestTiming::default(); 2];
@@ -2045,6 +2075,7 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{\"b\":1}"),
@@ -2052,6 +2083,7 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
             GuestStorageManifestPipelineRequest {
                 payload: StorageManifestPayload::Json(b"{\"b\":2}"),
@@ -2059,6 +2091,7 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
                 runtime_dir: "/run",
                 process_timeout_ms: 1_000,
                 request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [StorageManifestRequestTiming::default(); 3];
@@ -2093,6 +2126,506 @@ async fn gated_pipeline_write_error_awaits_active_and_invalid_gate_index_fails_b
         assert_eq!(result.outcomes[0].result.as_ref().unwrap().stdout, b"b0");
         assert_eq!(result.outcomes[1].result.as_ref().unwrap().stdout, b"b1");
         assert_eq!(result.outcomes[2].result.as_ref().unwrap().stdout, b"b2");
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn storage_manifest_pipeline_emits_0x2b_and_handles_concurrent_completing_before_primary() {
+    let (host_stream, guest_stream) = make_pair();
+    let (release_tx, release_rx) = oneshot::channel();
+    let files = [StorageFile {
+        path: "a.txt".into(),
+        content: b"hello".to_vec(),
+        mode: 0o644,
+        mtime: 1,
+    }];
+    let vectored = storage_files::encode_vectored_input(
+        br#"{"storageMounts":[{"mountPath":"/m1","archiveUrl":"decoded://batch"}]}"#,
+        &[("/m1", &files)],
+    )
+    .unwrap();
+    let expected_b1 = vectored.to_vec();
+
+    let guest = tokio::spawn(async move {
+        let mut guest = MockGuest::new(guest_stream);
+        guest.complete_handshake().await;
+
+        let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        let req1 = guest
+            .expect_message(MSG_GUEST_STORAGE_MANIFEST_CONCURRENT)
+            .await;
+        let dec1 =
+            guest_control_proto::decode_guest_storage_manifest_concurrent_request(&req1.payload)
+                .unwrap();
+        assert_eq!(dec1.after_seq, req0.seq);
+        assert_eq!(dec1.request.manifest_json, expected_b1.as_slice());
+
+        // Complete concurrent req1 BEFORE primary req0 (out-of-order reply).
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req1.seq,
+                &exit_payload(0, b"conc-1"),
+            )
+            .await;
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req0.seq,
+                &exit_payload(0, b"prim-0"),
+            )
+            .await;
+
+        // Batch 2 must start via fresh 0x18 after both halves of the concurrent pair finish.
+        let req2 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+        let dec2 =
+            guest_control_proto::decode_guest_storage_manifest_request(&req2.payload).unwrap();
+        assert_eq!(dec2.manifest_json, b"{\"b\":2}");
+        guest
+            .send_response(
+                MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                req2.seq,
+                &exit_payload(0, b"tail-2"),
+            )
+            .await;
+        release_rx.await.unwrap();
+    });
+    let host = host_from_stream(host_stream).await.unwrap();
+
+    let requests = [
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":0}"),
+            run_id: "run-0",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: true, // ignored on index 0
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Binary(&vectored),
+            run_id: "run-1",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: true,
+        },
+        GuestStorageManifestPipelineRequest {
+            payload: StorageManifestPayload::Json(b"{\"b\":2}"),
+            run_id: "run-2",
+            runtime_dir: "/run",
+            process_timeout_ms: 1_000,
+            request_timeout: Duration::from_secs(2),
+            allow_concurrent_with_predecessor: false,
+        },
+    ];
+    let mut timings = [StorageManifestRequestTiming::default(); 3];
+    let outcomes = host
+        .guest_storage_manifest_pipeline(&requests, &mut timings)
+        .await;
+
+    assert_eq!(outcomes.len(), 3);
+    assert_eq!(outcomes[0].result.as_ref().unwrap().stdout, b"prim-0");
+    assert_eq!(outcomes[1].result.as_ref().unwrap().stdout, b"conc-1");
+    assert_eq!(outcomes[2].result.as_ref().unwrap().stdout, b"tail-2");
+    for timing in &timings {
+        assert!(timing.host.frame_write.is_some());
+        assert!(timing.host.response_wait.is_some());
+        assert!(timing.host.result_decode.is_some());
+    }
+    assert_eq!(pending_request_count(&host), 0);
+    assert_eq!(
+        normal_operation_readiness(&host),
+        NormalOperationReadiness::Idle
+    );
+    release_tx.send(()).unwrap();
+    guest.await.unwrap();
+}
+
+#[tokio::test]
+async fn storage_manifest_pipeline_0x2b_promotes_budget_on_primary_first_and_drains_on_failure() {
+    use std::future::Future;
+    use std::task::Poll;
+
+    // 1. Primary finishes first (e.g. Guest fell back to serial for 0x2B):
+    //    concurrent batch gets its full promoted timeout budget.
+    {
+        let (host_stream, guest_stream) = make_pair();
+        let (both_seen_tx, mut both_seen_rx) = oneshot::channel();
+        let (reply0_tx, reply0_rx) = oneshot::channel();
+        let (reply1_tx, reply1_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            let req1 = guest
+                .expect_message(MSG_GUEST_STORAGE_MANIFEST_CONCURRENT)
+                .await;
+            both_seen_tx.send(()).unwrap();
+            reply0_rx.await.unwrap();
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(0, b"prim-slow"),
+                )
+                .await;
+            reply1_rx.await.unwrap();
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req1.seq,
+                    &exit_payload(0, b"conc-serial-fallback"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+
+        let budget = Duration::from_secs(2);
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_500,
+                request_timeout: budget,
+                allow_concurrent_with_predecessor: false,
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_500,
+                request_timeout: budget,
+                allow_concurrent_with_predecessor: true,
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let pipeline = host.guest_storage_manifest_pipeline(&requests, &mut timings);
+        tokio::pin!(pipeline);
+
+        tokio::select! {
+            outcomes = &mut pipeline => panic!("finished early: {}", outcomes.len()),
+            seen = &mut both_seen_rx => seen.unwrap(),
+        }
+        std::future::poll_fn(|cx| {
+            assert!(pipeline.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(pending_request_count(&host), 2);
+
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_millis(1_500)).await;
+        tokio::time::resume();
+
+        reply0_tx.send(()).unwrap();
+        while pending_request_count(&host) > 1 {
+            tokio::task::yield_now().await;
+        }
+        std::future::poll_fn(|cx| {
+            assert!(pipeline.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_millis(1_500)).await;
+        tokio::time::resume();
+
+        reply1_tx.send(()).unwrap();
+        let outcomes = pipeline.await;
+        assert_eq!(outcomes.len(), 2);
+        assert_eq!(outcomes[0].result.as_ref().unwrap().stdout, b"prim-slow");
+        assert_eq!(
+            outcomes[1].result.as_ref().unwrap().stdout,
+            b"conc-serial-fallback"
+        );
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+
+    // 2. Primary fails while 0x2B is running: drain uses concurrent request_timeout
+    //    (beyond the 5s serial abort cap) so an actively running helper finishes cleanly
+    //    and leaves the connection Idle.
+    {
+        let (host_stream, guest_stream) = make_pair();
+        let (reply0_sent_tx, mut reply0_sent_rx) = oneshot::channel();
+        let (reply1_tx, reply1_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            let req1 = guest
+                .expect_message(MSG_GUEST_STORAGE_MANIFEST_CONCURRENT)
+                .await;
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(7, b"prim-fail"),
+                )
+                .await;
+            reply0_sent_tx.send(()).unwrap();
+            reply1_rx.await.unwrap();
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req1.seq,
+                    &exit_payload(0, b"conc-finished-later"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 10_000,
+                request_timeout: Duration::from_secs(15),
+                allow_concurrent_with_predecessor: false,
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 10_000,
+                request_timeout: Duration::from_secs(15),
+                allow_concurrent_with_predecessor: true,
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let pipeline = host.guest_storage_manifest_pipeline(&requests, &mut timings);
+        tokio::pin!(pipeline);
+
+        tokio::select! {
+            outcomes = &mut pipeline => panic!("exited before draining concurrent: {}", outcomes.len()),
+            sent = &mut reply0_sent_rx => sent.unwrap(),
+        }
+        while pending_request_count(&host) > 1 {
+            tokio::task::yield_now().await;
+        }
+
+        // Advance 8s (> 5s serial abort cap, < 15s concurrent timeout) — must still be draining.
+        tokio::time::pause();
+        std::future::poll_fn(|cx| {
+            assert!(pipeline.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        tokio::time::advance(Duration::from_secs(8)).await;
+        std::future::poll_fn(|cx| {
+            assert!(pipeline.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        tokio::time::resume();
+
+        reply1_tx.send(()).unwrap();
+        let outcomes = pipeline.await;
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(
+            outcomes[0].result.as_ref().unwrap().termination,
+            ExecTermination::Exited { exit_code: 7 }
+        );
+        assert_eq!(pending_request_count(&host), 0);
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn gated_pipeline_supports_0x2b_concurrent_and_gate_after_concurrent_pair() {
+    use std::future::Future;
+    use std::task::Poll;
+
+    // 1. Gate at index 1 opens while batch 0 is active -> sends 0x2B, accepts out-of-order reply.
+    {
+        let (host_stream, guest_stream) = make_pair();
+        let (req0_seen_tx, mut req0_seen_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            req0_seen_tx.send(()).unwrap();
+            let req1 = guest
+                .expect_message(MSG_GUEST_STORAGE_MANIFEST_CONCURRENT)
+                .await;
+            let dec1 = guest_control_proto::decode_guest_storage_manifest_concurrent_request(
+                &req1.payload,
+            )
+            .unwrap();
+            assert_eq!(dec1.after_seq, req0.seq);
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req1.seq,
+                    &exit_payload(0, b"gated-conc-1"),
+                )
+                .await;
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(0, b"gated-prim-0"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+        let (gate_tx, gate_rx) = oneshot::channel();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":0}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":1}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: true,
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 2];
+        let pipeline = host.guest_storage_manifest_pipeline_with_gate(
+            &requests,
+            Some(sandbox::StorageManifestPipelineGate {
+                batch_index: 1,
+                ready: gate_rx,
+            }),
+            &mut timings,
+        );
+        tokio::pin!(pipeline);
+        tokio::select! {
+            res = &mut pipeline => panic!("finished early: {}", res.outcomes.len()),
+            seen = &mut req0_seen_rx => seen.unwrap(),
+        }
+        std::future::poll_fn(|cx| {
+            assert!(pipeline.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        gate_tx.send(true).unwrap();
+        let result = pipeline.await;
+        assert_eq!(
+            result.continuation,
+            sandbox::StorageManifestPipelineContinuation::Completed
+        );
+        assert_eq!(result.outcomes.len(), 2);
+        assert_eq!(
+            result.outcomes[0].result.as_ref().unwrap().stdout,
+            b"gated-prim-0"
+        );
+        assert_eq!(
+            result.outcomes[1].result.as_ref().unwrap().stdout,
+            b"gated-conc-1"
+        );
+        assert_eq!(
+            normal_operation_readiness(&host),
+            NormalOperationReadiness::Idle
+        );
+        release_tx.send(()).unwrap();
+        guest.await.unwrap();
+    }
+
+    // 2. Gate at index 2 after [0, 1] concurrent pair respects Declined after pair settles.
+    {
+        let (host_stream, guest_stream) = make_pair();
+        let (release_tx, release_rx) = oneshot::channel();
+        let guest = tokio::spawn(async move {
+            let mut guest = MockGuest::new(guest_stream);
+            guest.complete_handshake().await;
+            let req0 = guest.expect_message(MSG_GUEST_STORAGE_MANIFEST).await;
+            let req1 = guest
+                .expect_message(MSG_GUEST_STORAGE_MANIFEST_CONCURRENT)
+                .await;
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req1.seq,
+                    &exit_payload(0, b"pair-1"),
+                )
+                .await;
+            guest
+                .send_response(
+                    MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                    req0.seq,
+                    &exit_payload(0, b"pair-0"),
+                )
+                .await;
+            release_rx.await.unwrap();
+        });
+        let host = host_from_stream(host_stream).await.unwrap();
+        let (gate_tx, gate_rx) = oneshot::channel();
+        gate_tx.send(false).unwrap();
+        let requests = [
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":0}"),
+                run_id: "run-0",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":1}"),
+                run_id: "run-1",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: true,
+            },
+            GuestStorageManifestPipelineRequest {
+                payload: StorageManifestPayload::Json(b"{\"b\":2}"),
+                run_id: "run-2",
+                runtime_dir: "/run",
+                process_timeout_ms: 1_000,
+                request_timeout: Duration::from_secs(2),
+                allow_concurrent_with_predecessor: false,
+            },
+        ];
+        let mut timings = [StorageManifestRequestTiming::default(); 3];
+        let result = host
+            .guest_storage_manifest_pipeline_with_gate(
+                &requests,
+                Some(sandbox::StorageManifestPipelineGate {
+                    batch_index: 2,
+                    ready: gate_rx,
+                }),
+                &mut timings,
+            )
+            .await;
+        assert_eq!(result.outcomes.len(), 2);
+        assert_eq!(
+            result.continuation,
+            sandbox::StorageManifestPipelineContinuation::Declined
+        );
         assert_eq!(
             normal_operation_readiness(&host),
             NormalOperationReadiness::Idle

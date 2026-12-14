@@ -3025,6 +3025,7 @@
       "pathPlaceholder": "~/Downloads/project",
       "permissionDenied": "Permission denied for this folder.",
       "retry": "Retry",
+      "searchComputers": "Search computers…",
       "updateDesktopToBrowse": "Update Okou Desktop to browse folders.",
       "upOneLevel": "Parent folder"
     }
@@ -5154,6 +5155,7 @@
     "search": "Search projects…",
     "searchLocation": "Search projects, devices or folders",
     "selectFolder": "Select folder",
+    "selectNamedFolder": "Select “{{name}}”",
     "selectProject": "Select project",
     "showPath": "Show full path",
     "threadsChanged": "The threads in this Project have changed. Review the updated list and confirm again.",

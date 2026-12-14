@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.io.IOException
@@ -60,11 +61,14 @@ class MailDraftConcurrencyTest {
                         maxBytes: Long,
                     ) = error("Unexpected download")
                 }
+            val switches =
+                WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
+                    store.put("switches", it)
+                }
             val model =
-                MailDraftModel(service, { listOf("mailBatchSend") }, { throw AssertionError(it) })
-                    .also {
-                        store.put("mail", it)
-                    }
+                MailDraftModel(service, switches, { throw AssertionError(it) }).also {
+                    store.put("mail", it)
+                }
 
             model.activate(failingIds)
             runCurrent()
@@ -108,20 +112,23 @@ class MailDraftConcurrencyTest {
                         maxBytes: Long,
                     ) = error("Unexpected download")
                 }
+            val switches =
+                WorkspaceFeatureSwitches({
+                        switchReads++
+                        when (switchReads) {
+                            1 -> throw ApiFailure.Network(IOException("Transient offline"))
+                            2 -> {
+                                holdSecondRead.await()
+                                emptySet()
+                            }
+                            else -> setOf("mailBatchSend", "mailBounceStatus")
+                        }
+                    })
+                    .also { store.put("switches", it) }
             val model =
                 MailDraftModel(
                         service,
-                        readEnabledSwitches = {
-                            switchReads++
-                            when (switchReads) {
-                                1 -> throw ApiFailure.Network(IOException("Transient offline"))
-                                2 -> {
-                                    holdSecondRead.await()
-                                    emptyList()
-                                }
-                                else -> listOf("mailBatchSend", "mailBounceStatus")
-                            }
-                        },
+                        featureSwitches = switches,
                         onSessionFailure = { throw AssertionError(it) },
                         changes = changes,
                     )
@@ -193,11 +200,14 @@ class MailDraftConcurrencyTest {
                         maxBytes: Long,
                     ) = error("Unexpected download")
                 }
+            val switches =
+                WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
+                    store.put("switches", it)
+                }
             val model =
-                MailDraftModel(service, { listOf("mailBatchSend") }, { sessionFailures += it })
-                    .also {
-                        store.put("mail", it)
-                    }
+                MailDraftModel(service, switches, { sessionFailures += it }).also {
+                    store.put("mail", it)
+                }
 
             model.activate(listOf(firstMailId, secondMailId))
             runCurrent()
@@ -255,11 +265,14 @@ class MailDraftConcurrencyTest {
                         throw ApiFailure.Http(401, null, null, null)
                     }
                 }
+            val switches =
+                WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
+                    store.put("switches", it)
+                }
             val model =
-                MailDraftModel(service, { listOf("mailBatchSend") }, { sessionFailures += it })
-                    .also {
-                        store.put("mail", it)
-                    }
+                MailDraftModel(service, switches, { sessionFailures += it }).also {
+                    store.put("mail", it)
+                }
 
             assertTrue(
                 runCatching { model.part(firstMailId, "1", 1024) }.exceptionOrNull()

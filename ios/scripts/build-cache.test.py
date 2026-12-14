@@ -18,6 +18,14 @@ def yaml(path):
     return json.loads(subprocess.check_output(["yq", "-o=json", ".", str(path)]))
 
 
+def writer_steps(workflow, job_name):
+    steps = workflow["jobs"][job_name]["steps"]
+    if job_name == "warm-archive":
+        writer = next(s["uses"] for s in steps if s.get("uses", "").startswith("./"))
+        return yaml(ROOT / writer / "action.yml")["runs"]["steps"]
+    return steps
+
+
 def compare_literals(expression):
     expression = expression.replace("&&", " and ").replace("||", " or ")
     comparison = ast.parse(expression, mode="eval").body
@@ -231,18 +239,20 @@ class BuildCacheTests(unittest.TestCase):
                 "refs/heads/gh-readonly-queue/main/pr-1",
             ):
                 for event in ("push", "workflow_dispatch", "workflow_run"):
-                    for needed in ("true", "false", ""):
+                    for simulator, archive in product(("true", "false", ""), repeat=2):
                         condition = (
                             job["if"]
                             .replace("github.ref", repr(ref))
                             .replace("github.event_name", repr(event))
-                            .replace("needs.detect.outputs.needed", repr(needed))
+                            .replace("needs.detect.outputs.simulator", repr(simulator))
+                            .replace("needs.detect.outputs.archive", repr(archive))
                         )
                         selected = {
                             "detect": True,
-                            "dispatch": needed == "true" and event == "workflow_run",
-                            "warm": needed == "true" and event != "workflow_run",
-                            "warm-archive": needed == "true"
+                            "dispatch": "true" in (simulator, archive)
+                            and event == "workflow_run",
+                            "warm": simulator == "true" and event != "workflow_run",
+                            "warm-archive": archive == "true"
                             and event != "workflow_run",
                         }
                         self.assertEqual(
@@ -265,7 +275,7 @@ class BuildCacheTests(unittest.TestCase):
         for job_name in ("warm", "warm-archive"):
             steps = {
                 step["id"]: step
-                for step in workflow["jobs"][job_name]["steps"]
+                for step in writer_steps(workflow, job_name)
                 if "if" in step
             }
             for dependencies, compilation, staging in product(
@@ -280,15 +290,18 @@ class BuildCacheTests(unittest.TestCase):
                     "prepare": prepare,
                     "save-dependencies": dependencies != "true",
                     "verify-dependencies": dependencies != "true",
-                    "compile": prepare
-                    if job_name == "warm-archive"
-                    else compilation != "true",
+                    "compile": compilation != "true",
                     "save-compilation": compilation != "true",
                     "verify-compilation": compilation != "true",
+                    "confirm": True,
                 }
                 for role, step in steps.items():
                     condition = (
                         step["if"]
+                        .replace("inputs.build-log", "''")
+                        .replace("!cancelled()", "True == True")
+                        .replace("steps.prepare.outcome", "'success'")
+                        .replace("steps.compile.outcome", "'success'")
                         .replace(
                             "steps.staging-cache.outputs.compilation-hit", repr(staging)
                         )
@@ -302,7 +315,68 @@ class BuildCacheTests(unittest.TestCase):
                     )
                     self.assertEqual(compare_literals(condition), needed[role])
 
-    def test_cache_lookups_can_skip_downloads_only_for_complete_warm_hits(self):
+    def test_release_publication_failure_does_not_discard_valid_compilations(self):
+        workflow = yaml(ROOT / ".github/workflows/ios-build-cache.yml")
+        steps = {s["id"]: s for s in writer_steps(workflow, "warm-archive")}
+        self.assertLess(
+            list(steps).index("save-dependencies"), list(steps).index("compile")
+        )
+        self.assertFalse(steps["verify-dependencies"].get("continue-on-error", False))
+        for role in ("compile", "save-compilation", "verify-compilation"):
+            # Without a status check, Actions implicitly requires all prior steps
+            # (including dependency publication) to have succeeded.
+            condition = steps[role]["if"]
+            self.assertIn("!cancelled()", condition)
+            for prior in ("failure", "skipped", "success"):
+                ready = (
+                    condition.replace("!cancelled()", "True == True")
+                    .replace("steps.prepare.outcome", repr(prior))
+                    .replace("steps.compile.outcome", repr(prior))
+                    .replace("steps.cache.outputs.compilation-hit", "''")
+                    .replace("inputs.build-log", "''")
+                )
+                self.assertEqual(compare_literals(ready), prior == "success", role)
+
+    def test_release_phases_preserve_the_original_lock_and_propagate_build_errors(self):
+        work = self.root / "archive"
+        xcodebuild = self.root / "bin/xcodebuild"
+        xcodebuild.write_text(
+            """#!/bin/bash
+set -eu
+case "${!#}" in
+  -version) echo 'Xcode 27.1' ;;
+  -resolvePackageDependencies)
+    if [[ "$MUTATE" == true ]]; then
+      echo 'changed by resolver' >> "$LOCK"
+    fi
+    ;;
+  archive) exit 73 ;;
+  *) exit 2 ;;
+esac
+"""
+        )
+
+        def build(*args, mutate="false"):
+            return subprocess.run(
+                ["bash", ROOT / "ios/scripts/build-archive.sh", *args],
+                cwd=self.repo,
+                env=self.env | {
+                    "IOS_ARCHIVE_DIR": str(work),
+                    "LOCK": str(self.resolved),
+                    "MUTATE": mutate,
+                },
+                capture_output=True,
+            ).returncode
+
+        self.assertEqual(build("prepare", mutate="true"), 1)
+        self.git("restore", ".")
+        self.assertEqual(build("prepare"), 0)
+        self.assertEqual(build("compile"), 73)
+        self.resolved.write_text("changed after preparation\n")
+        self.assertEqual(build("compile"), 1)
+        self.assertEqual(build(), 73)
+
+    def test_cache_lookups_skip_downloads_not_needed_by_the_selected_build(self):
         inputs = self.action["inputs"]
         self.assertEqual(inputs["skip-restore-on-hit"]["default"], "false")
         steps = {
@@ -319,11 +393,8 @@ class BuildCacheTests(unittest.TestCase):
         ):
             want_sources = target != "staging"
             want_compiler = compiler == "true"
-            restore = (
-                skip != "true"
-                or (want_sources and deps != "true")
-                or (want_compiler and compiled != "true")
-            )
+            prepare = want_sources and deps != "true"
+            build = want_compiler and compiled != "true"
             values = {
                 "inputs.target": target,
                 "inputs.skip-restore-on-hit": skip,
@@ -338,6 +409,9 @@ class BuildCacheTests(unittest.TestCase):
                 condition = steps[role]["if"]
                 for name, value in values.items():
                     condition = condition.replace(name, repr(value))
+                restore = skip != "true" or build or (
+                    prepare and (role == "dependencies" or target == "simulator")
+                )
                 self.assertEqual(compare_literals(condition), wanted and restore)
 
     def test_producer_and_restore_paths_and_keys_match(self):
@@ -348,6 +422,7 @@ class BuildCacheTests(unittest.TestCase):
             if step.get("id") in ("dependencies", "compilation")
         }
         for job_name in ("warm", "warm-archive"):
+            steps = writer_steps(workflow, job_name)
             roles = (
                 ("dependencies", "compilation", "staging")
                 if job_name == "warm"
@@ -358,7 +433,7 @@ class BuildCacheTests(unittest.TestCase):
                 restore = restores["compilation" if role == "staging" else role]
                 save = next(
                     step
-                    for step in workflow["jobs"][job_name]["steps"]
+                    for step in steps
                     if step.get("id") == f"save-{role}"
                 )
                 self.assertEqual(
@@ -375,7 +450,7 @@ class BuildCacheTests(unittest.TestCase):
                 )
                 verify = next(
                     step
-                    for step in workflow["jobs"][job_name]["steps"]
+                    for step in steps
                     if step.get("id") == f"verify-{role}"
                 )
                 self.assertEqual(verify["with"]["path"], save["with"]["path"])
@@ -405,6 +480,8 @@ class BuildCacheTests(unittest.TestCase):
                 env=self.env
                 | {
                     "GITHUB_REPOSITORY": "okou-ai/okou",
+                    "SIMULATOR": "false",
+                    "ARCHIVE": "true",
                     "TEST_REQUEST": str(request),
                     "TEST_API_STATUS": str(status),
                 },
@@ -422,10 +499,23 @@ class BuildCacheTests(unittest.TestCase):
                     "repos/okou-ai/okou/actions/workflows/ios-build-cache.yml/dispatches",
                     "-f",
                     "ref=main",
+                    "-f",
+                    "inputs[simulator]=false",
+                    "-f",
+                    "inputs[archive]=true",
                 ],
             )
 
-    def warm_decision(self, event, jobs, source="okou-ai/okou", api_status=0):
+    def warm_decision(
+        self,
+        event,
+        jobs,
+        source="okou-ai/okou",
+        api_status=0,
+        source_event="pull_request",
+        simulator="true",
+        archive="true",
+    ):
         workflow = yaml(ROOT / ".github/workflows/ios-build-cache.yml")
         script = workflow["jobs"]["detect"]["steps"][0]["run"]
         response = self.root / "jobs.json"
@@ -437,13 +527,12 @@ class BuildCacheTests(unittest.TestCase):
         gh = self.root / "bin/gh"
         gh.write_text(
             "#!/usr/bin/env python3\n"
-            "import json, os, subprocess, sys\n"
+            "import json, os, sys\n"
             "from pathlib import Path\n"
             "Path(os.environ['TEST_REQUEST']).write_text(json.dumps(sys.argv[1:]))\n"
             "if int(os.environ['TEST_API_STATUS']):\n"
             "    sys.exit(int(os.environ['TEST_API_STATUS']))\n"
-            "query = sys.argv[sys.argv.index('--jq') + 1]\n"
-            "subprocess.run(['jq', '-r', query, os.environ['TEST_RESPONSE']], check=True)\n"
+            "print(Path(os.environ['TEST_RESPONSE']).read_text())\n"
         )
         gh.chmod(0o755)
         result = subprocess.run(
@@ -452,6 +541,9 @@ class BuildCacheTests(unittest.TestCase):
             env=self.env
             | {
                 "EVENT_NAME": event,
+                "SOURCE_EVENT": source_event,
+                "SIMULATOR": simulator,
+                "ARCHIVE": archive,
                 "SOURCE_REPOSITORY": source,
                 "SOURCE_RUN_ID": "123",
                 "GITHUB_REPOSITORY": "okou-ai/okou",
@@ -481,14 +573,14 @@ class BuildCacheTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(
-                    output, f"needed={str(outcome != 'skipped').lower()}\n"
+                    output, f"simulator={str(outcome != 'skipped').lower()}\narchive=false\n"
                 )
                 self.assertTrue(requested)
         result, output, _ = self.warm_decision(
             "workflow_run", [{"name": "script-checks", "conclusion": "success"}]
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(output, "needed=false\n")
+        self.assertEqual(output, "simulator=false\narchive=false\n")
         result, output, _ = self.warm_decision(
             "workflow_run",
             [
@@ -500,22 +592,60 @@ class BuildCacheTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(output, "needed=false\n")
+        self.assertEqual(output, "simulator=false\narchive=false\n")
         result, output, requested = self.warm_decision(
             "workflow_run",
             [{"name": "build-test", "conclusion": "success", "runner_id": 1234}],
             source="someone/fork",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(output, "needed=false\n")
+        self.assertEqual(output, "simulator=false\narchive=false\n")
         self.assertFalse(requested)
+
+    def test_only_a_merge_queue_archive_without_a_usable_seed_requests_repair(self):
+        workflow = yaml(ROOT / ".github/workflows/ios.yml")
+        job = workflow["jobs"]["build-archive"]
+        request = next(
+            s for s in job["steps"] if s.get("name") == "Request Release cache refill"
+        )
+        for dependencies, compiler, source in product(
+            ("true", ""), ("compatible-key", ""), ("merge_group", "pull_request")
+        ):
+            requested = compare_literals(
+                request["if"]
+                .replace("steps.cache.outputs.dependencies-hit", repr(dependencies))
+                .replace("steps.cache.outputs.compilation-matched-key", repr(compiler))
+            )
+            marker = {
+                "name": request["name"],
+                "conclusion": "success" if requested else "skipped",
+            }
+            jobs = [
+                {
+                    "name": job.get("name", "build-archive"),
+                    "runner_id": 1234,
+                    "steps": [marker],
+                }
+            ]
+            result, output, _ = self.warm_decision(
+                "workflow_run", jobs, source_event=source
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            repair = source == "merge_group" and not (dependencies and compiler)
+            self.assertEqual(output, f"simulator=false\narchive={str(repair).lower()}\n")
 
     def test_main_push_and_manual_dispatch_warm_without_reading_pr_jobs(self):
         for event in ("push", "workflow_dispatch"):
             result, output, requested = self.warm_decision(event, [])
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(output, "needed=true\n")
+            self.assertEqual(output, "simulator=true\narchive=true\n")
             self.assertFalse(requested)
+        result, output, requested = self.warm_decision(
+            "workflow_dispatch", [], archive="false"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output, "simulator=true\narchive=false\n")
+        self.assertFalse(requested)
 
     def test_failed_source_job_lookup_fails_instead_of_skipping_recovery(self):
         result, output, requested = self.warm_decision("workflow_run", [], api_status=1)

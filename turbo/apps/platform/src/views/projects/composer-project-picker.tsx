@@ -294,7 +294,9 @@ function ProjectPicker({
         ) : (
           <>
             <Folder aria-hidden />
-            {label}
+            {t(($) => {
+              return $.projects.project;
+            })}
           </>
         )}
         <ChevronDown size={12} aria-hidden />
