@@ -1262,6 +1262,7 @@
     "attachments": {
       "attach": "Anhängen",
       "fileTooLarge": "{{filename}} überschreitet die 5-GB-Grenze",
+      "foldersUnsupported": "Ordner können nicht hochgeladen werden. Lade stattdessen Dateien hoch.",
       "googleDrivePicker": {
         "action": "Aus Google Drive hochladen",
         "authorizationError": "Google Drive konnte nicht geöffnet werden. Prüfe, ob Pop-ups erlaubt sind, und versuche es erneut.",

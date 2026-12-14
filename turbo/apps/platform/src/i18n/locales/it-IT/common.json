@@ -1274,6 +1274,7 @@
     "attachments": {
       "attach": "Allega",
       "fileTooLarge": "{{filename}} supera il limite di 5 GB",
+      "foldersUnsupported": "Il caricamento di cartelle non è supportato. Carica i singoli file.",
       "googleDrivePicker": {
         "action": "Carica da Google Drive",
         "authorizationError": "Impossibile aprire Google Drive. Verifica che i popup siano consentiti, poi riprova.",

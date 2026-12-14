@@ -1,3 +1,5 @@
+import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import { HttpResponse } from "msw";
 import { test, expect } from "vitest";
 import { screen, within, fireEvent, waitFor } from "@testing-library/react";
 import {
@@ -72,6 +74,72 @@ test("chat-attachment-composer-001 pasted notes and dropped PDF are independentl
     findAction("button", "Remove " + text.name),
   ).resolves.toBeVisible();
 });
+
+function folderTransfer() {
+  const data = new DataTransfer();
+  for (const name of ["Photos", "Reports.txt"]) {
+    data.items.add(new File(["placeholder"], name));
+    Object.defineProperty(
+      data.items[data.items.length - 1],
+      "webkitGetAsEntry",
+      {
+        value: () => {
+          return { isDirectory: true };
+        },
+      },
+    );
+  }
+  return data;
+}
+
+const folderWarning = "Folder uploads aren’t supported. Upload files instead.";
+
+test("pasting folders warns once and leaves the draft unchanged", async () => {
+  await conversation(context, {});
+  const editor = await findComposerEditor();
+  await fill(editor, "Keep this draft");
+  const data = folderTransfer();
+  data.setData("text/plain", "/local/Photos");
+  fireEvent.paste(editor, { clipboardData: data });
+  await screen.findByText(folderWarning);
+  expect(screen.getAllByText(folderWarning)).toHaveLength(1);
+  expect(editor.textContent).toBe("Keep this draft");
+});
+
+test.each(["paste", "drop"])(
+  "%s skips folders but uploads an empty extensionless file",
+  async (action) => {
+    await conversation(context, {});
+    const editor = await findComposerEditor();
+    editor.focus();
+    const prepared: string[] = [];
+    const origin = "https://storage.example.test";
+    context.mocks.api(uploadsContract.prepare, ({ body, respond }) => {
+      prepared.push(body.filename);
+      const id = crypto.randomUUID();
+      return respond(200, {
+        ...body,
+        id,
+        url: origin + "/" + id,
+        uploadUrl: origin + "/upload",
+        uploadHeaders: {},
+      });
+    });
+    context.mocks.http.put(origin + "/upload", () => {
+      return new HttpResponse(null, { status: 200 });
+    });
+    const data = folderTransfer();
+    data.items.add(new File([], "README"));
+    if (action === "paste") {
+      fireEvent.paste(editor, { clipboardData: data });
+    } else {
+      fireEvent.drop(editor, { dataTransfer: data });
+    }
+    await findFastControl("button", "Remove README");
+    expect(screen.getAllByText(folderWarning)).toHaveLength(1);
+    expect(prepared).toStrictEqual(["README"]);
+  },
+);
 
 function markedDraft(filename: string, note: string) {
   const image = draftAttachment(filename, {
