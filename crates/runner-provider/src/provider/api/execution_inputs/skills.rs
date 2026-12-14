@@ -45,9 +45,28 @@ struct CompactSkills<'a> {
 }
 
 // Name, archive bytes, padded standard Base64 of SHA-256 || signature.
-// Borrow the encoded pair unless JSON escaping requires a decoded string.
 #[derive(Deserialize)]
-struct CompactSkill<'a>(String, u64, #[serde(borrow)] Cow<'a, str>);
+struct CompactSkill<'a>(
+    String,
+    u64,
+    #[serde(borrow, deserialize_with = "encoded_pair")] Cow<'a, str>,
+);
+
+const PAIR_BYTES: usize = 64;
+
+// Check the width before collecting entries so the wire size bounds the
+// number of buffered rows even when the URL fragments arrive last.
+fn encoded_pair<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Cow<'de, str>, D::Error> {
+    // Borrow ordinary strings while allowing JSON escapes.
+    #[derive(Deserialize)]
+    struct Encoded<'a>(#[serde(borrow)] Cow<'a, str>);
+
+    let Encoded(text) = Encoded::deserialize(deserializer)?;
+    if Some(text.len()) != base64::encoded_len(PAIR_BYTES, true) {
+        return Err(D::Error::custom("invalid Skill pair length"));
+    }
+    Ok(text)
+}
 
 // URL parsers can strip control characters or tolerate incomplete escapes.
 // The shared fragments must already be valid on the wire.
@@ -130,11 +149,11 @@ impl CompactSkills<'_> {
 
         let mut skills = Vec::with_capacity(entries.len());
         for CompactSkill(name, archive_bytes, encoded) in entries {
-            let mut pair = [0; 64];
+            let mut pair = [0; PAIR_BYTES];
             if STANDARD.decode_slice(encoded.as_bytes(), &mut pair) != Ok(pair.len()) {
                 return Err(E::custom("invalid Skill digest and signature"));
             }
-            let mut hex_pair = [0; 128];
+            let mut hex_pair = [0; PAIR_BYTES * 2];
             hex::encode_to_slice(pair, &mut hex_pair).map_err(E::custom)?;
             let (digest, signature) = str::from_utf8(&hex_pair).map_err(E::custom)?.split_at(64);
             // Signing depends on exact escaping and query order.

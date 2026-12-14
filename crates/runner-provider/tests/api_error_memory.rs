@@ -1,10 +1,11 @@
-//! One isolated public-provider test observes allocations during real HTTP
-//! failures. Fixtures, expected text and peer cleanup stay outside observation.
+//! One isolated public-provider test observes allocations during publication
+//! and HTTP failures. Fixtures and peer cleanup stay outside observation.
 use raw_http_test_support::raw_http::{join_raw_http_task, read_http_request};
 use runner_host::runner_process_identity::RunnerProcessIdentity;
 use runner_provider::{
     ApiProvider, ApiProviderConfig, ApiStatusError, BuiltinFirewallCatalogCachePaths, HttpClient,
     HttpClientConfig, JobProvider, ProviderError, RunCancellationRegistry,
+    decode_execution_publication,
 };
 use runner_types::types::HeartbeatState;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -231,8 +232,45 @@ async fn heartbeat_failure(
     Ok((error, largest))
 }
 
+fn malformed_compact_skills_bound_allocations() -> TestResult {
+    let mut context: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../turbo/packages/api-contracts/src/contracts/__tests__/fixtures/runner-execution-context.json"
+    ))?;
+    let mut sample: serde_json::Value = serde_json::from_str(include_str!(
+        "../src/provider/api/tests/execution_inputs/compact_skills.json"
+    ))?;
+    // The first pair is already invalid. Collecting the entire list first
+    // would allocate a tuple buffer several times larger than the request.
+    let skills = context
+        .pointer_mut("/startupInputs/contentBundles/skills")
+        .ok_or("missing fixture skills")?;
+    *skills = sample
+        .get_mut("compact")
+        .ok_or("missing compact fixture")?
+        .take();
+    *skills.get_mut("entries").ok_or("missing fixture entries")? = serde_json::Value::Null;
+    // Stream the repeated rows into the request without a large JSON tree.
+    let template = serde_json::to_string(&context)?;
+    let (prefix, suffix) = template
+        .split_once(r#""entries":null"#)
+        .ok_or("missing compact entries")?;
+    let mut body = format!(r#"{prefix}"entries":"#).into_bytes();
+    serde_json::to_writer(&mut body, &vec![("a", 1, ""); 20_000])?;
+    body.extend_from_slice(suffix.as_bytes());
+
+    let measurement = AllocationMeasurement::start();
+    let result = decode_execution_publication(&body);
+    drop(measurement);
+    let largest = LARGEST.load(Ordering::Relaxed);
+    assert_eq!(result.err().as_deref(), Some("Invalid startup inputs"));
+    assert!(largest <= body.len(), "oversized allocation: {largest}");
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn api_error_diagnostics_bound_allocations_and_retire_unused_tails() -> TestResult {
+    // Keep both cases in this one test because the allocator is process-wide.
+    malformed_compact_skills_bound_allocations()?;
     let mut exact = vec![b'x'; DIAGNOSTIC_BYTES - 2];
     exact.extend_from_slice("é".as_bytes());
     let mut unicode_overflow = vec![b'x'; DIAGNOSTIC_BYTES - 1];
