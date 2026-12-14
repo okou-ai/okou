@@ -205,6 +205,8 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                                     )
                                     .setResponseCode(404)
                             "/event-rows" -> rows(request)
+                            "/activity-summary" -> chats.runActivity(request)
+                            "/followup" -> chats.followup(request)
                             "/relations/children",
                             "/relations/communications" -> json("""{"items":[]}""")
                             "/usage" -> json("""{"runs":[]}""")

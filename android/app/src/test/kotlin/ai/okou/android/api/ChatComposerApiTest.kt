@@ -320,6 +320,12 @@ class ChatComposerApiTest {
             }
             val caughtUp = fixture.service.historyCatchUp(tails)
             assertEquals(tails.mapValues { emptyList<HistoryEvent>() }, caughtUp.events)
+            tails.forEach { (id, cursor) ->
+                val page = fixture.service.historyRows(id, cursor)
+                assertTrue(page.rows.isEmpty())
+                assertEquals(cursor, page.cursor)
+                assertFalse(page.hasMore)
+            }
 
             assertTrue(
                 fixture.service.artifacts.relatedChats(seeded, communicating = false).isEmpty(),
@@ -330,6 +336,8 @@ class ChatComposerApiTest {
             assertTrue(
                 fixture.service.conversationRunUsage.read(seeded, listOf(HISTORY_RUN)).isEmpty(),
             )
+            assertNull(fixture.service.summarizeRunActivity(seeded, HISTORY_RUN))
+            assertNull(fixture.service.suggestFollowup(seeded, HISTORY_RUN))
         }
         ComposerApiFixture(simulateHistory = true).use { fixture ->
             fixture.chats.setHistoryEvents(
