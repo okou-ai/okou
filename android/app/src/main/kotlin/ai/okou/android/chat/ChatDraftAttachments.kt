@@ -348,21 +348,23 @@ private fun ChatDraftAttachmentCard(
                 contentAlignment = Alignment.Center,
             ) {
                 val reference = attachment.reference
-                if (reference != null && remoteImages != null)
+                var localFailed by remember(local) { mutableStateOf(false) }
+                if (local != null && !localFailed)
+                    AsyncImage(
+                        model = local,
+                        contentDescription = null,
+                        modifier = Modifier.matchParentSize().testTag("chat-draft-local-image"),
+                        contentScale = ContentScale.Fit,
+                        onError = { localFailed = true },
+                    )
+                else if (reference != null && remoteImages != null)
                     ChatAttachmentImage(
                         reference,
                         remoteImages,
                         threadId,
-                        local,
+                        localFile = null,
                         Modifier.matchParentSize(),
                         describe = false,
-                    )
-                else if (local != null)
-                    AsyncImage(
-                        model = local,
-                        contentDescription = null,
-                        modifier = Modifier.matchParentSize(),
-                        contentScale = ContentScale.Fit,
                     )
                 else if (!showFilename)
                     Icon(painterResource(R.drawable.ic_image), null, tint = colors.onSurfaceVariant)

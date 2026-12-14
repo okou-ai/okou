@@ -69,8 +69,16 @@ internal class InlineArtifactImages(
     private val entries = linkedMapOf<InlineImageRequest, MutableStateFlow<Entry?>>()
     private val entryChanges = MutableStateFlow(0L)
     private val denied = MutableStateFlow<Set<String>>(emptySet())
+    private val revokedSources = linkedSetOf<String>()
     private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
+
+    private fun uploadedPreviewEntry(source: String): Pair<InlineImageState, MemoryCache.Key>? {
+        if (source in denied.value || source in revokedSources) return null
+        val key = service.uploadedPreviewMemoryKey(source) ?: return null
+        val bitmap = service.images.cachedBitmap(key) ?: return null
+        return InlineImageState(InlineImageStatus.Loading, bitmap = bitmap) to key
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(request: InlineImageRequest): Flow<InlineImageState?> =
@@ -83,7 +91,7 @@ internal class InlineArtifactImages(
                     .onSubscription {
                         if (unavailable) {
                             // A revisit must also recheck denials first reported in another scope.
-                            slot.value = unavailableEntry
+                            if (request.source in denied.value) slot.value = unavailableEntry
                             return@onSubscription
                         }
                         val cached = get(request)
@@ -94,7 +102,10 @@ internal class InlineArtifactImages(
                         )
                             startRead(request, cached)
                     }
-                    .map(::render)
+                    .map { entry ->
+                        if (unavailable) unavailableEntry.state
+                        else render(entry) ?: uploadedPreviewEntry(request.source)?.first
+                    }
                     .onCompletion {
                         if (slot.value == null && slot.subscriptionCount.value == 0)
                             entries.remove(request, slot)
@@ -104,13 +115,42 @@ internal class InlineArtifactImages(
 
     private fun startRead(request: InlineImageRequest, cached: InlineImageState?) {
         if (reads[request]?.isActive == true) return
-        val cachedKey = entries[request]?.value?.key
+        val initialPreview =
+            if (entries[request]?.value?.key == null && cached?.bitmap != null)
+                uploadedPreviewEntry(request.source)
+            else null
+        val cachedKey = entries[request]?.value?.key ?: initialPreview?.second
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
                 val current = currentCoroutineContext()[Job]
-                var grant = cached?.grant
+                var visible = cached
+                var visibleKey = cachedKey
+                var grant = visible?.grant
                 var key: MemoryCache.Key? = null
                 try {
+                    if (
+                        visible?.bitmap == null &&
+                            request.source !in denied.value &&
+                            request.source !in revokedSources
+                    ) {
+                        var localKey: MemoryCache.Key? = null
+                        val localBitmap =
+                            service.readCachedUploadedVisual(request.source, request.width) {
+                                localKey = it
+                            }
+                        if (localBitmap != null && localKey != null) {
+                            currentCoroutineContext().ensureActive()
+                            val localState =
+                                InlineImageState(
+                                    InlineImageStatus.Loading,
+                                    grant = visible?.grant,
+                                    bitmap = localBitmap,
+                                )
+                            visible = localState
+                            visibleKey = localKey
+                            put(request, Entry(localState.copy(bitmap = null), localKey))
+                        }
+                    }
                     val result =
                         try {
                             val bitmap =
@@ -120,21 +160,33 @@ internal class InlineArtifactImages(
                                     onAuthorized = { authorized ->
                                         current?.ensureActive()
                                         grant = authorized
+                                        revokedSources.remove(request.source)
                                         reconcileGrant(request, authorized)
-                                        if (
-                                            cached?.bitmap == null ||
-                                                cached.grant?.version != authorized.version
-                                        )
+                                        val previousGrant = visible?.grant
+                                        val versionChanged =
+                                            previousGrant != null &&
+                                                previousGrant.version != authorized.version
+                                        if (visible?.bitmap == null || versionChanged) {
+                                            val loading =
+                                                InlineImageState(
+                                                    InlineImageStatus.Loading,
+                                                    authorized,
+                                                )
+                                            visible = loading
+                                            visibleKey = null
+                                            put(request, Entry(loading, null))
+                                        } else {
+                                            val updated =
+                                                visible!!.copy(
+                                                    grant = authorized,
+                                                    newlyLoaded = false,
+                                                )
+                                            visible = updated
                                             put(
                                                 request,
-                                                Entry(
-                                                    InlineImageState(
-                                                        InlineImageStatus.Loading,
-                                                        authorized,
-                                                    ),
-                                                    null,
-                                                ),
+                                                Entry(updated.copy(bitmap = null), visibleKey),
                                             )
+                                        }
                                     },
                                     onCached = { key = it },
                                 )
@@ -143,7 +195,7 @@ internal class InlineArtifactImages(
                                 else InlineImageStatus.Ready,
                                 grant,
                                 bitmap,
-                                newlyLoaded = bitmap != null && bitmap !== cached?.bitmap,
+                                newlyLoaded = bitmap != null && bitmap !== visible?.bitmap,
                             )
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -154,16 +206,17 @@ internal class InlineArtifactImages(
                                 originalOnly = true,
                             )
                             if (
-                                cached != null &&
-                                    cached.bitmap != null &&
-                                    cached.grant?.originalVersion ==
-                                        unavailable.originalGrant.originalVersion
+                                visible != null &&
+                                    visible.bitmap != null &&
+                                    (visible.grant == null ||
+                                        visible.grant?.originalVersion ==
+                                            unavailable.originalGrant.originalVersion)
                             )
-                                cached.copy(
+                                visible.copy(
                                     grant =
-                                        cached.grant?.copy(
+                                        visible.grant?.copy(
                                             filename = unavailable.originalGrant.filename,
-                                        ),
+                                        ) ?: unavailable.originalGrant,
                                 )
                             else
                                 InlineImageState(
@@ -176,10 +229,15 @@ internal class InlineArtifactImages(
                                 ArtifactProblem.Missing ->
                                     InlineImageState(InlineImageStatus.Unavailable)
                                 ArtifactProblem.Temporary ->
-                                    cached?.takeIf {
+                                    visible?.takeIf {
                                         it.bitmap != null &&
-                                            it.grant?.originalVersion == grant?.originalVersion
-                                    } ?: InlineImageState(InlineImageStatus.MissingThumbnail, grant)
+                                            (it.grant == null ||
+                                                it.grant.originalVersion == grant?.originalVersion)
+                                    }
+                                        ?: InlineImageState(
+                                            InlineImageStatus.MissingThumbnail,
+                                            grant,
+                                        )
                                 else ->
                                     InlineImageState(
                                         if (grant == null) InlineImageStatus.Unavailable
@@ -191,8 +249,8 @@ internal class InlineArtifactImages(
                     currentCoroutineContext().ensureActive()
                     val retainedKey =
                         key
-                            ?: cachedKey.takeIf {
-                                result.bitmap != null && result.bitmap === cached?.bitmap
+                            ?: visibleKey.takeIf {
+                                result.bitmap != null && result.bitmap === visible?.bitmap
                             }
                     put(request, Entry(result.copy(bitmap = null), retainedKey))
                     if (result.status == InlineImageStatus.Unavailable) revoke(request.source)
@@ -241,7 +299,9 @@ internal class InlineArtifactImages(
 
     fun get(request: InlineImageRequest): InlineImageState? =
         if (request.source in denied.value) unavailableEntry.state
-        else render(entries[request]?.value)?.copy(newlyLoaded = false)
+        else
+            render(entries[request]?.value)?.copy(newlyLoaded = false)
+                ?: uploadedPreviewEntry(request.source)?.first
 
     // A Back preview must see revocations without subscribing to a slot that triggers reads.
     fun observeCached(request: InlineImageRequest) =
@@ -260,7 +320,7 @@ internal class InlineArtifactImages(
                         source !in denied.value
                 }
                 ?.let(service.images::cachedBitmap)
-        }
+        } ?: uploadedPreviewEntry(source)?.first?.bitmap
 
     fun unavailableSources(threadId: String): Set<String> =
         entries.mapNotNullTo(denied.value.toMutableSet()) { (request, slot) ->
@@ -304,6 +364,10 @@ internal class InlineArtifactImages(
             .toMap()
 
     fun revoke(source: String) {
+        revokedSources.remove(source)
+        revokedSources.add(source)
+        if (revokedSources.size > MaxRecentImages) revokedSources.remove(revokedSources.first())
+        service.clearUploadedPreviewMemory(source)
         val next = (denied.value - source) + source
         denied.value = if (next.size <= MaxRecentImages) next else next - next.first()
         reads.keys.filter { it.source == source }.forEach { reads.remove(it)?.cancel() }
@@ -311,13 +375,13 @@ internal class InlineArtifactImages(
         entryChanges.value++
     }
 
-    fun invalidate(threadIds: Set<String>? = null) {
+    fun invalidate(threadIds: Set<String>? = null, discardActive: Boolean = true) {
         val removed =
             (entries.keys + reads.keys).filter {
                 threadIds == null || it.threadId in threadIds
             }
-        refresh(removed, discard = true)
         denied.value -= removed.map { it.source }.toSet()
+        refresh(removed, discard = discardActive, discardInactive = true)
     }
 
     fun revalidate(excluding: Set<String>) {
@@ -332,7 +396,6 @@ internal class InlineArtifactImages(
     }
 
     fun revisit(threadId: String) {
-        refresh((entries.keys + reads.keys).filter { it.threadId == threadId })
         if (denied.value.isNotEmpty()) {
             val retained = entries.keys.groupBy { it.source }
             denied.value =
@@ -340,22 +403,43 @@ internal class InlineArtifactImages(
                     retained[source]?.none { it.threadId == threadId } == true
                 }
         }
+        refresh((entries.keys + reads.keys).filter { it.threadId == threadId })
     }
 
-    private fun refresh(requests: Collection<InlineImageRequest>, discard: Boolean = false) {
+    private fun refresh(
+        requests: Collection<InlineImageRequest>,
+        discard: Boolean = false,
+        discardInactive: Boolean = discard,
+    ) {
         if (requests.isEmpty()) return
+        var changed = false
         for (request in requests) {
             reads.remove(request)?.cancel()
             val slot = entries[request] ?: continue
             if (discard) {
                 discardEntry(request, slot)
+                changed = true
                 continue
             }
-            slot.value = slot.value?.copy(needsRefresh = true)
-            if (slot.subscriptionCount.value > 0 && request.source !in denied.value)
-                startRead(request, get(request))
+            if (slot.subscriptionCount.value == 0) {
+                if (discardInactive) {
+                    entries.remove(request, slot)
+                    changed = true
+                } else {
+                    slot.value = slot.value?.copy(needsRefresh = true)
+                }
+                continue
+            }
+            if (slot.value?.state?.status == InlineImageStatus.Unavailable) {
+                slot.value = null
+                changed = true
+                if (request.source !in denied.value) startRead(request, null)
+            } else {
+                slot.value = slot.value?.copy(needsRefresh = true)
+                if (request.source !in denied.value) startRead(request, get(request))
+            }
         }
-        if (discard) entryChanges.value++
+        if (changed) entryChanges.value++
     }
 
     private fun discardEntry(request: InlineImageRequest, slot: MutableStateFlow<Entry?>) {

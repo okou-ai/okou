@@ -317,7 +317,7 @@ internal constructor(
         viewModelScope.launch {
             catalogChanges.collect { changes ->
                 if (changes.artifactThreads.isNotEmpty())
-                    inlineImages.invalidate(changes.artifactThreads)
+                    inlineImages.invalidate(changes.artifactThreads, discardActive = false)
                 if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
                 val threadId = activeCatalogState.query.chatThreadId ?: return@collect
                 if (
@@ -2383,6 +2383,10 @@ internal constructor(
                                                 checkNotNull(access.url),
                                                 access.version,
                                                 cachedOnly = prepareImage,
+                                                fallbackCacheKey =
+                                                    access.fileId?.let(
+                                                        ::uploadedAttachmentImageKey,
+                                                    ),
                                             ) { file ->
                                                 releaseHandoffPins()
                                                 val neighboring = selectedPreviewId != id
