@@ -88,6 +88,13 @@ okou-node status
 okou-node logout
 ```
 
+On macOS, follow the commands printed by `okou-node install` to start and
+inspect the agent. Stop any foreground node first. An SSH-only session uses
+the Background agent in `user/<uid>`. A graphical session uses Aqua in
+`gui/<uid>`. The agent runs under the installing user and requires that
+user's launchd domain to exist. Installing a user agent does not guarantee
+startup before login after a reboot.
+
 ## Updates
 
 The official unpinned installer enables background updates for the user service.

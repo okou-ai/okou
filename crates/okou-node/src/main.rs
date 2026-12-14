@@ -422,20 +422,32 @@ fn run_install(name: Option<String>) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
     let executable = std::env::current_exe()
         .map_err(|err| format!("Failed to locate okou-node binary: {err}"))?;
+    #[cfg(target_os = "macos")]
+    let session = okou_node::service::LaunchdSession::current()
+        .map_err(|err| format!("Cannot select the launchd session: {err}"))?;
     let service = install_user_service(
         &home,
         &InstallOptions {
             executable,
             host_name: name,
         },
+        #[cfg(target_os = "macos")]
+        session,
     )
     .map_err(|err| err.to_string())?;
 
     println!("Installed service definition at {}", service.path.display());
     #[cfg(target_os = "macos")]
     {
-        println!("Start it with:");
-        println!("  launchctl load -w {}", service.path.display());
+        let domain = session.domain;
+        let label = service.name;
+        println!("Stop any foreground `okou-node run` before starting the service.");
+        println!("  launchctl enable {domain}/$(id -u)/{label}");
+        println!(
+            "  launchctl bootstrap {domain}/$(id -u) \"$HOME/Library/LaunchAgents/{label}.plist\""
+        );
+        println!("Check the service with:");
+        println!("  launchctl print {domain}/$(id -u)/{label}");
     }
     #[cfg(not(target_os = "macos"))]
     {
