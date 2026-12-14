@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/okou-ai/okou/compare/okou-node-v1.17.2...okou-node-v1.18.0) (2026-12-14)
+
+
+### Features
+
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
 ## [1.17.2](https://github.com/okou-ai/okou/compare/okou-node-v1.17.1...okou-node-v1.17.2) (2026-12-14)
 
 

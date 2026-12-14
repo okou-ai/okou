@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.24.0](https://github.com/okou-ai/okou/compare/cli-v11.23.1...cli-v11.24.0) (2026-12-14)
+
+
+### Features
+
+* parse and display claude model-scoped weekly subscription usage ([#56286](https://github.com/okou-ai/okou/issues/56286)) ([3101410](https://github.com/okou-ai/okou/commit/31014100a8e8974885de46bb94495c190e2034de))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.40.0
+    * @okouai/core bumped to 8.963.0
+    * @okouai/pi-agent-runtime bumped to 1.55.23
+
 ## [11.23.1](https://github.com/okou-ai/okou/compare/cli-v11.23.0...cli-v11.23.1) (2026-12-14)
 
 

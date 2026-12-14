@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.19.0](https://github.com/okou-ai/okou/compare/desktop-v1.18.1...desktop-v1.19.0) (2026-12-14)
+
+
+### Features
+
+* stream native mac and linux desktops over paired node sessions ([#56283](https://github.com/okou-ai/okou/issues/56283)) ([1ac527c](https://github.com/okou-ai/okou/commit/1ac527c7961a08ca243c030cf1a30800d9ecc47e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.18.1](https://github.com/okou-ai/okou/compare/desktop-v1.18.0...desktop-v1.18.1) (2026-12-14)
 
 
