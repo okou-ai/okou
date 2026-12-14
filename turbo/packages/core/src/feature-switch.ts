@@ -170,7 +170,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.WorkflowRecap]: {
     maintainer: "bingjie@okou.ai",
-    description: "Generate and display workflow recap cards.",
+    description:
+      "Show workflow recap cards instead of Mermaid diagrams in chat and enable the workflow Visualization tab.",
     enabled: false,
   },
   [FeatureSwitchKey.MarkdownFootnotes]: {

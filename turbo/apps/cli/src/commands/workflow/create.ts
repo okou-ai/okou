@@ -22,7 +22,7 @@ export const createCommand = new Command()
   )
   .option(
     "--recap-file <path>",
-    "JSON recap with icon, steps and outputs for the saved definition",
+    "JSON recap with icon, steps, outputs and mermaid (bare flowchart source)",
   )
   .option("--display-name <name>", "Workflow display name")
   .option("--description <text>", "Workflow description")

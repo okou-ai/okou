@@ -21,6 +21,15 @@ export const workflowRecapSchema = object({
     .min(1)
     .max(12),
   outputs: array(label).max(8),
+  mermaid: string()
+    .trim()
+    .regex(
+      /^(?:flowchart|graph)\s+(?:TD|TB|BT|LR|RL)[\s;]+\S/u,
+      "Provide a Mermaid flowchart starting with a direction such as flowchart TD",
+    )
+    .refine((source) => {
+      return !source.includes("```");
+    }, "Provide bare Mermaid source without Markdown fences"),
 })
   .strict()
   .refine((recap) => {
@@ -41,6 +50,10 @@ export type WorkflowRecapCard = zInfer<typeof workflowRecapCardSchema>;
 const opening = "```workflow-recap\n";
 const closing = "\n```";
 
+export function startsWithWorkflowRecap(content: string): boolean {
+  return content.startsWith(opening);
+}
+
 // One closed, standalone message. JSON keeps free text on a single line, even
 // when a step contains Markdown fences. No lookup of the live workflow.
 export function formatWorkflowRecap(card: WorkflowRecapCard): string {
@@ -48,7 +61,7 @@ export function formatWorkflowRecap(card: WorkflowRecapCard): string {
 }
 
 export function readWorkflowRecap(content: string): WorkflowRecapCard | null {
-  if (!content.startsWith(opening) || content.length > 24000) return null;
+  if (!startsWithWorkflowRecap(content) || content.length > 24000) return null;
   const text = content.trimEnd();
   if (!text.endsWith(closing)) return null;
   let value: unknown;

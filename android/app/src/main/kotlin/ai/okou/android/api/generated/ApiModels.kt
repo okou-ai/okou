@@ -8170,6 +8170,7 @@ data class WorkflowDetailRecap(
     val `icon`: String? = null,
     val `steps`: List<WorkflowDetailRecapStepsItem>,
     val `outputs`: List<String>,
+    val `mermaid`: String,
 )
 
 @Serializable
@@ -8220,6 +8221,7 @@ data class UpdateWorkflowRequestRecap(
     val `icon`: String? = null,
     val `steps`: List<UpdateWorkflowRequestRecapStepsItem>,
     val `outputs`: List<String>,
+    val `mermaid`: String,
 )
 
 @Serializable(with = CanonicalOptionalSerializer::class)

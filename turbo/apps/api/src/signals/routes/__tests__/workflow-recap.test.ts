@@ -40,19 +40,22 @@ const recap = Object.freeze({
   icon: "mail",
   steps: [{ title: "Review requests", connectors: ["gmail"] }],
   outputs: ["Drafts"],
+  mermaid: "flowchart TD\n  A[Review requests] --> B[Drafts]",
 });
 const revised = Object.freeze({
   ...recap,
   steps: [...recap.steps, { title: "Ask for approval" }],
+  mermaid:
+    "flowchart TD\n  A[Review requests] --> B[Ask for approval] --> C[Drafts]",
 });
 
-test("workflow-recap-001 saves each card in its originating chat without rewriting earlier events", async () => {
+test("workflow-recap-001 saves both views in a single message regardless of the creator's switch", async () => {
   const { actor } = await fixture.entitledChatActor();
   installWorkflowVolumeS3Fixture(context);
   await updateFeatureSwitchesForUser(
     context,
     { ...actor, orgId: requireOrgId(actor) },
-    { [FeatureSwitchKey.WorkflowRecap]: true },
+    { [FeatureSwitchKey.WorkflowRecap]: false },
   );
   const first = await fixture.sendChatRun(actor, {
     prompt: "Save the review flow",
@@ -116,6 +119,11 @@ test("workflow-recap-001 saves each card in its originating chat without rewriti
   await fixture.completeChatRunOk(first.runId, {
     authorization: "Bearer " + execution.sandboxToken,
   });
+  await updateFeatureSwitchesForUser(
+    context,
+    { ...actor, orgId: requireOrgId(actor) },
+    { [FeatureSwitchKey.WorkflowRecap]: true },
+  );
   const second = await fixture.sendChatRun(actor, { prompt: "Add approval" });
   const next = await fixture.api.executionInput(second.runId);
   const editor = { authorization: "Bearer " + okouTokenFromExecution(next) };
@@ -144,7 +152,11 @@ test("workflow-recap-001 saves each card in its originating chat without rewriti
   await expect(cards(second.threadId)).resolves.toMatchObject([
     { name: body.name, recap: revised },
   ]);
-  const manual = { steps: [{ title: "Changed privately" }], outputs: [] };
+  const manual = {
+    steps: [{ title: "Changed privately" }],
+    outputs: [],
+    mermaid: "flowchart TD\n  A[Changed privately]",
+  };
   mockGoogleText();
   server.use(
     http.post(VERTEX_TEXT_URL, () => {

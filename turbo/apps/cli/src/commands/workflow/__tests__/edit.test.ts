@@ -210,6 +210,7 @@ describe("okou workflow edit command", () => {
       icon: "mail",
       steps: [{ title: "审核收件箱", connectors: ["gmail"] }],
       outputs: ["草稿"],
+      mermaid: "flowchart LR\n  A[审核收件箱] --> B[草稿]",
     };
     writeFileSync(path, JSON.stringify(recap));
     let payload: unknown;

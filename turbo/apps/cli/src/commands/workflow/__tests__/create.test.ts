@@ -156,6 +156,32 @@ describe("okou workflow create command", () => {
       );
     });
 
+    it("asks for bare Mermaid source when the diagram is fenced", async () => {
+      const path = join(workflowDir, "recap.json");
+      writeFileSync(
+        path,
+        JSON.stringify({
+          steps: [{ title: "Review inbox" }],
+          outputs: [],
+          mermaid: "```mermaid\nflowchart TD\n A --> B\n```",
+        }),
+      );
+      await expect(
+        createCommand.parseAsync([
+          "node",
+          "cli",
+          "review-inbox",
+          "--instruction",
+          "Review inbox",
+          "--recap-file",
+          path,
+        ]),
+      ).rejects.toThrow("process.exit called");
+      expect(mockConsoleError).toHaveBeenCalledWith(
+        expect.stringContaining("bare Mermaid source"),
+      );
+    });
+
     it("asks for JSON when a recap file contains YAML", async () => {
       const path = join(workflowDir, "recap.txt");
       writeFileSync(path, "steps: [{title: Review inbox}]\noutputs: [Drafts]");
@@ -204,6 +230,7 @@ describe("okou workflow create command", () => {
       icon: "mail",
       steps: [{ title: "Review inbox", connectors: ["gmail"] }],
       outputs: ["Drafts"],
+      mermaid: "flowchart TD\n  A[Review inbox] --> B[Drafts]",
     };
     writeFileSync(path, JSON.stringify(recap));
     let payload: unknown;

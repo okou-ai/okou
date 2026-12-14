@@ -16,6 +16,7 @@ import {
   createMarkdownChatFixture,
 } from "../../okou-page/__tests__/markdown-page-test-helpers.ts";
 import {
+  SHARED_THREAD_ID,
   setupSharedThreadPage,
   sharedThread,
 } from "../../shared-thread-page/__tests__/shared-thread-test-helpers.ts";
@@ -39,6 +40,8 @@ const card = Object.freeze({
       { title: "Prepare replies", connectors: ["gmail"] },
     ],
     outputs: ["Draft replies"],
+    mermaid:
+      "flowchart TD\n  A[Scan inbox] --> B[Ask for approval] --> C[Prepare replies]",
   },
 });
 
@@ -46,6 +49,7 @@ test("workflow-recap-001 renders the saved message with independent links and re
   await setupPage({
     context,
     host: "pr-431-app.omby.ai",
+    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
     path:
       completedMarkdownReply(context, formatWorkflowRecap(card)) +
       "?x-vercel-protection-bypass=preview-fixture",
@@ -67,9 +71,10 @@ test("workflow-recap-001 renders the saved message with independent links and re
   );
   expect(screen.getByText("Ask for approval")).toBeVisible();
   expect(screen.getByText("Draft replies").closest("button,a")).toBeNull();
+  expect(screen.queryByLabelText("Expand diagram")).toBeNull();
 });
 
-async function savedWorkflowConversation() {
+async function savedWorkflowConversation(enabled = true) {
   const chat = createMarkdownChatFixture(context);
   const promptId = crypto.randomUUID();
   const cardId = crypto.randomUUID();
@@ -97,7 +102,11 @@ async function savedWorkflowConversation() {
       ];
     },
   });
-  await setupPage({ context, path: chat.path });
+  await setupPage({
+    context,
+    path: chat.path,
+    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: enabled },
+  });
   const confirmation = await screen.findByText("Saved as a private workflow");
   return { promptId, cardId, confirmationId, confirmation, shared };
 }
@@ -147,7 +156,18 @@ test("workflow-recap-005 selecting only the card omits both the prompt and the c
   await expect(shared.promise).resolves.toStrictEqual([cardId]);
 });
 
-test("workflow-recap-002 never links from a shared conversation even if the original ID is present", async () => {
+test("workflow-recap-008 shows only the expandable diagram next to the confirmation with cards disabled", async () => {
+  const { confirmation } = await savedWorkflowConversation(false);
+  const diagram = await screen.findByLabelText("Expand diagram");
+  expect(diagram.closest("[data-chat-run-work-main]")).toContainElement(
+    confirmation,
+  );
+  expect(diagram).toAppearBefore(confirmation);
+  expect(screen.queryByText("Review requests")).toBeNull();
+  expect(screen.queryByText(/workflow-recap/)).toBeNull();
+});
+
+function serveSharedRecap() {
   context.mocks.api(sharedThreadsContract.get, ({ respond }) => {
     return respond(
       200,
@@ -162,13 +182,30 @@ test("workflow-recap-002 never links from a shared conversation even if the orig
       }),
     );
   });
+}
+
+test("workflow-recap-009 shows the saved diagram to signed-out visitors", async () => {
+  serveSharedRecap();
   await setupSharedThreadPage(context);
+  await expect(screen.findByLabelText("Expand diagram")).resolves.toBeVisible();
+  expect(screen.queryByText("Review requests")).toBeNull();
+  expect(screen.queryByText(/workflow-recap/)).toBeNull();
+});
+
+test("workflow-recap-002 never links from a shared conversation even if the original ID is present", async () => {
+  serveSharedRecap();
+  await setupPage({
+    context,
+    path: "/share/threads/" + SHARED_THREAD_ID,
+    featureSwitches: { [FeatureSwitchKey.WorkflowRecap]: true },
+  });
   await expect(
     screen.findByText("Read unread messages"),
   ).resolves.toBeVisible();
   expect(screen.getByText("Review requests").closest("a")).toBeNull();
   expect(screen.getAllByText("Gmail")[0]?.closest("a")).toBeNull();
   expect(screen.getByText("Draft replies")).toBeVisible();
+  expect(screen.queryByLabelText("Expand diagram")).toBeNull();
 });
 
 test("workflow-recap-003 only offers visualization once a saved recap exists and preserves drafts across tabs", async () => {

@@ -118,6 +118,7 @@ describe("okou workflow view command", () => {
             instruction: "Do helpful things.",
             recap: {
               steps: [{ title: "整理请求", description: "按紧急程度排序" }],
+              mermaid: "flowchart TD\n  A[整理请求] --> B[按紧急程度排序]",
               outputs: [],
             },
             files: [],

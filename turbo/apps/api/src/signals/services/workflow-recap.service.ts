@@ -92,16 +92,12 @@ export const prepareRecapWrite$ = command(
     },
     signal: AbortSignal,
   ) => {
-    if (
-      (!body.recap && !body.definition) ||
-      !(await get(workflowRecapEnabled$))
-    ) {
-      return { recap: null, recapTarget: null };
-    }
+    // A supplied recap contains both views. Only an extra generation request
+    // for an edit without one depends on the editor's switch.
     signal.throwIfAborted();
     const recap =
       body.recap ??
-      (body.definition
+      (body.definition && (await get(workflowRecapEnabled$))
         ? await generateWorkflowRecap(body.definition, signal)
         : null);
     const source = recap ? await get(recapSource$) : null;

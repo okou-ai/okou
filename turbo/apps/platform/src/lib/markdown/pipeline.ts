@@ -64,7 +64,7 @@ declare module "hast" {
 type MarkdownCard = NonNullable<Data["card"]>;
 
 interface MarkdownParseOptions {
-  readonly workflowRecap?: "chat" | "shared";
+  readonly workflowRecap?: "chat" | "shared" | "mermaid";
   /** Escape authored HTML tokens; code spans, fences and links keep their syntax. */
   readonly escapeHtml?: boolean;
   /** Recognize only explicit Agent-message math delimiters. */
@@ -722,7 +722,10 @@ export function parseMarkdownTree(
             tagName: "div",
             properties: {},
             children: [],
-            data: { workflowRecap: { card, source: options.workflowRecap } },
+            data:
+              options.workflowRecap === "mermaid"
+                ? { mermaid: { code: card.recap.mermaid } }
+                : { workflowRecap: { card, source: options.workflowRecap } },
           },
         ],
       };

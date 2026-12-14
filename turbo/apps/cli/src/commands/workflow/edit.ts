@@ -23,7 +23,7 @@ export const editCommand = new Command()
   )
   .option(
     "--recap-file <path>",
-    "JSON recap with icon, steps and outputs for the saved definition",
+    "JSON recap with icon, steps, outputs and mermaid (bare flowchart source)",
   )
   .option("--display-name <name>", "New display name")
   .option("--description <text>", "New description")
