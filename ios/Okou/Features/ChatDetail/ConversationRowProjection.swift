@@ -70,24 +70,20 @@ struct ConversationRowProjection {
           .work(section, expanded: expanded, showsAvatar: true, topSpacing: spacing))
       case .message(let message, let isWorkHistory, let collapsedWorkSources):
         if let failure = message.failure {
-          // A provider's own error line from the same short run belongs inside the failure
-          // card, so the reader sees one explanation instead of two that may disagree.
           var showsAvatar = !continuesGroup
           var topSpacing = spacing
-          var providerMessage: String?
           if case .message(let previous, let previousAvatar, let previousSpacing, _, _, _, _, _) =
             result.last,
-            isProviderMessage(previous, failure: message, in: items)
+            duplicatesFailure(previous, status: message, in: items)
           {
             result.removeLast()
             showsAvatar = previousAvatar
-            providerMessage = previous.text
             topSpacing = previousSpacing
           }
           result.append(
             .failure(
               message, conversation.failureState(failure, models: models),
-              showsAvatar: showsAvatar, topSpacing: topSpacing, providerMessage: providerMessage))
+              showsAvatar: showsAvatar, topSpacing: topSpacing))
           continue
         }
         let pendingRetry = transcript.pending.first { $0.id == message.id }?.needsRetry
@@ -110,7 +106,7 @@ struct ConversationRowProjection {
         if answerForUsage == nil {
           while insertion > 0 {
             switch result[insertion - 1] {
-            case .failure(let status, _, _, _, _) where status.runID == runID:
+            case .failure(let status, _, _, _) where status.runID == runID:
               insertion -= 1
               continue
             case .message(let status, _, _, _, _, _, _, _)
@@ -234,23 +230,20 @@ struct ConversationRowProjection {
     return !history.executionState.isActive
   }
 
-  /// A single short output from a failed run may be the provider's own error line.
-  private func isProviderMessage(
-    _ message: ChatMessage, failure status: ChatMessage, in items: [ConversationItem]
+  /// An assistant message is a partial answer unless it repeats the same run's diagnostic.
+  private func duplicatesFailure(
+    _ message: ChatMessage, status: ChatMessage, in items: [ConversationItem]
   ) -> Bool {
     guard message.role == .assistant, message.failure == nil, message.attachments.isEmpty,
-      let runID = message.runID, runID == status.runID,
-      message.text.count <= 400, !message.text.contains("\n")
+      let runID = message.runID, runID == status.runID, let failure = status.failure
     else { return false }
-    // Antigravity consumes the verification notice separately. Earlier text is a partial answer.
-    if status.failure?.reason == KnownRunFailureReason.googleAccountVerificationRequired.rawValue {
-      return false
-    }
-    // Billing cards supply their own explanation. Keep an actual partial answer in the transcript.
-    if status.failure?.billingReason != nil,
-      ChatFailure.BillingReason(diagnostic: message.text) == nil
-    {
-      return false
+    if let billing = failure.billingReason {
+      // The legacy billing parser reads only the headline. Preserve any additional prose.
+      guard !message.text.contains(where: \.isNewline),
+        ChatFailure.BillingReason(diagnostic: message.text) == billing
+      else { return false }
+    } else {
+      guard message.text == failure.outputError else { return false }
     }
     for item in items {
       if case .work(let section, _) = item, section.anchorMessageID == message.id {

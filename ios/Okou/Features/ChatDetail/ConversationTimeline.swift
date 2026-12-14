@@ -54,7 +54,7 @@ struct ConversationTimeline {
           setAvatar(index, for: message.runID)
           record(message.createdAt, at: index)
         }
-      case .failure(let message, _, true, _, _):
+      case .failure(let message, _, true, _):
         setAvatar(index, for: message.runID)
         record(message.createdAt, at: index)
       case .footer(_, true), .finished(_, true):
