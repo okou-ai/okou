@@ -138,14 +138,20 @@ internal class ChatTitleMotionTest {
                 compose.onAllNodesWithText("Draft title").fetchSemanticsNodes().isNotEmpty()
             }
             compose.mainClock.advanceTimeBy(48)
+            compose.waitForIdle()
             compose.runOnIdle { title.value = "Release notes" }
             advanceUntil("top bar reverses to Release notes") {
                 compose.onAllNodesWithText("Release notes").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Draft title").assertDoesNotExist()
             compose.onNodeWithText("Release notes").assertIsDisplayed()
-            compose.mainClock.advanceTimeBy(300)
-            assertTrue(settled.samePixelsAs(pixels("bar")))
+            // Reversing mid-exit uses Compose's default spring, which settles past 350ms.
+            compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val reversed = pixels("bar")
+            assertTrue(settled.diffSummary(reversed), settled.samePixelsAs(reversed))
 
             compose.runOnIdle {
                 scale.floatValue = 0f
@@ -491,5 +497,24 @@ internal class ChatTitleMotionTest {
             }
         }
         return true
+    }
+
+    private fun PixelMap.diffSummary(other: PixelMap): String {
+        if (width != other.width || height != other.height) {
+            return "PixelMap size mismatch: ${width}x$height vs ${other.width}x${other.height}"
+        }
+        var diffs = 0
+        var first = ""
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val a = this[x, y]
+                val b = other[x, y]
+                if (a != b) {
+                    if (diffs == 0) first = " first@($x,$y) $a vs $b"
+                    diffs++
+                }
+            }
+        }
+        return "Expected identical pixels, found $diffs differences.$first"
     }
 }

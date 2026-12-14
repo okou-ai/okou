@@ -375,7 +375,10 @@ internal fun LiveTransitionContent(
         else EnterTransition.None
     val exit =
         if (animate) fadeOut(tween(exitMillis, easing = OkouMotion.Exit)) else ExitTransition.None
-    val container = if (enabled) modifier.clipToBounds() else modifier
+    val transitioning = transition.isRunning || transition.currentState != transition.targetState
+    // Keep stationary wrap-sized overlays (such as the floating destination chip) unclipped.
+    val container =
+        if (enabled && (fillMaxSize || transitioning)) modifier.clipToBounds() else modifier
 
     @Composable
     fun Layer(state: Boolean) {
