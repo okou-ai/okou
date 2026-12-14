@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -1184,18 +1185,29 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
     fun detailAccessSupersessionRespectsDeletionBoundaries() = runTest {
         val responses = ArrayDeque<CompletableDeferred<ThreadDetail>>()
         val started = ArrayDeque<CompletableDeferred<Unit>>()
+        val historyResponses = ArrayDeque<CompletableDeferred<HistoryPage>>()
+        val historyStarted = ArrayDeque<CompletableDeferred<Unit>>()
         val source =
             object : Service() {
                 override suspend fun threadDetail(threadId: String): ThreadDetail {
                     started.removeFirst().complete(Unit)
                     return responses.removeFirst().await()
                 }
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    historyStarted.removeFirst().complete(Unit)
+                    return historyResponses.removeFirst().await()
+                }
             }
         withCatchUpModel(source) { model ->
             val id = CHAT_IN_PROJECT
             val history = historyCheckpoint(id)
+            val sync = ConversationHistorySync(source, UnconfinedTestDispatcher(testScheduler))
 
-            // A newer 200 started during an active deletion still supersedes an older detail 404.
+            // A newer detail 200 started during an active deletion supersedes an older detail 404.
             val duringDeleteFirstStarted = CompletableDeferred<Unit>()
             val duringDeleteFirstResponse = CompletableDeferred<ThreadDetail>()
             val duringDeleteSecondStarted = CompletableDeferred<Unit>()
@@ -1217,22 +1229,58 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertNull(olderDuringDelete.await())
             advanceUntilIdle()
 
-            // A stale pre-deletion 200 retired by a later deletion cannot suppress a 404.
+            // A newer background history 200 started during an active deletion also supersedes
+            // an older detail 404.
+            val duringDeleteDetailStarted = CompletableDeferred<Unit>()
+            val duringDeleteDetailResponse = CompletableDeferred<ThreadDetail>()
+            val duringDeleteHistoryStarted = CompletableDeferred<Unit>()
+            val duringDeleteHistoryResponse = CompletableDeferred<HistoryPage>()
+            started.addLast(duringDeleteDetailStarted)
+            responses.addLast(duringDeleteDetailResponse)
+            historyStarted.addLast(duringDeleteHistoryStarted)
+            historyResponses.addLast(duringDeleteHistoryResponse)
+            model.history.forgetDeletedHistory(id)
+            val detailBeforeHistory =
+                async(start = CoroutineStart.UNDISPATCHED) { model.acceptedChatIsMissing(id) }
+            val newerHistoryDuringDelete =
+                async(start = CoroutineStart.UNDISPATCHED) {
+                    model.history.readBackgroundHistory(id, sync, cached = history)
+                }
+            duringDeleteDetailStarted.await()
+            duringDeleteHistoryStarted.await()
+            duringDeleteHistoryResponse.complete(HistoryPage(emptyList(), history.cursor, false))
+            assertEquals(history, newerHistoryDuringDelete.await())
+            duringDeleteDetailResponse.completeExceptionally(ApiFailure.Http(404, null, null, null))
+            assertNull(detailBeforeHistory.await())
+            advanceUntilIdle()
+
+            // Stale pre-deletion detail and history 200s retired by a later deletion cannot
+            // suppress a 404.
             val stale404Started = CompletableDeferred<Unit>()
             val stale404Response = CompletableDeferred<ThreadDetail>()
             val stale200Started = CompletableDeferred<Unit>()
             val stale200Response = CompletableDeferred<ThreadDetail>()
+            val staleHistoryStarted = CompletableDeferred<Unit>()
+            val staleHistoryResponse = CompletableDeferred<HistoryPage>()
             started.addLast(stale404Started)
             started.addLast(stale200Started)
             responses.addLast(stale404Response)
             responses.addLast(stale200Response)
+            historyStarted.addLast(staleHistoryStarted)
+            historyResponses.addLast(staleHistoryResponse)
             val beforeDelete404 = async { model.acceptedChatIsMissing(id) }
             stale404Started.await()
             val beforeDelete200 = async { model.acceptedChatIsMissing(id) }
             stale200Started.await()
+            val beforeDeleteHistory = async {
+                model.history.readBackgroundHistory(id, sync, cached = history)
+            }
+            staleHistoryStarted.await()
             model.history.forgetDeletedHistory(id)
             stale200Response.complete(ThreadDetail(null))
             assertEquals(false, beforeDelete200.await())
+            staleHistoryResponse.complete(HistoryPage(emptyList(), history.cursor, false))
+            assertEquals(history, beforeDeleteHistory.await())
             stale404Response.completeExceptionally(ApiFailure.Http(404, null, null, null))
             assertEquals(true, beforeDelete404.await())
             advanceUntilIdle()

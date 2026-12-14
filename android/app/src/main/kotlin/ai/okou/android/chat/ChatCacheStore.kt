@@ -92,7 +92,6 @@ internal class HistoryReadRequest(
 ) {
     // Guarded by ChatCacheStore.Lease.leaseGuard.
     internal var detailAccessConfirmed = false
-    internal var detailRetiredByDeletion = false
 }
 
 // Even a chat with no stored rows belongs to a request. Local read failures and database
@@ -338,6 +337,11 @@ internal constructor(
         var failed = false
     }
 
+    private class HistoryReadState(
+        val cacheIds: MutableSet<String>,
+        val deletionOverlapIds: MutableSet<String>? = null,
+    )
+
     inner class Lease
     internal constructor(
         private val key: String,
@@ -347,10 +351,11 @@ internal constructor(
         @Volatile internal var retired = false
         private val leaseGuard = Any()
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
+
         // Each request owns its registration. Invalidating a chat touches one set per
         // live batch, without scanning the other chats or retaining past requests.
         private var historyRequestOrder = 0L
-        private val historyReads = WeakHashMap<HistoryReadRequest, MutableSet<String>>()
+        private val historyReads = WeakHashMap<HistoryReadRequest, HistoryReadState>()
         // Receipts own their tokens; the lease must not retain every history it has visited.
         // A changed tail or a replaced prefix invalidates only that chat's live tokens.
         private val historyRevisions =
@@ -712,9 +717,17 @@ internal constructor(
         ): HistoryReadRequest {
             val activeIds = threadIds.toMutableSet()
             return synchronized(leaseGuard) {
-                activeIds.removeAll { removals.running(key, it) }
+                var overlapIds: MutableSet<String>? = null
+                val iterator = activeIds.iterator()
+                while (iterator.hasNext()) {
+                    val id = iterator.next()
+                    if (removals.running(key, id)) {
+                        iterator.remove()
+                        (overlapIds ?: mutableSetOf<String>().also { overlapIds = it }).add(id)
+                    }
+                }
                 HistoryReadRequest(++historyRequestOrder, detailOnly, detailThreadId).also {
-                    historyReads[it] = activeIds
+                    historyReads[it] = HistoryReadState(activeIds, overlapIds)
                 }
             }
         }
@@ -745,7 +758,7 @@ internal constructor(
 
         internal fun acceptsHistoryRead(threadId: String, request: HistoryReadRequest): Boolean =
             synchronized(leaseGuard) {
-                threadId in historyReads[request].orEmpty()
+                threadId in historyReads[request]?.cacheIds.orEmpty()
             }
 
         internal fun isDetailAccessSuperseded(request: HistoryReadRequest): Boolean =
@@ -764,25 +777,21 @@ internal constructor(
             confirmedAccess: Boolean = false,
         ) =
             synchronized(leaseGuard) {
-                val accepted = before == null || acceptsHistoryRead(threadId, before)
-                val supersedesDetail =
+                val caller = before?.let(historyReads::get)
+                val accepted = before == null || caller != null && threadId in caller.cacheIds
+                val confirmsAccess =
                     confirmedAccess &&
-                        (accepted ||
-                            (before.detailOnly &&
-                                before.detailThreadId == threadId &&
-                                !before.detailAccessConfirmed &&
-                                !before.detailRetiredByDeletion))
-                if (!accepted && !supersedesDetail) return@synchronized
-                for ((request, ids) in historyReads) {
+                        (accepted || caller?.deletionOverlapIds?.contains(threadId) == true)
+                if (!accepted && !confirmsAccess) return@synchronized
+                for ((request, state) in historyReads) {
                     if (before != null && request.order >= before.order) continue
                     if (before?.detailOnly == true && !request.detailOnly) continue
-                    if (accepted) ids.remove(threadId)
-                    if (request.detailOnly && request.detailThreadId == threadId) {
-                        if (confirmedAccess) {
-                            if (supersedesDetail) request.detailAccessConfirmed = true
-                        } else {
-                            request.detailRetiredByDeletion = true
-                        }
+                    if (accepted) state.cacheIds.remove(threadId)
+                    state.deletionOverlapIds?.remove(threadId)
+                    if (
+                        confirmsAccess && request.detailOnly && request.detailThreadId == threadId
+                    ) {
+                        request.detailAccessConfirmed = true
                     }
                 }
             }
