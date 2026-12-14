@@ -99,6 +99,12 @@ export interface FrameReceipt {
   readonly observation: NativeObservation | null;
 }
 
+export type FrameDropReason = "suspended" | "before-fence" | "out-of-order";
+
+type FrameAdmissionResult =
+  | { readonly accepted: true; readonly receipt: FrameReceipt }
+  | { readonly accepted: false; readonly reason: FrameDropReason };
+
 function same(actual: Viewport, wanted: Viewport): boolean {
   return (
     Math.abs(actual.width - wanted.width) <= 1 &&
@@ -180,10 +186,19 @@ function createViewportState() {
 type ViewportState = ReturnType<typeof createViewportState>;
 
 function createViewportSelectors(context: ViewportState) {
-  const { revisionState$, adaptation$, painted$, transform$, native$ } =
-    context;
+  const {
+    revisionState$,
+    adaptation$,
+    painted$,
+    transform$,
+    native$,
+    captureAfter$,
+  } = context;
   const revision$ = computed((get) => {
     return get(revisionState$);
+  });
+  const fenced$ = computed((get) => {
+    return get(captureAfter$) !== -Infinity;
   });
   const available$ = computed((get) => {
     const adaptation = get(adaptation$);
@@ -219,7 +234,14 @@ function createViewportSelectors(context: ViewportState) {
       snapshot.observation === get(native$).observation
     );
   });
-  return { revision$, available$, input$, nativeSnapshot$, nativeCurrent$ };
+  return {
+    revision$,
+    fenced$,
+    available$,
+    input$,
+    nativeSnapshot$,
+    nativeCurrent$,
+  };
 }
 
 function createViewportNotifications(context: ViewportState) {
@@ -669,9 +691,9 @@ function createViewportFrameAdmission(context: ViewportState) {
     revisionState$,
   } = context;
   const frame$ = command(
-    ({ get, set }, metadata: unknown): FrameReceipt | null => {
+    ({ get, set }, metadata: unknown): FrameAdmissionResult => {
       if (get(presentationSuspended$)) {
-        return null;
+        return { accepted: false, reason: "suspended" };
       }
       const timestamp = isRecord(metadata) ? metadata.timestamp : null;
       const captureAfter = get(captureAfter$);
@@ -681,11 +703,11 @@ function createViewportFrameAdmission(context: ViewportState) {
           !Number.isFinite(timestamp) ||
           timestamp < captureAfter)
       ) {
-        return null;
+        return { accepted: false, reason: "before-fence" };
       }
       if (typeof timestamp === "number" && Number.isFinite(timestamp)) {
         if (timestamp < get(timestamp$)) {
-          return null;
+          return { accepted: false, reason: "out-of-order" };
         }
         set(timestamp$, timestamp);
       }
@@ -701,11 +723,14 @@ function createViewportFrameAdmission(context: ViewportState) {
         set(native$, { kind: "pending", observation: { device } });
       }
       return {
-        revision: get(revisionState$),
-        viewport,
-        device,
-        capture,
-        observation: nativeCurrent ? get(native$).observation : null,
+        accepted: true,
+        receipt: {
+          revision: get(revisionState$),
+          viewport,
+          device,
+          capture,
+          observation: nativeCurrent ? get(native$).observation : null,
+        },
       };
     },
   );

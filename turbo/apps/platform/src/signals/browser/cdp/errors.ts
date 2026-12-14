@@ -19,11 +19,39 @@ export interface CdpWindowObservation {
   readonly primaryWindowId: number;
 }
 
+type CdpFrameStage = "frame-receipt" | "accepted-image";
+
+type CdpFramePhase =
+  | "awaiting-frame"
+  | "frame-dropped"
+  | "awaiting-admission"
+  | "oversized-frame"
+  | "decoding"
+  | "frame-rejected"
+  | "decode-failed";
+
+/** Bounded non-secret capture observations for first-frame and decode failures. */
+export interface CdpFrameObservation {
+  readonly stage: CdpFrameStage;
+  readonly phase: CdpFramePhase;
+  readonly frames_received: number;
+  readonly frames_pushed: number;
+  readonly decode_started: number;
+  readonly frames_rejected: number;
+  readonly dropped_before_fence: number;
+  readonly dropped_out_of_order: number;
+  readonly dropped_suspended: number;
+  readonly dropped_not_accepting: number;
+  readonly admitted: boolean;
+  readonly fenced: boolean;
+}
+
 export class CdpFault extends Error {
   /** Capture ownership follows this fault through wrappers retaining its cause. */
   reported = false;
   readonly connection: CdpConnectionObservation | undefined;
   readonly window: CdpWindowObservation | undefined;
+  readonly frame: CdpFrameObservation | undefined;
   readonly readOnly: boolean;
 
   constructor(
@@ -34,6 +62,7 @@ export class CdpFault extends Error {
     options?: ErrorOptions & {
       readonly connection?: CdpConnectionObservation;
       readonly window?: CdpWindowObservation;
+      readonly frame?: CdpFrameObservation;
       readonly readOnly?: boolean;
     },
   ) {
@@ -41,6 +70,7 @@ export class CdpFault extends Error {
     this.name = "CdpFault";
     this.connection = options?.connection;
     this.window = options?.window;
+    this.frame = options?.frame;
     this.readOnly = options?.readOnly === true;
   }
 }

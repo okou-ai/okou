@@ -361,6 +361,7 @@ function createSelectedSession(
       sink: frameLease.sink,
       alive$,
       admitted$: active$,
+      fenced$: geometry.fenced$,
       waitForAdmission$,
       painted$: readiness.painted$,
       failed$: captureFailed$,
@@ -2848,20 +2849,27 @@ function createScreencastEvent(
       );
     }
     if (
-      get(context.model.intent$).paused ||
       !selected ||
       source !== selected.attached.frames ||
-      id !== selected.attached.frameSessionId ||
+      id !== selected.attached.frameSessionId
+    ) {
+      return;
+    }
+    if (
+      get(context.model.intent$).paused ||
       !get(selected.presentation.presenting$) ||
       !get(selected.stream.acceptingFrames$) ||
       typeof params.data !== "string"
     ) {
+      set(selected.stream.recordDrop$, "not-accepting");
       return;
     }
-    const receipt = set(selected.geometry.frame$, params.metadata);
-    if (!receipt) {
+    const admitted = set(selected.geometry.frame$, params.metadata);
+    if (!admitted.accepted) {
+      set(selected.stream.recordDrop$, admitted.reason);
       return;
     }
+    const { receipt } = admitted;
     set(
       selected.stream.push$,
       params.data,

@@ -31,6 +31,22 @@ export type BrowserRecoveryResult =
       readonly error: ViewerError;
     };
 
+type RecoveryPhase =
+  "acquisition" | "screencast-start" | "frame-receipt" | "accepted-image";
+
+function recoveryPhase(error: ViewerError): RecoveryPhase {
+  if (error.frame) {
+    return error.frame.stage;
+  }
+  if (
+    error.request?.method === "Page.startScreencast" ||
+    error.request?.method === "Page.stopScreencast"
+  ) {
+    return "screencast-start";
+  }
+  return "acquisition";
+}
+
 function reportFailure(
   result: Exclude<BrowserRecoveryResult, { status: "restored" }>,
 ) {
@@ -45,6 +61,7 @@ function reportFailure(
       {
         connection: error.connection,
         window: error.window,
+        frame: error.frame,
       },
     ),
     sentryLogContext({
@@ -55,13 +72,17 @@ function reportFailure(
           transient: error.transient,
           ...(error.connection?.role ? { role: error.connection.role } : {}),
         },
-        browser_recovery: { outcome: result.status },
+        browser_recovery: {
+          outcome: result.status,
+          phase: recoveryPhase(error),
+        },
         ...(error.connection
           ? { browser_connection: { ...error.connection } }
           : {}),
         ...(error.bridge ? { browser_bridge: { ...error.bridge } } : {}),
         ...(error.http ? { browser_http: { ...error.http } } : {}),
         ...(error.window ? { browser_window: { ...error.window } } : {}),
+        ...(error.frame ? { browser_frame: { ...error.frame } } : {}),
       },
     }),
   ]);
