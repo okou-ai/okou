@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.ArtifactSavedFeedback
@@ -16,7 +17,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +50,7 @@ internal fun ChatDraftPdfViewer(
     val active = byKey[visit.key]
     val file = remember(model, active?.key) { active?.let { model.attachmentFile(it.key) } }
     var localReadable by remember(file) { mutableStateOf(file != null) }
-    LaunchedEffect(file) {
+    LaunchedWhenInteractive(file) {
         localReadable =
             file != null && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
     }

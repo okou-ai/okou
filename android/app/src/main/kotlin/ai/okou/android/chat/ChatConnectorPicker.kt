@@ -40,6 +40,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.paneReadError
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
@@ -296,8 +297,9 @@ internal fun ChatConnectorOptionsButton(
         }
     }
     val state = options?.state?.collectAsStateWithLifecycle()?.value
+    val resumed = rememberDestinationResumed()
     SideEffect {
-        if (interactive) {
+        if (resumed) {
             readAnnouncements.retain(
                 listOfNotNull(state?.overview?.failureRound) +
                     state?.details.orEmpty().values.mapNotNull { it.accounts.failureRound },

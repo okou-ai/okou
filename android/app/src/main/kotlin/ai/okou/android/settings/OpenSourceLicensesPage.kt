@@ -4,6 +4,7 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -51,7 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,9 +94,12 @@ internal class OpenSourceLicensesVisit(
 internal fun rememberOpenSourceLicensesVisit(): OpenSourceLicensesVisit {
     val assets = LocalContext.current.applicationContext.assets
     val resultState =
-        produceState(PackagedOpenSourceLicenses.cached?.let { Result.success(it) }, assets) {
-            if (value == null) value = PackagedOpenSourceLicenses.read(assets)
+        remember(assets) {
+            mutableStateOf(PackagedOpenSourceLicenses.cached?.let { Result.success(it) })
         }
+    LaunchedWhenInteractive(assets) {
+        if (resultState.value == null) resultState.value = PackagedOpenSourceLicenses.read(assets)
+    }
     val selected = rememberLicenseDetailId()
     val search = rememberLicenseSearchInput()
     val position = rememberLazyListState()

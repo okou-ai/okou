@@ -26,6 +26,7 @@ import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -233,8 +234,9 @@ internal fun ConnectorDetailHost(
     permissionTime: Instant? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     SideEffect {
-        if (interactive) {
+        if (resumed) {
             detailAnnouncements.retain(
                 listOfNotNull(
                     state.detail.failureRound,
@@ -416,9 +418,9 @@ internal fun ConnectorCatalogBody(
     filterFocus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
-    val interactive = LocalDestinationInteractive.current
+    val resumed = rememberDestinationResumed()
     SideEffect {
-        if (interactive) {
+        if (resumed) {
             announcements.retain(
                 listOfNotNull(
                     state.browse.failureRound,

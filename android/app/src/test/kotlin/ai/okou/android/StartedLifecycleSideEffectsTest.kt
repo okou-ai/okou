@@ -84,8 +84,11 @@ import ai.okou.android.settings.FeatureSwitchPage
 import ai.okou.android.settings.FeatureSwitchSettings
 import ai.okou.android.settings.ModelUsagePage
 import ai.okou.android.settings.ModelUsageSettings
+import ai.okou.android.settings.PushDiagnosticsSettings
 import android.graphics.Bitmap
 import android.os.Looper
+import android.view.WindowManager
+import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -107,11 +110,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
@@ -972,10 +978,12 @@ internal class StartedLifecycleSideEffectsTest {
         var maxState by mutableStateOf(Lifecycle.State.STARTED)
         var showMenu by mutableStateOf(true)
         var showDialog by mutableStateOf(true)
-        var menuBackCalls = 0
         var dialogMountCount = 0
-        val input = DirectNavigationEventInput()
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        fun popupWindows() =
+            WindowInspector.getGlobalWindowViews().filter {
+                (it.layoutParams as? WindowManager.LayoutParams)?.type ==
+                    WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
+            }
         compose.setContent {
             OkouTheme {
                 ScopedEntryLifecycleOwner(maxState) {
@@ -983,7 +991,6 @@ internal class StartedLifecycleSideEffectsTest {
                         WorkspaceMenu(
                             items = listOf(WorkspaceMenuItem("Reset action") {}),
                             close = {},
-                            back = { menuBackCalls++ },
                         )
                     }
                     if (showDialog) {
@@ -1006,34 +1013,29 @@ internal class StartedLifecycleSideEffectsTest {
 
         compose.waitForIdle()
         compose.onNodeWithText("Reset action").assertDoesNotExist()
+        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
         compose.onNodeWithText("Delete item?").assertDoesNotExist()
         compose.runOnIdle {
+            assertTrue(popupWindows().isEmpty())
             assertEquals(0, dialogMountCount)
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backCompleted()
-            assertEquals(0, menuBackCalls)
             maxState = Lifecycle.State.RESUMED
         }
         compose.waitForIdle()
         compose.onNodeWithText("Reset action").assertIsDisplayed()
+        compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
         compose.onNodeWithText("Delete item?").assertIsDisplayed()
         compose.runOnIdle {
+            assertEquals(1, popupWindows().size)
             assertEquals(1, dialogMountCount)
             showDialog = false
         }
         compose.waitForIdle()
-        compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backCompleted()
-            assertEquals(1, menuBackCalls)
-            maxState = Lifecycle.State.STARTED
-        }
+        compose.runOnIdle { maxState = Lifecycle.State.STARTED }
         compose.waitForIdle()
         compose.onNodeWithText("Reset action").assertDoesNotExist()
+        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
         compose.runOnIdle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backCompleted()
-            assertEquals(1, menuBackCalls)
+            assertTrue(popupWindows().isEmpty())
             showMenu = false
             showDialog = true
             maxState = Lifecycle.State.RESUMED
@@ -1143,7 +1145,7 @@ internal class StartedLifecycleSideEffectsTest {
                 compose.waitForIdle()
                 compose.runOnIdle {
                     assertEquals(0, toolsReads.get())
-                    assertEquals(0, fixture.featureSwitchReads.get())
+                    assertEquals(0, fixture.labReads.get())
                     assertTrue(fixture.modelUsageReads.isEmpty())
                     assertNull(modelUsage.state.value.timezone)
                     maxState = Lifecycle.State.RESUMED
@@ -1157,7 +1159,7 @@ internal class StartedLifecycleSideEffectsTest {
                         modelUsage.state.value.timezone == "Asia/Tokyo"
                 }
                 val afterFirstTools = toolsReads.get()
-                val afterFirstFeature = fixture.featureSwitchReads.get()
+                val afterFirstFeature = fixture.labReads.get()
                 val afterFirstUsage = fixture.modelUsageReads.size
 
                 compose.runOnIdle { maxState = Lifecycle.State.STARTED }
@@ -1165,7 +1167,7 @@ internal class StartedLifecycleSideEffectsTest {
                 compose.runOnIdle { maxState = Lifecycle.State.RESUMED }
                 awaitCondition {
                     toolsReads.get() > afterFirstTools &&
-                        fixture.featureSwitchReads.get() > afterFirstFeature &&
+                        fixture.labReads.get() > afterFirstFeature &&
                         fixture.modelUsageReads.size > afterFirstUsage
                 }
             } finally {
@@ -1317,6 +1319,33 @@ internal class StartedLifecycleSideEffectsTest {
         compose.mainClock.advanceTimeBy(5_500)
         compose.onNodeWithText("Copied").assertDoesNotExist()
         compose.runOnIdle { assertNull(resultReceipt) }
+    }
+
+    @Test
+    fun pushDiagnosticsAndDirectoryReturnFocusDeferWhileStarted() {
+        val app = compose.activity.application as OkouApplication
+        val checking = compose.activity.getString(R.string.settings_push_diagnostics_checking)
+        val returnFocus = DirectoryReturnFocus()
+        returnFocus.returningFrom("row-1", InputMode.Keyboard)
+        var maxState by mutableStateOf(Lifecycle.State.STARTED)
+        compose.setContent {
+            OkouTheme {
+                ScopedEntryLifecycleOwner(maxState) {
+                    Column(Modifier.observeReturnFocus(returnFocus)) {
+                        PushDiagnosticsSettings(app.pushDiagnostics, foregroundRevision = 0)
+                    }
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(3, compose.onAllNodesWithText(checking).fetchSemanticsNodes().size)
+            assertEquals("row-1", returnFocus.pending?.rowKey)
+            maxState = Lifecycle.State.RESUMED
+        }
+        awaitCondition { compose.onAllNodesWithText(checking).fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { assertNull(returnFocus.pending) }
     }
 
     private fun awaitCondition(condition: () -> Boolean) {

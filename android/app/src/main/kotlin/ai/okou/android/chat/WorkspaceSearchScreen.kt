@@ -27,6 +27,7 @@ import ai.okou.android.contentFade
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPaneReadFeedback
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -390,8 +391,9 @@ internal fun WorkspaceSearchScreen(
                 if (onOpenArtifact != null) add(WorkspaceSearchDirectory.Artifacts)
             }
             val returnType = search.directoryCardReturnType
+            val resumed = rememberDestinationResumed()
             if (
-                interactive &&
+                resumed &&
                     returnType != null &&
                     (!typesEnabled || directories.none { it.type == returnType })
             ) {
@@ -993,7 +995,8 @@ private fun SearchResults(
     val readNotice =
         if (showChats && !grouped && chatRefreshFailed) R.string.chat_search_saved_chats
         else R.string.chat_search_unavailable
-    SideEffect { if (interactive) search.updateReadFailure(showReadNotice) }
+    val resumed = rememberDestinationResumed()
+    SideEffect { if (resumed) search.updateReadFailure(showReadNotice) }
     val snackbar =
         rememberPaneReadFeedback(
             search.readAnnouncements,

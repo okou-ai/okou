@@ -432,10 +432,11 @@ internal fun MailReviewPanel(
     onUnavailable: (() -> Unit)? = null,
     dismiss: () -> Unit,
 ) {
+    val activated = rememberDestinationActivated(model)
     val batchLink = review as? MailReviewLink.Batch
     val batchEntry = batchLink?.let { observeMailBatch(model, it.id, reviewing = true) }
     val batch = batchEntry?.batch
-    if (batchLink != null) {
+    if (activated && batchLink != null) {
         DisposableEffect(model, batchLink.id) {
             onDispose { model.clearBatchActionResult(batchLink.id) }
         }
@@ -573,8 +574,10 @@ internal fun MailReviewPanel(
         remember(model) { model.overlayOccupiedByOtherOwner }
             .collectAsStateWithLifecycle(remember(model) { model.isOverlayOccupiedByOtherOwner() })
     val reconnectDraftId = id.takeUnless { entry?.unavailable == true }
-    DisposableEffect(model, reconnectDraftId) {
-        onDispose { reconnectDraftId?.let(model::hideReconnect) }
+    if (activated) {
+        DisposableEffect(model, reconnectDraftId) {
+            onDispose { reconnectDraftId?.let(model::hideReconnect) }
+        }
     }
     val title =
         when {

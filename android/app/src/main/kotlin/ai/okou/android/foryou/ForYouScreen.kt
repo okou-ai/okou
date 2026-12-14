@@ -34,6 +34,7 @@ import ai.okou.android.chat.composerHorizontalInset
 import ai.okou.android.chat.isBlankWebDraft
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
@@ -894,7 +895,8 @@ private fun ForYouFeedbackMessage(
     host: SnackbarHostState,
     receipt: FeedbackReceipt<ForYouNotice>?,
 ) {
-    if (receipt == null) return
+    val active = LocalDestinationInteractive.current && rememberDestinationActivated()
+    if (receipt == null || !active) return
     val message = stringResource(receipt.value.message)
     LaunchedEffect(host, receipt, message) {
         host.showSnackbar(message, duration = SnackbarDuration.Indefinite)
