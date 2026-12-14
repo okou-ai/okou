@@ -5,6 +5,7 @@ import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
   runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
+  runnersSubscriptionUsageContract,
   runnersBuiltinFirewallCatalogContract,
   runnersHeartbeatContract,
   runnersSteerContract,
@@ -83,6 +84,28 @@ export const rustRouteBindings = [
       "sync",
     ],
     rustConstName: "SYNC",
+  },
+  {
+    route: runnersSubscriptionUsageContract.claim,
+    rustModulePath: [
+      "runners",
+      "runs",
+      "by_run_id",
+      "subscription_usage",
+      "claim",
+    ],
+    rustConstName: "CLAIM",
+  },
+  {
+    route: runnersSubscriptionUsageContract.publish,
+    rustModulePath: [
+      "runners",
+      "runs",
+      "by_run_id",
+      "subscription_usage",
+      "publish",
+    ],
+    rustConstName: "PUBLISH",
   },
   {
     route: runnersBuiltinFirewallCatalogContract.get,

@@ -3,6 +3,7 @@ import type {
   ExecutionContext,
   PreparedExecutionContext,
 } from "@okouai/api-contracts/contracts/runners";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command } from "ccstate";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { generateFirewallToken, generateSandboxToken } from "../auth/tokens";
@@ -96,11 +97,17 @@ export function buildExecutionContext(args: {
     : [];
   const {
     memory,
-    featureFlags: _featureFlags,
+    featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
+  const runnerFeatureFlags = preparedFeatureFlags[
+    FeatureSwitchKey.SandboxSubscriptionUsage
+  ]
+    ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
+    : undefined;
   return {
     ...runnerContext,
+    ...(runnerFeatureFlags ? { featureFlags: runnerFeatureFlags } : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,

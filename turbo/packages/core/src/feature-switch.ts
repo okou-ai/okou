@@ -319,6 +319,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Refresh personal subscription usage on demand through official Runner ephemeral tasks instead of direct API HTTP requests.",
     enabled: false,
   },
+  [FeatureSwitchKey.SandboxSubscriptionUsage]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Collect personal subscription quota and plan metadata inside eligible running sandboxes.",
+    enabled: false,
+  },
   [FeatureSwitchKey.LarkIntegration]: {
     maintainer: "yuma@okou.ai",
     description: "Enable Lark bot setup, account connections, and messaging.",

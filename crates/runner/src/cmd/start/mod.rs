@@ -725,15 +725,16 @@ async fn run_start_observed(
             hostname.clone(),
         ))
     };
-    let (provider, group_name, connector_runtime_sync): (
+    let (provider, group_name, connector_runtime_sync, subscription_usage_handle): (
         Arc<dyn JobProvider>,
         String,
         Option<ConnectorRuntimeSyncHandle>,
+        Option<runner_provider::SubscriptionUsageHandle>,
     ) = if let Some(group_dir) = local_group_dir {
         let profiles: Vec<String> = runner_config.profiles.keys().cloned().collect();
         let provider =
             LocalProvider::new(group_dir, profiles, cancel.clone(), cancel_tokens.clone());
-        (provider, group, None)
+        (provider, group, None, None)
     } else {
         let group_name = group.clone();
         let provider = ApiProvider::new(
@@ -754,12 +755,27 @@ async fn run_start_observed(
             cancel_tokens.clone(),
         );
         let connector_runtime_sync = provider.connector_runtime_sync_handle();
-        (provider, group_name, Some(connector_runtime_sync))
+        let subscription_usage_handle = provider.subscription_usage_handle();
+        (
+            provider,
+            group_name,
+            Some(connector_runtime_sync),
+            Some(subscription_usage_handle),
+        )
     };
 
-    let guest_rpc = guest_rpc.map(|runtime| match &connector_runtime_sync {
-        Some(sync) => runtime.with_connector_runtime_sync(sync.clone()),
-        None => runtime,
+    let guest_rpc = guest_rpc.map(|mut runtime| {
+        if let Some(sync) = &connector_runtime_sync {
+            runtime = runtime.with_connector_runtime_sync(sync.clone());
+        }
+        if let Some(handle) = &subscription_usage_handle {
+            runtime =
+                runtime.with_subscription_usage(runner_remote::subscription_usage::Runtime::new(
+                    handle.clone(),
+                    crate::MitmSubscriptionUsageHandle::from(&mitm),
+                ));
+        }
+        runtime
     });
     let mut home_cache = HomeImageCache::shared(paths.clone(), &home, &group_name)
         .with_promotion_host_cpus(host_cpus);

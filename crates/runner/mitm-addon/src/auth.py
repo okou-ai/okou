@@ -29,6 +29,7 @@ import http_local_responses
 import matching
 import request_probe_snapshot
 import subscription_usage
+import subscription_usage_corroboration
 from auth_base_forwarder import (
     AuthBaseForwardingSaturatedError,
     ForwardRequestPreSubmitRejectedError,
@@ -335,6 +336,7 @@ def _prepare_firewall_metadata(
     flow.metadata[metadata_keys.FIREWALL_SOURCE_ID] = api_entry.get("sourceId")
     flow.metadata[metadata_keys.FIREWALL_NAME] = allow.name
     subscription_usage.record_attribution(flow, allow.name, sandbox_info)
+    subscription_usage_corroboration.prepare_flow(flow, allow.name, sandbox_info)
     flow.metadata[metadata_keys.FIREWALL_PERMISSION] = allow.permission or ""
     flow.metadata[metadata_keys.FIREWALL_RULE_MATCH] = allow.rule or ""
     flow.metadata[metadata_keys.FIREWALL_PARAMS] = allow.params
@@ -1660,6 +1662,7 @@ def _finalize_firewall_auth_success(
 ) -> None:
     """Record successful auth metadata and proxy log after auth application."""
     _record_firewall_auth_success_metadata(flow, resolved_auth)
+    subscription_usage_corroboration.confirm_auth_injected(flow)
 
     trusted_host = flow_metadata.trusted_authority_host(flow.metadata) or flow.request.pretty_host
     log_proxy_entry(

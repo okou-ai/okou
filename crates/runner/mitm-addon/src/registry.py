@@ -12,6 +12,7 @@ import registry_firewalls
 import registry_observation
 import run_usage
 import state_file
+import subscription_usage_corroboration
 from firewall_auth_cache import (
     FIREWALL_AUTH_REGISTRY_GENERATION_ATTRIBUTE,
     evict_all_cache_keys,
@@ -158,6 +159,7 @@ def reset_cache_for_tests() -> None:
     _next_firewall_auth_registry_generation = 0
     registry_firewalls.reset_cache_for_tests()
     registry_observation.reset()
+    subscription_usage_corroboration.reset_for_tests()
 
 
 def _allocate_firewall_auth_registry_generation() -> int:
@@ -506,6 +508,7 @@ def load_registry_state(registry_path: str) -> RegistryState:
         registry_observation.publish(state, registry_observation.project_unavailable)
     else:
         run_usage.reconcile(state.sandboxes, state.publication_identity)
+        subscription_usage_corroboration.reconcile(state.sandboxes, state.publication_identity)
         registry_observation.publish(state, registry_observation.project_available)
     return state
 

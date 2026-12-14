@@ -1030,6 +1030,229 @@ export const runnersConnectorRuntimeSyncContract = c.router({
   },
 });
 
+const rfc3339UtcTimestampSchema = string().regex(
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u,
+);
+
+export const runnerSubscriptionUsageProviderTypeSchema =
+  literal("codex-oauth-token");
+
+export const runnerSubscriptionUsageClaimRequestSchema = object({
+  providerType: runnerSubscriptionUsageProviderTypeSchema,
+  accountId: uuid(),
+}).strict();
+
+export const runnerSubscriptionUsageSkipReasonSchema = zEnum([
+  "fresh",
+  "cooldown",
+  "in_progress",
+]);
+
+export const runnerSubscriptionUsageStopReasonSchema = zEnum([
+  "feature_disabled",
+  "run_inactive",
+  "provider_mismatch",
+  "account_mismatch",
+  "account_unavailable",
+  "needs_reconnect",
+  "credentials_unavailable",
+]);
+
+export const runnerSubscriptionUsageClaimResponseSchema = discriminatedUnion(
+  "action",
+  [
+    object({
+      action: literal("collect"),
+      readId: uuid(),
+      providerType: runnerSubscriptionUsageProviderTypeSchema,
+      excludeResetCreditDetails: literal(true),
+      timeoutMs: number().int().min(1000).max(60_000),
+      expiresAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    }).strict(),
+    object({
+      action: literal("skip"),
+      reason: runnerSubscriptionUsageSkipReasonSchema,
+      nextCheckAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    }).strict(),
+    object({
+      action: literal("stop"),
+      reason: runnerSubscriptionUsageStopReasonSchema,
+    }).strict(),
+  ],
+);
+
+export const runnerSubscriptionUsageGuestWindowSchema = object({
+  usedPercent: number().min(0).max(100).nullable(),
+  remainingPercent: number().min(0).max(100).nullable(),
+  resetAt: rfc3339UtcTimestampSchema.nullable(),
+  windowSeconds: number().int().positive().nullable(),
+}).strict();
+
+export const runnerSubscriptionUsageGuestWindowsSchema = object({
+  fiveHour: runnerSubscriptionUsageGuestWindowSchema.nullable(),
+  weekly: runnerSubscriptionUsageGuestWindowSchema.nullable(),
+}).strict();
+
+export const runnerSubscriptionUsageGuestCreditsSchema = object({
+  balance: number().nonnegative().nullable(),
+  unlimited: boolean(),
+}).strict();
+
+export const runnerSubscriptionUsageGuestResetCreditsSchema = object({
+  availableCount: number().int().nonnegative().nullable(),
+  nextExpiresAt: rfc3339UtcTimestampSchema.nullable(),
+  detailsStatus: zEnum(["fetched", "excluded", "unavailable"]),
+}).strict();
+
+export const runnerSubscriptionUsageGuestSnapshotSchema = object({
+  planType: string().min(1).max(64).nullable(),
+  usage: runnerSubscriptionUsageGuestWindowsSchema.nullable(),
+  credits: runnerSubscriptionUsageGuestCreditsSchema.nullable(),
+  resetCredits: runnerSubscriptionUsageGuestResetCreditsSchema.nullable(),
+}).strict();
+
+export const runnerSubscriptionUsageGuestFailureCodeSchema = zEnum([
+  "invalid_request",
+  "setup_failed",
+  "spawn_failed",
+  "timeout",
+  "cancelled",
+  "output_limit_exceeded",
+  "protocol_error",
+  "child_exited",
+  "upstream_auth",
+  "upstream_rate_limited",
+  "upstream_unavailable",
+  "upstream_error",
+  "rpc_error",
+]);
+
+export const runnerSubscriptionUsageGuestFailureSchema = object({
+  code: runnerSubscriptionUsageGuestFailureCodeSchema,
+  upstreamStatus: number().int().min(100).max(599).nullable(),
+}).strict();
+
+export const runnerSubscriptionUsageGuestResultSchema = object({
+  provider: literal("codex"),
+  status: zEnum(["ok", "error"]),
+  snapshot: runnerSubscriptionUsageGuestSnapshotSchema.nullable(),
+  failure: runnerSubscriptionUsageGuestFailureSchema.nullable(),
+}).strict();
+
+export const runnerSubscriptionUsageCorroboratedWindowSchema = object({
+  usedPercent: number().min(0).max(100).nullable().optional(),
+  limitWindowSeconds: number().int().positive().nullable().optional(),
+  resetAtEpochSeconds: number().int().nonnegative().nullable().optional(),
+  resetAfterSeconds: number().int().nonnegative().nullable().optional(),
+}).strict();
+
+export const runnerSubscriptionUsageCorroboratedCreditsSchema = object({
+  unlimited: boolean(),
+  balance: number().nonnegative().nullable(),
+}).strict();
+
+export const runnerSubscriptionUsageCorroboratedBodySchema = object({
+  planType: string().min(1).max(64).nullable().optional(),
+  primaryWindow: runnerSubscriptionUsageCorroboratedWindowSchema
+    .nullable()
+    .optional(),
+  secondaryWindow: runnerSubscriptionUsageCorroboratedWindowSchema
+    .nullable()
+    .optional(),
+  credits: runnerSubscriptionUsageCorroboratedCreditsSchema
+    .nullable()
+    .optional(),
+  resetCreditsAvailableCount: number()
+    .int()
+    .nonnegative()
+    .nullable()
+    .optional(),
+}).strict();
+
+export const runnerSubscriptionUsageHostObservationSchema = object({
+  observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  httpStatus: number().int().min(100).max(599),
+  bodyVerified: boolean(),
+  body: runnerSubscriptionUsageCorroboratedBodySchema.nullable().optional(),
+}).strict();
+
+export const runnerSubscriptionUsagePublishOutcomeSchema = zEnum([
+  "collected",
+  "cancelled",
+  "failed",
+]);
+
+export const runnerSubscriptionUsagePublishRequestSchema = object({
+  readId: uuid(),
+  providerType: runnerSubscriptionUsageProviderTypeSchema,
+  accountId: uuid(),
+  outcome: runnerSubscriptionUsagePublishOutcomeSchema,
+  guestResult: runnerSubscriptionUsageGuestResultSchema.nullable().optional(),
+  hostObservation: runnerSubscriptionUsageHostObservationSchema
+    .nullable()
+    .optional(),
+}).strict();
+
+export const runnerSubscriptionUsagePublishReasonSchema = zEnum([
+  "published",
+  "published_display_only",
+  "cancelled",
+  "auth_rejected",
+  "failed",
+  "missing_corroboration",
+  "forged_mismatch",
+  "invalid_guest_result",
+  "claim_not_owned",
+  "run_inactive",
+  "feature_disabled",
+  "account_unavailable",
+]);
+
+export const runnerSubscriptionUsagePublishResponseSchema = object({
+  published: boolean(),
+  reason: runnerSubscriptionUsagePublishReasonSchema,
+  nextCheckAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
+}).strict();
+
+export const runnersSubscriptionUsageContract = c.router({
+  claim: {
+    method: "POST",
+    path: "/api/runners/runs/:runId/subscription-usage/claim",
+    headers: authHeadersSchema,
+    pathParams: object({
+      runId: uuid(),
+    }),
+    body: runnerSubscriptionUsageClaimRequestSchema,
+    responses: {
+      200: runnerSubscriptionUsageClaimResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary:
+      "Claim a running-sandbox subscription usage read lease for an active run",
+  },
+  publish: {
+    method: "POST",
+    path: "/api/runners/runs/:runId/subscription-usage/publish",
+    headers: authHeadersSchema,
+    pathParams: object({
+      runId: uuid(),
+    }),
+    body: runnerSubscriptionUsagePublishRequestSchema,
+    responses: {
+      200: runnerSubscriptionUsagePublishResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary:
+      "Publish a host-corroborated running-sandbox subscription usage outcome",
+  },
+});
+
 export const runnersBuiltinFirewallCatalogContract = c.router({
   get: {
     method: "GET",
@@ -1106,6 +1329,38 @@ export const runnersHeartbeatContract = c.router({
 export type RunnersSteerContract = typeof runnersSteerContract;
 export type RunnersConnectorRuntimeSyncContract =
   typeof runnersConnectorRuntimeSyncContract;
+export type RunnersSubscriptionUsageContract =
+  typeof runnersSubscriptionUsageContract;
+export type RunnerSubscriptionUsageClaimRequest = zInfer<
+  typeof runnerSubscriptionUsageClaimRequestSchema
+>;
+export type RunnerSubscriptionUsageClaimResponse = zInfer<
+  typeof runnerSubscriptionUsageClaimResponseSchema
+>;
+export type RunnerSubscriptionUsageGuestResult = zInfer<
+  typeof runnerSubscriptionUsageGuestResultSchema
+>;
+export type RunnerSubscriptionUsageGuestSnapshot = zInfer<
+  typeof runnerSubscriptionUsageGuestSnapshotSchema
+>;
+export type RunnerSubscriptionUsageGuestWindow = zInfer<
+  typeof runnerSubscriptionUsageGuestWindowSchema
+>;
+export type RunnerSubscriptionUsageCorroboratedWindow = zInfer<
+  typeof runnerSubscriptionUsageCorroboratedWindowSchema
+>;
+export type RunnerSubscriptionUsageCorroboratedBody = zInfer<
+  typeof runnerSubscriptionUsageCorroboratedBodySchema
+>;
+export type RunnerSubscriptionUsageHostObservation = zInfer<
+  typeof runnerSubscriptionUsageHostObservationSchema
+>;
+export type RunnerSubscriptionUsagePublishRequest = zInfer<
+  typeof runnerSubscriptionUsagePublishRequestSchema
+>;
+export type RunnerSubscriptionUsagePublishResponse = zInfer<
+  typeof runnerSubscriptionUsagePublishResponseSchema
+>;
 export type RunnersHeartbeatContract = typeof runnersHeartbeatContract;
 export type RunnersBuiltinFirewallCatalogContract =
   typeof runnersBuiltinFirewallCatalogContract;

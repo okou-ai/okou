@@ -6,6 +6,7 @@ import {
   runnersConnectorRuntimeSyncContract,
   executionContextSchema,
   runnersSteerContract,
+  runnersSubscriptionUsageContract,
 } from "../contracts/runners";
 
 export interface RustDecodePathBinding {
@@ -65,5 +66,31 @@ export const rustDecodePathBindings = [
     rustModulePath: ["runners", "realtime", "token"],
     rustConstName: "RESPONSE",
     rustDoc: ["Decode-path schema for the runner realtime token response."],
+  },
+  {
+    schema: runnersSubscriptionUsageContract.claim.responses[200],
+    rustModulePath: [
+      "runners",
+      "runs",
+      "by_run_id",
+      "subscription_usage",
+      "claim",
+    ],
+    rustConstName: "RESPONSE",
+    rustDoc: ["Decode-path schema for the subscription usage claim response."],
+  },
+  {
+    schema: runnersSubscriptionUsageContract.publish.responses[200],
+    rustModulePath: [
+      "runners",
+      "runs",
+      "by_run_id",
+      "subscription_usage",
+      "publish",
+    ],
+    rustConstName: "RESPONSE",
+    rustDoc: [
+      "Decode-path schema for the subscription usage publish response.",
+    ],
   },
 ] as const satisfies readonly RustDecodePathBinding[];

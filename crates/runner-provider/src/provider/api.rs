@@ -7,6 +7,10 @@ use super::builtin_firewall_catalog::{
     BuiltinFirewallCatalog, BuiltinFirewallCatalogRefreshController,
 };
 use super::connector_runtime_sync::ConnectorRuntimeSyncHandle;
+use super::subscription_usage::{
+    ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, PublishSubscriptionUsageRequest,
+    PublishSubscriptionUsageResponse, SubscriptionUsageHandle,
+};
 use super::{
     CompletionAuth, CompletionAuthError, CompletionReportTiming, ExecutionJob, JobProvider,
 };
@@ -234,6 +238,10 @@ impl ApiProvider {
 
     pub fn connector_runtime_sync_handle(&self) -> ConnectorRuntimeSyncHandle {
         self.connector_runtime_sync.clone()
+    }
+
+    pub fn subscription_usage_handle(&self) -> SubscriptionUsageHandle {
+        SubscriptionUsageHandle::new(self.api.clone())
     }
 
     async fn ensure_ably_supervisor_started(&self) {
@@ -715,6 +723,78 @@ impl ApiClient {
                 &self.token,
             )
             .json(&serde_json::json!({ "targets": targets }))
+    }
+
+    pub(super) async fn claim_subscription_usage(
+        &self,
+        run_id: RunId,
+        request: &ClaimSubscriptionUsageRequest,
+        timeout: Duration,
+    ) -> ProviderResult<ClaimSubscriptionUsageResponse> {
+        const LABEL: &str = "subscription usage claim";
+        let run_id = run_id.to_string();
+        let resp = send_api(
+            self.http
+                .request_resolved_route(
+                    routes::runners::runs::by_run_id::subscription_usage::claim::route(
+                        routes::runners::runs::by_run_id::subscription_usage::claim::Params {
+                            run_id: run_id.as_str(),
+                        },
+                    ),
+                    &self.token,
+                )
+                .json(request)
+                .timeout(timeout),
+            LABEL,
+        )
+        .await?;
+
+        // Rollout compatibility fallback (docs/fallback.md):
+        // - Surface: new runner -> old API during rolling deployment before
+        //   `/api/runners/runs/:runId/subscription-usage/claim` is live.
+        // - Why acceptable: stops background usage polling for this Run cleanly
+        //   without disturbing user Run execution or isolated EphemeralTask reads.
+        // - Removal gate: remove after pre-route API is neither serving nor retained
+        //   as a production rollback target (tracked under #55793).
+        if matches!(
+            resp.status(),
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            return Ok(ClaimSubscriptionUsageResponse::Stop {
+                reason: "unsupported".to_string(),
+            });
+        }
+
+        let resp = check_api_status(resp, LABEL).await?;
+        decode_api_json(resp, LABEL).await
+    }
+
+    pub(super) async fn publish_subscription_usage(
+        &self,
+        run_id: RunId,
+        request: &PublishSubscriptionUsageRequest,
+        timeout: Duration,
+    ) -> ProviderResult<PublishSubscriptionUsageResponse> {
+        const LABEL: &str = "subscription usage publish";
+        let run_id = run_id.to_string();
+        let resp = send_api(
+            self.http
+                .request_resolved_route(
+                    routes::runners::runs::by_run_id::subscription_usage::publish::route(
+                        routes::runners::runs::by_run_id::subscription_usage::publish::Params {
+                            run_id: run_id.as_str(),
+                        },
+                    ),
+                    &self.token,
+                )
+                .json(request)
+                .timeout(timeout),
+            LABEL,
+        )
+        .await?;
+
+        let resp = check_api_status(resp, LABEL).await?;
+        decode_api_json(resp, LABEL).await
     }
 
     pub(super) async fn get_builtin_firewall_catalog(

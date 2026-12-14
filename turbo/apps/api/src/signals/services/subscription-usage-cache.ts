@@ -165,6 +165,66 @@ export function usageAuthRetryAfterMs(nowMs: number): number {
   return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
 }
 
+function liveWindowResetMs(
+  window: { readonly resetAt: string | null } | null | undefined,
+  nowMs: number,
+): number | undefined {
+  if (!window?.resetAt) {
+    return undefined;
+  }
+  const resetMs = Date.parse(window.resetAt);
+  return Number.isFinite(resetMs) && resetMs > nowMs ? resetMs : undefined;
+}
+
+function earliestLiveResetMs(
+  usage: NonNullable<StoredSnapshot>["subscriptionUsage"],
+  nowMs: number,
+  upperBoundMs: number,
+): number {
+  let nextCheckAtMs = upperBoundMs;
+  const windows = [
+    usage?.fiveHour,
+    usage?.weekly,
+    ...(usage?.modelWindows ?? []),
+  ];
+  for (const window of windows) {
+    const resetMs = liveWindowResetMs(window, nowMs);
+    if (resetMs !== undefined && resetMs < nextCheckAtMs) {
+      nextCheckAtMs = resetMs;
+    }
+  }
+  return nextCheckAtMs;
+}
+
+/**
+ * Compute the next epoch-ms timestamp when an account's subscription usage
+ * becomes eligible for collection again, combining active pendingRead leases,
+ * usageRetryAfterMs cooldowns, the 5-minute freshness TTL, and the earliest
+ * live quota window resetAt.
+ */
+export function nextSubscriptionUsageCheckAtMs(
+  stored: StoredSubscription,
+  nowMs: number,
+): number {
+  const pendingExpiresAtMs =
+    stored.account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
+  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
+    return pendingExpiresAtMs;
+  }
+  const retryAfterMs = stored.snapshot?.usageRetryAfterMs;
+  if (retryAfterMs !== undefined && retryAfterMs > nowMs) {
+    return retryAfterMs;
+  }
+  if (freshQuota(stored, nowMs) && stored.cachedAtMs !== undefined) {
+    return earliestLiveResetMs(
+      stored.snapshot?.subscriptionUsage,
+      nowMs,
+      stored.cachedAtMs + SUBSCRIPTION_USAGE_CACHE_TTL_MS,
+    );
+  }
+  return nowMs;
+}
+
 export function subscriptionUsageDue(
   stored: StoredSubscription,
   nowMs: number,
@@ -339,6 +399,9 @@ export interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
+  readonly preserveLiveResetCreditExpiry?: boolean;
+  readonly preserveUncorroboratedCredits?: boolean;
+  readonly displayOnly?: boolean;
 }
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
@@ -373,11 +436,34 @@ function isPresent<T>(value: T | null | undefined): value is T {
   return value !== null && value !== undefined;
 }
 
+function liveFutureExpiry(
+  expiry: string | null | undefined,
+  nowMs: number,
+): string | null {
+  if (!expiry) {
+    return null;
+  }
+  const parsedMs = Date.parse(expiry);
+  return Number.isFinite(parsedMs) && parsedMs > nowMs ? expiry : null;
+}
+
 function codexResetCreditExpiry(
   resetCredits: number | null,
   expiry: string | null | undefined,
+  priorExpiry?: string | null,
+  preserveLivePriorExpiry = false,
+  nowMs = 0,
 ): string | null {
-  return resetCredits === 0 ? null : (expiry ?? null);
+  if (resetCredits === 0) {
+    return null;
+  }
+  if (expiry !== null && expiry !== undefined) {
+    return expiry;
+  }
+  if (preserveLivePriorExpiry) {
+    return liveFutureExpiry(priorExpiry, nowMs);
+  }
+  return null;
 }
 
 function preservedCodexCredits(
@@ -453,6 +539,96 @@ interface CacheUpdateContext {
   readonly nowMs: number;
 }
 
+function displayOnlyQuotaUpdate(
+  ctx: CacheUpdateContext,
+  fiveHour: UsageWindow | null,
+  weekly: UsageWindow | null,
+  modelWindows: ModelUsageWindow[],
+) {
+  const { account, prior, observed } = ctx;
+  // HTTP 200 corroborated on exact bound credentials without a verified body:
+  // update only expiring display windows while preserving durable DB columns
+  // and authoritative credit/reset-credit freshness metadata. Use 0 when no
+  // prior metadata timestamp exists so cold display-only writes never make
+  // credit metadata appear fresh via subscriptionUsageCachedAt.
+  const priorMetadataObservedAtMs =
+    prior?.metadataObservedAtMs ??
+    account.subscriptionUsageCachedAt?.getTime() ??
+    0;
+  const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
+    ...prior,
+    metadataObservedAtMs: priorMetadataObservedAtMs,
+    subscriptionUsage: {
+      fiveHour,
+      weekly,
+      ...(modelWindows.length > 0 ? { modelWindows } : {}),
+    },
+    usageRetryAfterMs: undefined,
+    lastAttemptId: ctx.readId,
+  };
+  return {
+    subscriptionUsageCache,
+    subscriptionUsageCachedAt: publishedAt(
+      account.subscriptionUsageCachedAt,
+      observed.startedAtMs,
+    ),
+  };
+}
+
+function priorMetadataTimestampMs(ctx: CacheUpdateContext): number | undefined {
+  return (
+    ctx.prior?.metadataObservedAtMs ??
+    ctx.account.subscriptionUsageCachedAt?.getTime()
+  );
+}
+
+function carryOrNull<T>(
+  priorValue: T | null | undefined,
+  canCarry: boolean,
+): T | null {
+  return canCarry ? (priorValue ?? null) : null;
+}
+
+function resolveMeasuredCreditFields(ctx: CacheUpdateContext) {
+  const { account, prior, observed, nowMs } = ctx;
+  const preserveUncorroborated =
+    observed.preserveUncorroboratedCredits === true;
+  const creditsOmitted =
+    preserveUncorroborated &&
+    observed.snapshot.subscriptionCredits === undefined;
+  const resetCreditsOmitted =
+    preserveUncorroborated &&
+    observed.snapshot.subscriptionResetCredits === undefined;
+  const bothOmitted = creditsOmitted && resetCreditsOmitted;
+  const priorMetaMs = priorMetadataTimestampMs(ctx);
+  const canCarryPrior = bothOmitted || fresh(priorMetaMs, nowMs);
+  const resolvedCredits = creditsOmitted
+    ? carryOrNull(prior?.subscriptionCredits, canCarryPrior)
+    : observed.snapshot.subscriptionCredits;
+  const resetCredits = resetCreditsOmitted
+    ? carryOrNull(prior?.subscriptionResetCredits, canCarryPrior)
+    : (observed.snapshot.subscriptionResetCredits ?? null);
+  const priorMetadataObservedAtMs =
+    account.type === "codex-oauth-token" && bothOmitted
+      ? (priorMetaMs ?? 0)
+      : undefined;
+  return {
+    priorMetadataObservedAtMs,
+    subscriptionCredits: subscriptionCreditsField(
+      account.type,
+      resolvedCredits,
+    ),
+    subscriptionResetCredits: resetCredits,
+    subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
+      resetCredits,
+      observed.snapshot.subscriptionResetCreditsNextExpiresAt,
+      prior?.subscriptionResetCreditsNextExpiresAt,
+      observed.preserveLiveResetCreditExpiry === true || resetCreditsOmitted,
+      nowMs,
+    ),
+  };
+}
+
 function measuredQuotaUpdate(ctx: CacheUpdateContext) {
   const { account, prior, observed, planType, nowMs } = ctx;
   const fiveHour = resolveWindow(
@@ -470,27 +646,29 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
     prior?.subscriptionUsage?.modelWindows,
     nowMs,
   );
+  if (observed.displayOnly) {
+    return displayOnlyQuotaUpdate(ctx, fiveHour, weekly, modelWindows);
+  }
+
   const reset =
     resetFromWindows(account, fiveHour, weekly, nowMs) ??
     accountResetFields(account, nowMs);
-  const resetCredits = observed.snapshot.subscriptionResetCredits ?? null;
+  const credits = resolveMeasuredCreditFields(ctx);
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
+    ...(credits.priorMetadataObservedAtMs !== undefined
+      ? { metadataObservedAtMs: credits.priorMetadataObservedAtMs }
+      : {}),
     subscriptionUsage: {
       fiveHour,
       weekly,
       ...(modelWindows.length > 0 ? { modelWindows } : {}),
     },
-    subscriptionCredits: subscriptionCreditsField(
-      account.type,
-      observed.snapshot.subscriptionCredits,
-    ),
-    subscriptionResetCredits: resetCredits,
-    subscriptionResetCreditsNextExpiresAt: codexResetCreditExpiry(
-      resetCredits,
-      observed.snapshot.subscriptionResetCreditsNextExpiresAt,
-    ),
+    subscriptionCredits: credits.subscriptionCredits,
+    subscriptionResetCredits: credits.subscriptionResetCredits,
+    subscriptionResetCreditsNextExpiresAt:
+      credits.subscriptionResetCreditsNextExpiresAt,
     lastAttemptId: ctx.readId,
   };
   return {
@@ -506,6 +684,15 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
 
 function metadataOnlyUpdate(ctx: CacheUpdateContext) {
   const { account, prior, observed, planType, nowMs } = ctx;
+  if (observed.displayOnly) {
+    return {
+      subscriptionUsageCache: {
+        ...prior,
+        lastAttemptId: ctx.readId,
+      },
+      subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
+    };
+  }
   const observedReset = resetFromWindows(
     account,
     ctx.obsFiveHour,
@@ -515,11 +702,20 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
   const reset =
     observedReset ??
     (observed.usage ? accountResetFields(account, nowMs) : undefined);
+  const credits = metadataOnlyCredits(ctx);
+  const resolvedResetCredits = credits.subscriptionResetCredits;
+  const resolvedExpiry =
+    observed.preserveLiveResetCreditExpiry === true &&
+    resolvedResetCredits !== 0 &&
+    credits.subscriptionResetCreditsNextExpiresAt === null
+      ? liveFutureExpiry(prior?.subscriptionResetCreditsNextExpiresAt, nowMs)
+      : credits.subscriptionResetCreditsNextExpiresAt;
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...prior,
     ...identityFields(observed.snapshot, prior, planType),
     ...reset,
-    ...metadataOnlyCredits(ctx),
+    ...credits,
+    subscriptionResetCreditsNextExpiresAt: resolvedExpiry,
     // A 200 response clears any prior usage retry-after cooldown.
     usageRetryAfterMs: undefined,
     lastAttemptId: ctx.readId,

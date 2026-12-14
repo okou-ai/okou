@@ -3216,6 +3216,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.SandboxSubscriptionUsage]: isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        args.featureSwitchContext,
+      ),
     },
   };
   return {

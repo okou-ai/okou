@@ -98,3 +98,8 @@ pub use run_usage::{
     CoverageReason, GenerationTiming, LiveRates, MitmRunUsage, MitmUsageHandle,
     RunUsageObservation, RunUsageSnapshot, TokenTotals,
 };
+pub use subscription_usage::{
+    CorroboratedUsageBody, CorroboratedUsageCredits, CorroboratedUsageWindow,
+    MitmRunSubscriptionUsage, MitmSubscriptionUsageHandle, MitmSubscriptionUsageObservation,
+    SubscriptionUsageObservations,
+};

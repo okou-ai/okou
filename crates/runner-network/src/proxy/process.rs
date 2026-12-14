@@ -250,6 +250,12 @@ impl From<&MitmProxy> for super::run_usage::MitmUsageHandle {
     }
 }
 
+impl From<&MitmProxy> for super::subscription_usage::MitmSubscriptionUsageHandle {
+    fn from(proxy: &MitmProxy) -> Self {
+        Self::new(proxy.control.clone())
+    }
+}
+
 impl MitmProxy {
     /// Prepare the proxy: allocate a port, write addon script and empty registry.
     ///

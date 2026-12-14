@@ -362,6 +362,75 @@ pub mod runners {
                     }
                 }
             }
+
+            /// Generated route bindings under `runners::runs::by_run_id::subscription_usage`.
+            pub mod subscription_usage {
+                /// Generated route bindings under `runners::runs::by_run_id::subscription_usage::claim`.
+                pub mod claim {
+                    /// Claim a running-sandbox subscription usage read lease for an active run.
+                    /// Route contract: `POST /api/runners/runs/:runId/subscription-usage/claim`.
+                    pub const CLAIM: crate::RouteTemplate = crate::RouteTemplate {
+                        method: crate::Method::Post,
+                        path: "/api/runners/runs/:runId/subscription-usage/claim",
+                    };
+
+                    /// Path parameters for `POST /api/runners/runs/:runId/subscription-usage/claim`.
+                    #[derive(Debug, Clone, Copy)]
+                    pub struct Params<'a> {
+                        /// Value for the `:runId` path parameter.
+                        pub run_id: &'a str,
+                    }
+
+                    /// Build the concrete path for `POST /api/runners/runs/:runId/subscription-usage/claim`.
+                    /// Percent-encodes each path parameter as a URL path segment.
+                    #[must_use]
+                    pub fn path(params: Params<'_>) -> String {
+                        format!(
+                            "/api/runners/runs/{}/subscription-usage/claim",
+                            crate::route::encode_path_segment(params.run_id),
+                        )
+                    }
+
+                    /// Build a resolved route for `POST /api/runners/runs/:runId/subscription-usage/claim`.
+                    #[must_use]
+                    pub fn route(params: Params<'_>) -> crate::ResolvedRoute {
+                        crate::ResolvedRoute::new(CLAIM.method, path(params))
+                    }
+                }
+
+                /// Generated route bindings under `runners::runs::by_run_id::subscription_usage::publish`.
+                pub mod publish {
+                    /// Publish a host-corroborated running-sandbox subscription usage outcome.
+                    /// Route contract: `POST /api/runners/runs/:runId/subscription-usage/publish`.
+                    pub const PUBLISH: crate::RouteTemplate = crate::RouteTemplate {
+                        method: crate::Method::Post,
+                        path: "/api/runners/runs/:runId/subscription-usage/publish",
+                    };
+
+                    /// Path parameters for `POST /api/runners/runs/:runId/subscription-usage/publish`.
+                    #[derive(Debug, Clone, Copy)]
+                    pub struct Params<'a> {
+                        /// Value for the `:runId` path parameter.
+                        pub run_id: &'a str,
+                    }
+
+                    /// Build the concrete path for `POST /api/runners/runs/:runId/subscription-usage/publish`.
+                    /// Percent-encodes each path parameter as a URL path segment.
+                    #[must_use]
+                    pub fn path(params: Params<'_>) -> String {
+                        format!(
+                            "/api/runners/runs/{}/subscription-usage/publish",
+                            crate::route::encode_path_segment(params.run_id),
+                        )
+                    }
+
+                    /// Build a resolved route for `POST /api/runners/runs/:runId/subscription-usage/publish`.
+                    #[must_use]
+                    pub fn route(params: Params<'_>) -> crate::ResolvedRoute {
+                        crate::ResolvedRoute::new(PUBLISH.method, path(params))
+                    }
+                }
+            }
         }
     }
 }

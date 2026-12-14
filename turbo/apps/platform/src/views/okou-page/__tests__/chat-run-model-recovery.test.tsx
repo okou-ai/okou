@@ -22,6 +22,11 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { personalSubscriptionsContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { reloadThirdPartySubscriptions$ } from "../../../signals/external/third-party-subscriptions.ts";
+import { accountModels } from "./chat-account-model-fixture.ts";
+import { connectedPersonalCodexProvider } from "./sidebar-account-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 
@@ -420,4 +425,169 @@ test("Claude Code text usage-limit does not attribute the active Google AI accou
   expect(recovery).toHaveTextContent("Resets 4pm");
   expect(recovery).not.toHaveTextContent("pilot@gmail.com");
   expect(recovery).not.toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+});
+
+test("healthy cached list snapshot triggers one targeted GET /api/me/subscriptions/:id without looping across account revision bumps", async () => {
+  const thread = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const healthyCached = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    accountEmail: "healthy-cached@example.com",
+    subscriptionResetCredits: 0,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 30,
+        remainingPercent: 70,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T12:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+  const refreshedExhausted = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    accountEmail: "healthy-cached@example.com",
+    subscriptionResetCredits: 2,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 100,
+        remainingPercent: 0,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T15:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+
+  let listCalls = 0;
+  let detailCalls = 0;
+  context.mocks.data.personalModelProviders([healthyCached]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    listCalls += 1;
+    return respond(200, { subscriptions: [healthyCached] });
+  });
+  context.mocks.api(
+    personalSubscriptionsContract.get,
+    ({ params, respond }) => {
+      detailCalls += 1;
+      expect(params.id).toBe(codex.id);
+      return respond(200, refreshedExhausted);
+    },
+  );
+
+  const lifecycle = mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+
+  await sendText("Trigger first limit");
+  await screen.findByText("Trigger first limit");
+  lifecycle.failRun("Current subscription limit reached", "usage_limit");
+
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("healthy-cached@example.com");
+  expect(recovery).toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+  await expect(
+    findFastControl("button", /Reset.*2 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(1);
+
+  // Account revision bumps must not loop GET /api/me/subscriptions/:id or lose
+  // the refreshed snapshot even if list() still returns a healthy cached view.
+  const listCallsBeforeReload = listCalls;
+  context.store.set(reloadThirdPartySubscriptions$);
+  await waitFor(() => {
+    return expect(listCalls).toBeGreaterThan(listCallsBeforeReload);
+  });
+  await expect(
+    findFastControl("button", /Reset.*2 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(1);
+
+  // A distinct second usage_limit failure event triggers its own targeted GET.
+  await sendText("Trigger second limit");
+  await screen.findByText("Trigger second limit");
+  lifecycle.failRun("Second subscription limit reached", "usage_limit");
+  await waitFor(() => {
+    return expect(detailCalls).toBe(2);
+  });
+});
+
+test("already-exhausted cached snapshot issues zero targeted GET /api/me/subscriptions/:id calls", async () => {
+  let detailCalls = 0;
+  context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {
+    detailCalls += 1;
+    return respond(500, {
+      error: { code: "INTERNAL_ERROR", message: "Should not be called" },
+    });
+  });
+
+  await recoveryPage(context);
+  const exhaustedCard = await card();
+  expect(exhaustedCard).toHaveTextContent("current@example.com");
+  expect(detailCalls).toBe(0);
+});
+
+test("model-window limit on healthy cached snapshot issues zero targeted GET /api/me/subscriptions/:id calls", async () => {
+  let detailCalls = 0;
+  context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {
+    detailCalls += 1;
+    return respond(500, {
+      error: { code: "INTERNAL_ERROR", message: "Should not be called" },
+    });
+  });
+
+  const thread = crypto.randomUUID();
+  const run = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const healthyCached = connectedPersonalCodexProvider({
+    id: codex.id,
+    isActive: true,
+    accountEmail: "model-window@example.com",
+    subscriptionResetCredits: 1,
+    subscriptionUsage: {
+      fiveHour: {
+        usedPercent: 20,
+        remainingPercent: 80,
+        windowSeconds: 18_000,
+        resetAt: "2026-08-01T12:00:00.000Z",
+      },
+      weekly: null,
+    },
+  });
+  context.mocks.data.personalModelProviders([healthyCached]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, { subscriptions: [healthyCached] });
+  });
+  mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId: run,
+        seqId: 1,
+        text: "Run model limit",
+        model: sol,
+      }),
+      {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        eventType: "output.error",
+        runId: run,
+        seqId: 2,
+        createdAt: "2026-08-01T10:00:02.000Z",
+        content: null,
+        error: "You've hit your usage limit for GPT-5.6-Sol. Try again at 4pm",
+      },
+    ],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+  const modelCard = await card();
+  expect(modelCard).toHaveTextContent(/4pm/i);
+  expect(detailCalls).toBe(0);
 });

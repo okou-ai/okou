@@ -612,6 +612,59 @@ pub mod runners {
                         crate::DecodePathSchema::new(NODES, FIELDS);
                 }
             }
+
+            /// Generated decode-path schemas under `runners::runs::by_run_id::subscription_usage`.
+            pub mod subscription_usage {
+                /// Generated decode-path schemas under `runners::runs::by_run_id::subscription_usage::claim`.
+                pub mod claim {
+                    const NODES: &[crate::decode_path::DecodePathNode] = &[
+                        crate::decode_path::DecodePathNode::Object(0, 8),
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                    ];
+
+                    const FIELDS: &[crate::decode_path::DecodePathField] = &[
+                        crate::decode_path::DecodePathField::new("action", 1),
+                        crate::decode_path::DecodePathField::new("excludeResetCreditDetails", 2),
+                        crate::decode_path::DecodePathField::new("expiresAtMs", 3),
+                        crate::decode_path::DecodePathField::new("nextCheckAtMs", 4),
+                        crate::decode_path::DecodePathField::new("providerType", 5),
+                        crate::decode_path::DecodePathField::new("readId", 6),
+                        crate::decode_path::DecodePathField::new("reason", 7),
+                        crate::decode_path::DecodePathField::new("timeoutMs", 8),
+                    ];
+
+                    /// Decode-path schema for the subscription usage claim response.
+                    pub static RESPONSE: crate::DecodePathSchema =
+                        crate::DecodePathSchema::new(NODES, FIELDS);
+                }
+
+                /// Generated decode-path schemas under `runners::runs::by_run_id::subscription_usage::publish`.
+                pub mod publish {
+                    const NODES: &[crate::decode_path::DecodePathNode] = &[
+                        crate::decode_path::DecodePathNode::Object(0, 3),
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                        crate::decode_path::DecodePathNode::Leaf,
+                    ];
+
+                    const FIELDS: &[crate::decode_path::DecodePathField] = &[
+                        crate::decode_path::DecodePathField::new("nextCheckAtMs", 1),
+                        crate::decode_path::DecodePathField::new("published", 2),
+                        crate::decode_path::DecodePathField::new("reason", 3),
+                    ];
+
+                    /// Decode-path schema for the subscription usage publish response.
+                    pub static RESPONSE: crate::DecodePathSchema =
+                        crate::DecodePathSchema::new(NODES, FIELDS);
+                }
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ import type {
 } from "@okouai/api-contracts/contracts/model-providers";
 import { v2ModelProviderToSubscriptionType } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { personalSubscriptionsContract } from "@okouai/api-contracts/client/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/client/third-party-subscriptions";
 import {
   normalizeRunFailureReason,
@@ -272,6 +273,20 @@ function latestAssistantErrorCandidate(groups: readonly ChatEventGroup[]) {
   return null;
 }
 
+function isUsageWindowExhausted(
+  value:
+    | NonNullable<ModelProviderResponse["subscriptionUsage"]>["fiveHour"]
+    | null
+    | undefined,
+): boolean {
+  return (
+    value !== null &&
+    value !== undefined &&
+    (value.remainingPercent === 0 ||
+      (value.usedPercent !== null && value.usedPercent >= 100))
+  );
+}
+
 function exhaustedUsageWindows(
   provider: ModelProviderResponse,
 ): readonly SubscriptionReset[] {
@@ -284,12 +299,26 @@ function exhaustedUsageWindows(
     { limitWindow: "weekly" as const, value: usage.weekly },
   ];
   return windows.flatMap(({ limitWindow, value }) => {
-    const exhausted =
-      value !== null &&
-      (value.remainingPercent === 0 ||
-        (value.usedPercent !== null && value.usedPercent >= 100));
-    return exhausted ? [{ limitWindow, resetAt: value.resetAt ?? null }] : [];
+    return isUsageWindowExhausted(value)
+      ? [{ limitWindow, resetAt: value?.resetAt ?? null }]
+      : [];
   });
+}
+
+function needsTargetedUsageLimitRefresh(
+  provider: ModelProviderResponse,
+  limitWindow: AssistantErrorRecoveryWindow | null,
+): boolean {
+  if (limitWindow === "five-hour") {
+    return !isUsageWindowExhausted(provider.subscriptionUsage?.fiveHour);
+  }
+  if (limitWindow === "weekly") {
+    return !isUsageWindowExhausted(provider.subscriptionUsage?.weekly);
+  }
+  if (limitWindow === "unknown") {
+    return exhaustedUsageWindows(provider).length === 0;
+  }
+  return false;
 }
 
 function providerSubscriptionResets(
@@ -465,6 +494,13 @@ function createPersonalSubscriptionRecoveryComputed(
   >,
   failureAccounts$: Computed<Promise<readonly ModelProviderResponse[]>>,
 ): Computed<Promise<PersonalSubscriptionRecovery>> {
+  // Memoize targeted detail refreshes per (failure event, account) inside this
+  // thread's recovery closure so revision bumps never loop GET /subscriptions/:id.
+  const refreshPromiseByKey = new Map<
+    string,
+    Promise<PersonalSubscriptionRecovery>
+  >();
+
   return computed(async (get): Promise<PersonalSubscriptionRecovery> => {
     const none = { personalSubscription: null, provider: undefined } as const;
     const classified = await get(classifiedAssistantError$);
@@ -478,7 +514,8 @@ function createPersonalSubscriptionRecoveryComputed(
     ) {
       return none;
     }
-    const provider = (await get(failureAccounts$)).find((candidate) => {
+    const accounts = await get(failureAccounts$);
+    const provider = accounts.find((candidate) => {
       return (
         candidate.type === subscription.providerType &&
         candidate.isActive !== false
@@ -487,7 +524,29 @@ function createPersonalSubscriptionRecoveryComputed(
     if (!provider || provider.needsReconnect) {
       return { personalSubscription: "disconnected", provider: undefined };
     }
-    return { personalSubscription: "connected", provider };
+    if (!needsTargetedUsageLimitRefresh(provider, classified.limitWindow)) {
+      return { personalSubscription: "connected", provider };
+    }
+
+    const refreshKey = `${classified.sourceEventId}:${provider.id}`;
+    const existingRefresh = refreshPromiseByKey.get(refreshKey);
+    if (existingRefresh) {
+      return await existingRefresh;
+    }
+
+    const client = get(apiClient$)(personalSubscriptionsContract);
+    const promise = (async (): Promise<PersonalSubscriptionRecovery> => {
+      const response = await accept(
+        client.get({ params: { id: provider.id } }),
+        [200, 404],
+      );
+      if (response.status === 404 || response.body.needsReconnect) {
+        return { personalSubscription: "disconnected", provider: undefined };
+      }
+      return { personalSubscription: "connected", provider: response.body };
+    })();
+    refreshPromiseByKey.set(refreshKey, promise);
+    return await promise;
   });
 }
 
