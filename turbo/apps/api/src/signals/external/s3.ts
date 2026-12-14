@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   AbortMultipartUploadCommand,
   CompleteMultipartUploadCommand,
@@ -33,6 +36,7 @@ import {
   matchContentBundleUrlSigner,
 } from "../../lib/content-bundle-url-signing";
 import { env, envSingleton, optionalEnv } from "../../lib/env";
+import { currentRequestRuntime } from "../../lib/request-runtime";
 import { createLazyS3Client } from "../../lib/s3-client";
 import { detach, joinAll, Mechanism, settle } from "../utils";
 const S3_DELETE_OBJECTS_LIMIT = 1000;
@@ -1468,6 +1472,20 @@ function signPresignedGetUrl(
   });
 }
 
+// The Node SDK merges both default profile files even with explicit R2 keys.
+// Check their presence once per environment and leave parsing to the SDK.
+function hasDefaultAwsProfile() {
+  if (currentRequestRuntime()) {
+    return false;
+  }
+  const home = optionalEnv("HOME") ?? optionalEnv("USERPROFILE") ?? homedir();
+  const directory = join(home, ".aws");
+  return (
+    existsSync(join(directory, "config")) ||
+    existsSync(join(directory, "credentials"))
+  );
+}
+
 // Each environment fixes the storage bucket, credential identity and cache policy.
 // Keep only the current UTC signing window, with no request or client attached.
 const contentBundleSigning = envSingleton(() => {
@@ -1487,8 +1505,10 @@ const contentBundleSigning = envSingleton(() => {
     (checksum !== undefined && checksum !== "WHEN_SUPPORTED") ||
     optionalEnv("AWS_PROFILE") ||
     optionalEnv("AWS_CONFIG_FILE") ||
+    optionalEnv("AWS_SHARED_CREDENTIALS_FILE") ||
     optionalEnv("AWS_USE_FIPS_ENDPOINT") === "true" ||
-    optionalEnv("AWS_USE_DUALSTACK_ENDPOINT") === "true";
+    optionalEnv("AWS_USE_DUALSTACK_ENDPOINT") === "true" ||
+    hasDefaultAwsProfile();
   const config = {
     ...s3Settings(),
     endpoint: internalS3Endpoint(),

@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
@@ -53,6 +56,7 @@ import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { mockClerkUsers } from "./helpers/clerk-users";
+import { mockR2BundleSigning } from "./helpers/execution-content-bundle";
 import { createRouteMocks } from "./helpers/route-test";
 
 type DispatchEnvelope = zInfer<typeof runnerDispatchEnvelopeSchema>;
@@ -608,6 +612,17 @@ describe("Direct Runner dispatch", () => {
     "runners-direct-dispatch-007 persists preparation failure and releases admission before another Run",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
+      // The default profile can select SDK signing without an explicit AWS_PROFILE.
+      const home = await mkdtemp(join(tmpdir(), "bundle-signing-"));
+      onTestFinished(() => {
+        return rm(home, { recursive: true, force: true });
+      });
+      await mkdir(join(home, ".aws"));
+      await writeFile(
+        join(home, ".aws", "config"),
+        "[default]\nresponse_checksum_validation = when_required\n",
+      );
+      mockR2BundleSigning(home);
       const setup = await setupDispatchWorkspace();
       await setup.registry.registerRunner({ heartbeatGeneration: 2 });
 
@@ -622,8 +637,6 @@ describe("Direct Runner dispatch", () => {
         [200],
       );
 
-      // Use SDK-managed checksum policy to exercise a provider signing failure.
-      mockOptionalEnv("AWS_RESPONSE_CHECKSUM_VALIDATION", "WHEN_REQUIRED");
       context.mocks.s3.getSignedUrl.mockRejectedValue(
         new Error("Object signing is unavailable"),
       );

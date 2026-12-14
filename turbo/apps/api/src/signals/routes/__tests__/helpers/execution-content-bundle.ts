@@ -5,13 +5,15 @@ import { readContentBundle } from "@okouai/core/content-bundle";
 import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { seededSkillBundleArchive } from "../../../../test-fixtures/seeded-skill-bundle-archive";
 
-/** Use virtual-hosted R2 and direct signing independent of local S3 and AWS settings. */
-export function mockR2BundleSigning() {
+/** Isolate virtual-hosted R2 from the developer's S3 settings and AWS profiles. */
+export function mockR2BundleSigning(home = import.meta.dirname) {
   mockEnv("S3_ENDPOINT", undefined);
   mockEnv("S3_REGION", undefined);
   mockEnv("S3_FORCE_PATH_STYLE", undefined);
+  mockOptionalEnv("HOME", home);
   mockOptionalEnv("AWS_PROFILE", undefined);
   mockOptionalEnv("AWS_CONFIG_FILE", undefined);
+  mockOptionalEnv("AWS_SHARED_CREDENTIALS_FILE", undefined);
   mockOptionalEnv("AWS_RESPONSE_CHECKSUM_VALIDATION", undefined);
   mockOptionalEnv("AWS_USE_FIPS_ENDPOINT", undefined);
   mockOptionalEnv("AWS_USE_DUALSTACK_ENDPOINT", undefined);

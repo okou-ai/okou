@@ -33,6 +33,8 @@ function sdkSigner(t, config, responseChecksumValidation = "WHEN_SUPPORTED") {
     region,
     forcePathStyle,
     credentials,
+    useDualstackEndpoint: false,
+    useFipsEndpoint: false,
     requestChecksumCalculation: "WHEN_REQUIRED",
     responseChecksumValidation,
   });
