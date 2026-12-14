@@ -69,38 +69,43 @@ internal class NewProjectChatRowColorsTest {
 
     @Test
     fun enabledRowUsesPrimaryContentAndHoverWithOnSurfaceKeyboardFocusInBothModes() {
-        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
-        compose.activityRule.scenario.recreate()
-        val dark = mutableStateOf(false)
-        val uiState = mutableStateOf(projectList())
-        render(uiState, dark = dark, newChatEnabled = mutableStateOf(true))
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val dark = mutableStateOf(false)
+            val uiState = mutableStateOf(projectList())
+            render(uiState, dark = dark, newChatEnabled = mutableStateOf(true))
 
-        val action = compose.onNodeWithText("New chat in this Project")
-        val label = compose.onNodeWithText("New chat in this Project", useUnmergedTree = true)
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
-            action.assertIsDisplayed().assertIsEnabled()
-            assertEquals(colors.primary, textColor(label))
+            val action = compose.onNodeWithText("New chat in this Project")
+            val label = compose.onNodeWithText("New chat in this Project", useUnmergedTree = true)
+            for (isDark in listOf(false, true)) {
+                compose.runOnIdle { dark.value = isDark }
+                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
+                action.assertIsDisplayed().assertIsEnabled()
+                assertEquals(colors.primary, textColor(label))
 
-            val rowPixels = action.captureToImage().toPixelMap()
-            val iconRegion = iconBoundsInRow(action, label)
-            assertTrue(
-                "Expected primary icon pixels in dark=$isDark",
-                rowPixels.hasColorIn(iconRegion, colors.primary),
-            )
-            assertFalse(
-                "Unexpected supporting-color icon pixels in dark=$isDark",
-                rowPixels.hasColorIn(iconRegion, colors.onSurfaceVariant),
-            )
+                val rowPixels = action.captureToImage().toPixelMap()
+                val iconRegion = iconBoundsInRow(action, label)
+                assertTrue(
+                    "Expected primary icon pixels in dark=$isDark",
+                    rowPixels.hasColorIn(iconRegion, colors.primary),
+                )
+                assertFalse(
+                    "Unexpected supporting-color icon pixels in dark=$isDark",
+                    rowPixels.hasColorIn(iconRegion, colors.onSurfaceVariant),
+                )
 
-            action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            assertFocusOutline(action, colors.surface, colors.onSurface)
+                action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                assertFocusOutline(action, colors.surface, colors.onSurface)
 
-            val primaryHover = colors.primary.copy(alpha = 0.08f).compositeOver(colors.surface)
-            action.performMouseInput { moveTo(center) }
-            assertFocusOutline(action, primaryHover, colors.onSurface)
-            action.performMouseInput { exit() }
+                val primaryHover = colors.primary.copy(alpha = 0.08f).compositeOver(colors.surface)
+                action.performMouseInput { moveTo(center) }
+                assertFocusOutline(action, primaryHover, colors.onSurface)
+                action.performMouseInput { exit() }
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
         }
     }
 
