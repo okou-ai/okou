@@ -23,17 +23,20 @@ export function useAuditEventPresentation(
       ? metadata.data.get(event.connectorSlug)
       : undefined;
   const heading = auditEventHeading(event);
-  const permissions = event.details.permissions?.length
-    ? event.details.permissions
-    : event.details.permission
-      ? [
-          {
-            permission: event.details.permission,
-            action: null,
-            expiresAt: undefined,
-          },
-        ]
-      : [];
+  const deviceChange = event.action === "device.access_changed";
+  const permissions = deviceChange
+    ? []
+    : event.details.permissions?.length
+      ? event.details.permissions
+      : event.details.permission
+        ? [
+            {
+              permission: event.details.permission,
+              action: null,
+              expiresAt: undefined,
+            },
+          ]
+        : [];
   const permissionItems = permissions.map((grant) => {
     const description = connector?.permissions
       .find((item) => {
@@ -91,7 +94,8 @@ export function useAuditEventPresentation(
             return item.title;
           })
           .join(" · ")
-      : event.action.startsWith("account.") ||
+      : deviceChange ||
+          event.action.startsWith("account.") ||
           event.action.startsWith("connection.")
         ? snapshot || resource.primary
         : event.details.operation || resource.primary;

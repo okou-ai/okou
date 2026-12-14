@@ -583,6 +583,7 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
           displayName: "Build Mac",
           ownerAccess: true,
           unifiedAccess: true,
+          batchAccess: true,
           accessAllowed: !!expiresAt,
           accessExpiresAt: expiresAt,
           services: [
@@ -608,7 +609,7 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
     ({ respond, body, params }) => {
       if (
         params.deviceId === DEVICE_ID &&
-        body.service === "mac" &&
+        body.service === "all" &&
         body.action === "allow" &&
         body.expiresIn === "2h"
       ) {
@@ -637,6 +638,7 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
   const menu = within(await screen.findByRole("dialog"));
   expect(menu.getByText("Build Mac")).toBeInTheDocument();
   click(await menu.findByText("Agent access"));
+  click(await menu.findByText("All services"));
   click(await menu.findByText("Allow 2h"));
   await menu.findByText("2 hours");
   click(await menu.findByText("Terminal"));

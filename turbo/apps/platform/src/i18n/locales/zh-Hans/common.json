@@ -5269,6 +5269,7 @@
     "empty": "暂无远程设备。",
     "fair": "一般",
     "fast": "流畅",
+    "fileAccessWarning": "即使关闭文件访问，执行命令仍可读写文件。",
     "find": "搜索设备",
     "ios": "iOS",
     "lastSeen": "上次在线 {{time}}",

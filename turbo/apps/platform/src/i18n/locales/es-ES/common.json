@@ -5372,6 +5372,7 @@
     "empty": "Aún no hay dispositivos remotos.",
     "fair": "Regular",
     "fast": "Buena",
+    "fileAccessWarning": "Aunque desactives el acceso a archivos, los comandos pueden seguir leyendo y escribiendo archivos.",
     "find": "Buscar dispositivos",
     "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",

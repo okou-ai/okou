@@ -5297,6 +5297,7 @@
     "empty": "No remote devices yet.",
     "fair": "Fair",
     "fast": "Good",
+    "fileAccessWarning": "Commands can still read and write files when file access is off.",
     "find": "Search devices",
     "ios": "iOS",
     "lastSeen": "Last seen {{time}}",
