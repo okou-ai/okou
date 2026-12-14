@@ -23,7 +23,10 @@ import {
 } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { createRouteMocks } from "./helpers/route-test";
-import { credentials as codexCredentials } from "./helpers/codex-reset-credit-expiry";
+import {
+  credentials as codexCredentials,
+  jwt as codexJwt,
+} from "./helpers/codex-reset-credit-expiry";
 import { createBddApi } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -32,6 +35,8 @@ import {
 } from "./helpers/api-bdd-auth-device";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -1934,5 +1939,483 @@ describe("DB-backed subscription usage cache", () => {
       subscriptionResetCreditsNextExpiresAt: null,
     });
     expect(usageCalls).toBe(4);
+  });
+
+  it("backs off automatic Codex usage reads for 60 minutes after 401 while allowing explicit refresh, 200 recovery, reconnect, and reset-credit cleanup", async () => {
+    const start = Date.UTC(2030, 0, 6, 12, 0, 0);
+    mockNow(start);
+    const userId = `user_codex_401_backoff_${randomUUID()}`;
+    const orgId = `org_codex_401_backoff_${randomUUID()}`;
+    createRouteMocks(context).clerk.session(userId, orgId);
+    const accountId = `codex-backoff-${randomUUID()}`;
+    const makeAuthJson = (accessToken: string) => {
+      return JSON.stringify({
+        tokens: {
+          access_token: accessToken,
+          refresh_token: `rt_backoff_${randomUUID()}`,
+          account_id: accountId,
+          id_token: codexJwt({
+            email: "backoff@example.test",
+            "https://api.openai.com/auth": {
+              chatgpt_account_id: accountId,
+              chatgpt_plan_type: "pro",
+            },
+          }),
+        },
+      });
+    };
+    const initialToken = codexJwt({
+      exp: Math.floor((start + 7 * DAY_MS) / 1000),
+      jti: "at_backoff_1",
+    });
+
+    let usageCalls = 0;
+    let refreshCalls = 0;
+    let mode: "quota" | "401" | "metadata_only" | "503" = "quota";
+    let usedPercent = 10;
+
+    server.use(
+      http.post("https://auth.openai.com/oauth/token", () => {
+        refreshCalls += 1;
+        return HttpResponse.json({ error: "unexpected" }, { status: 500 });
+      }),
+      http.post(
+        "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume",
+        () => {
+          return HttpResponse.json({ code: "reset", windows_reset: 1 });
+        },
+      ),
+      http.get("https://chatgpt.com/backend-api/wham/usage", () => {
+        usageCalls += 1;
+        if (mode === "401") {
+          return HttpResponse.json({ detail: "unauthorized" }, { status: 401 });
+        }
+        if (mode === "503") {
+          return HttpResponse.json({ detail: "unavailable" }, { status: 503 });
+        }
+        if (mode === "metadata_only") {
+          return HttpResponse.json({
+            plan_type: "pro",
+            rate_limit_reset_credits: { available_count: 1 },
+          });
+        }
+        return HttpResponse.json({
+          plan_type: "pro",
+          rate_limit: {
+            primary_window: {
+              used_percent: usedPercent,
+              limit_window_seconds: 18_000,
+              reset_at: Math.floor((now() + 3 * HOUR_MS) / 1000),
+            },
+          },
+        });
+      }),
+    );
+
+    const created = await accept(
+      app()(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "codex-oauth-token",
+          authMethod: "auth_json",
+          secrets: { CODEX_AUTH_JSON: makeAuthJson(initialToken) },
+        },
+      }),
+      [201],
+    );
+    const providerId = created.body.provider.id;
+    // Populate initial cached quota, then let the 5-minute TTL expire.
+    await expect(firstProvider()).resolves.toMatchObject({
+      id: providerId,
+      subscriptionUsage: { fiveHour: { usedPercent: 10 } },
+    });
+    const baselineCalls = usageCalls;
+
+    // 1. Automatic 401 applies a 60-minute cooldown across both list routes without calling /oauth/token.
+    mockNow(start + CACHE_TTL_MS);
+    mode = "401";
+    const rejected = await firstProvider();
+    expect(rejected).toMatchObject({
+      id: providerId,
+      needsReconnect: false,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(usageCalls).toBe(baselineCalls + 1);
+    expect(refreshCalls).toBe(0);
+
+    await firstSubscription();
+    mockNow(start + CACHE_TTL_MS + 59 * 60 * 1000);
+    await firstProvider();
+    expect(usageCalls).toBe(baselineCalls + 1);
+
+    // 2. Explicit refresh=true and single-account detail probes still hit upstream and extend the 60-minute backoff on another 401.
+    await firstSubscription(true);
+    expect(usageCalls).toBe(baselineCalls + 2);
+    mockNow(start + CACHE_TTL_MS + 61 * 60 * 1000);
+    await firstProvider();
+    expect(usageCalls).toBe(baselineCalls + 2);
+
+    mockNow(start + CACHE_TTL_MS + 62 * 60 * 1000);
+    const detailProbe = await accept(
+      app()(personalSubscriptionsContract).get({
+        headers,
+        params: { id: providerId },
+      }),
+      [200],
+    );
+    expect(detailProbe.body).toMatchObject({
+      id: providerId,
+      needsReconnect: false,
+      subscriptionUsage: null,
+    });
+    expect(usageCalls).toBe(baselineCalls + 3);
+    mockNow(start + CACHE_TTL_MS + 120 * 60 * 1000);
+    await firstProvider();
+    expect(usageCalls).toBe(baselineCalls + 3);
+
+    // 3. Any 200 response (including metadata-only) clears the 401 backoff immediately.
+    mode = "metadata_only";
+    await expect(firstSubscription(true)).resolves.toMatchObject({
+      id: providerId,
+      subscriptionResetCredits: 1,
+    });
+    expect(usageCalls).toBe(baselineCalls + 4);
+
+    mode = "quota";
+    usedPercent = 35;
+    await expect(firstProvider()).resolves.toMatchObject({
+      id: providerId,
+      subscriptionUsage: { fiveHour: { usedPercent: 35 } },
+    });
+    expect(usageCalls).toBe(baselineCalls + 5);
+
+    // 4. Reconnect clears an active 401 backoff immediately.
+    mockNow(start + 3 * HOUR_MS);
+    mode = "401";
+    await firstProvider();
+    expect(usageCalls).toBe(baselineCalls + 6);
+    await firstProvider();
+    expect(usageCalls).toBe(baselineCalls + 6);
+
+    mode = "quota";
+    usedPercent = 45;
+    const reconnectedToken = codexJwt({
+      exp: Math.floor((now() + 7 * DAY_MS) / 1000),
+      jti: "at_backoff_reconnected",
+    });
+    await accept(
+      app()(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "codex-oauth-token",
+          authMethod: "auth_json",
+          secrets: { CODEX_AUTH_JSON: makeAuthJson(reconnectedToken) },
+        },
+      }),
+      [200],
+    );
+    const afterReconnectCalls = usageCalls;
+    await expect(firstProvider()).resolves.toMatchObject({
+      id: providerId,
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+    });
+    expect(usageCalls).toBe(afterReconnectCalls + 1);
+
+    // 5. Reset-credit consumption clears an active 401 backoff immediately.
+    mockNow(start + 4 * HOUR_MS);
+    mode = "401";
+    await firstProvider();
+    const afterSecond401Calls = usageCalls;
+    await firstProvider();
+    expect(usageCalls).toBe(afterSecond401Calls);
+
+    mode = "quota";
+    usedPercent = 12;
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).resetSubscriptionUsage({
+        headers,
+        params: { id: providerId },
+        body: { idempotencyKey: randomUUID() },
+      }),
+      [200],
+    );
+    await expect(firstProvider()).resolves.toMatchObject({
+      id: providerId,
+      subscriptionUsage: { fiveHour: { usedPercent: 12 } },
+    });
+    expect(usageCalls).toBe(afterSecond401Calls + 1);
+
+    // 6. Upstream 503 does not trigger the 401 backoff cooldown.
+    mockNow(start + 5 * HOUR_MS);
+    mode = "503";
+    await firstProvider();
+    const after503Calls = usageCalls;
+    mode = "quota";
+    usedPercent = 22;
+    await expect(firstProvider()).resolves.toMatchObject({
+      id: providerId,
+      subscriptionUsage: { fiveHour: { usedPercent: 22 } },
+    });
+    expect(usageCalls).toBe(after503Calls + 1);
+    expect(refreshCalls).toBe(0);
+  });
+
+  it("seeds Codex 401 backoff and early-refresh handoff when connect-time usage returns 401", async () => {
+    mockEnv("CRON_SECRET", "usage-cache-cron-secret");
+    const start = Date.UTC(2030, 0, 7, 12, 0, 0);
+    mockNow(start);
+    const isolated = await setupApp({ context, routes, isolatePg: true });
+    createRouteMocks(context).clerk.session(
+      `user_codex_connect_401_${randomUUID()}`,
+      `org_codex_connect_401_${randomUUID()}`,
+    );
+
+    const accountId = `codex-connect-401-${randomUUID()}`;
+    const refreshToken = `rt_connect_401_${randomUUID()}`;
+    const revokedAccessToken = codexJwt({
+      exp: Math.floor((start + 7 * DAY_MS) / 1000),
+      jti: "at_connect_401",
+    });
+    const rotatedAccessToken = codexJwt({
+      exp: Math.floor((start + 10 * DAY_MS) / 1000),
+      jti: "at_connect_401_rotated",
+    });
+    const seenUsageTokens: string[] = [];
+    let refreshCalls = 0;
+
+    server.use(
+      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
+        const auth = request.headers.get("authorization") ?? "";
+        seenUsageTokens.push(auth);
+        if (auth === `Bearer ${rotatedAccessToken}`) {
+          return HttpResponse.json({
+            plan_type: "pro",
+            rate_limit: {
+              primary_window: {
+                used_percent: 18,
+                limit_window_seconds: 18_000,
+                reset_at: Math.floor((now() + 3 * HOUR_MS) / 1000),
+              },
+            },
+          });
+        }
+        return HttpResponse.json({ detail: "revoked" }, { status: 401 });
+      }),
+      http.post("https://auth.openai.com/oauth/token", async ({ request }) => {
+        const body = (await request.json()) as { refresh_token?: unknown };
+        expect(body.refresh_token).toBe(refreshToken);
+        refreshCalls += 1;
+        return HttpResponse.json({
+          access_token: rotatedAccessToken,
+          refresh_token: `rt_connect_401_next_${randomUUID()}`,
+        });
+      }),
+    );
+
+    const created = await accept(
+      isolated(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "codex-oauth-token",
+          authMethod: "auth_json",
+          secrets: {
+            CODEX_AUTH_JSON: JSON.stringify({
+              tokens: {
+                access_token: revokedAccessToken,
+                refresh_token: refreshToken,
+                account_id: accountId,
+                id_token: codexJwt({
+                  email: "connect-401@example.test",
+                  "https://api.openai.com/auth": {
+                    chatgpt_account_id: accountId,
+                    chatgpt_plan_type: "pro",
+                  },
+                }),
+              },
+            }),
+          },
+        },
+      }),
+      [201],
+    );
+    expect(created.body.provider).toMatchObject({ needsReconnect: false });
+    expect(seenUsageTokens).toStrictEqual([`Bearer ${revokedAccessToken}`]);
+
+    // Immediate automatic list read stays backed off after connect-time 401.
+    const immediatelyListed = await accept(
+      isolated(personalModelProvidersMainContract).list({ headers }),
+      [200],
+    );
+    expect(immediatelyListed.body.modelProviders[0]).toMatchObject({
+      id: created.body.provider.id,
+      needsReconnect: false,
+      subscriptionUsage: null,
+    });
+    expect(seenUsageTokens).toHaveLength(1);
+    expect(refreshCalls).toBe(0);
+
+    // Hourly cron reconciles the early-invalidated token even though exp is 7 days away.
+    const cron = await accept(
+      isolated(cronRefreshCodexTokensContract).refresh({
+        headers: { authorization: "Bearer usage-cache-cron-secret" },
+      }),
+      [200],
+    );
+    expect(cron.body).toStrictEqual({
+      checked: 1,
+      groups: 1,
+      refreshed: 1,
+      updatedAccounts: 1,
+      reconnectMarked: 0,
+      failedGroups: 0,
+    });
+    expect(refreshCalls).toBe(1);
+
+    // Cron cleared the 401 backoff immediately so the next automatic list read recovers.
+    const recovered = await accept(
+      isolated(personalModelProvidersMainContract).list({ headers }),
+      [200],
+    );
+    expect(recovered.body.modelProviders[0]).toMatchObject({
+      id: created.body.provider.id,
+      needsReconnect: false,
+      subscriptionUsage: { fiveHour: { usedPercent: 18 } },
+    });
+    expect(seenUsageTokens).toStrictEqual([
+      `Bearer ${revokedAccessToken}`,
+      `Bearer ${rotatedAccessToken}`,
+    ]);
+  });
+
+  it("discards a stale in-flight Codex usage 401 when scheduled refresh rotates the token before commit", async () => {
+    mockEnv("CRON_SECRET", "usage-cache-cron-secret");
+    const start = Date.UTC(2030, 0, 8, 12, 0, 0);
+    mockNow(start);
+    const isolated = await setupApp({ context, routes, isolatePg: true });
+    createRouteMocks(context).clerk.session(
+      `user_codex_stale_401_${randomUUID()}`,
+      `org_codex_stale_401_${randomUUID()}`,
+    );
+
+    const accountId = `codex-stale-401-${randomUUID()}`;
+    const refreshToken = `rt_stale_401_${randomUUID()}`;
+    const oldAccessToken = codexJwt({
+      exp: Math.floor((start + 7 * DAY_MS) / 1000),
+      jti: "at_stale_old",
+    });
+    const newAccessToken = codexJwt({
+      exp: Math.floor((start + 10 * DAY_MS) / 1000),
+      jti: "at_stale_new",
+    });
+    const staleStarted = createDeferredPromise<void>(context.signal);
+    const releaseStale = createDeferredPromise<void>(context.signal);
+    let blockNextOldRead = false;
+    const seenUsageTokens: string[] = [];
+
+    server.use(
+      http.get(
+        "https://chatgpt.com/backend-api/wham/usage",
+        async ({ request }) => {
+          const auth = request.headers.get("authorization") ?? "";
+          seenUsageTokens.push(auth);
+          if (auth === `Bearer ${newAccessToken}`) {
+            return HttpResponse.json({
+              plan_type: "pro",
+              rate_limit: {
+                primary_window: {
+                  used_percent: 27,
+                  limit_window_seconds: 18_000,
+                  reset_at: Math.floor((now() + 3 * HOUR_MS) / 1000),
+                },
+              },
+            });
+          }
+          if (blockNextOldRead) {
+            blockNextOldRead = false;
+            staleStarted.resolve();
+            await releaseStale.promise;
+          }
+          return HttpResponse.json({ detail: "revoked" }, { status: 401 });
+        },
+      ),
+      http.post("https://auth.openai.com/oauth/token", () => {
+        return HttpResponse.json({
+          access_token: newAccessToken,
+          refresh_token: `rt_stale_401_next_${randomUUID()}`,
+        });
+      }),
+    );
+
+    await accept(
+      isolated(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "codex-oauth-token",
+          authMethod: "auth_json",
+          secrets: {
+            CODEX_AUTH_JSON: JSON.stringify({
+              tokens: {
+                access_token: oldAccessToken,
+                refresh_token: refreshToken,
+                account_id: accountId,
+                id_token: codexJwt({
+                  email: "stale-401@example.test",
+                  "https://api.openai.com/auth": {
+                    chatgpt_account_id: accountId,
+                    chatgpt_plan_type: "pro",
+                  },
+                }),
+              },
+            }),
+          },
+        },
+      }),
+      [201],
+    );
+
+    // Start a forced read using the old token and pause it before it returns 401.
+    blockNextOldRead = true;
+    const inFlightRead = accept(
+      isolated(thirdPartySubscriptionsMainContract).list({
+        headers,
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    await staleStarted.promise;
+
+    // Cron rotates credentials and strips pendingRead while the stale read is in flight.
+    const cron = await accept(
+      isolated(cronRefreshCodexTokensContract).refresh({
+        headers: { authorization: "Bearer usage-cache-cron-secret" },
+      }),
+      [200],
+    );
+    expect(cron.body.refreshed).toBe(1);
+
+    // Now let the stale read complete with 401; its revoked claim must not poison cache or tokenExpiresAt.
+    releaseStale.resolve();
+    await inFlightRead;
+
+    // Next cron run stays a no-op: the stale 401 did not overwrite the rotated 10-day tokenExpiresAt.
+    const postStaleCron = await accept(
+      isolated(cronRefreshCodexTokensContract).refresh({
+        headers: { authorization: "Bearer usage-cache-cron-secret" },
+      }),
+      [200],
+    );
+    expect(postStaleCron.body.checked).toBe(0);
+
+    // An immediate automatic list read (without advancing 60 minutes) must use the new token.
+    const fresh = await accept(
+      isolated(personalModelProvidersMainContract).list({ headers }),
+      [200],
+    );
+    expect(fresh.body.modelProviders[0]).toMatchObject({
+      needsReconnect: false,
+      subscriptionUsage: { fiveHour: { usedPercent: 27 } },
+    });
+    expect(seenUsageTokens.at(-1)).toBe(`Bearer ${newAccessToken}`);
   });
 });

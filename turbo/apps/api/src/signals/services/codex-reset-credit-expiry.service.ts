@@ -56,6 +56,7 @@ const observation = singleton(() => {
       coalesced: 0,
       cooldown: 0,
       success: 0,
+      unauthorized: 0,
       rate_limited: 0,
       unavailable: 0,
       unexpected_failure: 0,
@@ -160,8 +161,14 @@ async function fetchDetails(args: Credentials, signal: AbortSignal) {
         "user-agent": "codex_cli_rs/0.0.0",
       },
     }),
-    [200, 429, 503],
+    [200, 401, 429, 503],
   );
+  if (response.status === 401) {
+    return {
+      outcome: "unauthorized" as const,
+      cooldownUntil: now() + COOLDOWN_MS,
+    };
+  }
   if (response.status === 429) {
     return {
       outcome: "rate_limited" as const,

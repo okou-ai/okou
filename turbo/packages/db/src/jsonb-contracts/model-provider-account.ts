@@ -14,7 +14,10 @@ export interface ModelProviderSubscriptionUsageCache {
   // Timestamp of the last non-quota metadata observation (such as a
   // credits-only Codex response) when subscriptionUsageCachedAt did not move.
   readonly metadataObservedAtMs?: number;
-  readonly antigravityQuotaRetryAfterMs?: number;
+  // Generic automatic usage-read backoff deadline (epoch ms). Reuse this key
+  // across providers and backoff states instead of adding provider-specific
+  // retry fields.
+  readonly usageRetryAfterMs?: number;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;
