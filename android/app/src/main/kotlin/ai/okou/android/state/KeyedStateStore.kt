@@ -12,7 +12,10 @@ import kotlinx.coroutines.flow.update
  * Uncollected reads compute [snapshot] directly without retaining entries; active collectors share
  * one backing flow per key and detach as soon as the last collector stops.
  */
-internal class KeyedStateStore<K, V>(private val snapshot: (K) -> V) {
+internal class KeyedStateStore<K, V>(
+    private val snapshot: (K) -> V,
+    private val onDetach: (K) -> Unit = {},
+) {
     private class Entry<V>(val flow: MutableStateFlow<V>, var collectors: Int = 0)
 
     private val lock = Any()
@@ -20,7 +23,7 @@ internal class KeyedStateStore<K, V>(private val snapshot: (K) -> V) {
 
     fun observe(key: K): StateFlow<V> = Observed(key)
 
-    fun mountedValue(key: K): V? = synchronized(lock) { entries[key]?.flow }?.value
+    fun isMounted(key: K): Boolean = synchronized(lock) { key in entries }
 
     fun publish(key: K, value: V) {
         val flow = synchronized(lock) { entries[key]?.flow } ?: return
@@ -32,10 +35,15 @@ internal class KeyedStateStore<K, V>(private val snapshot: (K) -> V) {
         flow.update(transform)
     }
 
-    fun forEachMounted(action: (key: K, current: V, publish: (V) -> Unit) -> Unit) {
+    fun sync(key: K) {
+        val flow = synchronized(lock) { entries[key]?.flow } ?: return
+        flow.value = snapshot(key)
+    }
+
+    fun syncAll() {
         val mounted = synchronized(lock) { entries.entries.map { it.key to it.value.flow } }
         for ((key, flow) in mounted) {
-            action(key, flow.value) { flow.value = it }
+            flow.value = snapshot(key)
         }
     }
 
@@ -71,6 +79,7 @@ internal class KeyedStateStore<K, V>(private val snapshot: (K) -> V) {
                     entry.collectors--
                     if (entry.collectors == 0 && entries[key] === entry) {
                         entries.remove(key)
+                        onDetach(key)
                     }
                 }
             }

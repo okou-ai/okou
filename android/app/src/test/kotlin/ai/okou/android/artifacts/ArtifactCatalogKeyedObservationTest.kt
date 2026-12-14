@@ -1701,6 +1701,123 @@ class ArtifactCatalogKeyedObservationTest {
             }
         }
 
+    @Test
+    fun sameIdReselectToUnavailableChatFailsClosedAndCatalogMissingDoesNotMaskDirectPreview() =
+        runTest(timeout = 15.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val owners = ViewModelStore()
+            try {
+                ChatListApiFixture().use { api ->
+                    var chatPersonalStatus = 200
+                    api.commandResponse = { request ->
+                        val url = checkNotNull(request.requestUrl)
+                        when {
+                            url.encodedPath == "/api/artifacts/catalog" -> {
+                                val threadId = url.queryParameter("chatThreadId")
+                                if (threadId == CHAT_PERSONAL && chatPersonalStatus != 200) {
+                                    MockResponse().setResponseCode(chatPersonalStatus)
+                                } else {
+                                    jsonResponse(singleCatalog("art-${threadId ?: "all"}"))
+                                }
+                            }
+                            url.encodedPath == "/api/artifacts/catalog/art-shared" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-shared",
+                                        title = "Shared File",
+                                        sourceChatId = null,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-shared.md")
+                                                .toString(),
+                                    ),
+                                )
+                            url.encodedPath == "/api/artifacts/catalog/art-personal" ->
+                                jsonResponse(
+                                    fileDetail(
+                                        id = "art-personal",
+                                        title = "Personal File",
+                                        sourceChatId = CHAT_PERSONAL,
+                                        fileUrl =
+                                            api.server
+                                                .url("/artifact-bytes/art-personal.md")
+                                                .toString(),
+                                    ),
+                                )
+                            url.encodedPath.startsWith("/artifact-bytes/") ->
+                                MockResponse().setBody("# Content")
+                            else -> null
+                        }
+                    }
+                    val unavailable = MutableStateFlow(setOf(CHAT_PERSONAL))
+                    val model =
+                        ArtifactCatalogModel(
+                            api.service.artifacts,
+                            unavailableThreads = unavailable,
+                        ) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                    owners.put("catalog", model)
+
+                    // 1. Re-selecting an already-active preview ID under an unavailable chat
+                    // fails closed immediately, then recovers once that chat returns.
+                    model.setActive(true, showCatalog = false)
+                    model.select("art-shared", sourceChatId = CHAT_IN_PROJECT)
+                    model.observePreview("art-shared").first {
+                        it?.content is ArtifactContent.Text
+                    }
+
+                    model.select("art-shared", sourceChatId = CHAT_PERSONAL)
+                    runCurrent()
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-shared").value?.problem,
+                    )
+                    assertNull(model.observePreview("art-shared").value?.content)
+
+                    unavailable.value = emptySet()
+                    model.observePreview("art-shared").first {
+                        it?.content is ArtifactContent.Text && it.problem == null
+                    }
+
+                    // 2. A point-in-time 404 catalog eviction does not mask a subsequent direct
+                    // preview selection in that chat.
+                    val queryA = ArtifactQuery(chatThreadId = CHAT_PERSONAL)
+                    model.select(null)
+                    model.setActive(false)
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first { it.page != null && it.reading == null }
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    model.observePreview("art-personal").first {
+                        it?.content is ArtifactContent.Text
+                    }
+                    model.select(null)
+
+                    chatPersonalStatus = 404
+                    model.setActive(false)
+                    model.setActive(true, queryA)
+                    model.observeCatalog(queryA).first {
+                        it.failedRead == ArtifactCatalogFailure.Missing
+                    }
+                    assertEquals(
+                        ArtifactProblem.Missing,
+                        model.observePreview("art-personal").value?.problem,
+                    )
+
+                    model.select("art-personal", sourceChatId = CHAT_PERSONAL)
+                    val directLoaded =
+                        model.observePreview("art-personal").first {
+                            it?.content is ArtifactContent.Text && it.problem == null
+                        }
+                    assertEquals("Personal File", directLoaded?.info?.item?.title)
+                    model.setActive(false)
+                }
+            } finally {
+                owners.clear()
+                Dispatchers.resetMain()
+            }
+        }
+
     private fun singleCatalog(id: String): String =
         """{"artifacts":[{"id":"$id","title":"Artifact $id","kind":"file","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null}],"nextCursor":null}"""
 

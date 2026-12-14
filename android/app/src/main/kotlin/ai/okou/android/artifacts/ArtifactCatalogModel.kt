@@ -29,6 +29,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -190,18 +191,28 @@ internal constructor(
         val cachedAt: TimeMark,
     )
 
+    private var activeCatalogState = ArtifactCatalogState()
     private val catalogs = LinkedHashMap<ArtifactQuery, CachedCatalog>(8, 0.75f, true)
     private val relatedChatsCache = LinkedHashMap<String, ConfirmedRelatedChats>(8, 0.75f, true)
     private val workflowsCache =
         LinkedHashMap<String, Pair<Set<String>, ConfirmedWorkflowResources>>(8, 0.75f, true)
 
-    private data class RecentPreview(
+    private data class PreviewRecord(
         val state: ArtifactPreviewState,
-        val imageKey: MemoryCache.Key?,
+        val sourceChatId: String? = null,
+        val imageKey: MemoryCache.Key? = null,
         val isFittedImage: Boolean = false,
-    )
+    ) {
+        val effectiveChatId: String?
+            get() = state.info?.sourceChatId ?: sourceChatId
+    }
 
-    private val previews = LinkedHashMap<String, RecentPreview>(3, 0.75f, true)
+    private var selectedPreviewId: String? = null
+    private var selectedPreviewSourceChatId: String? = null
+    private val adjacentPreviewIds = linkedSetOf<String>()
+    private val activePreviews = mutableMapOf<String, PreviewRecord>()
+    private val previews = LinkedHashMap<String, PreviewRecord>(3, 0.75f, true)
+    private val mountedPreviews = ConcurrentHashMap<String, PreviewRecord>()
     private val ownsLinkEditors = sharedLinkEditors == null
     internal val linkEditors =
         sharedLinkEditors
@@ -241,15 +252,17 @@ internal constructor(
     private var previewPageJob: Job? = null
     // A picker and its write can outlive the preview that opened them.
     private var saveConfirmationId: String? = null
-    private var selectedPreviewSourceChatId: String? = null
     private var historyUnavailableThreads: Set<String> = emptySet()
-    private val unavailableChatFailures = mutableMapOf<String, ArtifactCatalogFailure>()
+    private val catalogMissingChats = mutableSetOf<String>()
     private val evictedChatPreviews = mutableMapOf<String, MutableSet<String>>()
     private var workspaceCatalogDenied = false
     private var cleared = false
-    private val catalogObservers =
-        KeyedStateStore<ArtifactQuery, ArtifactCatalogState>(::snapshotCatalog)
-    private val previewObservers = KeyedStateStore<String, ArtifactPreviewState?>(::snapshotPreview)
+    private val catalogObservers = KeyedStateStore(::resolveCatalog)
+    private val previewObservers =
+        KeyedStateStore(
+            snapshot = ::resolvePreview,
+            onDetach = { mountedPreviews.remove(it) },
+        )
 
     internal fun observeCatalog(query: ArtifactQuery): StateFlow<ArtifactCatalogState> =
         catalogObservers.observe(query)
@@ -272,22 +285,28 @@ internal constructor(
         previewVisit = null
         sourceReturnVisit = null
         documentImages = null
+        selectedPreviewId = null
         selectedPreviewSourceChatId = null
+        adjacentPreviewIds.clear()
+        activePreviews.clear()
         saveConfirmationId = null
         workflowReferences = null
         historyUnavailableThreads = emptySet()
-        unavailableChatFailures.clear()
+        catalogMissingChats.clear()
         evictedChatPreviews.clear()
         workspaceCatalogDenied = false
         revokedPreviews.clear()
         replacedPreviewImages.clear()
+        failedLocalPdfs.clear()
         catalogs.clear()
         relatedChatsCache.clear()
         workflowsCache.clear()
         previews.clear()
+        mountedPreviews.clear()
         if (ownsLinkEditors) clearLinkEditors()
         thumbnails.evictAll()
         synchronized(activeThumbnailVersions) { activeThumbnailVersions.clear() }
+        activeCatalogState = ArtifactCatalogState()
         mutable.value = ArtifactCatalogState()
         mutableSaveResult.value = null
         catalogObservers.clear { query -> ArtifactCatalogState(query = query) }
@@ -300,16 +319,14 @@ internal constructor(
                 if (changes.artifactThreads.isNotEmpty())
                     inlineImages.invalidate(changes.artifactThreads)
                 if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
-                val threadId = mutable.value.query.chatThreadId ?: return@collect
+                val threadId = activeCatalogState.query.chatThreadId ?: return@collect
                 if (
                     catalogVisible &&
                         foreground &&
                         (changes.resync || threadId in changes.artifactThreads)
                 ) {
                     readCatalog()
-                    val state = mutable.value
-                    state.preview?.let { readPreview(it.id, refresh = true) }
-                    state.adjacentPreviews.keys.forEach { readPreview(it, refresh = true) }
+                    activePreviews.keys.toList().forEach { readPreview(it, refresh = true) }
                 }
                 if (changes.resync || changes.list || threadId in changes.messageThreads) {
                     refreshRelatedChats()
@@ -323,33 +340,30 @@ internal constructor(
                 historyUnavailableThreads = unavailable
                 val added = unavailable - previous
                 val recovered = previous - unavailable
+                var reloadActiveCatalog = false
                 for (threadId in recovered) {
-                    if (
-                        unavailableChatFailures[threadId] == ArtifactCatalogFailure.ChatUnavailable
-                    ) {
-                        unavailableChatFailures.remove(threadId)
+                    if (threadId !in catalogMissingChats) {
+                        evictedChatPreviews.remove(threadId)
                     }
-                    val recoveredPreviewIds =
-                        if (threadId !in unavailableChatFailures) {
-                            evictedChatPreviews.remove(threadId).orEmpty()
-                        } else emptySet()
-                    clearRecoveredEvictedPreviews(recoveredPreviewIds)
-                    val query = ArtifactQuery(chatThreadId = threadId)
-                    if (mutable.value.query == query) {
-                        if (mutable.value.failedRead == ArtifactCatalogFailure.ChatUnavailable) {
-                            updateActiveState { it.copy(failedRead = null) }
-                            if (catalogVisible && foreground) {
-                                readCatalog()
-                                refreshRelatedChats()
-                                refreshWorkflows()
-                            }
+                    if (
+                        activeCatalogState.query.chatThreadId == threadId &&
+                            activeCatalogState.failedRead == ArtifactCatalogFailure.ChatUnavailable
+                    ) {
+                        val remainingFailure =
+                            if (workspaceCatalogDenied) ArtifactCatalogFailure.Denied
+                            else chatFailure(threadId)
+                        activeCatalogState = activeCatalogState.copy(failedRead = remainingFailure)
+                        if (remainingFailure == null && catalogVisible && foreground) {
+                            reloadActiveCatalog = true
                         }
-                    } else {
-                        catalogObservers.updateIfMounted(query) { current ->
-                            if (current.failedRead == ArtifactCatalogFailure.ChatUnavailable) {
-                                snapshotCatalog(query)
-                            } else current
-                        }
+                    }
+                }
+                if (recovered.isNotEmpty()) {
+                    reconcileAfterRecovery()
+                    if (reloadActiveCatalog) {
+                        readCatalog()
+                        refreshRelatedChats()
+                        refreshWorkflows()
                     }
                 }
                 for (threadId in added) {
@@ -360,6 +374,19 @@ internal constructor(
         }
     }
 
+    private fun chatFailure(threadId: String?): ArtifactCatalogFailure? =
+        when {
+            threadId == null -> null
+            threadId in historyUnavailableThreads -> ArtifactCatalogFailure.ChatUnavailable
+            threadId in catalogMissingChats -> ArtifactCatalogFailure.Missing
+            else -> null
+        }
+
+    private fun isPreviewBlockedByEvictedChat(id: String): Boolean =
+        evictedChatPreviews.any { (threadId, ids) ->
+            id in ids && chatFailure(threadId) != null
+        }
+
     private fun clearEvictedPreview(id: String) {
         val iterator = evictedChatPreviews.entries.iterator()
         while (iterator.hasNext()) {
@@ -369,152 +396,25 @@ internal constructor(
         }
     }
 
-    private fun ArtifactPreviewState.isSyntheticEviction(
-        expectedProblem: ArtifactProblem,
-    ): Boolean =
-        problem == expectedProblem &&
-            item == null &&
-            info == null &&
-            content == null &&
-            access == null
-
-    private fun blockedChatThreadForPreview(
-        id: String,
-        state: ArtifactCatalogState,
-    ): String? {
-        activePreviewContextChatId(state)
-            ?.takeIf { it in historyUnavailableThreads || it in unavailableChatFailures }
-            ?.let {
-                return it
-            }
-        return evictedChatPreviews.entries
-            .firstOrNull { (threadId, ids) ->
-                id in ids &&
-                    (threadId in historyUnavailableThreads || threadId in unavailableChatFailures)
-            }
-            ?.key
-    }
-
-    private fun clearRecoveredEvictedPreviews(recoveredIds: Set<String>) {
-        if (recoveredIds.isEmpty()) return
-        recoverSyntheticEvictedPreviews(ArtifactProblem.Missing) { id ->
-            id in recoveredIds && evictedChatPreviews.values.none { id in it }
-        }
-    }
-
-    private fun recoverSyntheticEvictedPreviews(
-        expectedProblem: ArtifactProblem,
-        matches: (String) -> Boolean,
-    ) {
-        val current = mutable.value
-        val activePreview =
-            current.preview?.takeIf {
-                it.isSyntheticEviction(expectedProblem) &&
-                    it.id !in revokedPreviews &&
-                    matches(it.id)
-            }
-        val recoveredAdjacentIds =
-            current.adjacentPreviews.entries
-                .filter { (id, preview) ->
-                    preview.isSyntheticEviction(expectedProblem) &&
-                        id !in revokedPreviews &&
-                        matches(id)
-                }
-                .mapTo(mutableSetOf()) { it.key }
-
-        val activeBlockedThread = activePreview?.let { blockedChatThreadForPreview(it.id, current) }
-        val activeCanRetain = active && previewVisit?.edge != ArtifactPreviewEdge.Denied
-        val reloadId = activePreview?.id?.takeIf { activeCanRetain && activeBlockedThread == null }
-
-        if (activePreview != null || recoveredAdjacentIds.isNotEmpty()) {
-            val skipped = buildSet {
-                addAll(recoveredAdjacentIds)
-                if (activePreview != null && !activeCanRetain) add(activePreview.id)
-            }
-            if (activePreview != null && activeBlockedThread != null) {
-                evictedChatPreviews
-                    .getOrPut(activeBlockedThread) { mutableSetOf() }
-                    .add(activePreview.id)
-            }
-            val nextPreview =
-                when {
-                    activePreview == null -> current.preview
-                    !activeCanRetain -> {
-                        selectedPreviewSourceChatId = null
-                        null
-                    }
-                    activeBlockedThread != null ->
-                        ArtifactPreviewState(
-                            activePreview.id,
-                            null,
-                            problem = ArtifactProblem.Missing,
-                        )
-                    else -> ArtifactPreviewState(activePreview.id, null)
-                }
-            updateActiveState(skipDeactivatePreviewIds = skipped) { state ->
-                state.copy(
-                    preview = nextPreview,
-                    adjacentPreviews =
-                        if (recoveredAdjacentIds.isEmpty()) state.adjacentPreviews
-                        else state.adjacentPreviews.filterKeys { it !in recoveredAdjacentIds },
-                )
-            }
-        }
-
-        previewObservers.forEachMounted { id, mounted, publish ->
-            if (
-                mounted != null &&
-                    mounted.isSyntheticEviction(expectedProblem) &&
-                    id !in revokedPreviews &&
-                    matches(id)
-            ) {
-                publish(snapshotPreview(id))
-            }
-        }
-
-        if (reloadId != null && foreground) {
-            readPreview(reloadId, refresh = true)
-        }
-    }
-
-    private fun activePreviewContextChatId(
-        state: ArtifactCatalogState = mutable.value,
-    ): String? =
+    private fun activePreviewContextChatId(): String? =
         previewVisit?.let { it.threadId ?: it.query?.chatThreadId }
             ?: selectedPreviewSourceChatId
-            ?: state.query.chatThreadId.takeIf { catalogVisible }
+            ?: activeCatalogState.query.chatThreadId.takeIf { catalogVisible }
 
-    private fun catalogOnly(state: ArtifactCatalogState): ArtifactCatalogState =
-        if (state.preview == null && state.adjacentPreviews.isEmpty() && state.saveResult == null) {
-            state
-        } else {
-            state.copy(preview = null, adjacentPreviews = emptyMap(), saveResult = null)
-        }
-
-    private fun snapshotCatalog(query: ArtifactQuery): ArtifactCatalogState {
+    private fun resolveCatalog(query: ArtifactQuery): ArtifactCatalogState {
         if (cleared) return ArtifactCatalogState(query = query)
-        val current = mutable.value
-        if (current.query == query) return catalogOnly(current)
+        if (activeCatalogState.query == query) return activeCatalogState
         if (workspaceCatalogDenied) {
             return ArtifactCatalogState(query = query, failedRead = ArtifactCatalogFailure.Denied)
         }
-        val threadId = query.chatThreadId
-        if (
-            threadId != null &&
-                (threadId in historyUnavailableThreads || threadId in unavailableChatFailures)
-        ) {
-            return ArtifactCatalogState(
-                query = query,
-                failedRead =
-                    unavailableChatFailures[threadId] ?: ArtifactCatalogFailure.ChatUnavailable,
-            )
+        chatFailure(query.chatThreadId)?.let { failure ->
+            return ArtifactCatalogState(query = query, failedRead = failure)
         }
+        val threadId = query.chatThreadId
         val related =
             threadId
                 ?.let { relatedChatsCache.peekKey(it) }
-                ?.let {
-                    RelatedChatResourcesState(confirmed = it)
-                } ?: RelatedChatResourcesState()
+                ?.let { RelatedChatResourcesState(confirmed = it) } ?: RelatedChatResourcesState()
         val workflows =
             threadId
                 ?.let { workflowsCache.peekKey(it) }
@@ -529,132 +429,166 @@ internal constructor(
         )
     }
 
-    private fun snapshotPreview(id: String): ArtifactPreviewState? {
+    private fun resolvePreview(id: String): ArtifactPreviewState? {
         if (cleared) return null
-        mutable.value.preview(id)?.let {
-            return it
+        val activeRecord = activePreviews[id]
+        val record = activeRecord ?: mountedPreviews[id] ?: previews.peekKey(id)
+        if (record != null) {
+            val chatId = record.effectiveChatId
+            if (chatId != null && chatId in historyUnavailableThreads) {
+                val problem =
+                    if (workspaceCatalogDenied || record.state.problem == ArtifactProblem.Denied) {
+                        ArtifactProblem.Denied
+                    } else {
+                        ArtifactProblem.Missing
+                    }
+                return ArtifactPreviewState(id, null, problem = problem)
+            }
+            return if (record === activeRecord) record.state else hydratePreview(record)
         }
         revokedPreviews[id]?.let { problem ->
             return ArtifactPreviewState(id, null, problem = problem)
         }
-        val cached = previews.peekKey(id)?.let(::hydratePreview)
-        if (cached != null) {
-            val sourceChatId = cached.info?.sourceChatId
-            if (
-                sourceChatId != null &&
-                    (sourceChatId in historyUnavailableThreads ||
-                        sourceChatId in unavailableChatFailures)
-            ) {
-                return ArtifactPreviewState(id, null, problem = ArtifactProblem.Missing)
-            }
-            return cached
-        }
         if (workspaceCatalogDenied) {
             return ArtifactPreviewState(id, null, problem = ArtifactProblem.Denied)
         }
-        if (evictedChatPreviews.values.any { id in it }) {
+        if (isPreviewBlockedByEvictedChat(id)) {
             return ArtifactPreviewState(id, null, problem = ArtifactProblem.Missing)
         }
         return null
     }
 
-    private fun deactivatedCatalogSnapshot(state: ArtifactCatalogState): ArtifactCatalogState {
-        if (workspaceCatalogDenied) {
-            return ArtifactCatalogState(
-                query = state.query,
-                failedRead = ArtifactCatalogFailure.Denied,
-            )
+    private fun releasePreviewOriginal(
+        preview: ArtifactPreviewState,
+        keepActivePdf: Boolean = false,
+    ): ArtifactPreviewState =
+        when (val content = preview.content) {
+            is ArtifactContent.OriginalImage ->
+                preview.copy(content = ArtifactContent.PreparedImage(content.fallback))
+            is ArtifactContent.Pdf ->
+                if (keepActivePdf && !content.prepared) preview
+                else preview.copy(content = ArtifactContent.PreparedPdf)
+            else -> preview
         }
-        val threadId = state.query.chatThreadId
-        if (
-            threadId != null &&
-                (threadId in historyUnavailableThreads || threadId in unavailableChatFailures)
-        ) {
-            return ArtifactCatalogState(
-                query = state.query,
-                failedRead =
-                    unavailableChatFailures[threadId] ?: ArtifactCatalogFailure.ChatUnavailable,
-            )
-        }
-        return ArtifactCatalogState(
-            query = state.query,
-            catalog = state.catalog,
-            failedRead = state.failedRead,
-            relatedChats =
-                RelatedChatResourcesState(
-                    confirmed = state.relatedChats.confirmed,
-                    failure = state.relatedChats.failure,
-                ),
-            workflows =
-                WorkflowResourcesState(
-                    confirmed = state.workflows.confirmed,
-                    failed = state.workflows.failed,
-                    confirmedIds = state.workflows.confirmedIds,
-                ),
-        )
+
+    private fun releasePreviewOriginal(
+        record: PreviewRecord,
+        keepActivePdf: Boolean = false,
+    ): PreviewRecord {
+        val released = releasePreviewOriginal(record.state, keepActivePdf)
+        return if (released === record.state) record else record.copy(state = released)
     }
 
-    private fun releasePreviewOriginal(preview: ArtifactPreviewState): ArtifactPreviewState {
-        val original = preview.content as? ArtifactContent.OriginalImage ?: return preview
-        return preview.copy(content = ArtifactContent.PreparedImage(original.fallback))
+    private fun retainDeactivatedPreview(id: String, record: PreviewRecord) {
+        if (previewObservers.isMounted(id)) {
+            mountedPreviews[id] = releasePreviewOriginal(record)
+        }
     }
 
-    private fun updateActiveState(
-        skipDeactivatePreviewIds: Set<String> = emptySet(),
+    private fun syncLegacyState() {
+        val catalog = resolveCatalog(activeCatalogState.query)
+        val preview = selectedPreviewId?.let(::resolvePreview)
+        val adjacent =
+            if (adjacentPreviewIds.isEmpty()) emptyMap()
+            else
+                buildMap {
+                    for (id in adjacentPreviewIds) {
+                        resolvePreview(id)?.let { put(id, it) }
+                    }
+                }
+        mutable.value =
+            catalog.copy(
+                preview = preview,
+                adjacentPreviews = adjacent,
+                saveResult = mutableSaveResult.value,
+            )
+    }
+
+    private fun syncPreview(id: String) {
+        previewObservers.sync(id)
+        syncLegacyState()
+    }
+
+    private fun syncAll() {
+        catalogObservers.syncAll()
+        previewObservers.syncAll()
+        syncLegacyState()
+    }
+
+    private fun reconcileAfterRecovery() {
+        val selectedId = selectedPreviewId
+        var reloadId: String? = null
+        if (selectedId != null && selectedId !in activePreviews && selectedId !in revokedPreviews) {
+            val stillBlocked =
+                workspaceCatalogDenied ||
+                    activePreviewContextChatId()?.let { it in historyUnavailableThreads } == true ||
+                    isPreviewBlockedByEvictedChat(selectedId)
+            if (!stillBlocked) {
+                val canRetain = active && previewVisit?.edge != ArtifactPreviewEdge.Denied
+                if (canRetain) {
+                    activePreviews[selectedId] =
+                        PreviewRecord(
+                            state = ArtifactPreviewState(selectedId, null),
+                            sourceChatId = selectedPreviewSourceChatId,
+                        )
+                    if (foreground) reloadId = selectedId
+                } else {
+                    selectedPreviewId = null
+                    selectedPreviewSourceChatId = null
+                }
+            }
+        }
+        syncAll()
+        if (reloadId != null) readPreview(reloadId, refresh = true)
+    }
+
+    private fun failClosedPreview(
+        id: String,
+        threadId: String,
+        state: ArtifactPreviewState? = null,
+    ) {
+        evictPreviewLinkEditors(id, state)
+        previewJobs.remove(id)?.cancel()
+        activePreviews.remove(id)
+        previews.remove(id)
+        mountedPreviews.remove(id)
+        if (id != selectedPreviewId) adjacentPreviewIds.remove(id)
+        evictedChatPreviews.getOrPut(threadId) { mutableSetOf() }.add(id)
+        syncPreview(id)
+    }
+
+    private fun updateCatalog(
         transform: (ArtifactCatalogState) -> ArtifactCatalogState,
     ): ArtifactCatalogState {
-        val previous = mutable.value
+        val previous = activeCatalogState
         val next = transform(previous)
-        mutable.value = next
-        if (mutableSaveResult.value !== next.saveResult) {
-            mutableSaveResult.value = next.saveResult
-        }
-        if (previous.query != next.query) {
-            catalogObservers.publish(previous.query, deactivatedCatalogSnapshot(previous))
-        }
-        val nextCatalog = catalogOnly(next)
-        if (previous.query != next.query || nextCatalog != catalogOnly(previous)) {
-            catalogObservers.publish(next.query, nextCatalog)
-        }
-        next.preview?.let { previewObservers.publish(it.id, it) }
-        for ((id, preview) in next.adjacentPreviews) {
-            previewObservers.publish(id, preview)
-        }
-        val activePreviewIds = buildSet {
-            next.preview?.id?.let(::add)
-            addAll(next.adjacentPreviews.keys)
-        }
-        previous.preview
-            ?.takeIf { it.id !in activePreviewIds && it.id !in skipDeactivatePreviewIds }
-            ?.let { deactivated ->
-                previewObservers.publish(deactivated.id, releasePreviewOriginal(deactivated))
-            }
-        for ((id, deactivated) in previous.adjacentPreviews) {
-            if (id !in activePreviewIds && id !in skipDeactivatePreviewIds) {
-                previewObservers.publish(id, releasePreviewOriginal(deactivated))
-            }
-        }
+        activeCatalogState = next
+        if (previous.query != next.query) catalogObservers.sync(previous.query)
+        catalogObservers.sync(next.query)
+        syncLegacyState()
         return next
     }
 
     private fun startCatalogReads(currentQuery: ArtifactQuery) {
         if (foreground) thumbnailRevision++
-        if (currentQuery != mutable.value.query) {
+        if (currentQuery != activeCatalogState.query) {
             query(currentQuery, debounce = false)
         } else if (foreground) {
-            readCatalog(append = mutable.value.failedRead == ArtifactCatalogFailure.More)
+            readCatalog(append = activeCatalogState.failedRead == ArtifactCatalogFailure.More)
             refreshRelatedChats()
             refreshWorkflows()
         }
     }
 
     private fun startPreviewReads() {
-        mutable.value.preview?.let { readPreview(it.id, refresh = true) }
+        selectedPreviewId?.let { id ->
+            if (id in activePreviews) readPreview(id, refresh = true)
+        }
         previewVisit?.let { visit ->
             visit.clearEdgeFailure()
             val index = visit.selectedIndex
             val id = visit.entries[index].source
-            val current = mutable.value.preview?.takeIf { it.id == id }
+            val current = activePreviews[id]?.state
             val ready = current?.hasReadResult == true || previewVisitProblem(id) != null
             prepareNeighbors(visit, index, ready)
         }
@@ -689,7 +623,7 @@ internal constructor(
     }
 
     private fun expireWorkspaceCatalogsForEntry() {
-        val expiredQueries = mutableListOf<ArtifactQuery>()
+        var expiredAny = false
         val iterator = catalogs.entries.iterator()
         while (iterator.hasNext()) {
             val (query, cached) = iterator.next()
@@ -699,26 +633,23 @@ internal constructor(
                     !cached.cachedAt.isFreshMemorySnapshot()
             ) {
                 iterator.remove()
-                expiredQueries.add(query)
+                expiredAny = true
             }
         }
-        val current = mutable.value
-        for (expired in expiredQueries) {
-            if (expired != current.query) {
-                catalogObservers.updateIfMounted(expired) {
-                    it.copy(catalog = null, failedRead = null, refreshFailure = null)
-                }
-            }
-        }
+        val current = activeCatalogState
         if (
             current.query.chatThreadId == null &&
                 !isPreviewRetainedQuery(current.query) &&
                 current.catalog != null &&
                 current.query !in catalogs
         ) {
-            updateActiveState {
-                it.copy(catalog = null, failedRead = null, refreshFailure = null)
-            }
+            activeCatalogState =
+                current.copy(catalog = null, failedRead = null, refreshFailure = null)
+            expiredAny = true
+        }
+        if (expiredAny) {
+            catalogObservers.syncAll()
+            syncLegacyState()
         }
     }
 
@@ -733,7 +664,7 @@ internal constructor(
         if (foreground) return
         foreground = true
         if (active) {
-            if (catalogVisible) startCatalogReads(mutable.value.query)
+            if (catalogVisible) startCatalogReads(activeCatalogState.query)
             startPreviewReads()
         }
     }
@@ -742,7 +673,7 @@ internal constructor(
         catalogJob?.cancel()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
-        updateActiveState {
+        updateCatalog {
             it.copy(
                 reading = null,
                 initialReadRound = null,
@@ -767,7 +698,7 @@ internal constructor(
 
     internal fun setActive(
         visible: Boolean,
-        currentQuery: ArtifactQuery = mutable.value.query,
+        currentQuery: ArtifactQuery = activeCatalogState.query,
         showCatalog: Boolean = true,
     ) {
         val nextCatalogVisible = visible && showCatalog
@@ -796,14 +727,13 @@ internal constructor(
     }
 
     internal fun query(next: ArtifactQuery, debounce: Boolean) {
-        if (next == mutable.value.query) return
+        if (next == activeCatalogState.query) return
         catalogJob?.cancel()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         val threadId = next.chatThreadId
-        val unavailable =
-            threadId != null &&
-                (threadId in historyUnavailableThreads || threadId in unavailableChatFailures)
+        val chatProblem = chatFailure(threadId)
+        val unavailable = chatProblem != null
         val cachedRelated =
             threadId
                 ?.takeUnless { unavailable }
@@ -817,13 +747,8 @@ internal constructor(
                     WorkflowResourcesState(confirmed = confirmed, confirmedIds = ids)
                 } ?: WorkflowResourcesState()
         val initialFailure =
-            when {
-                workspaceCatalogDenied -> ArtifactCatalogFailure.Denied
-                unavailable ->
-                    unavailableChatFailures[threadId] ?: ArtifactCatalogFailure.ChatUnavailable
-                else -> null
-            }
-        updateActiveState {
+            if (workspaceCatalogDenied) ArtifactCatalogFailure.Denied else chatProblem
+        updateCatalog {
             it.copy(
                 query = next,
                 catalog = freshCatalog(next),
@@ -848,15 +773,11 @@ internal constructor(
         if (ids.isEmpty()) {
             workflowsCache.remove(threadId)
             val query = ArtifactQuery(chatThreadId = threadId)
-            if (mutable.value.query != query) {
-                catalogObservers.updateIfMounted(query) {
-                    it.copy(workflows = WorkflowResourcesState())
-                }
-            }
+            if (activeCatalogState.query != query) catalogObservers.sync(query)
         }
-        if (mutable.value.query.chatThreadId == threadId) {
+        if (activeCatalogState.query.chatThreadId == threadId) {
             val cached = if (ids.isNotEmpty()) workflowsCache[threadId] else null
-            updateActiveState {
+            updateCatalog {
                 val confirmed =
                     when {
                         ids.isEmpty() -> null
@@ -886,7 +807,7 @@ internal constructor(
     }
 
     internal fun loadNext() {
-        val current = mutable.value
+        val current = activeCatalogState
         if (
             current.reading != null ||
                 current.failedRead != null ||
@@ -897,22 +818,35 @@ internal constructor(
     }
 
     internal fun select(id: String?, item: ArtifactItem? = null, sourceChatId: String? = null) {
-        if (mutable.value.preview?.id == id) {
+        if (selectedPreviewId == id) {
             if (id != null) {
                 val previousSourceChatId = selectedPreviewSourceChatId
                 selectedPreviewSourceChatId = sourceChatId
-                val currentPreview = mutable.value.preview
-                val previousUnavailable =
-                    (previousSourceChatId != null &&
-                        (previousSourceChatId in historyUnavailableThreads ||
-                            previousSourceChatId in unavailableChatFailures)) ||
-                        evictedChatPreviews.values.any { id in it }
-                if (
+                val existing = activePreviews[id]
+                if (existing != null) {
+                    if (sourceChatId != previousSourceChatId) {
+                        val effectiveChatId =
+                            sourceChatId
+                                ?: existing.state.info?.sourceChatId
+                                ?: activePreviewContextChatId()
+                        if (
+                            effectiveChatId != null && effectiveChatId in historyUnavailableThreads
+                        ) {
+                            failClosedPreview(id, effectiveChatId, existing.state)
+                        } else {
+                            activePreviews[id] = existing.copy(sourceChatId = sourceChatId)
+                            previews.peekKey(id)?.let { cached ->
+                                previews[id] = cached.copy(sourceChatId = sourceChatId)
+                            }
+                        }
+                    }
+                } else if (
                     sourceChatId != previousSourceChatId &&
-                        previousUnavailable &&
-                        currentPreview != null &&
-                        currentPreview.isSyntheticEviction(ArtifactProblem.Missing)
+                        sourceChatId !in historyUnavailableThreads
                 ) {
+                    mountedPreviews.remove(id)
+                    activePreviews[id] = initialPreviewRecord(id, item, sourceChatId)
+                    syncPreview(id)
                     readPreview(id, refresh = true)
                 }
             }
@@ -920,28 +854,54 @@ internal constructor(
         }
         clearSaveConfirmation()
         documentImages = null
-        selectedPreviewSourceChatId = if (id == null) null else sourceChatId
-        if (id == null || previewVisit == null) cancelPreviewReads()
-        val current = mutable.value
-        val initial = id?.let { current.preview(it) ?: initialPreview(it, item) }
-        updateActiveState {
-            it.copy(
-                preview = initial,
-                adjacentPreviews =
-                    if (id == null || previewVisit == null) emptyMap()
-                    else
-                        buildMap {
-                            putAll(it.adjacentPreviews)
-                            it.preview
-                                ?.takeIf { previous -> previous.id != id }
-                                ?.let { previous ->
-                                    put(previous.id, previous)
-                                }
-                            remove(id)
-                        },
-                saveResult = it.saveResult?.takeIf { result -> it.saving || result.first == id },
-            )
+        val previousSelectedId = selectedPreviewId
+        val retainNeighbors = id != null && previewVisit != null
+        val reused = id?.let { activePreviews[it] }
+        val deactivatedIds = mutableSetOf<String>()
+        if (!retainNeighbors) {
+            previewJobs.values.forEach { it.cancel() }
+            previewJobs.clear()
+            previewPageJob?.cancel()
+            for ((activeId, record) in activePreviews) {
+                if (activeId != id) {
+                    retainDeactivatedPreview(activeId, record)
+                    deactivatedIds += activeId
+                }
+            }
+            activePreviews.clear()
+            adjacentPreviewIds.clear()
+        } else {
+            if (previousSelectedId != null && previousSelectedId != id) {
+                adjacentPreviewIds.add(previousSelectedId)
+            }
+            adjacentPreviewIds.remove(id)
         }
+        selectedPreviewId = id
+        selectedPreviewSourceChatId = if (id == null) null else sourceChatId
+        if (id != null) {
+            mountedPreviews.remove(id)
+            activePreviews[id] =
+                reused?.let { existing ->
+                    if (sourceChatId != null) existing.copy(sourceChatId = sourceChatId)
+                    else existing
+                } ?: initialPreviewRecord(id, item, sourceChatId)
+        }
+        val currentSave = mutableSaveResult.value
+        if (
+            currentSave != null &&
+                currentSave.second != ArtifactSaveResult.Saving &&
+                currentSave.first != id
+        ) {
+            mutableSaveResult.value = null
+        }
+        for (deactivatedId in deactivatedIds) {
+            previewObservers.sync(deactivatedId)
+        }
+        if (id != null) previewObservers.sync(id)
+        if (previousSelectedId != null && previousSelectedId != id && retainNeighbors) {
+            previewObservers.sync(previousSelectedId)
+        }
+        syncLegacyState()
         if (id != null) readPreview(id)
     }
 
@@ -958,14 +918,26 @@ internal constructor(
     internal fun showArtifactVisit(visit: ArtifactPreviewVisit?) {
         if (previewVisit === visit) return
         clearSaveConfirmation()
-        cancelPreviewReads()
+        previewJobs.values.forEach { it.cancel() }
+        previewJobs.clear()
+        previewPageJob?.cancel()
+        val deactivatedIds = activePreviews.keys.toList()
+        for ((activeId, record) in activePreviews) {
+            retainDeactivatedPreview(activeId, record)
+        }
+        activePreviews.clear()
+        adjacentPreviewIds.clear()
         revokedPreviews.clear()
         replacedPreviewImages.clear()
         failedLocalPdfs.clear()
         documentImages = null
+        selectedPreviewId = null
         selectedPreviewSourceChatId = null
         previewVisit = visit
-        updateActiveState { it.copy(preview = null, adjacentPreviews = emptyMap()) }
+        for (deactivatedId in deactivatedIds) {
+            previewObservers.sync(deactivatedId)
+        }
+        syncLegacyState()
     }
 
     internal fun previewVisitProblem(id: String): ArtifactProblem? = revokedPreviews[id]
@@ -977,17 +949,13 @@ internal constructor(
 
     internal fun fallbackFromLocalPdf(id: String) {
         if (!failedLocalPdfs.add(id)) return
-        val wasLocal = mutable.value.preview(id)?.content is ArtifactContent.LocalPdf
+        val record = activePreviews[id] ?: return
+        val wasLocal = record.state.content is ArtifactContent.LocalPdf
         if (wasLocal) {
-            mutable.update { state ->
-                val current = state.preview(id) ?: return@update state
-                if (current.content !is ArtifactContent.LocalPdf) return@update state
-                val cleared = current.copy(content = null)
-                if (state.preview?.id == id) state.copy(preview = cleared)
-                else state.copy(adjacentPreviews = state.adjacentPreviews + (id to cleared))
-            }
+            activePreviews[id] = record.copy(state = record.state.copy(content = null))
+            syncPreview(id)
         }
-        val current = mutable.value.preview(id) ?: return
+        val current = activePreviews[id]?.state ?: return
         if (
             wasLocal ||
                 current.content is ArtifactContent.PreparedPdf ||
@@ -1020,7 +988,9 @@ internal constructor(
             }
 
     internal fun openDocumentImages(id: String, focus: String, autoPlay: Boolean = false): Boolean {
-        val parent = mutable.value.preview?.takeIf { it.id == id } ?: return false
+        val parent =
+            selectedPreviewId?.takeIf { it == id }?.let { activePreviews[it]?.state }
+                ?: return false
         val document = (parent.content as? ArtifactContent.Text)?.markdown ?: return false
         val scope = artifactDocumentImageScope(id)
         val unavailable = inlineImages.unavailableSources(scope)
@@ -1059,7 +1029,7 @@ internal constructor(
         if (documentImages?.artifactId in ids) documentImages = null
     }
 
-    private fun hydratePreview(recent: RecentPreview): ArtifactPreviewState {
+    private fun hydratePreview(recent: PreviewRecord): ArtifactPreviewState {
         val bitmap = recent.imageKey?.let(service.images::cachedBitmap)
         return if (bitmap == null) recent.state
         else {
@@ -1072,12 +1042,33 @@ internal constructor(
         }
     }
 
-    private fun initialPreview(id: String, item: ArtifactItem?): ArtifactPreviewState =
-        previews[id]?.let(::hydratePreview)
-            ?: run {
-                val info = if (item == null) knownMessageSiteInfo(id) else null
-                ArtifactPreviewState(id, item ?: info?.item, info = info)
-            }
+    private fun initialPreviewRecord(
+        id: String,
+        item: ArtifactItem?,
+        sourceChatId: String?,
+    ): PreviewRecord {
+        val contextChatId =
+            sourceChatId
+                ?: previewVisit?.let { it.threadId ?: it.query?.chatThreadId }
+                ?: activeCatalogState.query.chatThreadId.takeIf { catalogVisible }
+        val cached = previews[id]
+        if (cached != null) {
+            val hydrated = hydratePreview(cached)
+            return PreviewRecord(
+                state = hydrated,
+                sourceChatId =
+                    hydrated.info?.sourceChatId
+                        ?: sourceChatId
+                        ?: cached.sourceChatId
+                        ?: contextChatId,
+            )
+        }
+        val info = if (item == null) knownMessageSiteInfo(id) else null
+        return PreviewRecord(
+            state = ArtifactPreviewState(id, item ?: info?.item, info = info),
+            sourceChatId = info?.sourceChatId ?: contextChatId,
+        )
+    }
 
     internal fun prepareNeighbors(visit: ArtifactPreviewVisit, index: Int, ready: Boolean) {
         if (previewVisit !== visit || visit.edge == ArtifactPreviewEdge.Denied) return
@@ -1088,22 +1079,39 @@ internal constructor(
             listOfNotNull(visit.entries.getOrNull(index - 1), visit.entries.getOrNull(index + 1))
                 .filter { it.source != selected }
         val adjacent = neighbors.map { it.source }.toSet()
-        val state = mutable.value
         previewJobs.keys
             .filter { it != selected && it !in adjacent }
             .forEach {
                 previewJobs.remove(it)?.cancel()
             }
-        val retained = state.adjacentPreviews.filterKeys { it in adjacent }
-        val new =
-            if (ready)
-                neighbors.associate { entry ->
-                    entry.source to
-                        (retained[entry.source] ?: initialPreview(entry.source, entry.item))
+        val removedIds = adjacentPreviewIds.filter { it !in adjacent }
+        for (removedId in removedIds) {
+            adjacentPreviewIds.remove(removedId)
+            if (removedId != selectedPreviewId) {
+                activePreviews.remove(removedId)?.let { retainDeactivatedPreview(removedId, it) }
+            }
+        }
+        val addedIds = mutableListOf<String>()
+        if (ready) {
+            for (entry in neighbors) {
+                val neighborId = entry.source
+                val isNewAdjacent = adjacentPreviewIds.add(neighborId)
+                if (neighborId !in activePreviews) {
+                    mountedPreviews.remove(neighborId)
+                    activePreviews[neighborId] =
+                        initialPreviewRecord(neighborId, entry.item, visitThreadId)
+                    addedIds += neighborId
+                } else if (isNewAdjacent) {
+                    addedIds += neighborId
                 }
-            else retained
-        if (new != state.adjacentPreviews) updateActiveState { it.copy(adjacentPreviews = new) }
-        if (ready) new.keys.forEach { readPreview(it) }
+            }
+        }
+        if (removedIds.isNotEmpty() || addedIds.isNotEmpty()) {
+            for (id in removedIds) previewObservers.sync(id)
+            for (id in addedIds) previewObservers.sync(id)
+            syncLegacyState()
+        }
+        if (ready) adjacentPreviewIds.toList().forEach { readPreview(it) }
     }
 
     internal fun loadPreviewEdge(visit: ArtifactPreviewVisit) {
@@ -1125,7 +1133,8 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 val failure = problem(error)
                 if (failure == ArtifactProblem.Denied || failure == ArtifactProblem.Missing) {
-                    if (mutable.value.query == query) failCatalog(query, append = true, failure)
+                    if (activeCatalogState.query == query)
+                        failCatalog(query, append = true, failure)
                     visit.denyAccess()
                 } else visit.failAppend()
             } finally {
@@ -1138,21 +1147,17 @@ internal constructor(
         previewJobs.values.forEach { it.cancel() }
         previewJobs.clear()
         previewPageJob?.cancel()
-        fun release(preview: ArtifactPreviewState, keepActivePdf: Boolean): ArtifactPreviewState =
-            when (val content = preview.content) {
-                is ArtifactContent.OriginalImage ->
-                    preview.copy(content = ArtifactContent.PreparedImage(content.fallback))
-                is ArtifactContent.Pdf ->
-                    if (keepActivePdf && !content.prepared) preview
-                    else preview.copy(content = ArtifactContent.PreparedPdf)
-                else -> preview
+        val changedIds = mutableListOf<String>()
+        for ((id, record) in activePreviews) {
+            val released = releasePreviewOriginal(record, keepActivePdf = id == selectedPreviewId)
+            if (released !== record) {
+                activePreviews[id] = released
+                changedIds += id
             }
-        updateActiveState { state ->
-            state.copy(
-                preview = state.preview?.let { release(it, keepActivePdf = true) },
-                adjacentPreviews =
-                    state.adjacentPreviews.mapValues { release(it.value, keepActivePdf = false) },
-            )
+        }
+        if (changedIds.isNotEmpty()) {
+            changedIds.forEach(previewObservers::sync)
+            syncLegacyState()
         }
     }
 
@@ -1162,59 +1167,93 @@ internal constructor(
         bitmap: Bitmap,
         key: MemoryCache.Key?,
     ) {
-        val preview = mutable.value.preview ?: return
-        if (preview.id == id && preview.content === source && preview.access != null) {
+        if (selectedPreviewId != id) return
+        val record = activePreviews[id] ?: return
+        val preview = record.state
+        if (preview.content === source && preview.access != null) {
             val decoded =
                 if (source.fallback === bitmap) preview
                 else preview.copy(content = source.copy(fallback = bitmap))
-            if (decoded !== preview) updateActiveState { it.copy(preview = decoded) }
+            if (decoded !== preview) {
+                activePreviews[id] = record.copy(state = decoded)
+                syncPreview(id)
+            }
             if (key != null) rememberPreview(decoded.copy(content = null), key)
         }
     }
 
     internal suspend fun discardUnreadableImage(id: String, file: ArtifactImageFile) {
-        val preview = mutable.value.preview(id) ?: return
+        val preview = activePreviews[id]?.state ?: return
         if ((preview.content as? ArtifactContent.OriginalImage)?.source === file)
             file.discardUnreadable()
     }
 
     internal suspend fun discardUnreadablePdf(id: String, file: ArtifactPdfFile) {
-        val preview = mutable.value.preview(id) ?: return
+        val preview = activePreviews[id]?.state ?: return
         if ((preview.content as? ArtifactContent.Pdf)?.source === file) file.discardUnreadable()
     }
 
     private fun releasePdfContent(id: String, file: ArtifactPdfFile) {
-        mutable.update { state ->
-            val current = state.preview(id) ?: return@update state
-            val pdf = current.content as? ArtifactContent.Pdf ?: return@update state
-            if (pdf.source !== file) return@update state
-            val cleared = current.copy(content = null, readStartedAt = null)
-            if (state.preview?.id == id) state.copy(preview = cleared)
-            else state.copy(adjacentPreviews = state.adjacentPreviews + (id to cleared))
+        var changed = false
+        activePreviews[id]?.let { record ->
+            val pdf = record.state.content as? ArtifactContent.Pdf
+            if (pdf?.source === file) {
+                activePreviews[id] =
+                    record.copy(state = record.state.copy(content = null, readStartedAt = null))
+                changed = true
+            }
+        }
+        mountedPreviews[id]?.let { record ->
+            val pdf = record.state.content as? ArtifactContent.Pdf
+            if (pdf?.source === file) {
+                mountedPreviews[id] =
+                    record.copy(state = record.state.copy(content = null, readStartedAt = null))
+                changed = true
+            }
+        }
+        if (changed) syncPreview(id)
+    }
+
+    private fun evictRecentPreview(id: String) {
+        val removed = previews.remove(id) ?: return
+        if (previewObservers.isMounted(id)) {
+            mountedPreviews.putIfAbsent(id, removed)
         }
     }
 
     private fun rememberPreview(preview: ArtifactPreviewState, fitted: MemoryCache.Key? = null) {
+        val sourceChatId =
+            preview.info?.sourceChatId
+                ?: activePreviews[preview.id]?.effectiveChatId
+                ?: activePreviewContextChatId()
+        mountedPreviews.remove(preview.id)
         previews[preview.id] =
             when (val content = preview.content) {
                 is ArtifactContent.Image ->
-                    RecentPreview(preview.copy(content = null), content.memoryKey)
+                    PreviewRecord(preview.copy(content = null), sourceChatId, content.memoryKey)
                 is ArtifactContent.WebsiteCover ->
-                    RecentPreview(
+                    PreviewRecord(
                         preview.copy(content = ArtifactContent.WebsiteCover(null)),
+                        sourceChatId,
                         content.image?.memoryKey,
                     )
-                else -> RecentPreview(preview, fitted, isFittedImage = fitted != null)
+                else ->
+                    PreviewRecord(
+                        preview,
+                        sourceChatId,
+                        fitted,
+                        isFittedImage = fitted != null,
+                    )
             }
         if (fitted == null) {
             val documents = previews.values.filterNot { it.isFittedImage }
-            if (documents.size > 3) previews.remove(documents.first().state.id)
+            if (documents.size > 3) evictRecentPreview(documents.first().state.id)
         }
-        if (previews.size > 64) previews.remove(previews.keys.first())
+        if (previews.size > 64) evictRecentPreview(previews.keys.first())
     }
 
     internal fun retainedExternalImageId(): String? =
-        (previewVisit?.initialLink ?: mutable.value.preview?.id)?.takeIf {
+        (previewVisit?.initialLink ?: selectedPreviewId)?.takeIf {
             it.isInMemoryOnlyArtifactLink()
         }
 
@@ -1225,10 +1264,13 @@ internal constructor(
         service.parseArtifact(value)?.kind
 
     internal fun knownArtifactKind(value: String, threadId: String? = null): ArtifactKind? {
-        mutable.value.preview(value)?.info?.item?.kind?.let {
+        activePreviews[value]?.state?.info?.item?.kind?.let {
             return it
         }
         previews.peekKey(value)?.state?.info?.item?.kind?.let {
+            return it
+        }
+        mountedPreviews[value]?.state?.info?.item?.kind?.let {
             return it
         }
         inlineImages.knownVisualKind(value, threadId)?.let {
@@ -1311,6 +1353,7 @@ internal constructor(
 
     private fun forgetImage(previous: ArtifactPreviewState) {
         previews.remove(previous.id)
+        mountedPreviews.remove(previous.id)
         previous.access?.version?.let { version ->
             inlineImages.forgetVersion(version)
         }
@@ -1322,21 +1365,21 @@ internal constructor(
     }
 
     internal fun expectSaveConfirmation(id: String) {
-        saveConfirmationId = id.takeIf { mutable.value.preview?.id == id }
+        saveConfirmationId = id.takeIf { selectedPreviewId == id }
     }
 
     internal fun clearSaveConfirmation() {
         saveConfirmationId = null
-        mutable.value.saveResult
+        mutableSaveResult.value
             ?.takeIf { it.second == ArtifactSaveResult.Saved }
             ?.let(::dismissSaveSuccess)
     }
 
     internal fun save(id: String, destination: () -> OutputStream) {
-        val current = mutable.value
-        if (current.saving) return
-        val cached = current.preview(id)?.access?.save
-        updateActiveState { it.copy(saveResult = id to ArtifactSaveResult.Saving) }
+        if (mutableSaveResult.value?.second == ArtifactSaveResult.Saving) return
+        val cached = activePreviews[id]?.state?.access?.save
+        mutableSaveResult.value = id to ArtifactSaveResult.Saving
+        syncLegacyState()
         viewModelScope.launch {
             var destinationStarted = false
             val result =
@@ -1377,18 +1420,20 @@ internal constructor(
             if (result == ArtifactSaveResult.Denied) {
                 withdrawExport(id, saveDenied = true)
             } else {
-                updateActiveState { state ->
-                    val feedback = result.takeUnless {
-                        it == ArtifactSaveResult.Saved && (!confirm || state.preview?.id != id)
-                    }
-                    state.copy(saveResult = feedback?.let { id to it })
+                val feedback = result.takeUnless {
+                    it == ArtifactSaveResult.Saved && (!confirm || selectedPreviewId != id)
                 }
+                mutableSaveResult.value = feedback?.let { id to it }
+                syncLegacyState()
             }
         }
     }
 
     internal fun dismissSaveSuccess(receipt: Pair<String, ArtifactSaveResult>) {
-        updateActiveState { if (it.saveResult === receipt) it.copy(saveResult = null) else it }
+        if (mutableSaveResult.value === receipt) {
+            mutableSaveResult.value = null
+            syncLegacyState()
+        }
     }
 
     internal suspend fun prepareOriginalShare(
@@ -1396,7 +1441,8 @@ internal constructor(
         original: ArtifactSave,
         destination: () -> OutputStream,
     ): ArtifactSaveResult {
-        fun isCurrent() = mutable.value.preview?.takeIf { it.id == id }?.access?.save == original
+        fun isCurrent() =
+            selectedPreviewId == id && activePreviews[id]?.state?.access?.save == original
         if (!isCurrent()) return ArtifactSaveResult.Denied
         return try {
             // The private temporary destination can be replaced on a recoverable retry.
@@ -1425,38 +1471,26 @@ internal constructor(
             evictPreviewLinkEditors(id)
             revokeChatImage(id, lostAccess)
             previewJobs.remove(id)?.cancel()
-        } else previews[id]?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
-        val updated = updateActiveState { current ->
-            val withoutExport =
-                current.preview(id)?.let { preview ->
-                    if (lostAccess == null) preview.withoutSave()
-                    else ArtifactPreviewState(id, preview.item, problem = lostAccess)
-                }
-            current.copy(
-                preview = if (current.preview?.id == id) withoutExport else current.preview,
-                adjacentPreviews =
-                    if (id in current.adjacentPreviews && withoutExport != null)
-                        current.adjacentPreviews + (id to withoutExport)
-                    else current.adjacentPreviews,
-                saveResult =
-                    if (saveDenied) id to ArtifactSaveResult.Denied else current.saveResult,
-            )
+        } else {
+            previews[id]?.let { previews[id] = it.copy(state = it.state.withoutSave()) }
         }
-        if (updated.preview(id) == null) {
-            previewObservers.updateIfMounted(id) { current ->
-                current?.let {
-                    if (lostAccess == null) it.withoutSave()
-                    else ArtifactPreviewState(id, it.item, problem = lostAccess)
-                }
-            }
+        fun transformRecord(record: PreviewRecord): PreviewRecord =
+            if (lostAccess == null) record.copy(state = record.state.withoutSave())
+            else
+                record.copy(
+                    state = ArtifactPreviewState(id, record.state.item, problem = lostAccess),
+                )
+        activePreviews[id]?.let { activePreviews[id] = transformRecord(it) }
+        mountedPreviews[id]?.let { mountedPreviews[id] = transformRecord(it) }
+        if (saveDenied) {
+            mutableSaveResult.value = id to ArtifactSaveResult.Denied
         }
+        syncPreview(id)
     }
 
     private fun revokeChatImage(id: String, problem: ArtifactProblem) {
         val candidate =
-            mutable.value.preview(id)
-                ?: previews.peekKey(id)?.state
-                ?: previewObservers.mountedValue(id)
+            activePreviews[id]?.state ?: previews.peekKey(id)?.state ?: mountedPreviews[id]?.state
         if (candidate != null) forgetImage(candidate) else previews.remove(id)
         inlineImages.revoke(inlineImageRevokeSource(id) ?: id)
         if (previewVisit?.entries?.any { it.source == id } == true) revokedPreviews[id] = problem
@@ -1470,11 +1504,11 @@ internal constructor(
             } == true
 
     private fun refreshRelatedChats() {
-        val threadId = mutable.value.query.chatThreadId ?: return
+        val threadId = activeCatalogState.query.chatThreadId ?: return
         if (!catalogVisible || !foreground || threadId in historyUnavailableThreads) return
         relatedRefresh.request {
             val startedAt = wallMillis()
-            val previous = mutable.value.relatedChats
+            val previous = activeCatalogState.relatedChats
             val base = previous.confirmed ?: restoreRelatedChats(threadId)
             currentCoroutineContext().ensureActive()
             val confirmedAt = base?.oldestConfirmation
@@ -1487,7 +1521,7 @@ internal constructor(
                     readStart = markContentReadStart(MemorySnapshotClock),
                     refreshFailure = previous.refreshFailure,
                 )
-            updateActiveState { it.copy(relatedChats = state) }
+            updateCatalog { it.copy(relatedChats = state) }
             try {
                 val (createdResult, communicatingResult) =
                     coroutineScope {
@@ -1505,7 +1539,9 @@ internal constructor(
                         .takeIf { it.oldestConfirmation != null }
                 currentCoroutineContext().ensureActive()
                 if (updated != null) {
-                    relatedChatsCache.remember(threadId, updated, 8)
+                    relatedChatsCache.remember(threadId, updated, 8) {
+                        catalogObservers.isMounted(ArtifactQuery(chatThreadId = it))
+                    }
                     if (updated != base) {
                         cache?.let { lease ->
                             storeCatalog { lease.saveRelatedResources(threadId, updated) }
@@ -1515,7 +1551,7 @@ internal constructor(
                 val failed = createdResult.isFailure || communicatingResult.isFailure
                 val refreshFailure =
                     if (failed && updated != null) ArtifactRefreshFailure() else null
-                updateActiveState {
+                updateCatalog {
                     it.copy(
                         relatedChats =
                             RelatedChatResourcesState(
@@ -1533,7 +1569,7 @@ internal constructor(
                 relatedRefresh.discardPending()
                 relatedChatsCache.remove(threadId)
                 cache?.let { lease -> storeCatalog { lease.saveRelatedResources(threadId, null) } }
-                updateActiveState {
+                updateCatalog {
                     it.copy(
                         relatedChats =
                             RelatedChatResourcesState(failure = RelatedChatReadFailure.AccessLost),
@@ -1576,7 +1612,7 @@ internal constructor(
 
     private fun refreshWorkflows() {
         val (threadId, ids) = workflowReferences ?: return
-        val current = mutable.value
+        val current = activeCatalogState
         if (
             !catalogVisible ||
                 !foreground ||
@@ -1591,7 +1627,7 @@ internal constructor(
 
     private suspend fun readWorkflows(threadId: String, ids: Set<String>) {
         val startedAt = wallMillis()
-        val previous = mutable.value.workflows
+        val previous = activeCatalogState.workflows
         val baseline = previous.confirmed ?: restoreWorkflows(threadId)
         currentCoroutineContext().ensureActive()
         val state =
@@ -1604,7 +1640,7 @@ internal constructor(
                 confirmedIds = previous.confirmedIds.takeIf { it == ids },
                 refreshFailure = previous.refreshFailure,
             )
-        updateActiveState { it.copy(workflows = state) }
+        updateCatalog { it.copy(workflows = state) }
         val result =
             try {
                 val items = retryArtifactOperation { service.relatedWorkflows(ids) }
@@ -1633,12 +1669,14 @@ internal constructor(
         currentCoroutineContext().ensureActive()
         val confirmed = result.confirmed
         if (confirmed != null && result.refreshFailure == null) {
-            workflowsCache.remember(threadId, ids to confirmed, 8)
+            workflowsCache.remember(threadId, ids to confirmed, 8) {
+                catalogObservers.isMounted(ArtifactQuery(chatThreadId = it))
+            }
             cache?.let { lease ->
                 storeCatalog { lease.saveWorkflowResources(threadId, confirmed) }
             }
         }
-        updateActiveState { it.copy(workflows = result) }
+        updateCatalog { it.copy(workflows = result) }
     }
 
     private suspend fun restoreWorkflows(threadId: String): ConfirmedWorkflowResources? =
@@ -1653,14 +1691,13 @@ internal constructor(
         }
 
     private fun readCatalog(append: Boolean = false, debounce: Boolean = false) {
-        val current = mutable.value
+        val current = activeCatalogState
         if (!catalogVisible || !foreground) return
         val query = current.query
         val cursor = if (append) current.page?.nextCursor ?: return else null
         val threadId = query.chatThreadId
         if (threadId != null && threadId in historyUnavailableThreads) {
-            unavailableChatFailures[threadId] = ArtifactCatalogFailure.ChatUnavailable
-            updateActiveState {
+            updateCatalog {
                 it.copy(failedRead = ArtifactCatalogFailure.ChatUnavailable, refreshFailure = null)
             }
             return
@@ -1671,7 +1708,7 @@ internal constructor(
             if (current.catalog == null)
                 ArtifactCatalogReadRound(markContentReadStart(snapshotClock))
             else null
-        updateActiveState {
+        updateCatalog {
             it.copy(
                 failedRead = null,
                 reading = catalogRead(append, threadId, current.catalog, startedAt),
@@ -1690,9 +1727,9 @@ internal constructor(
                         query,
                         CachedCatalog(base, snapshotClock.markNow()),
                         8,
-                        retain = ::isPreviewRetainedQuery,
+                        retain = { isPreviewRetainedQuery(it) || catalogObservers.isMounted(it) },
                     )
-                    updateActiveState {
+                    updateCatalog {
                         it.copy(
                             catalog = base,
                             reading = catalogRead(append, threadId, base, startedAt),
@@ -1726,37 +1763,32 @@ internal constructor(
                     query,
                     CachedCatalog(snapshot, cachedAt),
                     8,
-                    retain = ::isPreviewRetainedQuery,
+                    retain = { isPreviewRetainedQuery(it) || catalogObservers.isMounted(it) },
                 )
-                val wasWorkspaceDenied = workspaceCatalogDenied
+                val recoveredPolicy =
+                    workspaceCatalogDenied ||
+                        (threadId != null &&
+                            (catalogMissingChats.remove(threadId) ||
+                                (threadId !in historyUnavailableThreads &&
+                                    threadId in evictedChatPreviews)))
                 workspaceCatalogDenied = false
-                val recoveredPreviewIds =
-                    if (threadId != null) {
-                        unavailableChatFailures.remove(threadId)
-                        evictedChatPreviews.remove(threadId).orEmpty()
-                    } else emptySet()
-                updateActiveState {
-                    it.copy(
+                if (threadId != null && threadId !in historyUnavailableThreads) {
+                    evictedChatPreviews.remove(threadId)
+                }
+                activeCatalogState =
+                    activeCatalogState.copy(
                         catalog = snapshot,
                         failedRead = null,
                         refreshFailure = null,
                         reading = null,
                         initialReadRound = null,
                     )
+                if (recoveredPolicy) {
+                    reconcileAfterRecovery()
+                } else {
+                    catalogObservers.sync(query)
+                    syncLegacyState()
                 }
-                if (wasWorkspaceDenied) {
-                    val activeQuery = mutable.value.query
-                    catalogObservers.forEachMounted { observedQuery, mounted, publish ->
-                        if (
-                            observedQuery != activeQuery &&
-                                mounted.failedRead == ArtifactCatalogFailure.Denied
-                        ) {
-                            publish(snapshotCatalog(observedQuery))
-                        }
-                    }
-                    recoverSyntheticEvictedPreviews(ArtifactProblem.Denied) { true }
-                }
-                clearRecoveredEvictedPreviews(recoveredPreviewIds)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -1799,12 +1831,12 @@ internal constructor(
             when {
                 removed -> ArtifactCatalogFailure.Missing
                 append -> ArtifactCatalogFailure.More
-                mutable.value.catalog == null -> ArtifactCatalogFailure.Initial
+                activeCatalogState.catalog == null -> ArtifactCatalogFailure.Initial
                 else -> ArtifactCatalogFailure.Refresh
             }
         val refreshFailure =
             if (failure == ArtifactCatalogFailure.Refresh) ArtifactRefreshFailure() else null
-        updateActiveState {
+        updateCatalog {
             it.copy(
                 catalog = it.catalog.takeUnless { removed },
                 failedRead = failure,
@@ -1821,119 +1853,77 @@ internal constructor(
             (problem == ArtifactProblem.Denied ||
                 (problem == ArtifactProblem.Missing && item == null))
 
-    private fun shouldEvictPreviewForChat(
-        preview: ArtifactPreviewState?,
-        evictedThreadId: String,
-        contextChatId: String?,
-    ): Boolean {
-        val sourceChatId = preview?.info?.sourceChatId
-        if (sourceChatId != null) return sourceChatId == evictedThreadId
-        return contextChatId == null || contextChatId == evictedThreadId
+    private fun shouldEvictPreviewForChat(record: PreviewRecord, evictedThreadId: String): Boolean {
+        val chatId = record.effectiveChatId
+        return chatId == null || chatId == evictedThreadId
     }
 
     private fun evictChatCatalog(
         threadId: String,
         failure: ArtifactCatalogFailure = ArtifactCatalogFailure.ChatUnavailable,
     ) {
-        val query = ArtifactQuery(chatThreadId = threadId)
-        unavailableChatFailures[threadId] = failure
-        catalogs.remove(query)
+        if (failure == ArtifactCatalogFailure.Missing) {
+            catalogMissingChats.add(threadId)
+        }
+        catalogs.keys.removeAll { it.chatThreadId == threadId }
         relatedChatsCache.remove(threadId)
         workflowsCache.remove(threadId)
 
-        val current = mutable.value
-        val activeCatalogMatches = current.query == query
+        val activeCatalogMatches = activeCatalogState.query.chatThreadId == threadId
         val evictActiveByCatalog = activeCatalogMatches && catalogVisible
-        val activeContextChatId = activePreviewContextChatId(current)
         val effectiveFailure =
             if (workspaceCatalogDenied) ArtifactCatalogFailure.Denied else failure
-        val effectivePreviewProblem =
-            if (workspaceCatalogDenied) ArtifactProblem.Denied else ArtifactProblem.Missing
 
-        val evictedPreviews = mutableMapOf<String, ArtifactPreviewState>()
-        val evictedLinkSources = mutableSetOf<ArtifactLinkSource>()
-        fun recordEvictedLinkSources(preview: ArtifactPreviewState) {
-            preview.access?.linkSource?.let(evictedLinkSources::add)
-            preview.info?.linkSource?.let(evictedLinkSources::add)
-        }
-        val currentPreview = current.preview
-        val evictActivePreview =
-            currentPreview != null &&
-                !currentPreview.isTerminalRevocation() &&
-                (evictActiveByCatalog ||
-                    shouldEvictPreviewForChat(currentPreview, threadId, activeContextChatId))
-        if (evictActivePreview) {
-            evictedPreviews[currentPreview.id] = currentPreview
-            recordEvictedLinkSources(currentPreview)
-        } else if (
-            workspaceCatalogDenied &&
-                currentPreview != null &&
-                currentPreview.isSyntheticEviction(ArtifactProblem.Denied) &&
-                (evictActiveByCatalog || activeContextChatId == threadId)
+        val evictedRecords = linkedMapOf<String, PreviewRecord>()
+        fun evictFrom(
+            source: MutableMap<String, PreviewRecord>,
+            predicate: (String, PreviewRecord) -> Boolean,
         ) {
-            evictedChatPreviews.getOrPut(threadId) { mutableSetOf() }.add(currentPreview.id)
-        }
-        val evictedAdjacentIds = mutableSetOf<String>()
-        for ((id, adjacent) in current.adjacentPreviews) {
-            if (
-                !adjacent.isTerminalRevocation() &&
-                    (evictActiveByCatalog ||
-                        shouldEvictPreviewForChat(adjacent, threadId, activeContextChatId))
-            ) {
-                evictedAdjacentIds.add(id)
-                evictedPreviews[id] = adjacent
-                recordEvictedLinkSources(adjacent)
+            val iterator = source.entries.iterator()
+            while (iterator.hasNext()) {
+                val (id, record) = iterator.next()
+                if (predicate(id, record)) {
+                    evictPreviewLinkSources(record.state)
+                    evictedRecords.putIfAbsent(id, record)
+                    iterator.remove()
+                    if (source === activePreviews && id != selectedPreviewId) {
+                        adjacentPreviewIds.remove(id)
+                    }
+                }
             }
         }
-
-        val preservedActiveIds = buildSet {
-            if (currentPreview != null && !evictActivePreview) add(currentPreview.id)
-            for (id in current.adjacentPreviews.keys) {
-                if (id !in evictedAdjacentIds) add(id)
-            }
+        evictFrom(activePreviews) { _, record ->
+            !record.state.isTerminalRevocation() &&
+                (evictActiveByCatalog || shouldEvictPreviewForChat(record, threadId))
+        }
+        val selectedId = selectedPreviewId
+        if (
+            selectedId != null &&
+                selectedId !in activePreviews &&
+                selectedId !in revokedPreviews &&
+                (evictActiveByCatalog || activePreviewContextChatId() == threadId)
+        ) {
+            evictedChatPreviews.getOrPut(threadId) { mutableSetOf() }.add(selectedId)
+        }
+        evictFrom(previews) { id, record ->
+            id !in activePreviews && shouldEvictPreviewForChat(record, threadId)
+        }
+        evictFrom(mountedPreviews) { id, record ->
+            id !in activePreviews &&
+                !record.state.isTerminalRevocation() &&
+                shouldEvictPreviewForChat(record, threadId)
         }
 
-        val previewIterator = previews.entries.iterator()
-        while (previewIterator.hasNext()) {
-            val (id, recent) = previewIterator.next()
-            if (
-                id !in preservedActiveIds &&
-                    shouldEvictPreviewForChat(recent.state, threadId, contextChatId = null)
-            ) {
-                previewIterator.remove()
-                evictedPreviews.putIfAbsent(id, recent.state)
-                recordEvictedLinkSources(recent.state)
-            }
+        if (evictedRecords.isNotEmpty()) {
+            evictedChatPreviews.getOrPut(threadId) { mutableSetOf() }.addAll(evictedRecords.keys)
+            // Release image caches after iterating `previews` because `forgetImage` removes from
+            // `previews`.
+            evictedRecords.values
+                .filter { it.state.isFullScreenMedia }
+                .forEach { forgetImage(it.state) }
+            invalidateDocumentImages(evictedRecords.keys)
         }
 
-        val mountedEvictedIds = mutableSetOf<String>()
-        previewObservers.forEachMounted { id, mounted, _ ->
-            if (
-                mounted != null &&
-                    id !in preservedActiveIds &&
-                    !mounted.isTerminalRevocation() &&
-                    shouldEvictPreviewForChat(mounted, threadId, contextChatId = null)
-            ) {
-                mountedEvictedIds.add(id)
-                evictedPreviews.putIfAbsent(id, mounted)
-                recordEvictedLinkSources(mounted)
-            }
-        }
-
-        if (evictedPreviews.isNotEmpty()) {
-            evictedChatPreviews.getOrPut(threadId) { mutableSetOf() }.addAll(evictedPreviews.keys)
-        }
-
-        evictedLinkSources.forEach(::evictLinkEditor)
-        // Release image caches after iterating `previews` because `forgetImage` removes from
-        // `previews`.
-        evictedPreviews.values.filter { it.isFullScreenMedia }.forEach(::forgetImage)
-
-        val invalidatedDocumentIds = buildSet {
-            addAll(evictedPreviews.keys)
-            addAll(mountedEvictedIds)
-        }
-        invalidateDocumentImages(invalidatedDocumentIds)
         cache?.let {
             storeCatalog {
                 it.deleteArtifactCatalog(threadId)
@@ -1944,6 +1934,11 @@ internal constructor(
             catalogJob?.cancel()
             relatedRefresh.cancel()
             workflowRefresh.cancel()
+            activeCatalogState =
+                ArtifactCatalogState(
+                    query = activeCatalogState.query,
+                    failedRead = effectiveFailure,
+                )
         }
         val visitMatchesThread =
             previewVisit?.let { it.threadId == threadId || it.query?.chatThreadId == threadId } ==
@@ -1952,68 +1947,16 @@ internal constructor(
             previewJobs.values.forEach { it.cancel() }
             previewJobs.clear()
             previewPageJob?.cancel()
-        } else {
-            val jobsToCancel = buildSet {
-                if (evictActivePreview) add(currentPreview.id)
-                addAll(evictedAdjacentIds)
-                addAll(mountedEvictedIds)
+            for (adjacentId in adjacentPreviewIds.toList()) {
+                activePreviews.remove(adjacentId)?.let { retainDeactivatedPreview(adjacentId, it) }
             }
-            jobsToCancel.forEach { previewJobs.remove(it)?.cancel() }
+            adjacentPreviewIds.clear()
+        } else {
+            evictedRecords.keys.forEach { previewJobs.remove(it)?.cancel() }
             if (visitMatchesThread) previewPageJob?.cancel()
         }
 
-        val nextActivePreview =
-            if (evictActivePreview) {
-                ArtifactPreviewState(currentPreview.id, null, problem = effectivePreviewProblem)
-            } else {
-                mutable.value.preview
-            }
-        val nextAdjacentPreviews =
-            if (evictActiveByCatalog) {
-                emptyMap()
-            } else if (evictedAdjacentIds.isEmpty()) {
-                mutable.value.adjacentPreviews
-            } else {
-                mutable.value.adjacentPreviews.filterKeys { it !in evictedAdjacentIds }
-            }
-
-        if (activeCatalogMatches) {
-            updateActiveState(skipDeactivatePreviewIds = evictedAdjacentIds) {
-                it.copy(
-                    catalog = null,
-                    relatedChats = RelatedChatResourcesState(),
-                    workflows = WorkflowResourcesState(),
-                    adjacentPreviews = nextAdjacentPreviews,
-                    preview = nextActivePreview,
-                    reading = null,
-                    initialReadRound = null,
-                    failedRead = effectiveFailure,
-                    refreshFailure = null,
-                )
-            }
-        } else {
-            catalogObservers.publish(
-                query,
-                ArtifactCatalogState(query = query, failedRead = effectiveFailure),
-            )
-            if (evictActivePreview || evictedAdjacentIds.isNotEmpty()) {
-                updateActiveState(skipDeactivatePreviewIds = evictedAdjacentIds) {
-                    it.copy(
-                        preview = nextActivePreview,
-                        adjacentPreviews = nextAdjacentPreviews,
-                    )
-                }
-            }
-        }
-
-        for (id in mountedEvictedIds + evictedAdjacentIds) {
-            if (id != nextActivePreview?.id) {
-                previewObservers.publish(
-                    id,
-                    ArtifactPreviewState(id, null, problem = effectivePreviewProblem),
-                )
-            }
-        }
+        syncAll()
     }
 
     internal fun evictDeniedCatalogs() {
@@ -2030,7 +1973,16 @@ internal constructor(
         catalogs.clear()
         relatedChatsCache.clear()
         workflowsCache.clear()
+        for ((id, record) in activePreviews) {
+            val chatId = record.effectiveChatId
+            if (chatId != null && chatId in historyUnavailableThreads) {
+                evictedChatPreviews.getOrPut(chatId) { mutableSetOf() }.add(id)
+            }
+        }
+        activePreviews.clear()
+        adjacentPreviewIds.clear()
         previews.clear()
+        mountedPreviews.clear()
         revokedPreviews.clear()
         thumbnails.evictAll()
         thumbnailRevision++
@@ -2042,40 +1994,12 @@ internal constructor(
                 it.deleteRelatedResources(null)
             }
         }
-        val skipped = mutable.value.adjacentPreviews.keys.toSet()
-        updateActiveState(skipDeactivatePreviewIds = skipped) {
-            it.copy(
-                catalog = null,
-                relatedChats = RelatedChatResourcesState(),
-                workflows = WorkflowResourcesState(),
-                adjacentPreviews = emptyMap(),
-                preview =
-                    it.preview?.let { preview ->
-                        ArtifactPreviewState(preview.id, null, problem = ArtifactProblem.Denied)
-                    },
+        activeCatalogState =
+            ArtifactCatalogState(
+                query = activeCatalogState.query,
                 failedRead = ArtifactCatalogFailure.Denied,
-                refreshFailure = null,
-                reading = null,
-                initialReadRound = null,
             )
-        }
-        val activeQuery = mutable.value.query
-        catalogObservers.forEachMounted { query, _, publish ->
-            if (query != activeQuery) {
-                publish(
-                    ArtifactCatalogState(
-                        query = query,
-                        failedRead = ArtifactCatalogFailure.Denied,
-                    ),
-                )
-            }
-        }
-        val activePreviewId = mutable.value.preview?.id
-        previewObservers.forEachMounted { id, _, publish ->
-            if (id != activePreviewId) {
-                publish(ArtifactPreviewState(id, null, problem = ArtifactProblem.Denied))
-            }
-        }
+        syncAll()
     }
 
     private suspend fun restoreCatalog(threadId: String): ConfirmedArtifactCatalog? {
@@ -2121,7 +2045,7 @@ internal constructor(
     }
 
     internal suspend fun renewMediaAccess(id: String): HttpUrl? {
-        mutable.value.preview(id) ?: return null
+        if (id !in activePreviews) return null
         if (id.startsWith(ExternalImagePreviewPrefix)) return null
         return try {
             val details = service.info(id)
@@ -2175,8 +2099,9 @@ internal constructor(
 
     private fun readPreview(id: String, refresh: Boolean = false) {
         if (!active || !foreground || previewVisit?.edge == ArtifactPreviewEdge.Denied) return
-        val before = mutable.value.preview(id) ?: return
-        val selected = mutable.value.preview?.id == id
+        val record = activePreviews[id] ?: return
+        val before = record.state
+        val selected = selectedPreviewId == id
         val preparedImage = before.content as? ArtifactContent.PreparedImage
         val preparedPdf = before.content is ArtifactContent.PreparedPdf
         val promote =
@@ -2191,29 +2116,20 @@ internal constructor(
             if (previous != null && (before.problem != null || before.content != null && !promote))
                 return
         }
-        val previewThreadId = before.info?.sourceChatId ?: activePreviewContextChatId()
+        val previewThreadId = record.effectiveChatId ?: activePreviewContextChatId()
         if (previewThreadId != null && previewThreadId in historyUnavailableThreads) {
-            evictPreviewLinkEditors(id, before)
-            evictedChatPreviews.getOrPut(previewThreadId) { mutableSetOf() }.add(id)
-            val missing = ArtifactPreviewState(id, null, problem = ArtifactProblem.Missing)
-            updateActiveState { state ->
-                when {
-                    state.preview?.id == id -> state.copy(preview = missing)
-                    id in state.adjacentPreviews ->
-                        state.copy(adjacentPreviews = state.adjacentPreviews + (id to missing))
-                    else -> state
-                }
-            }
+            failClosedPreview(id, previewThreadId, before)
             return
         }
         val pdfHandoffPin = (before.content as? ArtifactContent.Pdf)?.source?.pin?.invoke()
         if (before.content is ArtifactContent.Pdf && pdfHandoffPin == null) {
-            mutable.update { state ->
-                val current = state.preview(id) ?: return@update state
-                if (current.content !== before.content) return@update state
-                val cleared = current.copy(content = null, problem = null)
-                if (state.preview?.id == id) state.copy(preview = cleared)
-                else state.copy(adjacentPreviews = state.adjacentPreviews + (id to cleared))
+            val currentRecord = activePreviews[id]
+            if (currentRecord != null && currentRecord.state.content === before.content) {
+                activePreviews[id] =
+                    currentRecord.copy(
+                        state = currentRecord.state.copy(content = null, problem = null),
+                    )
+                syncPreview(id)
             }
         }
         previewJobs.remove(id)?.cancel()
@@ -2331,12 +2247,12 @@ internal constructor(
                                         val image = resolvedKind == ArtifactKind.Image
                                         val fullScreenMedia =
                                             image || resolvedKind == ArtifactKind.Video || pdf
-                                        val prepareImage = image && mutable.value.preview?.id != id
-                                        val preparePdf = pdf && mutable.value.preview?.id != id
+                                        val prepareImage = image && selectedPreviewId != id
+                                        val preparePdf = pdf && selectedPreviewId != id
                                         val initialAccess =
                                             if (prepareImage || preparePdf) access.copy(save = null)
                                             else access
-                                        val previous = mutable.value.preview(id)
+                                        val previous = activePreviews[id]?.state
                                         val sameFile = access.pointsToSameImage(previous?.access)
                                         val replaced = previous?.access?.url != null && !sameFile
                                         val displayed = previous?.content.takeIf { sameFile }
@@ -2392,7 +2308,7 @@ internal constructor(
                                                 cachedOnly = prepareImage,
                                             ) { file ->
                                                 releaseHandoffPins()
-                                                val neighboring = mutable.value.preview?.id != id
+                                                val neighboring = selectedPreviewId != id
                                                 updatePreview(id) {
                                                     copy(
                                                         // Finishing the file read cannot restore
@@ -2425,7 +2341,7 @@ internal constructor(
                                                 cachedOnly = preparePdf,
                                             ) { file ->
                                                 releaseHandoffPins()
-                                                val neighboring = mutable.value.preview?.id != id
+                                                val neighboring = selectedPreviewId != id
                                                 var attachRelease = false
                                                 updatePreview(id) {
                                                     attachRelease =
@@ -2500,11 +2416,13 @@ internal constructor(
                                 }
                             }
                         }
-                        val promoted = mutable.value.preview
+                        val promoted =
+                            selectedPreviewId
+                                ?.takeIf { it == id }
+                                ?.let { activePreviews[it]?.state }
                         if (
-                            promoted?.id == id &&
-                                (promoted.content is ArtifactContent.PreparedImage ||
-                                    promoted.content is ArtifactContent.PreparedPdf) &&
+                            (promoted?.content is ArtifactContent.PreparedImage ||
+                                promoted?.content is ArtifactContent.PreparedPdf) &&
                                 previewJobs[id] == currentCoroutineContext()[Job]
                         ) {
                             // This read began as a neighbor. Recheck access for the selected
@@ -2517,7 +2435,7 @@ internal constructor(
                     } catch (error: Exception) {
                         currentCoroutineContext().ensureActive()
                         val errorType = problem(error)
-                        val failedPreview = mutable.value.preview(id)
+                        val failedPreview = activePreviews[id]?.state
                         if (
                             detailAuthorized &&
                                 errorType == ArtifactProblem.Missing &&
@@ -2668,8 +2586,8 @@ internal constructor(
         change: ArtifactPreviewState.() -> ArtifactPreviewState,
     ) {
         currentCoroutineContext().ensureActive()
-        val current = mutable.value
-        val preview = current.preview(id) ?: return
+        val record = activePreviews[id] ?: return
+        val preview = record.state
         val next = preview.change()
         if ((next.content as? ArtifactContent.Text)?.markdown == null) {
             val previousDocument = (preview.content as? ArtifactContent.Text)?.markdown
@@ -2679,10 +2597,8 @@ internal constructor(
             )
                 invalidateDocumentImages(setOf(id))
         }
-        updateActiveState { state ->
-            if (state.preview?.id == id) state.copy(preview = next)
-            else state.copy(adjacentPreviews = state.adjacentPreviews + (id to next))
-        }
+        activePreviews[id] = record.copy(state = next)
+        syncPreview(id)
     }
 
     private fun problem(error: Exception): ArtifactProblem {
@@ -2699,15 +2615,18 @@ internal constructor(
 
     private fun evictPreviewLinkEditors(
         id: String,
-        preview: ArtifactPreviewState? = mutable.value.preview(id),
+        preview: ArtifactPreviewState? = null,
     ) {
-        fun evictState(state: ArtifactPreviewState?) {
-            evictLinkEditor(state?.access?.linkSource)
-            evictLinkEditor(state?.info?.linkSource)
-        }
-        evictState(preview)
-        evictState(previews.peekKey(id)?.state)
-        evictState(previewObservers.mountedValue(id))
+        evictPreviewLinkSources(preview)
+        evictPreviewLinkSources(activePreviews[id]?.state)
+        evictPreviewLinkSources(previews.peekKey(id)?.state)
+        evictPreviewLinkSources(mountedPreviews[id]?.state)
+    }
+
+    private fun evictPreviewLinkSources(preview: ArtifactPreviewState?) {
+        if (preview == null) return
+        evictLinkEditor(preview.access?.linkSource)
+        evictLinkEditor(preview.info?.linkSource)
     }
 
     private fun evictLinkEditor(source: ArtifactLinkSource?) {
