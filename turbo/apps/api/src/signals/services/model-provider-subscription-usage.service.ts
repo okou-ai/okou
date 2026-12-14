@@ -216,7 +216,7 @@ const readProviderUsage$ = command(
 
     if (account.type === "codex-oauth-token") {
       const useEphemeral = isFeatureEnabled(
-        FeatureSwitchKey.CodexEphemeralSubscriptionUsage,
+        FeatureSwitchKey.EphemeralSubscriptionUsage,
         args.featureSwitchContext,
       );
       if (useEphemeral) {
@@ -740,7 +740,7 @@ const refreshDueSubscriptions$ = command(
       signal.throwIfAborted();
       if (hasCodexCandidates) {
         codexMode = isFeatureEnabled(
-          FeatureSwitchKey.CodexEphemeralSubscriptionUsage,
+          FeatureSwitchKey.EphemeralSubscriptionUsage,
           featureSwitchContext,
         )
           ? "ephemeral"

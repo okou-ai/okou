@@ -216,7 +216,7 @@ export const importCodexAuthJson$ = command(
         };
         invalidateExpiry();
         const commandToRun = isFeatureEnabled(
-          FeatureSwitchKey.CodexEphemeralSubscriptionUsage,
+          FeatureSwitchKey.EphemeralSubscriptionUsage,
           args.featureSwitchContext,
         )
           ? importCodexEphemeral$

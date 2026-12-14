@@ -349,7 +349,7 @@ describe("Codex ephemeral subscription usage routes", () => {
           headers,
           body: {
             switches: {
-              [FeatureSwitchKey.CodexEphemeralSubscriptionUsage]: true,
+              [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
             },
           },
         }),
