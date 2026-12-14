@@ -799,7 +799,6 @@ test.each([
     const items = queryAllByRoleFast("menuitem", menu);
     const labels = [
       ...links,
-      "Agent permissions 0/1 allowed",
       "Share computer Only me",
       "Rename",
       "Delete device",
@@ -821,7 +820,7 @@ test.each([
   },
 );
 
-test("a computer row counts allowed services and edits one grant without enabling the desktop", async () => {
+test("a computer row opens permissions directly and edits one grant without enabling the desktop", async () => {
   const user = userEvent.setup();
   const device: RemoteDeviceWireItem = {
     id: deviceId,
@@ -877,17 +876,23 @@ test("a computer row counts allowed services and edits one grant without enablin
     },
   );
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await screen.findByText("1/4 allowed");
+  const permissions = await screen.findByLabelText(
+    "Manage Build Mac permissions",
+  );
+  expect(permissions).toHaveAccessibleDescription("1/4 allowed");
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await expect(screen.findByText("Terminal")).resolves.toHaveAttribute(
     "href",
     `/connectors?scope=remote-control&terminal=${deviceId}`,
   );
   expect(screen.queryByText("View desktop")).not.toBeInTheDocument();
-  await user.click(await screen.findByText("Manage permissions"));
+  await user.keyboard("{Escape}");
+  await user.click(permissions);
   const group = await screen.findByRole("group", { name: "Run commands" });
   await user.click(await findFastControl("button", "Allow", group));
-  await screen.findByText("2/4 allowed");
+  await waitFor(() => {
+    expect(permissions).toHaveAccessibleDescription("2/4 allowed");
+  });
   await user.click(
     await findFastControl("button", "Run commands allow options", group),
   );
@@ -936,13 +941,19 @@ test("a single Mac permission replaces service counts and applies to every chat"
     },
   );
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await screen.findByText("Ask");
-  await user.click(screen.getByLabelText("More options for Studio Mac"));
-  await user.click(await screen.findByText("Agent permissions"));
+  const permissions = await screen.findByLabelText(
+    "Manage Studio Mac permissions",
+  );
+  permissions.focus();
+  await user.keyboard("{Enter}");
   const group = await screen.findByRole("group", { name: "Agent permissions" });
   await screen.findByText(/Across all your chats/);
   await user.click(await findFastControl("button", "Deny", group));
   expect(changes).toStrictEqual([{ service: "mac", action: "deny" }]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(permissions).toHaveFocus();
+  });
 });
 
 test.each([true, false])(
@@ -1094,7 +1105,10 @@ test("the owner can select a workspace member without granting any service", asy
   ]);
 });
 
-test("a recipient can edit their own permissions without owner controls", async () => {
+async function setupSharedMachine(terminal: boolean) {
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, { enabled: [FeatureSwitchKey.WebTerminal] });
+  });
   const user = userEvent.setup();
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
@@ -1114,6 +1128,7 @@ test("a recipient can edit their own permissions without owner controls", async 
               displayName: "Shared machine",
               lastSeenAt: null,
               supportsRemoteDesktop: false,
+              supportsTerminal: terminal,
               sshDependencyIds: [],
             },
           ],
@@ -1123,12 +1138,29 @@ test("a recipient can edit their own permissions without owner controls", async 
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   await screen.findByText("Shared with me");
-  await user.click(screen.getByLabelText("More options for Shared machine"));
+  return user;
+}
+
+test("a recipient can edit permissions without an empty options menu", async () => {
+  const user = await setupSharedMachine(false);
+  expect(
+    screen.queryByLabelText("More options for Shared machine"),
+  ).not.toBeInTheDocument();
+  const button = screen.getByLabelText("Manage Shared machine permissions");
+  await user.hover(button);
   await screen.findByText("Manage permissions");
-  expect(screen.queryByText("Rename")).not.toBeInTheDocument();
-  expect(screen.queryByText("Share computer")).not.toBeInTheDocument();
-  await user.click(await screen.findByText("Manage permissions"));
+  await user.click(button);
   await screen.findByRole("group", { name: "Run commands" });
+});
+
+test("a shared machine with a terminal keeps only the terminal action in its menu", async () => {
+  const user = await setupSharedMachine(true);
+  await user.click(screen.getByLabelText("More options for Shared machine"));
+  const menu = await screen.findByRole("menu");
+  const items = queryAllByRoleFast("menuitem", menu);
+  expect(items).toHaveLength(1);
+  expect(items[0]).toHaveAccessibleName("Terminal");
+  expect(within(menu).queryByRole("separator")).not.toBeInTheDocument();
 });
 
 function mockResourceDirectory() {
@@ -1294,6 +1326,6 @@ test("a missing resource endpoint leaves the machine online and management acces
   await user.click(trigger);
   await screen.findByText("Resources unavailable");
   await user.keyboard("{Escape}");
-  await user.click(screen.getByLabelText("More options for Build Mac"));
-  await screen.findByText("Agent permissions");
+  await user.click(screen.getByLabelText("Manage Build Mac permissions"));
+  await screen.findByRole("dialog", { name: "Build Mac" });
 });

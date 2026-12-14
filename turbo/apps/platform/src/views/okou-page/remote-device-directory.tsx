@@ -4,7 +4,7 @@ import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { editSharing$ } from "../../signals/remote-sharing.ts";
 import {
   serviceSummary,
-  ServiceDialogContent,
+  ServicePermissionButton,
   ServicePolicyControl,
 } from "./remote-service-permissions.tsx";
 import { ResourcePreview } from "./node-resources.tsx";
@@ -60,7 +60,6 @@ import {
   LockKeyhole,
   LockKeyholeOpen,
   Monitor,
-  ShieldCheck,
   SquareTerminal,
   Pencil,
   Users,
@@ -85,8 +84,6 @@ import {
   mountComposerRemoteDeviceExpiry$,
   closeDeviceDetails$,
   deviceAccessAllowed,
-  editingServices$,
-  editServices$,
   inlineDeviceRenameDraft$,
   lastAddedDeviceConnection$,
   closeRemoteDeviceRename$,
@@ -507,31 +504,10 @@ function DevicePermissions({
   readonly row: DeviceRow;
 }) {
   const { t } = useTranslation();
-  const edit = useSet(editServices$);
   // Put the indefinite grant after the time-limited choices.
   const options = [...useAccessPolicyOptions()].sort(([left], [right]) => {
     return Number(left === "allow-always") - Number(right === "allow-always");
   });
-  if (device.services) {
-    return (
-      <DropdownMenuItem
-        disabled={!device.services.length}
-        onClick={() => {
-          edit(device.id);
-        }}
-      >
-        <ShieldCheck aria-hidden />
-        {t(($) => {
-          return device.ownerAccess || device.unifiedAccess
-            ? $.remoteDevices.agentAccess
-            : $.connectors.card.managePermissions;
-        })}
-        <span className="ml-auto pl-2 text-right text-xs tabular-nums text-muted-foreground">
-          {row.summary}
-        </span>
-      </DropdownMenuItem>
-    );
-  }
   const selected = !row.allowed
     ? "deny"
     : device.accessExpiresAt
@@ -634,7 +610,9 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const signal = useGet(pageSignal$);
   const policy = useDevicePolicy(device);
   // Resolve terminal availability before the popup mounts so Base UI focuses the first visible action.
-  const linkFlags = useDeviceLinkFlags();
+  const links = useDeviceLinks(device, true);
+  const hasActions =
+    !device.services || !device.sharedWithMe || !!device.sharing;
   const openRename = useSet(openRemoteDeviceRename$);
   const [deleting, remove] = useLoadableSet(deleteRemoteDevice$);
   const pending = deleting.state === "loading";
@@ -652,23 +630,33 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
       <DropdownMenu>
         <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-3 py-3 @md:flex @md:gap-3 @md:px-4">
           <DeviceRowContent device={device} {...row} />
-          <DeviceMenuTrigger device={device} />
+          <div className="flex shrink-0 items-center gap-1">
+            {device.services && (
+              <ServicePermissionButton device={device} summary={row.summary} />
+            )}
+            {(links || hasActions) && <DeviceMenuTrigger device={device} />}
+          </div>
         </div>
         <DropdownMenuContent
           align="end"
           className="min-w-48 max-w-[var(--available-width)]"
         >
-          <DeviceLinks device={device} menu {...linkFlags} />
-          <DevicePermissions
-            pending={policy.pending}
-            device={device}
-            row={row}
-            onChange={policy.onChange}
-          />
+          {links}
+          {links && hasActions && <DropdownMenuSeparator />}
+          {!device.services && (
+            <DevicePermissions
+              pending={policy.pending}
+              device={device}
+              row={row}
+              onChange={policy.onChange}
+            />
+          )}
           <ShareDeviceMenuItem device={device} />
           {!device.sharedWithMe && (
             <>
-              <DropdownMenuSeparator />
+              {(!device.services || device.sharing) && (
+                <DropdownMenuSeparator />
+              )}
               <DropdownMenuItem
                 onClick={() => {
                   openRename(device.id);
@@ -915,20 +903,9 @@ function DeviceLink({
   );
 }
 
-function useDeviceLinkFlags() {
-  const terminalEnabled = useLastResolved(terminalEnabled$);
-  return { terminalEnabled };
-}
-
-function DeviceLinks({
-  device,
-  menu = false,
-  terminalEnabled,
-}: {
-  readonly device: RemoteDeviceDirectoryItem;
-  readonly menu?: boolean;
-} & ReturnType<typeof useDeviceLinkFlags>) {
+function useDeviceLinks(device: RemoteDeviceDirectoryItem, menu = false) {
   const { t } = useTranslation();
+  const terminalEnabled = useLastResolved(terminalEnabled$);
   const desktop = device.connections.find((item) => {
     return item.kind === "desktop" && item.supportsRemoteDesktop;
   });
@@ -967,7 +944,6 @@ function DeviceLinks({
     <>
       {desktopLink}
       {terminalLink}
-      <DropdownMenuSeparator />
     </>
   ) : (
     <>
@@ -986,7 +962,7 @@ function RemoteDeviceDetails({
 }) {
   const { t } = useTranslation();
   const close = useSet(closeDeviceDetails$);
-  const linkFlags = useDeviceLinkFlags();
+  const links = useDeviceLinks(device);
 
   const lastAdded = useGet(lastAddedDeviceConnection$);
   const allowed = deviceAccessAllowed(device, time);
@@ -1037,7 +1013,7 @@ function RemoteDeviceDetails({
               })}
             </p>
           </div>
-          <DeviceLinks device={device} {...linkFlags} />
+          {links}
           {addedHere && !allowed && (
             <div
               role="status"
@@ -1292,22 +1268,21 @@ function DeviceRowContent({
         <Icon size={18} aria-hidden />
       </span>
       <DeviceStatus device={device} paired={paired} />
-      <span
-        className={cn(
-          "col-span-2 col-start-2 row-start-2 inline-flex items-center gap-1.5 text-xs tabular-nums @md:max-w-[38%] @md:justify-end @md:text-right @2xl:w-44 @2xl:text-sm",
-          !allowed && "text-muted-foreground",
-        )}
-        aria-label={t(
-          ($) => {
-            return $.remoteDevices.policy;
-          },
-          { device: device.displayName, status: summary },
-        )}
-      >
-        <Lock size={14} className="shrink-0" aria-hidden />
-        {device.services
-          ? summary
-          : !allowed
+      {!device.services && (
+        <span
+          className={cn(
+            "col-span-2 col-start-2 row-start-2 inline-flex items-center gap-1.5 text-xs tabular-nums @md:max-w-[38%] @md:justify-end @md:text-right @2xl:w-44 @2xl:text-sm",
+            !allowed && "text-muted-foreground",
+          )}
+          aria-label={t(
+            ($) => {
+              return $.remoteDevices.policy;
+            },
+            { device: device.displayName, status: summary },
+          )}
+        >
+          <Lock size={14} className="shrink-0" aria-hidden />
+          {!allowed
             ? t(($) => {
                 return $.remoteDevices.accessOff;
               })
@@ -1316,7 +1291,8 @@ function DeviceRowContent({
               : t(($) => {
                   return $.remoteDevices.alwaysAllowed;
                 })}
-      </span>
+        </span>
+      )}
     </>
   );
 }
@@ -1382,11 +1358,6 @@ export function RemoteDeviceDirectory() {
   const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
-  const editor = useGet(editingServices$);
-  const edit = useSet(editServices$);
-  const selected = devices?.find((d) => {
-    return d.id === editor;
-  });
   const search = useGet(connectorsSearch$);
   const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {
@@ -1413,16 +1384,6 @@ export function RemoteDeviceDirectory() {
     >
       {expiry}
       <RemoteSharingDialog />
-      <Dialog
-        open={!!selected}
-        onOpenChange={(open) => {
-          if (!open) {
-            edit(null);
-          }
-        }}
-      >
-        {selected && <ServiceDialogContent device={selected} menu />}
-      </Dialog>
       {loading ? (
         <Skeleton className="h-28 w-full" />
       ) : load.state === "hasError" ? (

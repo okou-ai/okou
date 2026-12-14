@@ -6,6 +6,10 @@ import type {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
   Button,
+  Tooltip,
+  TooltipProvider,
+  TooltipContent,
+  TooltipTrigger,
   Dialog,
   DialogTrigger,
   DialogHeader,
@@ -14,6 +18,7 @@ import {
   DialogDescription,
   DialogBody,
 } from "@okouai/ui";
+import { SlidersHorizontal } from "lucide-react";
 import { useGet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
@@ -167,26 +172,15 @@ function ServiceRow({
 
 export function ServiceDialogContent({
   device,
-  menu = false,
 }: {
   readonly device: RemoteDeviceDirectoryItem;
-  readonly menu?: boolean;
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const [result, save] = useLoadableSet(updateRemoteDeviceAccess$);
   return (
-    <DialogContent
-      maxWidth="lg"
-      finalFocus={
-        menu
-          ? () => {
-              return document.getElementById(`device-options-${device.id}`);
-            }
-          : undefined
-      }
-    >
+    <DialogContent maxWidth="lg">
       <DialogHeader>
         <DialogTitle>{device.displayName}</DialogTitle>
         <DialogDescription>
@@ -237,6 +231,52 @@ export function ServiceDialogContent({
         )}
       </DialogBody>
     </DialogContent>
+  );
+}
+
+export function ServicePermissionButton({
+  device,
+  summary,
+}: {
+  readonly device: RemoteDeviceDirectoryItem;
+  readonly summary: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog>
+      <TooltipProvider delay={200}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DialogTrigger
+                render={
+                  <Button
+                    variant="quiet"
+                    size="icon-xs"
+                    disabled={!device.services?.length}
+                    aria-label={t(
+                      ($) => {
+                        return $.connectors.card.managePermissionsFor;
+                      },
+                      { connector: device.displayName },
+                    )}
+                    aria-description={summary}
+                  />
+                }
+              >
+                <SlidersHorizontal size={15} aria-hidden />
+              </DialogTrigger>
+            }
+          />
+          <TooltipContent side="top">
+            {t(($) => {
+              return $.connectors.card.managePermissions;
+            })}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+      <ServiceDialogContent device={device} />
+    </Dialog>
   );
 }
 
