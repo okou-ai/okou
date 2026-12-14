@@ -4,9 +4,11 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.R
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.parseMailtoUri
+import ai.okou.android.okouFormInputStyle
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
@@ -44,6 +46,7 @@ import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -210,8 +213,11 @@ private sealed interface PdfDocumentLoadState {
 
     class Ready(val document: PdfDocument) : PdfDocumentLoadState
 
-    data class PasswordRequired(val wrongAttempt: Boolean, val promptOpen: Boolean) :
-        PdfDocumentLoadState
+    data class PasswordRequired(
+        val wrongAttempt: Boolean,
+        val promptOpen: Boolean,
+        val submitting: Boolean = false,
+    ) : PdfDocumentLoadState
 
     data object PasswordUnsupported : PdfDocumentLoadState
 
@@ -219,6 +225,11 @@ private sealed interface PdfDocumentLoadState {
 
     data object OpenFailed : PdfDocumentLoadState
 }
+
+private data class PdfOpenRequest(
+    val id: Int,
+    val passwordAttempt: Boolean,
+)
 
 @Composable
 internal fun ArtifactPdfViewer(
@@ -356,11 +367,16 @@ internal fun PdfViewerPage(
         when {
             !shouldOpen || activeFile == null -> null
             usingLocal -> "local:${activeFile.path}"
-            pinnedSource != null -> "remote:${pinnedSource.cacheKey}:${activeFile.path}"
+            pinnedSource != null ->
+                "remote:${pinnedSource.cacheKey}:${pinnedSource.generation}:${activeFile.path}"
             else -> null
         }
 
-    var openAttempt by remember(documentKey, opener) { mutableStateOf(0) }
+    var nextOpenRequestId by remember(documentKey, opener) { mutableStateOf(0) }
+    var openRequest by
+        remember(documentKey, opener) {
+            mutableStateOf<PdfOpenRequest?>(PdfOpenRequest(0, passwordAttempt = false))
+        }
     val pendingPassword = remember(documentKey, opener) { AtomicReference<String?>(null) }
     var loadState by
         remember(documentKey, opener) {
@@ -375,7 +391,8 @@ internal fun PdfViewerPage(
         onDispose { document?.close() }
     }
 
-    LaunchedEffect(documentKey, opener, openAttempt, passwordUnlockSupported) {
+    LaunchedEffect(documentKey, opener, openRequest, passwordUnlockSupported) {
+        val request = openRequest ?: return@LaunchedEffect
         val file = activeFile
         val password = pendingPassword.getAndSet(null)
         if (file == null || !shouldOpen) {
@@ -383,14 +400,12 @@ internal fun PdfViewerPage(
             loadState = PdfDocumentLoadState.Loading
             return@LaunchedEffect
         }
-        loadState = PdfDocumentLoadState.Loading
+        if (!request.passwordAttempt) {
+            loadState = PdfDocumentLoadState.Loading
+        }
         val readable = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
         if (!readable) {
-            if (
-                usingLocal &&
-                    preview != null &&
-                    (pinnedSource != null || sourceFile != null || preview.problem == null)
-            ) {
+            if (usingLocal && preview != null) {
                 localFailed = true
             } else if (preview == null && model == null) {
                 loadState = PdfDocumentLoadState.LocalUnavailable
@@ -417,19 +432,16 @@ internal fun PdfViewerPage(
             loadState =
                 if (passwordUnlockSupported) {
                     PdfDocumentLoadState.PasswordRequired(
-                        wrongAttempt = openAttempt > 0,
+                        wrongAttempt = request.passwordAttempt,
                         promptOpen = true,
+                        submitting = false,
                     )
                 } else {
                     PdfDocumentLoadState.PasswordUnsupported
                 }
         } catch (_: Exception) {
             opened?.close()
-            if (
-                usingLocal &&
-                    preview != null &&
-                    (pinnedSource != null || sourceFile != null || preview.problem == null)
-            ) {
+            if (usingLocal && preview != null) {
                 localFailed = true
             } else {
                 if (pinnedSource != null && preview != null) {
@@ -672,13 +684,33 @@ internal fun PdfViewerPage(
     if (passwordDialogState != null) {
         PdfPasswordDialog(
             wrongAttempt = passwordDialogState.wrongAttempt,
+            submitting = passwordDialogState.submitting,
+            onClearError = {
+                val current = loadState as? PdfDocumentLoadState.PasswordRequired
+                if (current != null && current.wrongAttempt && !current.submitting) {
+                    loadState = current.copy(wrongAttempt = false)
+                }
+            },
             onDismiss = {
+                pendingPassword.set(null)
+                openRequest = null
                 loadState =
-                    PdfDocumentLoadState.PasswordRequired(wrongAttempt = false, promptOpen = false)
+                    PdfDocumentLoadState.PasswordRequired(
+                        wrongAttempt = false,
+                        promptOpen = false,
+                        submitting = false,
+                    )
             },
             onSubmit = { submitted ->
                 pendingPassword.set(submitted)
-                openAttempt += 1
+                loadState =
+                    PdfDocumentLoadState.PasswordRequired(
+                        wrongAttempt = false,
+                        promptOpen = true,
+                        submitting = true,
+                    )
+                nextOpenRequestId += 1
+                openRequest = PdfOpenRequest(id = nextOpenRequestId, passwordAttempt = true)
             },
         )
     }
@@ -708,15 +740,25 @@ internal fun PdfViewerPage(
 @Composable
 private fun PdfPasswordDialog(
     wrongAttempt: Boolean,
+    submitting: Boolean,
+    onClearError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
 ) {
     val state = remember { TextFieldState() }
     var shown by remember { mutableStateOf(false) }
+    val currentOnClearError by rememberUpdatedState(onClearError)
+    LaunchedEffect(submitting) { if (submitting) shown = false }
+    LaunchedEffect(state.text.isNotEmpty(), wrongAttempt) {
+        if (wrongAttempt && state.text.isNotEmpty()) currentOnClearError()
+    }
     DisposableEffect(Unit) { onDispose { state.clearText() } }
     val errorText =
         if (wrongAttempt) stringResource(R.string.artifact_pdf_password_incorrect) else null
+    val enabled = !submitting
+    val visible = enabled && shown
     fun submit() {
+        if (submitting) return
         val value = state.text.toString()
         if (value.isEmpty()) return
         state.clearText()
@@ -732,7 +774,8 @@ private fun PdfPasswordDialog(
             onDismiss()
         },
         onConfirm = ::submit,
-        confirmEnabled = state.text.isNotEmpty(),
+        confirmEnabled = enabled && state.text.isNotEmpty(),
+        confirmPending = submitting,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.artifact_pdf_password_message))
@@ -742,11 +785,16 @@ private fun PdfPasswordDialog(
                     Modifier.fillMaxWidth()
                         .semantics { errorText?.let { error(it) } }
                         .testTag("artifact_pdf_password_input"),
+                enabled = enabled,
+                textStyle = okouFormInputStyle(),
+                labelPosition = TextFieldLabelPosition.Above(),
                 label = { Text(stringResource(R.string.artifact_pdf_password_label)) },
                 isError = errorText != null,
-                supportingText = errorText?.let { message -> { Text(message) } },
+                supportingText = {
+                    OkouFormFieldSupport(errorText, MaterialTheme.colorScheme.error)
+                },
                 textObfuscationMode =
-                    if (shown) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                    if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                 keyboardOptions =
                     KeyboardOptions(
                         keyboardType = KeyboardType.Password,
@@ -755,14 +803,14 @@ private fun PdfPasswordDialog(
                     ),
                 onKeyboardAction = { submit() },
                 trailingIcon = {
-                    IconButton(onClick = { shown = !shown }) {
+                    IconButton(onClick = { shown = !shown }, enabled = enabled) {
                         Icon(
                             painterResource(
-                                if (shown) R.drawable.ic_visibility_off
+                                if (visible) R.drawable.ic_visibility_off
                                 else R.drawable.ic_visibility,
                             ),
                             stringResource(
-                                if (shown) R.string.browser_input_hide_password
+                                if (visible) R.string.browser_input_hide_password
                                 else R.string.browser_input_show_password,
                             ),
                         )

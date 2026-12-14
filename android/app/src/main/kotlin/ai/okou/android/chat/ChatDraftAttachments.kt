@@ -197,7 +197,7 @@ internal fun ChatDraftAttachments(
         cached?.let { available ->
             ChatAttachmentFilePreview(
                 preview.filename,
-                preview.contentType,
+                preview.resolvedContentType(),
                 preview.size,
                 file,
                 available,

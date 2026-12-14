@@ -30,6 +30,7 @@ internal const val MAX_PDF_BYTES = 128L * 1024 * 1024
 internal class ArtifactPdfFile(
     val file: File,
     val cacheKey: String,
+    val generation: Long = 0L,
     val pin: () -> Closeable?,
     val discardUnreadable: suspend () -> Unit,
 )
@@ -51,6 +52,8 @@ internal class ArtifactPdfFiles(
     private val lock = Any()
     private val reads = mutableMapOf<String, Read>()
     private val accessOrder = LinkedHashMap<String, Long>(16, 0.75f, true)
+    private val fileEpochs = mutableMapOf<String, Long>()
+    private var generation = 0L
     private val pendingEvictions = mutableSetOf<String>()
     private var pendingEvictAll = false
     private var maintenanceJob: Job? = null
@@ -63,6 +66,8 @@ internal class ArtifactPdfFiles(
         val ready = CompletableDeferred<ArtifactPdfFile?>()
         lateinit var job: Job
         var readers = 0
+        var fileEpoch = 0L
+        var evicted = false
     }
 
     suspend fun <T> withFile(
@@ -134,6 +139,8 @@ internal class ArtifactPdfFiles(
                 if (closed) throw CancellationException("PDF cache closed")
                 flushPendingEvictionsLocked(dir, fileKey)
                 if (cached.isFile && cached.length() > 0L) {
+                    val epoch = fileEpochs.getOrPut(fileKey) { ++generation }
+                    read.fileEpoch = epoch
                     accessOrder[fileKey] = cached.length()
                     cached
                 } else null
@@ -169,7 +176,7 @@ internal class ArtifactPdfFiles(
         target: File,
     ): File =
         synchronized(lock) {
-            if (closed || reads[key] !== read || !read.job.isActive) {
+            if (closed || read.evicted || reads[key] !== read || !read.job.isActive) {
                 throw CancellationException("PDF read cancelled")
             }
             flushPendingEvictionsLocked(dir, fileKey)
@@ -180,6 +187,9 @@ internal class ArtifactPdfFiles(
                 throw IOException("Cannot commit cached PDF")
             }
             val size = target.length()
+            val epoch = ++generation
+            read.fileEpoch = epoch
+            fileEpochs[fileKey] = epoch
             accessOrder[fileKey] = size
             evictToLimitLocked(dir, protectedFileKey = fileKey)
             target
@@ -214,6 +224,7 @@ internal class ArtifactPdfFiles(
         val byKey = files.associateBy { it.name.removeSuffix(".pdf") }
         // Reconcile tracked entries with actual files on disk.
         accessOrder.keys.retainAll(byKey.keys)
+        fileEpochs.keys.retainAll(byKey.keys)
         for ((key, file) in byKey.entries.sortedBy { it.value.lastModified() }) {
             if (key !in accessOrder) accessOrder[key] = file.length()
         }
@@ -229,31 +240,72 @@ internal class ArtifactPdfFiles(
             val size = file?.length() ?: 0L
             if (file == null || file.delete()) {
                 accessOrder.remove(candidate)
+                fileEpochs.remove(candidate)
                 total -= size
             }
         }
     }
 
-    private suspend fun hold(read: Read, key: String, file: File): Nothing {
-        read.ready.complete(
-            ArtifactPdfFile(
-                file = file,
-                cacheKey = key,
-                pin = { pin(key, read) },
-                discardUnreadable = { discardUnreadable(key, read) },
-            ),
+    private fun handle(read: Read, key: String, file: File): ArtifactPdfFile =
+        ArtifactPdfFile(
+            file = file,
+            cacheKey = key,
+            generation = read.fileEpoch,
+            pin = { pin(key, read) },
+            discardUnreadable = { discardUnreadable(key, read) },
         )
+
+    private suspend fun hold(read: Read, key: String, file: File): Nothing {
+        read.ready.complete(handle(read, key, file))
         awaitCancellation()
     }
 
     private fun pin(key: String, read: Read): Closeable? =
         synchronized(lock) {
-            if (closed || reads[key] !== read || read.readers == 0 || !read.job.isActive)
-                return null
-            read.readers++
+            if (closed || read.evicted || read.fileEpoch == 0L) return null
+            val active =
+                when {
+                    reads[key] === read && read.readers > 0 && read.job.isActive -> read
+                    !pendingEvictAll &&
+                        read.fileKey !in pendingEvictions &&
+                        fileEpochs[read.fileKey] == read.fileEpoch &&
+                        (accessOrder[read.fileKey] ?: 0L) > 0L -> {
+                        val current = reads[key]?.takeIf { it.readers > 0 && it.job.isActive }
+                        when {
+                            current == null -> {
+                                val dir = resolvedDirectory ?: return null
+                                startPinnedHoldLocked(key, read.fileKey, read.fileEpoch, dir)
+                            }
+                            current.fileEpoch == read.fileEpoch -> current
+                            else -> return null
+                        }
+                    }
+                    else -> return null
+                }
+            active.readers++
             val released = AtomicBoolean()
-            Closeable { if (released.compareAndSet(false, true)) release(read) }
+            Closeable { if (released.compareAndSet(false, true)) release(active) }
         }
+
+    private fun startPinnedHoldLocked(
+        key: String,
+        fileKey: String,
+        fileEpoch: Long,
+        dir: File,
+    ): Read {
+        val holdRead = Read(fileKey).also { it.fileEpoch = fileEpoch }
+        val file = dir.resolve("$fileKey.pdf")
+        holdRead.ready.complete(handle(holdRead, key, file))
+        val job = scope.launch(start = CoroutineStart.LAZY) { awaitCancellation() }
+        holdRead.job = job
+        reads[key] = holdRead
+        job.invokeOnCompletion { cause ->
+            if (cause != null) holdRead.ready.completeExceptionally(cause)
+            synchronized(lock) { if (reads[key] === holdRead) reads.remove(key) }
+        }
+        job.start()
+        return holdRead
+    }
 
     private fun release(read: Read) {
         synchronized(lock) {
@@ -269,13 +321,28 @@ internal class ArtifactPdfFiles(
     private suspend fun discardUnreadable(key: String, read: Read) {
         withContext(dispatcher) {
             val dir = resolvedDirectory ?: return@withContext
-            synchronized(lock) {
-                if (reads[key] !== read || !read.job.isActive) return@withContext
-                reads.remove(key)
-                accessOrder.remove(read.fileKey)
-                pendingEvictions.remove(read.fileKey)
-                dir.resolve("${read.fileKey}.pdf").delete()
-            }
+            val jobToCancel =
+                synchronized(lock) {
+                    if (
+                        closed || read.fileEpoch == 0L || fileEpochs[read.fileKey] != read.fileEpoch
+                    ) {
+                        return@withContext
+                    }
+                    read.evicted = true
+                    fileEpochs.remove(read.fileKey)
+                    accessOrder.remove(read.fileKey)
+                    pendingEvictions.remove(read.fileKey)
+                    val current = reads[key]
+                    val cancelled =
+                        if (current != null && current.fileEpoch == read.fileEpoch) {
+                            current.evicted = true
+                            reads.remove(key)
+                            current.job
+                        } else null
+                    dir.resolve("${read.fileKey}.pdf").delete()
+                    cancelled
+                }
+            jobToCancel?.cancel()
         }
     }
 
@@ -287,11 +354,14 @@ internal class ArtifactPdfFiles(
                 val fileKey = safeFileKey(key)
                 if (resolvedDirectory != null && !pendingEvictAll) pendingEvictions.add(fileKey)
                 reads.remove(key)?.let { read ->
+                    read.evicted = true
+                    fileEpochs.remove(read.fileKey)
                     if (resolvedDirectory != null && !pendingEvictAll) {
                         pendingEvictions.add(read.fileKey)
                     }
                     jobsToCancel.add(read.job)
                 }
+                fileEpochs.remove(fileKey)
                 accessOrder.remove(fileKey)
             }
             if (resolvedDirectory != null && (pendingEvictAll || pendingEvictions.isNotEmpty())) {
@@ -304,8 +374,12 @@ internal class ArtifactPdfFiles(
     internal fun evictAll() {
         val jobsToCancel = mutableListOf<Job>()
         synchronized(lock) {
-            reads.values.forEach { jobsToCancel.add(it.job) }
+            reads.values.forEach { read ->
+                read.evicted = true
+                jobsToCancel.add(read.job)
+            }
             reads.clear()
+            fileEpochs.clear()
             accessOrder.clear()
             pendingEvictions.clear()
             if (resolvedDirectory != null) {
@@ -342,7 +416,9 @@ internal class ArtifactPdfFiles(
             synchronized(lock) {
                 if (closed) return
                 closed = true
+                reads.values.forEach { it.evicted = true }
                 reads.clear()
+                fileEpochs.clear()
                 accessOrder.clear()
                 pendingEvictions.clear()
                 pendingEvictAll = false

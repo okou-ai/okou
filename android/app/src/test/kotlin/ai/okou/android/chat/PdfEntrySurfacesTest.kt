@@ -457,4 +457,84 @@ internal class PdfEntrySurfacesTest {
             }
         }
     }
+
+    @Test
+    fun unavailableDraftPdfWithGenericMimeShowsPdfSummaryInFallbackPreviewSheet() {
+        ComposerApiFixture().use { fixture ->
+            val journal = ComposerJournalStore(compose.activity, temporary.root)
+            val viewModels = ViewModelStore()
+            val unstagedPdf =
+                DraftChatAttachment(
+                    key = "10000000-1000-4000-8000-000000000109",
+                    filename = "HugeDeck.pdf",
+                    contentType = "application/octet-stream",
+                    size = 4096L,
+                    staged = false,
+                )
+            try {
+                assertEquals(
+                    ComposerCommit.Committed,
+                    runBlocking {
+                        journal
+                            .persist(
+                                fixture.identity,
+                                ComposerJournal(
+                                    format = CURRENT_COMPOSER_JOURNAL_FORMAT,
+                                    drafts =
+                                        mapOf(
+                                            ServerDraftTarget().key to
+                                                EditableComposerDraft(
+                                                    attachments = listOf(unstagedPdf),
+                                                ),
+                                        ),
+                                ),
+                            )
+                            .await()
+                    },
+                )
+                val model =
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ChatComposerModel(
+                                        fixture.service,
+                                        journal,
+                                        fixture.identity,
+                                        { true },
+                                        {},
+                                        {},
+                                    )
+                                }
+                            },
+                        )[ChatComposerModel::class]
+                compose.setContent {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        OkouTheme {
+                            ChatDraftAttachments(
+                                model = model,
+                                attachments = listOf(unstagedPdf),
+                                progress = emptyMap(),
+                                reselect = {},
+                                openUploaded = null,
+                                remoteImages = null,
+                                threadId = "",
+                                openLocalImages = { _, _ -> error("Unexpected image viewer") },
+                                restoreImage = null,
+                                onImageFocusRestored = {},
+                                openLocalPdf = { error("Unstaged PDF should not open viewer") },
+                            )
+                        }
+                    }
+                }
+
+                compose.onNodeWithContentDescription("HugeDeck.pdf").performClick()
+                compose.waitUntilExactlyOneExists(hasText("Preview unavailable"), 5_000)
+                compose.onNodeWithText("PDF", substring = true).assertIsDisplayed()
+            } finally {
+                viewModels.clear()
+                runBlocking { journal.close() }
+            }
+        }
+    }
 }

@@ -429,4 +429,102 @@ class ArtifactPdfDetectionTest {
             assertEquals(0, pdfFetches.get())
         }
     }
+
+    @Test
+    fun fileAccessPromotedPdfUpdatesInfoKindAndSurvivesSignedUrlRefreshWithoutEviction() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val pdfId = "10000000-1000-4000-8000-000000000095"
+                val detailCalls = AtomicInteger()
+                val referenceCalls = AtomicInteger()
+                val pdfDownloads = AtomicInteger()
+                var demoteToText = false
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog/$pdfId" -> {
+                            val n = detailCalls.incrementAndGet()
+                            jsonResponse(
+                                """{"id":"$pdfId","title":"Promoted Report v$n","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-promoted-1","filename":"report","contentType":"application/octet-stream","size":128,"url":"/artifacts/promotepdf","previewImageUrl":"${api.server.url("/cover.png?sig=$n")}"}}""",
+                            )
+                        }
+                        "/api/artifact-references/promotepdf" -> {
+                            val n = referenceCalls.incrementAndGet()
+                            if (demoteToText) {
+                                jsonResponse(
+                                    """{"artifactId":"$pdfId","url":"${api.server.url("/artifact-bytes/report.txt?X-Amz-Signature=txt$n")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/report.txt?sig=$n")}","downloadAllowed":true,"filename":"report.txt","contentType":"text/plain","target":{"kind":"file","id":"file-promoted-1"}}""",
+                                )
+                            } else {
+                                jsonResponse(
+                                    """{"artifactId":"$pdfId","url":"${api.server.url("/artifact-bytes/report.pdf?X-Amz-Signature=sig$n")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/report.pdf?sig=$n")}","downloadAllowed":true,"filename":"report.pdf","contentType":"application/pdf","target":{"kind":"file","id":"file-promoted-1"}}""",
+                                )
+                            }
+                        }
+                        "/artifact-bytes/report.pdf" -> {
+                            pdfDownloads.incrementAndGet()
+                            MockResponse().setBody("%PDF-1.7 promoted")
+                        }
+                        "/artifact-bytes/report.txt" -> MockResponse().setBody("Now plain text")
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                model.select(pdfId, ArtifactItem(pdfId, "Promoted Report", ArtifactKind.File, null))
+                val loaded = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                val preview = checkNotNull(loaded.preview)
+                assertEquals(ArtifactKind.Pdf, preview.item?.kind)
+                assertEquals(ArtifactKind.Pdf, preview.info?.item?.kind)
+                assertEquals("file-promoted-1", preview.info?.mediaFileId)
+                assertEquals(ArtifactKind.Pdf, model.knownArtifactKind(pdfId))
+                val source = (preview.content as ArtifactContent.Pdf).source
+                val cachedFile = source.file
+                assertEquals(1, pdfDownloads.get())
+
+                // Pause + resume with a rotated signed URL must keep Pdf kind continuously and
+                // must not evict or re-download the cached PDF.
+                val observedKinds = mutableListOf<ArtifactKind?>()
+                val viewerPin = checkNotNull(source.pin())
+                try {
+                    model.pause()
+                    model.resume()
+                    val collector =
+                        model.state.first { state ->
+                            observedKinds.add(state.preview?.item?.kind)
+                            state.preview?.item?.title == "Promoted Report v2" &&
+                                referenceCalls.get() >= 2 &&
+                                state.preview.content is ArtifactContent.Pdf
+                        }
+                    runCurrent()
+                    assertEquals(ArtifactKind.Pdf, collector.preview?.info?.item?.kind)
+                    assertTrue(
+                        "Expected item.kind to remain Pdf across refresh, saw $observedKinds",
+                        observedKinds.all { it == ArtifactKind.Pdf },
+                    )
+                    assertEquals(1, pdfDownloads.get())
+                } finally {
+                    viewerPin.close()
+                }
+
+                // If the server changes the file's MIME away from PDF, revert cleanly and evict.
+                demoteToText = true
+                model.pause()
+                model.resume()
+                val demoted = model.state.first { it.preview?.content is ArtifactContent.Text }
+                assertEquals(ArtifactKind.File, demoted.preview?.item?.kind)
+                assertEquals(ArtifactKind.File, demoted.preview?.info?.item?.kind)
+                api.service.artifacts.pdfs.awaitMaintenance()
+                assertFalse("Expected demoted PDF evicted from disk", cachedFile.exists())
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
 }

@@ -1599,7 +1599,14 @@ internal constructor(
                             detailAuthorized = !unverifiedFileUrl
                             updatePreview(id) {
                                 val previousFile = this.info?.mediaFileId
-                                val file = info.mediaFileId
+                                val preservePromotedPdf =
+                                    this.item?.kind == ArtifactKind.Pdf &&
+                                        info.item.kind == ArtifactKind.File
+                                val file =
+                                    info.mediaFileId
+                                        ?: (info.resource as? ArtifactResource.File)
+                                            ?.fileId
+                                            .takeIf { preservePromotedPdf }
                                 val identified = previousFile != null && file != null
                                 val sameResource =
                                     if (identified) previousFile == file
@@ -1614,9 +1621,13 @@ internal constructor(
                                 ) {
                                     evictLinkEditor(this.info.linkSource)
                                 }
+                                val effectiveInfo =
+                                    if (sameResource && preservePromotedPdf) {
+                                        info.copy(item = info.item.copy(kind = ArtifactKind.Pdf))
+                                    } else info
                                 copy(
-                                    item = info.item,
-                                    info = info,
+                                    item = effectiveInfo.item,
+                                    info = effectiveInfo,
                                     access = access.takeIf { sameResource },
                                     content = content.takeIf { sameResource },
                                 )
@@ -1644,6 +1655,16 @@ internal constructor(
                                         val sameFile = access.pointsToSameImage(previous?.access)
                                         val replaced = previous?.access?.url != null && !sameFile
                                         val displayed = previous?.content.takeIf { sameFile }
+                                        val resolvedKind =
+                                            if (pdf && info.item.kind == ArtifactKind.File) {
+                                                ArtifactKind.Pdf
+                                            } else info.item.kind
+                                        val resolvedInfo =
+                                            if (info.item.kind == resolvedKind) info
+                                            else
+                                                info.copy(
+                                                    item = info.item.copy(kind = resolvedKind),
+                                                )
                                         updatePreview(id) {
                                             revokedPreviews.remove(id)
                                             if (
@@ -1653,18 +1674,24 @@ internal constructor(
                                             ) {
                                                 evictLinkEditor(this.access.linkSource)
                                             }
+                                            val demotedPdf =
+                                                !pdf && this.item?.kind == ArtifactKind.Pdf
                                             if (fullScreenMedia && !sameFile) {
                                                 previews.remove(id)
                                                 if (replaced) forgetImage(this)
+                                            } else if (demotedPdf) {
+                                                previews.remove(id)
+                                                forgetPdf(id, this)
                                             }
                                             copy(
-                                                item =
-                                                    if (pdf && item?.kind == ArtifactKind.File) {
-                                                        item.copy(kind = ArtifactKind.Pdf)
-                                                    } else item,
+                                                item = resolvedInfo.item,
+                                                info = resolvedInfo,
                                                 access = initialAccess,
                                                 content =
-                                                    content.takeIf { !fullScreenMedia || sameFile },
+                                                    content.takeIf {
+                                                        !demotedPdf &&
+                                                            (!fullScreenMedia || sameFile)
+                                                    },
                                             )
                                         }
                                         if (image && access.isRasterImage) {

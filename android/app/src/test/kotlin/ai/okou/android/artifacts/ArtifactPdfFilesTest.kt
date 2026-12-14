@@ -328,4 +328,68 @@ class ArtifactPdfFilesTest {
             }
         }
     }
+
+    @Test
+    fun repinRestoresHoldAfterReadersDropToZeroAndBlocksStaleHandlesAfterEvictOrDiscard() =
+        runBlocking {
+            val dir = temporary.newFolder("pdf-repin")
+            MockWebServer().use { server ->
+                val bodyA = "A".repeat(60)
+                val bodyB = "B".repeat(60)
+                val bodyFresh = "F".repeat(60)
+                server.enqueue(MockResponse().setBody(bodyA))
+                server.enqueue(MockResponse().setBody(bodyB))
+                server.enqueue(MockResponse().setBody(bodyFresh))
+                val urlA = server.url("/a.pdf")
+                val urlB = server.url("/b.pdf")
+                SignedTransferClient().use { transfers ->
+                    ArtifactPdfFiles({ dir }, transfers, maxBytes = 100L).use { files ->
+                        val handleA = checkNotNull(files.withFile(urlA, "k-a") { it })
+                        assertTrue(handleA.generation > 0L)
+
+                        // Original withFile exited (readers == 0, job cancelled), simulating
+                        // pause + Activity recreate; re-pinning the cached handle must succeed.
+                        val repin = checkNotNull(handleA.pin())
+                        try {
+                            // While re-pinned, writing B (> maxBytes total) must not evict A.
+                            assertEquals(bodyB, files.withFile(urlB, "k-b") { it.file.readText() })
+                            assertTrue(handleA.file.isFile)
+                            val cachedGen =
+                                files.withFile(urlA, "k-a", cachedOnly = true) { it.generation }
+                            assertEquals(handleA.generation, cachedGen)
+                        } finally {
+                            repin.close()
+                        }
+
+                        // Evicting k-a blocks the old handle from ever re-pinning — even after a
+                        // brand-new download repopulates k-a with a fresh generation!
+                        files.evict(listOf("k-a"))
+                        assertNull(handleA.pin())
+
+                        val freshHandle = checkNotNull(files.withFile(urlA, "k-a") { it })
+                        assertTrue(freshHandle.generation > handleA.generation)
+                        assertEquals(bodyFresh, freshHandle.file.readText())
+                        assertNull(handleA.pin())
+
+                        // Stale discardUnreadable on handleA must NOT delete freshHandle's file.
+                        handleA.discardUnreadable()
+                        assertTrue(freshHandle.file.isFile)
+                        assertEquals(
+                            bodyFresh,
+                            files.withFile(urlA, "k-a", cachedOnly = true) { it.file.readText() },
+                        )
+
+                        // Discarding freshHandle after re-pinning deletes disk file and blocks pin.
+                        val freshPin = checkNotNull(freshHandle.pin())
+                        try {
+                            freshHandle.discardUnreadable()
+                            assertFalse(freshHandle.file.exists())
+                            assertNull(freshHandle.pin())
+                        } finally {
+                            freshPin.close()
+                        }
+                    }
+                }
+            }
+        }
 }
