@@ -39,6 +39,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -183,7 +184,16 @@ internal fun ArtifactPreview(
         if (preview?.content != null || preview?.problem != null || atTop)
             Modifier.verticalScroll(position)
         else Modifier
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .focusProperties {
+                canFocus = false
+                if (!focusActive) onEnter = { cancelFocusChange() }
+            }
+            .focusGroup(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
         Column(
             Modifier.widthIn(max = 768.dp)
                 .fillMaxWidth()
@@ -214,11 +224,11 @@ internal fun ArtifactPreview(
                                             .workspaceSearchFocusOutline(
                                                 MaterialTheme.shapes.extraSmall,
                                             )
-                                            .focusProperties { canFocus = active }
+                                            .focusProperties { canFocus = focusActive }
                                             .focusable()
                                     else if (documentActions != null)
                                         Modifier.focusRequester(titleFocus)
-                                            .focusProperties { canFocus = active }
+                                            .focusProperties { canFocus = focusActive }
                                             .focusable()
                                     else Modifier,
                                 ),
@@ -296,7 +306,12 @@ internal fun ArtifactPreview(
                         media =
                             documentActions.media.copy(
                                 restoreReply = {
-                                    if (titleFocus.requestFocus()) documentActions.media.restored()
+                                    if (titleFocus.requestFocus()) {
+                                        documentActions.media.restored()
+                                        documentActions.code.returning?.let(
+                                            documentActions.code.restored,
+                                        )
+                                    }
                                 },
                             ),
                     ),

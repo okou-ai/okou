@@ -354,7 +354,80 @@ class ArtifactPreviewVisitTest {
                 model.documentOverlay == null &&
                     compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()
             }
+            assertNull(model.documentReturn)
             compose.onNodeWithTag("conversation_full_code").assertDoesNotExist()
+            compose.onNodeWithText(unavailable).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun linkedOverlayRetiresToDocumentErrorWhenReplacementReadFailsTemporarily() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val failReplacement = AtomicBoolean(false)
+            val replacementUrl = api.server.url("/artifact-bytes/summary-v2").toString()
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog/${fixture.summary.id}" ->
+                        if (failReplacement.get()) {
+                            jsonResponse(
+                                """{"id":"${fixture.summary.id}","title":"${fixture.summary.title}","kind":"file","createdAt":"${fixture.summary.date}","updatedAt":"${fixture.summary.date}","thumbnail":null,"sourceChatThreadId":"$CHAT_PERSONAL","file":{"id":"${fixture.summary.id}","filename":"launch.md","contentType":"text/markdown","size":40,"url":"$replacementUrl","previewImageUrl":null}}""",
+                            )
+                        } else previous(request)
+                    "/artifact-bytes/summary" ->
+                        MockResponse().setBody("[Checklist](/artifacts/checklist1.md)")
+                    "/artifact-bytes/summary-v2" ->
+                        MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                    else -> previous(request)
+                }
+            }
+            val model = compose.runOnIdle {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    ChatArtifactLinkPreview(
+                        model = model,
+                        link = fixture.summary.id,
+                        wide = false,
+                        onClose = {},
+                    )
+                }
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodes(hasText("Checklist")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("Checklist").performFirstLinkClick()
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose
+                    .onAllNodes(hasText("Check the release notes"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            failReplacement.set(true)
+            compose.runOnIdle {
+                model.pause()
+                model.resume()
+            }
+            val unavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.documentOverlay == null &&
+                    compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertNull(model.documentReturn)
+            compose.onNodeWithText("Check the release notes").assertDoesNotExist()
             compose.onNodeWithText(unavailable).assertIsDisplayed()
         }
     }

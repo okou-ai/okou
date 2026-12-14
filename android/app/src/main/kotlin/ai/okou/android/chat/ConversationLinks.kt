@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,7 +14,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -320,6 +322,8 @@ private fun ConversationFormattedText(
     val onSurface = MaterialTheme.colorScheme.onSurface
     val focusFill = onSurface.copy(alpha = 0.16f)
     val focus = if (links.isNotEmpty()) remember { FocusRequester() } else null
+    val interactive = LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
     val latestActions = rememberUpdatedState(actions)
     val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
@@ -384,9 +388,11 @@ private fun ConversationFormattedText(
                                 focusedStyle = SpanStyle(background = focusFill),
                             ),
                         ) {
-                            latestActions.value
-                                ?.takeIf { it.canOpen(link) }
-                                ?.open(link, inlineLinkFocusKey(key, index))
+                            if (latestInteractive) {
+                                latestActions.value
+                                    ?.takeIf { it.canOpen(link) }
+                                    ?.open(link, inlineLinkFocusKey(key, index))
+                            }
                         },
                     ) {
                         if (chat) appendInlineContent(ChatLinkIcon, "\u2060")
@@ -437,11 +443,11 @@ private fun ConversationFormattedText(
     }
     var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(actions.restoreKey, key) {
-        val restore = actions.restoreKey ?: return@LaunchedEffect
+    LaunchedWhenInteractive(actions.restoreKey, key) {
+        val restore = actions.restoreKey ?: return@LaunchedWhenInteractive
         val index =
             links.indices.firstOrNull { inlineLinkFocusKey(key, it) == restore }
-                ?: return@LaunchedEffect
+                ?: return@LaunchedWhenInteractive
         // Text owns its link nodes. After a page is recreated, enter its focus group
         // and follow native tab order to the link that opened the destination.
         if (focus.requestFocus()) {
@@ -453,34 +459,41 @@ private fun ConversationFormattedText(
     }
     Text(
         rendered,
-        modifier.focusRequester(focus).focusGroup().drawWithCache {
-            val measured = layout ?: return@drawWithCache onDrawWithContent { drawContent() }
-            val corner = CornerRadius(4.dp.toPx())
-            val focusContentHeight = style.fontSize.toPx() + 4.dp.toPx()
-            val focusInset = 2.dp.toPx()
-            val focusStroke = Stroke(focusInset)
-            // Compose reports the active link style on the measured text.
-            val outlines = buildList {
-                for (span in measured.layoutInput.text.spanStyles) {
-                    if (span.item.background != focusFill) continue
-                    measured.forEachLinkFragment(span.start, span.end) { bounds ->
-                        add(bounds.limitHeight(focusContentHeight).inflate(focusInset))
+        modifier
+            .focusRequester(focus)
+            .focusProperties {
+                canFocus = false
+                if (!interactive) onEnter = { cancelFocusChange() }
+            }
+            .focusGroup()
+            .drawWithCache {
+                val measured = layout ?: return@drawWithCache onDrawWithContent { drawContent() }
+                val corner = CornerRadius(4.dp.toPx())
+                val focusContentHeight = style.fontSize.toPx() + 4.dp.toPx()
+                val focusInset = 2.dp.toPx()
+                val focusStroke = Stroke(focusInset)
+                // Compose reports the active link style on the measured text.
+                val outlines = buildList {
+                    for (span in measured.layoutInput.text.spanStyles) {
+                        if (span.item.background != focusFill) continue
+                        measured.forEachLinkFragment(span.start, span.end) { bounds ->
+                            add(bounds.limitHeight(focusContentHeight).inflate(focusInset))
+                        }
                     }
                 }
-            }
-            onDrawWithContent {
-                drawContent()
-                for (outline in outlines) {
-                    drawRoundRect(
-                        onSurface,
-                        outline.topLeft,
-                        outline.size,
-                        corner,
-                        style = focusStroke,
-                    )
+                onDrawWithContent {
+                    drawContent()
+                    for (outline in outlines) {
+                        drawRoundRect(
+                            onSurface,
+                            outline.topLeft,
+                            outline.size,
+                            corner,
+                            style = focusStroke,
+                        )
+                    }
                 }
-            }
-        },
+            },
         style = style,
         textAlign = alignment,
         inlineContent = inlineContent,

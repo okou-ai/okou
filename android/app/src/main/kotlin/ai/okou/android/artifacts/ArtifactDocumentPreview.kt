@@ -2,7 +2,6 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.InteractiveLifecycleStartEffect
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LivePageHost
 import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
@@ -59,13 +58,12 @@ internal sealed interface ArtifactDocumentOverlay {
     val overlayId: Long
     val openerArtifactId: String
     val openerRevision: ByteString
-    val openingFocus: String
     val initiallyExpanded: Boolean
 
     data class Visit(
         override val openerArtifactId: String,
         override val openerRevision: ByteString,
-        override val openingFocus: String,
+        val openingFocus: String,
         val visit: ArtifactPreviewVisit,
         override val initiallyExpanded: Boolean,
         override val overlayId: Long = nextDocumentOverlayNumber.getAndIncrement(),
@@ -74,7 +72,7 @@ internal sealed interface ArtifactDocumentOverlay {
     data class Diagram(
         override val openerArtifactId: String,
         override val openerRevision: ByteString,
-        override val openingFocus: String,
+        val openingFocus: String,
         val diagram: MermaidDiagramVisit,
         val description: String,
         override val initiallyExpanded: Boolean,
@@ -84,7 +82,6 @@ internal sealed interface ArtifactDocumentOverlay {
     data class FullCode(
         override val openerArtifactId: String,
         override val openerRevision: ByteString,
-        override val openingFocus: String,
         val target: ConversationCodeTarget,
         val previewOffsetPx: Int,
         override val initiallyExpanded: Boolean,
@@ -172,10 +169,6 @@ internal fun ArtifactDocumentHost(
                 val preview = state.preview(entry.openerArtifactId)
                 val document = (preview?.content as? ArtifactContent.Text)?.markdown
                 val code = document?.codeAt(entry.target)
-                val retire = code == null && preview?.problem != null
-                LaunchedWhenInteractive(retire) {
-                    if (retire && model.documentOverlay === entry) close()
-                }
                 val source = retainLivePageContent(LocalDestinationInteractive.current, code)
                 DocumentCodePage(source, wide, entry.initiallyExpanded, close)
             }

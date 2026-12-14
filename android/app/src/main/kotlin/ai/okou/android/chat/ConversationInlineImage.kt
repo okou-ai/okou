@@ -241,7 +241,8 @@ internal fun ConversationInlineImage(
             }
         }
         val focusOutline = find?.target?.highlighted == true || (focused && keyboardMode)
-        val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
+        val interactive = LocalDestinationInteractive.current
+        val latestInteractive by rememberUpdatedState(interactive)
         val visibility = state?.visibility ?: Modifier
         val activation =
             if (action != null)
@@ -263,7 +264,7 @@ internal fun ConversationInlineImage(
                     else Modifier,
                 )
                 .then(if (find != null) Modifier.testTag("conversation_find_hit") else Modifier)
-                .focusProperties { canFocus = true }
+                .focusProperties { canFocus = interactive }
                 .focusRequester(focus)
                 .onFocusChanged { focused = it.isFocused }
                 .drawBehind {

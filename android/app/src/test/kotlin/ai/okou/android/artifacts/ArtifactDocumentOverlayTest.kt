@@ -3,16 +3,42 @@ package ai.okou.android.artifacts
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
 import android.os.Looper
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -341,6 +367,123 @@ class ArtifactDocumentOverlayTest {
             } finally {
                 compose.runOnIdle { overlayModel.setActive(false) }
             }
+        }
+    }
+
+    @Test
+    fun passiveMarkdownPreviewDisablesInlineImageActionsAndLinkNavigation() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val images = InlineImageFixture(api).apply { install(earlier = false) }
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
+                    MockResponse()
+                        .setBody(
+                            "![Launch measurement](/artifacts/${images.readyReference})\n\n" +
+                                "[Checklist](/artifacts/checklist1.md)",
+                        )
+                } else previous(request)
+            }
+            val model = compose.runOnIdle {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnIdle {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.state.value.preview?.content as? ArtifactContent.Text)?.markdown != null
+            }
+            val preview = checkNotNull(model.state.value.preview)
+            val markdown = checkNotNull((preview.content as? ArtifactContent.Text)?.markdown)
+            var interactive by mutableStateOf(true)
+            val anchorFocus = FocusRequester()
+            lateinit var focusManager: FocusManager
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    focusManager = LocalFocusManager.current
+                    Column {
+                        Box(
+                            Modifier.size(24.dp)
+                                .testTag("passive_anchor")
+                                .focusRequester(anchorFocus)
+                                .focusable(),
+                        )
+                        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                            val actions =
+                                rememberDocumentActions(
+                                    model = model,
+                                    id = fixture.summary.id,
+                                    revision = markdown.revision,
+                                    expanded = false,
+                                    export =
+                                        ArtifactExportControls(
+                                            enabled = false,
+                                            sharing = false,
+                                            snackbar = SnackbarHostState(),
+                                            result = null,
+                                            save = {},
+                                            share = null,
+                                            onLinkCopyFeedback = {},
+                                            onBrowserLaunchFailure = {},
+                                            leavePreview = {},
+                                        ),
+                                    threads = emptyList(),
+                                    onSource = null,
+                                    active = interactive,
+                                )
+                            ArtifactPreview(
+                                preview = preview,
+                                position = rememberScrollState(),
+                                wide = false,
+                                source = null,
+                                restoreSourceFocus = false,
+                                onSourceFocusRestored = {},
+                                onSource = {},
+                                saveResult = null,
+                                sharing = false,
+                                shareSnackbar = null,
+                                onBrowserLaunchFailure = null,
+                                active = interactive,
+                                documentActions = actions,
+                            )
+                        }
+                    }
+                }
+            }
+            val clickableImage = hasContentDescription("Launch measurement") and hasClickAction()
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose
+                    .onAllNodes(clickableImage, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .size == 1
+            }
+            compose.runOnIdle { assertTrue(anchorFocus.requestFocus()) }
+            compose.onNodeWithTag("passive_anchor").assertIsFocused()
+            compose.runOnIdle { focusManager.moveFocus(FocusDirection.Next) }
+            compose.onNodeWithTag("passive_anchor").assertIsNotFocused()
+
+            interactive = false
+            compose.waitForIdle()
+            compose.runOnIdle { assertTrue(anchorFocus.requestFocus()) }
+            compose.onNodeWithTag("passive_anchor").assertIsFocused()
+            compose.runOnIdle { focusManager.moveFocus(FocusDirection.Next) }
+            compose.onNodeWithTag("passive_anchor").assertIsFocused()
+            compose.onNode(clickableImage, useUnmergedTree = true).assertIsNotFocused()
+            compose.onNode(clickableImage, useUnmergedTree = true).performClick()
+            compose.onNodeWithText("Checklist").performFirstLinkClick()
+            compose.waitForIdle()
+            assertNull(model.documentOverlay)
         }
     }
 }
