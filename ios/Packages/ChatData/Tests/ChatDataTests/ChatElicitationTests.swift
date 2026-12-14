@@ -169,7 +169,8 @@ final class ChatElicitationTests: XCTestCase {
       #"{"type":"object","properties":{"ref":{"type":"string","format":"uri"}}}"#)
     for ref in [
       "https://example.org:65535/path", "https://127.0.0.1/", "file:///tmp/report",
-      "file://[::1]/tmp/report", "urn:isbn:9780140327243", "mailto:test@example.org"
+      "file://[::1]/tmp/report", "urn:isbn:9780140327243", "mailto:test@example.org",
+      "https:example.org", "https://example.\r\norg\\path"
     ] {
       let values = ["ref": MessageJSON.string(ref)]
       let message = try form.response(.accept, values: values)
@@ -178,7 +179,7 @@ final class ChatElicitationTests: XCTestCase {
     for ref in [
       "https://999.999.999.999/", "https://example.org:65536", "https://bad%20host.org/",
       "https://[not-ip]/", "file://user@host/path", "file://[::1]:80/path",
-      "file://example.123/path"
+      "file://example.123/path", "file://host:/path"
     ] {
       let values = ["ref": MessageJSON.string(ref)]
       XCTAssertEqual(form.validate(values).issues["ref"], .format(.uri), ref)
@@ -189,6 +190,8 @@ final class ChatElicitationTests: XCTestCase {
   func testStringFormatsAndExplicitEmptyValues() throws {
     for (format, valid, invalid) in [
       ("date", "2024-02-29", "2025-02-29"),
+      ("date", "1582-10-08", "1500-02-29"),
+      ("date-time", "0000-02-29T00:00:00Z", "1900-02-29T00:00:00Z"),
       ("date-time", "2026-01-01T15:00:00+08:00", "2026-01-01T15:00:00"),
       ("uri", "mailto:test@example.org", "example.org"),
       ("email", "a@example.org", "a@@example.org")

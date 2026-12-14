@@ -156,28 +156,49 @@ extension ChatElicitation.Format {
 
 extension String {
   fileprivate var isFormURI: Bool {
-    guard let parts = URLComponents(string: formTrimmed), let scheme = parts.scheme?.lowercased(),
-      parts.hasValidFormPort
-    else { return false }
+    // Match the Web URL parser for validation only. Keep the original answer on the wire.
+    let input = formTrimmed.components(separatedBy: CharacterSet(charactersIn: "\t\n\r")).joined()
+    guard let colon = input.firstIndex(of: ":") else { return false }
+    let scheme = input[..<colon].lowercased()
     let network = ["http", "https", "ftp", "ws", "wss"].contains(scheme)
-    if scheme == "file" && (parts.user != nil || parts.password != nil || parts.port != nil) {
-      return false
+    let normalized: String
+    if network {
+      let target = input[input.index(after: colon)...].replacing("\\", with: "/")
+      normalized = "\(scheme)://" + target.drop(while: { $0 == "/" })
+    } else {
+      normalized = input
     }
-    guard let host = parts.host, !host.isEmpty else {
+    guard let parts = URLComponents(string: normalized), parts.scheme != nil, parts.hasValidFormPort
+    else { return false }
+    if scheme == "file" {
+      guard parts.user == nil, parts.password == nil, parts.port == nil else { return false }
+      // A drive letter can end in a colon. A file host cannot even have an empty port.
+      if let range = parts.rangeOfHost, let url = parts.string,
+        url[range.upperBound...].hasPrefix(":"), url[range].wholeMatch(of: #/[A-Za-z]/#) == nil
+      {
+        return false
+      }
+    }
+    guard let encoded = parts.encodedHost, !encoded.isEmpty else {
       return !network && parts.user == nil && parts.port == nil
     }
-    if let literal = parts.encodedHost, literal.hasPrefix("[") {
+    if encoded.hasPrefix("[") {
       var address = in6_addr()
-      return inet_pton(AF_INET6, String(literal.dropFirst().dropLast()), &address) == 1
+      return inet_pton(AF_INET6, String(encoded.dropFirst().dropLast()), &address) == 1
     }
     guard network || scheme == "file" else { return true }
-    // The shared Web URL validator treats a numeric final domain label as IPv4.
+    guard let host = encoded.removingPercentEncoding else { return false }
+    return host.isFormHost
+  }
+
+  private var isFormHost: Bool {
     guard
-      !host.unicodeScalars.contains(where: {
+      !unicodeScalars.contains(where: {
         $0.value <= 32 || $0.value == 127 || "#%/:<>?@[\\]^|".unicodeScalars.contains($0)
       })
     else { return false }
-    let domain = host.hasSuffix(".") ? host.dropLast() : host[...]
+    // The shared Web URL validator treats a numeric final domain label as IPv4.
+    let domain = hasSuffix(".") ? dropLast() : self[...]
     let last = domain.split(separator: ".", omittingEmptySubsequences: false).last
     guard last?.wholeMatch(of: #/[0-9]+|0[xX][0-9a-fA-F]*/#) != nil else { return true }
     var address = in_addr()
@@ -188,8 +209,17 @@ extension String {
     guard let match = wholeMatch(of: #/([0-9]{4})-([0-9]{2})-([0-9]{2})/#),
       let year = Int(match.1), let month = Int(match.2), let day = Int(match.3)
     else { return false }
-    return DateComponents(year: year, month: month, day: day).isValidDate(
-      in: Calendar(identifier: .iso8601))
+    // ISO dates use Gregorian rules for every year, without a calendar cutover in 1582.
+    let lastDay: Int
+    switch month {
+    case 2:
+      let leap = year.isMultiple(of: 4) && (!year.isMultiple(of: 100) || year.isMultiple(of: 400))
+      lastDay = leap ? 29 : 28
+    case 4, 6, 9, 11: lastDay = 30
+    case 1, 3, 5, 7, 8, 10, 12: lastDay = 31
+    default: return false
+    }
+    return (1...lastDay).contains(day)
   }
 
   fileprivate var formSummary: String {
