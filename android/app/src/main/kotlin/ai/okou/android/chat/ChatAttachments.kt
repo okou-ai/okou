@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9Type
+import ai.okou.android.artifacts.artifactFileType
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -84,6 +85,15 @@ internal val String.isAttachmentVideo: Boolean
 
 internal val String.isAttachmentAudio: Boolean
     get() = startsWith("audio/", ignoreCase = true)
+
+internal val String.isAttachmentPdf: Boolean
+    get() = substringBefore(';').trim().equals("application/pdf", ignoreCase = true)
+
+internal fun DraftChatAttachment.resolvedContentType(): String =
+    artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+
+internal val DraftChatAttachment.isAttachmentPdf: Boolean
+    get() = resolvedContentType().isAttachmentPdf
 
 internal class AttachmentSourceUnavailable(cause: Exception? = null) :
     IOException("The selected attachment is no longer readable", cause)

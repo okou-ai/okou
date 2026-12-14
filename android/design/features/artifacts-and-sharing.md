@@ -28,9 +28,9 @@ source focus.
 
 `All` queries without a `kind` restriction; `Files`, `Websites`, `Images`, and
 `Presentations` query `FILE`, `HOSTED_SITE`, `IMAGE`, and `PRESENTATION`
-directory results respectively. `FILE`-kind photos and videos returned by `All`
+directory results respectively. `FILE`-kind photos, videos, and PDFs returned by `All`
 or `Files` keep the file row type and icon, and open based on detail MIME type
-using the image viewer or video preview. Continue the same directory query with
+using the image viewer, video preview, or [native PDF viewer](#pdf-viewer). Continue the same directory query with
 server order. Audio stays reachable in `All`, search, and mixed message
 sequences when it has a preview. Workspace artifact catalog queries use the
 shared ten-minute
@@ -75,11 +75,11 @@ their query and fragment for transfer.
 | Area                    | Specification                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Chat card               | Use the [conversation resource card](conversation.md#conversation-resource-cards) with the artifact name and type. Use the thumbnail slot for images and video, with the type icon as the fallback. Leave 12dp from preceding text and 8dp between cards.                                                                                                                                                         |
-| Non-image/video frame   | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the default `TopAppBar` `titleLarge` (22/28sp) style. In a sequence use the browsing scope label below.                                                         |
-| Item title and metadata | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                                    |
-| Source chat             | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
-| Actions                 | Keep image and video actions in the viewer app bar. Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                                                                                       |
-| Content                 | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and `bodyLarge` (16/24sp) text, with `titleLarge` (22sp) bold H1 and bold H2–H6 headings. Slides keep 16:9 proportions, 16–32dp inner inset and `SurfaceContainerHigh`. Audio uses the shared Material 3 playback bar in the column; video opens in the full-screen [video viewer](#video-and-audio-playback). |
+| Non-image/video/PDF frame | Center up to 768dp. Use 20dp horizontal inset in full screen, 32dp in wide detail, 16dp top and 24dp bottom, plus safe insets. App bar minimum 64dp, Back target 48dp and horizontal inset 12dp one pane or 28dp wide. Ordinary preview page uses the default `TopAppBar` `titleLarge` (22/28sp) style. In a sequence use the browsing scope label below.                                                         |
+| Item title and metadata   | 20dp type icon, 8dp gap, one-line `titleLarge` (22/28sp) in `OnSurface`. Expose full title when ellipsized. Type, available creation time, and `Preview only` are supporting `bodyMedium` (14/20sp) 4dp below.                                                                                                                                                                                                    |
+| Source chat               | Show the accessible known title in a start-aligned [inline text action](conversation.md#inline-text-actions) in metadata. Include a 16dp supporting `arrow_forward` 8dp from label, and announce `View source conversation` and full chat title. Return from the chat to the same item, scroll and focus.                                                                                                         |
+| Actions                   | Keep image, video, and PDF actions in the viewer app bar. Files, audio, site links and access management use the common `DropdownMenu` from `more_vert`. Use `OutlinedButton` for `Open in browser` 12dp from metadata or source.                                                                                                                                                                                 |
+| Content                   | Preview starts 12dp after heading and actions and fills the column. Document uses the page surface and `bodyLarge` (16/24sp) text, with `titleLarge` (22sp) bold H1 and bold H2–H6 headings. Slides keep 16:9 proportions, 16–32dp inner inset and `SurfaceContainerHigh`. Audio uses the shared Material 3 playback bar in the column; video opens in the full-screen [video viewer](#video-and-audio-playback) and PDFs open in the full-screen [PDF viewer](#pdf-viewer). |
 | Waiting and failure     | Hold the type's geometry and use the shared wait threshold. In the same region center wrapping 14/20sp supporting `Couldn’t load preview`, `No preview is available for this file` or `Source unavailable` as applicable. Preserve readable cached content. Keep authorized Save or Open Original and source actions. Show local save feedback 8dp from preview when applicable.                                  |
 
 Website detail uses only a static server cover at full content width
@@ -91,7 +91,7 @@ in the preview's Snackbar. Returning preserves preview state and action focus.
 Use shared loading, failure and cache access rules for other types.
 Back from preview returns to its original catalog, search or message.
 
-Opening a document or video preview from a conversation or Resources and
+Opening a document, video, or PDF preview from a conversation or Resources and
 following a preview's source conversation use
 [horizontal shared-axis motion](../shared/components.md#motion).
 Back restores the source. Image routes use the treatment below.
@@ -106,7 +106,7 @@ through background refresh.
 
 | Source                                      | Sequence                                                                                                                                                                                        |
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Workspace artifacts                         | Current loaded authorized results in directory order. All and Files can mix documents and file-kind photos or videos. Images includes only the directory's Image kind. Continue the same query. |
+| Workspace artifacts                         | Current loaded authorized results in directory order. All and Files can mix documents and file-kind photos, videos, or PDFs. Images includes only the directory's Image kind. Continue the same query. |
 | Conversation resources and workspace search | Current artifact results, preserving order. Search stays within that result set.                                                                                                                |
 | Okou reply                                  | Visible inline images and artifact previews in that reply's body order, including earlier replies in their own groups. Ordinary links and images with outer links retain link navigation.       |
 | User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
@@ -345,6 +345,59 @@ and `ON_PAUSE`, bound active viewer decoding to a single `ExoPlayer` instance
 owned by the active settled page, and preserve playback position within the
 visit.
 
+## PDF viewer
+
+PDF files across workspace artifacts, search results, conversation resources,
+chat artifact links, sent chat PDF attachments, and staged composer draft PDFs
+open natively via Jetpack PDF (`androidx.pdf:pdf-compose` +
+`androidx.pdf:pdf-document-service`) inside the shared full-screen
+`ImageViewerSurface` and 64dp `ImageViewerToolbar` (with wide-pane
+expand/collapse and overflow actions for Share, Save, Source conversation, and
+link management). Basic reading supports vertical multi-page scrolling,
+pinch-to-zoom, double-tap zoom, pan, text selection, fast-scroll page
+scrubber, and password-protected PDF unlocking. Keep form filling and image
+selection disabled in Phase 1.
+
+- **Cache and lifecycle**: Remote PDFs share an application-owned persistent
+  128 MiB raw-byte Coil `DiskCache` LRU under Android's disposable
+  `cacheDir/pdf_cache` (separate from the 256 MiB image cache) with a 128 MiB
+  per-file ceiling, credential-free signed transfer, immutable file/delivery
+  cache keys that ignore rotating URL signatures while distinguishing revisions,
+  deduplicated in-flight fetches, active open-snapshot pinning (with a temporary
+  working-file fallback under `cacheDir/pdf_reads` when disk retention is
+  unavailable), and corrupt-file discard. Cached bytes survive app restarts,
+  sign-out, and workspace changes; permission denial, revocation, or chat loss
+  retires visible previews, metadata, and actions without erasing local disk
+  bytes (matching [shared image cache](#shared-image-cache) and
+  [video and audio playback](#video-and-audio-playback)). Neighboring PDF pages
+  in `HorizontalPager` defer remote download until settled unless already cached
+  on disk. Locally staged draft PDFs and sent chat PDF attachments with a
+  readable local file open directly from local storage without copying into
+  `pdf_cache`. Always release `PdfDocument` after `PdfView` detaches when
+  leaving, switching pages, or closing.
+- **Loading and failure**: Cold remote reads use the shared 250ms threshold and
+  3:4 [full-screen media skeleton](../shared/state-and-feedback.md#full-screen-media-skeletons)
+  (`Loading PDF…` with animations off). Terminal load, open, and availability
+  errors replace the viewport with centered copy (`Couldn’t load PDF`,
+  `Couldn’t open PDF`, `PDF unavailable`, or `You don’t have access to this
+  artifact`) with no manual retry button, retaining Back and valid sequence
+  paging.
+- **Password unlocking**: On Android 15+ and Android 11–14 devices with SDK
+  extension S ≥ 13, `PdfPasswordException` opens an `OkouConfirmationDialog`
+  with a masked password field and visibility toggle, showing inline
+  `Incorrect password. Try again.` on wrong attempts; cancelling leaves a
+  centered locked state with an `Unlock` action. Older devices without platform
+  password support show `Password-protected PDFs aren’t supported on this
+  device`.
+- **External links**: Intercept `onUrlLinkClicked` so only validated `http`,
+  `https`, and `mailto:` destinations are permitted, always behind an
+  `Open link?` confirmation dialog before handing off to the system browser or
+  mail app, reporting unsupported schemes or missing handlers in the viewer
+  Snackbar.
+- **Sequence paging**: In mixed `HorizontalPager` sequences, lock pager swipe
+  and arrow-key paging while zoomed, selecting text, or displaying a PDF modal
+  dialog.
+
 ## Sharing and access
 
 | Action                     | Contract                                                                                                                                                                                                                                                                                     |
@@ -467,6 +520,14 @@ cancelling system UI restores item, zoom, scroll and focus.
   wrapping at 320dp and 200% font scale in light and dark themes.
   Compare the play badge on a paused video, an inline video tile, and a sent
   video attachment tile against the shared color exception.
+- Open a PDF from Artifacts, Workspace Search, Chat Resources, a sent chat PDF
+  attachment, and a staged composer draft PDF. Verify full-screen native
+  rendering (scroll, pinch zoom, text selection), password unlock (valid,
+  incorrect, cancel/re-unlock, and unsupported-device message), external link
+  confirmation and scheme rejection, Save/Share actions, mixed-sequence pager
+  locking while zoomed, immediate `PdfDocument` release on dismissal, and
+  visible preview and action retirement on revocation without erasing
+  app-owned disk cache bytes.
 - Compare no thumbnail, thumbnail-only, successful original,
   terminal original failure, and access loss during preparation.
   Preserve allowed content and Back. Change pages during a pending

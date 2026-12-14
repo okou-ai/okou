@@ -128,4 +128,19 @@
     <string name="artifact_preview_collapse">미리보기 접기</string>
     <string name="artifact_audio">오디오</string>
     <string name="artifact_pause">일시중지</string>
+    <string name="artifact_pdf">PDF</string>
+    <string name="artifact_pdf_loading">PDF 불러오는 중…</string>
+    <string name="artifact_pdf_load_failed">PDF를 불러올 수 없습니다</string>
+    <string name="artifact_pdf_open_failed">PDF를 열 수 없습니다</string>
+    <string name="artifact_pdf_unavailable">PDF를 사용할 수 없음</string>
+    <string name="artifact_pdf_password_title">비밀번호 필요</string>
+    <string name="artifact_pdf_password_message">이 PDF를 열려면 비밀번호를 입력하세요.</string>
+    <string name="artifact_pdf_password_label">비밀번호</string>
+    <string name="artifact_pdf_password_incorrect">비밀번호가 올바르지 않습니다. 다시 시도하세요.</string>
+    <string name="artifact_pdf_password_unlock">잠금 해제</string>
+    <string name="artifact_pdf_password_locked">이 PDF는 비밀번호로 보호되어 있습니다</string>
+    <string name="artifact_pdf_password_unsupported">이 기기에서는 비밀번호로 보호된 PDF를 지원하지 않습니다</string>
+    <string name="artifact_pdf_link_title">링크를 열까요?</string>
+    <string name="artifact_pdf_link_open">열기</string>
+    <string name="artifact_pdf_link_unsupported">이 링크를 열 수 없습니다.</string>
 </resources>

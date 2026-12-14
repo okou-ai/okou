@@ -1154,6 +1154,7 @@ internal fun OkouApp(
         preservePage: Boolean = false,
     ) {
         composer?.showDraftImages(null)
+        composer?.showDraftPdf(null)
         if (navigation.chatArtifactLink != null) {
             val pageKey = navigation.inlineArtifactPageKey()
             val savedFocus = navigation.chatArtifactFocusKey.takeIf { returnToCard }
@@ -1396,6 +1397,7 @@ internal fun OkouApp(
                         searchResultId = searchResultId,
                         searchResultIsImage = searchEntry?.isImage == true,
                         searchResultIsVideo = searchEntry?.isVideo == true,
+                        searchResultIsPdf = searchEntry?.isPdf == true,
                     ),
             )
     }
@@ -1910,6 +1912,7 @@ internal fun OkouApp(
         focus.clearFocus()
         keyboard?.hide()
         composer?.showDraftImages(null)
+        composer?.showDraftPdf(null)
         composer?.replyFork?.let(composer::closeFork)
         shareEpoch++
         composerOverlayDismiss++
@@ -3260,12 +3263,16 @@ internal fun OkouApp(
     val detailHubArtifactId = navigation.artifacts?.searchResultId ?: artifactPage.selectedId
     val isOpeningSearchImage = navigation.artifacts?.searchResultIsImage == true
     val isOpeningSearchVideo = navigation.artifacts?.searchResultIsVideo == true
+    val isOpeningSearchPdf = navigation.artifacts?.searchResultIsPdf == true
     val openingHubImage =
         if (detailArtifactFromAllSearch) isOpeningSearchImage
         else artifactPage.catalogOpening?.isImage == true
     val openingHubVideo =
         if (detailArtifactFromAllSearch) isOpeningSearchVideo
         else artifactPage.catalogOpening?.isVideo == true
+    val openingHubPdf =
+        if (detailArtifactFromAllSearch) isOpeningSearchPdf
+        else artifactPage.catalogOpening?.isPdf == true
     val inlineArtifactThreadId = thread?.id ?: provisionalId
     val inlineArtifactVisit =
         chatArtifacts?.previewVisit?.takeIf {
@@ -3702,6 +3709,7 @@ internal fun OkouApp(
                                                             ),
                                                             searchArtifact.searchResultIsImage,
                                                             searchArtifact.searchResultIsVideo,
+                                                            searchArtifact.searchResultIsPdf,
                                                         )
                                                     navigation =
                                                         navigation.copy(
@@ -3842,6 +3850,7 @@ internal fun OkouApp(
                                                 artifactVisibleQuery,
                                                 item.kind == ArtifactKind.Image,
                                                 item.kind == ArtifactKind.Video,
+                                                item.kind == ArtifactKind.Pdf,
                                             )
                                         if (
                                             listWidth == null ||
@@ -4201,6 +4210,8 @@ internal fun OkouApp(
                                         retainLivePageContent(interactive, openingHubImage)
                                     val retainedOpeningVideo =
                                         retainLivePageContent(interactive, openingHubVideo)
+                                    val retainedOpeningPdf =
+                                        retainLivePageContent(interactive, openingHubPdf)
                                     val artifactContent: @Composable () -> Unit = {
                                         ArtifactDetailPane(
                                             model = artifacts,
@@ -4214,6 +4225,7 @@ internal fun OkouApp(
                                             fromAllSearch = retainedFromAllSearch,
                                             openingIsImage = retainedOpeningImage,
                                             openingIsVideo = retainedOpeningVideo,
+                                            openingIsPdf = retainedOpeningPdf,
                                             wide = listWidth != null,
                                             saveLauncher = artifactSaveLauncher,
                                             threads = threads,

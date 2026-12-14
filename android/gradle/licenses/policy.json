@@ -9,6 +9,7 @@
     "androidx.datastore": "AndroidX DataStore",
     "androidx.datastore:datastore-preferences-external-protobuf": "AndroidX DataStore External Protobuf",
     "androidx.media3": "AndroidX Media3",
+    "androidx.pdf": "AndroidX PDF",
     "androidx.room": "AndroidX Room",
     "build.raft.mermaid": "Mermaid Native",
     "com.clerk": "Clerk Android",
