@@ -324,12 +324,13 @@ private struct SubscriptionResetCardContent: View {
               Text("This subscription does not support usage resets.").okouSectionNote()
             }
           }
-          if !account.usageWindows.isEmpty {
+          let meters = account.displayUsageWindows.filter { $0.window.remaining != nil }
+          if !meters.isEmpty {
             Section {
-              ForEach(account.usageWindows) { window in
+              ForEach(meters) { window in
                 if let remaining = window.window.remaining {
                   OkouUsageMeter(
-                    title: window.id == "fiveHour" ? "5-hour window" : "Weekly window",
+                    title: usageTitle(for: window.kind),
                     remaining: remaining,
                     resetsAt: window.window.resetAt.flatMap { $0 > .now ? $0 : nil })
                 }
@@ -356,6 +357,14 @@ private struct SubscriptionResetCardContent: View {
 
   private var identityLabel: String? {
     account?.accountEmail ?? account?.workspaceName
+  }
+
+  private func usageTitle(for kind: PersonalSubscription.UsageWindowKind) -> LocalizedStringKey {
+    switch kind {
+    case .fiveHour: "5-hour window"
+    case .weekly: "Weekly window"
+    case .model(let label): "\(label) weekly limit"
+    }
   }
 
   private var outcomeMessage: String? {
