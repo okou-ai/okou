@@ -999,14 +999,6 @@ class ArtifactPresentationAndAvatarTest {
                 }
             }
         }
-        fun activeWebView(): WebView? = compose.runOnIdle {
-            WindowInspector.getGlobalWindowViews()
-                .asSequence()
-                .flatMap { it.allViews }
-                .filterIsInstance<WebView>()
-                .singleOrNull()
-        }
-
         compose.waitUntil(5_000) { activeWebView() != null }
         val initialView = checkNotNull(activeWebView())
         compose.runOnIdle {
@@ -1035,5 +1027,112 @@ class ArtifactPresentationAndAvatarTest {
             collapsedView.webViewClient.onPageFinished(collapsedView, siteUrl.toString())
             assertEquals(240, collapsedView.scrollY)
         }
+    }
+
+    @Test
+    fun sequenceWidePresentationPreservesWebScrollAcrossExpandAndCollapse() {
+        val viewModels = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides =
+                    ArtifactItem(
+                        fixture.slides.id,
+                        fixture.slides.title,
+                        ArtifactKind.Presentation,
+                        null,
+                    )
+                val image =
+                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries = listOf(slides.previewEntry(), image.previewEntry()),
+                        start = 0,
+                    )
+                val model = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            showArtifactVisit(visit)
+                        }
+                }
+                val page = ArtifactPageState(selectedId = fixture.slides.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                compose.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            ArtifactPreviewSequence(
+                                model = model,
+                                visit = visit,
+                                wide = true,
+                                onBack = {},
+                                backLabel = R.string.artifact_return_list,
+                                page = page,
+                                saveLauncher = saveLauncher,
+                            )
+                        }
+                    }
+                }
+
+                compose.waitUntil(5_000) { activeWebView() != null }
+                val initialView = checkNotNull(activeWebView())
+                val initialUrl =
+                    checkNotNull(compose.runOnIdle { shadowOf(initialView).lastLoadedUrl })
+                compose.runOnIdle {
+                    initialView.webViewClient.onPageCommitVisible(initialView, initialUrl)
+                    initialView.webViewClient.onPageFinished(initialView, initialUrl)
+                    initialView.scrollTo(0, 120)
+                    assertEquals(120, initialView.scrollY)
+                }
+
+                compose.onNodeWithContentDescription("Expand preview").performClick()
+                compose.waitUntil(5_000) { activeWebView()?.let { it !== initialView } == true }
+                val expandedView = checkNotNull(activeWebView())
+                val expandedUrl =
+                    checkNotNull(compose.runOnIdle { shadowOf(expandedView).lastLoadedUrl })
+                compose.runOnIdle {
+                    expandedView.webViewClient.onPageCommitVisible(expandedView, expandedUrl)
+                    expandedView.webViewClient.onPageFinished(expandedView, expandedUrl)
+                    assertEquals(120, expandedView.scrollY)
+                    expandedView.scrollTo(0, 240)
+                    assertEquals(240, expandedView.scrollY)
+                }
+
+                compose.onNodeWithContentDescription("Collapse preview").performClick()
+                compose.waitUntil(5_000) { activeWebView()?.let { it !== expandedView } == true }
+                val collapsedView = checkNotNull(activeWebView())
+                val collapsedUrl =
+                    checkNotNull(compose.runOnIdle { shadowOf(collapsedView).lastLoadedUrl })
+                compose.runOnIdle {
+                    collapsedView.webViewClient.onPageCommitVisible(collapsedView, collapsedUrl)
+                    collapsedView.webViewClient.onPageFinished(collapsedView, collapsedUrl)
+                    assertEquals(240, collapsedView.scrollY)
+                }
+            }
+        } finally {
+            compose.runOnUiThread { viewModels.clear() }
+        }
+    }
+
+    private fun activeWebView(): WebView? = compose.runOnIdle {
+        WindowInspector.getGlobalWindowViews()
+            .asSequence()
+            .flatMap { it.allViews }
+            .filterIsInstance<WebView>()
+            .singleOrNull()
     }
 }

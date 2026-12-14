@@ -34,10 +34,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,6 +113,7 @@ internal class ArtifactPreviewVisit(
     private val initialIndex = start
     private var pendingAutoPlay = autoPlayInitial
     private val mediaStates = mutableMapOf<String, ArtifactPreviewMediaState>()
+    private val webScrollStates = mutableMapOf<String, MutableIntState>()
     val initialLink = entries[start].source
     val opensImage = entries[start].isImage
     val readingHistory = ArtifactPreviewPageHistory()
@@ -135,6 +138,9 @@ internal class ArtifactPreviewVisit(
 
     fun mediaState(source: String): ArtifactPreviewMediaState =
         mediaStates.getOrPut(source) { ArtifactPreviewMediaState() }
+
+    fun webScrollState(source: String): MutableIntState =
+        webScrollStates.getOrPut(source) { mutableIntStateOf(0) }
 
     fun consumeInitialAutoPlay(index: Int): Boolean {
         if (!pendingAutoPlay || index != initialIndex) return false
@@ -638,6 +644,8 @@ private fun ArtifactPreviewSequenceContent(
                                 !hasMediaActions &&
                                 preview?.hasReadResult == true
                         val restoreBrowserViewport = active && restorePresentationViewportForBrowser
+                        val scrollPosition =
+                            remember(visit, entry.source) { visit.webScrollState(entry.source) }
                         PresentationViewerPage(
                             preview = preview,
                             description =
@@ -666,6 +674,7 @@ private fun ArtifactPreviewSequenceContent(
                                     }
                                 },
                             shareSnackbar = export.snackbar.takeIf { active },
+                            scrollPosition = scrollPosition,
                         )
                     } else {
                         val label = preview?.item?.title ?: entry.description
