@@ -1,0 +1,4 @@
+The first-parent main commit adding this marker retires the last hash task
+reader, private import route and account cleanup dependency on the old grants
+and upload budgets. Enforce this minimum before dropping either table. Verify
+the deployed API and drain outgoing requests separately.

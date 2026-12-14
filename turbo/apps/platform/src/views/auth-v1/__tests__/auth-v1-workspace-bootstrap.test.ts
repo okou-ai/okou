@@ -5,7 +5,7 @@ import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-pr
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { onboardingStatusContract } from "@okouai/api-contracts/contracts/onboarding";
-import { marketingHandoffsContract } from "@okouai/api-contracts/contracts/marketing-handoffs";
+import { prefillsContract } from "@okouai/api-contracts/contracts/prefills";
 import {
   mockedClerk,
   mockClerkSessionTransitioning,
@@ -386,54 +386,39 @@ test("A refreshed profile for the same member remains usable from the Workflows 
   expect(screen.getByRole("heading", { name: "Workflows" })).toBeVisible();
 });
 
-const handoffTask = "Prepare the bathymetry index";
-async function resolvePendingHandoff(
+const prefillTask = "Prepare the bathymetry index";
+async function resolvePendingPrefill(
   change: "profile refresh" | "transition back to the same member",
 ) {
   const sdk = context.mocks.clerk();
   const session = { id: "lake-session", token: "lake-test-token" };
   const received = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  const statusStarted = context.mocks.deferred<void>();
-  const allowStatus = context.mocks.deferred<void>();
-  context.mocks.api(onboardingStatusContract.getStatus, async ({ respond }) => {
-    if (!statusStarted.settled()) {
-      statusStarted.resolve();
-    }
-    await allowStatus.promise;
-    return respond(200, {
-      needsOnboarding: true,
-      onboardingComplete: false,
-      isAdmin: true,
-      hasOrg: false,
-    });
+  context.mocks.data.onboardingStatus({
+    needsOnboarding: true,
+    onboardingComplete: false,
+    isAdmin: true,
+    hasOrg: false,
   });
-  context.mocks.api(marketingHandoffsContract.resolve, async ({ respond }) => {
+  context.mocks.api(prefillsContract.resolve, async ({ respond }) => {
     if (!received.settled()) {
       received.resolve();
     }
     await release.promise;
     return respond(200, {
       version: 1,
-      prompt: handoffTask,
-      options: {},
+      prompt: prefillTask,
       files: [],
     });
   });
   const entry = await startPage({
     context,
-    path: "/onboarding?handoff=" + "4".repeat(64),
+    path: "/onboarding?prefill=c7897d85-46e8-452a-ba78-c22f1053e0af",
     auth: {
       user: { id: "user-a", fullName: "Lake Survey" },
       session,
     },
   });
-  await statusStarted.promise;
-  act(() => {
-    sdk.organization({ activeOrg: null, memberships: [] });
-    sdk.stateChanged();
-  });
-  allowStatus.resolve();
   await received.promise;
   act(() => {
     if (change === "transition back to the same member") {
@@ -448,17 +433,17 @@ async function resolvePendingHandoff(
   release.resolve();
   return entry.ready;
 }
-test("clerk-user-005 The same member's refreshed profile can finish its original pending handoff", async () => {
-  await resolvePendingHandoff("profile refresh");
+test("clerk-user-005 The same member's refreshed profile can finish its original pending prefill", async () => {
+  await resolvePendingPrefill("profile refresh");
   await expect(
     screen.findByLabelText("Onboarding prompt"),
-  ).resolves.toHaveTextContent(handoffTask);
+  ).resolves.toHaveTextContent(prefillTask);
 });
-test("Replacing the member read during a transition cancels the original handoff", async () => {
+test("Replacing the member read during a transition cancels the original prefill", async () => {
   await expect(
-    resolvePendingHandoff("transition back to the same member"),
+    resolvePendingPrefill("transition back to the same member"),
   ).rejects.toMatchObject({ name: "AbortError", message: "Session changed" });
-  expect(screen.queryByText(handoffTask)).toBeNull();
+  expect(screen.queryByText(prefillTask)).toBeNull();
 });
 
 test("A protected history entry waits out the signed-out member transition", async () => {

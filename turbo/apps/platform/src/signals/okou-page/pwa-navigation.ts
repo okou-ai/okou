@@ -12,13 +12,11 @@ export const pwaChatListVisible$ = computed((get) => {
   return get(mobileViewport$) && !get(composeRequested$);
 });
 
-// Prompt and handoff links open their prepared composer. The chat home
+// Prompt links open their prepared composer. The chat home
 // URL is the list; starting a new chat opens its existing thread route.
 export function isPwaComposeRequested(searchParams: URLSearchParams): boolean {
   return Boolean(
-    searchParams.get("prompt") ||
-    searchParams.get("handoff") ||
-    searchParams.get("compose") === "1",
+    searchParams.get("prompt") || searchParams.get("compose") === "1",
   );
 }
 
