@@ -12,7 +12,6 @@ import { now } from "../../lib/time";
 import type {
   SubscriptionModelUsageWindowMetadata,
   SubscriptionUsageMetadata,
-  SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
   FIVE_HOUR_SECONDS,
@@ -40,25 +39,24 @@ const usageWindowSchema = object({
   window_seconds: number().nullable().optional(),
 }).passthrough();
 
+const usageLimitModelScopeSchema = object({
+  model: object({
+    id: string().nullable().optional(),
+    display_name: string().nullable().optional(),
+    displayName: string().nullable().optional(),
+  })
+    .passthrough()
+    .nullable()
+    .optional(),
+}).passthrough();
+
 const usageLimitEntrySchema = usageWindowSchema
   .extend({
     kind: string().nullable().optional(),
-    group: string().nullable().optional(),
     percent: number().nullable().optional(),
-    is_active: boolean().nullable().optional(),
-    scope: object({
-      model: object({
-        id: string().nullable().optional(),
-        display_name: string().nullable().optional(),
-        displayName: string().nullable().optional(),
-      })
-        .passthrough()
-        .nullable()
-        .optional(),
-    })
-      .passthrough()
-      .nullable()
-      .optional(),
+    // Parse scope per entry kind so non-object scopes on other limit entries
+    // cannot discard valid session/weekly_all quotas.
+    scope: zUnknown().optional(),
   })
   .passthrough();
 
@@ -268,12 +266,16 @@ function normalizedModelWindowKey(
   return slug.length > 0 ? slug : source.toLowerCase();
 }
 
-function claudeFiveHourWindow(usage: UsageResponse, nowMs: number) {
+function claudeFiveHourWindow(
+  usage: UsageResponse,
+  limits: readonly UsageLimitEntry[],
+  nowMs: number,
+) {
   const rawFiveHour = subscriptionUsageWindowFromClaudeWindow(
     directOrNestedWindow(usage, "five_hour"),
     FIVE_HOUR_SECONDS,
   );
-  const limitSessionWindows = directOrNestedLimits(usage)
+  const limitSessionWindows = limits
     .filter((entry) => {
       return entry.kind === "session";
     })
@@ -290,12 +292,16 @@ function claudeFiveHourWindow(usage: UsageResponse, nowMs: number) {
   );
 }
 
-function claudeWeeklyWindow(usage: UsageResponse, nowMs: number) {
+function claudeWeeklyWindow(
+  usage: UsageResponse,
+  limits: readonly UsageLimitEntry[],
+  nowMs: number,
+) {
   const sevenDay = subscriptionUsageWindowFromClaudeWindow(
     directOrNestedWindow(usage, "seven_day"),
     WEEK_SECONDS,
   );
-  const limitWeeklyAllWindows = directOrNestedLimits(usage)
+  const limitWeeklyAllWindows = limits
     .filter((entry) => {
       return entry.kind === "weekly_all";
     })
@@ -334,23 +340,26 @@ function claudeWeeklyWindow(usage: UsageResponse, nowMs: number) {
 }
 
 function claudeModelWindows(
-  usage: UsageResponse,
+  limits: readonly UsageLimitEntry[],
   nowMs: number,
 ): readonly SubscriptionModelUsageWindowMetadata[] {
   const candidatesByKey = new Map<
     string,
-    { label: string; candidates: SubscriptionUsageWindowMetadata[] }
+    SubscriptionModelUsageWindowMetadata[]
   >();
 
-  for (const entry of directOrNestedLimits(usage)) {
+  for (const entry of limits) {
     // Anthropic can return `is_active: false` on live weekly_scoped entries
     // (such as Fable) alongside valid `percent` and `resets_at` readings.
     if (entry.kind !== "weekly_scoped") {
       continue;
     }
-    const label = nonEmptyString(
-      entry.scope?.model?.display_name ?? entry.scope?.model?.displayName,
-    );
+    const parsedScope = usageLimitModelScopeSchema.safeParse(entry.scope);
+    if (!parsedScope.success) {
+      continue;
+    }
+    const model = parsedScope.data.model;
+    const label = nonEmptyString(model?.display_name ?? model?.displayName);
     if (!label) {
       continue;
     }
@@ -361,20 +370,25 @@ function claudeModelWindows(
     if (!rawWindow) {
       continue;
     }
-    const key = normalizedModelWindowKey(entry.scope?.model?.id, label);
+    const key = normalizedModelWindowKey(model?.id, label);
+    const candidate: SubscriptionModelUsageWindowMetadata = {
+      key,
+      label,
+      ...rawWindow,
+    };
     const existing = candidatesByKey.get(key);
     if (existing) {
-      existing.candidates.push(rawWindow);
+      existing.push(candidate);
     } else {
-      candidatesByKey.set(key, { label, candidates: [rawWindow] });
+      candidatesByKey.set(key, [candidate]);
     }
   }
 
   const modelWindows: SubscriptionModelUsageWindowMetadata[] = [];
-  for (const [key, group] of candidatesByKey) {
-    const live = selectLiveWindow(group.candidates, nowMs);
+  for (const candidates of candidatesByKey.values()) {
+    const live = selectLiveWindow(candidates, nowMs);
     if (live) {
-      modelWindows.push({ key, label: group.label, ...live });
+      modelWindows.push(live);
     }
   }
 
@@ -385,9 +399,10 @@ function subscriptionUsageFromClaudeUsage(
   usage: UsageResponse,
   nowMs: number,
 ): SubscriptionUsageMetadata | null {
-  const fiveHour = claudeFiveHourWindow(usage, nowMs);
-  const weekly = claudeWeeklyWindow(usage, nowMs);
-  const modelWindows = claudeModelWindows(usage, nowMs);
+  const limits = directOrNestedLimits(usage);
+  const fiveHour = claudeFiveHourWindow(usage, limits, nowMs);
+  const weekly = claudeWeeklyWindow(usage, limits, nowMs);
+  const modelWindows = claudeModelWindows(limits, nowMs);
 
   if (!fiveHour && !weekly && modelWindows.length === 0) {
     return null;

@@ -2588,6 +2588,7 @@ describe("DB-backed subscription usage cache", () => {
     const fiveHourReset = new Date(start + 5 * HOUR_MS).toISOString();
     const weeklyReset = new Date(start + 7 * DAY_MS).toISOString();
     const fableReset = new Date(start + 2 * HOUR_MS).toISOString();
+    const expiredReset = new Date(start - 1000).toISOString();
 
     const actor = createBddApi(context).user({
       orgId: `org_claude_model_carry_${randomUUID()}`,
@@ -2611,15 +2612,41 @@ describe("DB-backed subscription usage cache", () => {
             limits: [
               {
                 kind: "session",
+                scope: "account",
                 percent: 12,
                 resets_at: fiveHourReset,
                 is_active: true,
               },
               {
                 kind: "weekly_all",
+                scope: "organization",
                 percent: 40,
                 resets_at: weeklyReset,
                 is_active: true,
+              },
+              {
+                kind: "weekly_scoped",
+                percent: 50,
+                is_active: true,
+                resets_at: expiredReset,
+                scope: {
+                  model: {
+                    id: "claude-fable",
+                    display_name: "Fable Expired",
+                  },
+                },
+              },
+              {
+                kind: "weekly_scoped",
+                percent: null,
+                is_active: false,
+                resets_at: fableReset,
+                scope: {
+                  model: {
+                    id: "claude-fable",
+                    display_name: "Fable Legacy",
+                  },
+                },
               },
               {
                 kind: "weekly_scoped",
