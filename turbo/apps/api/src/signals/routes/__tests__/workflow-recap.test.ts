@@ -6,6 +6,7 @@ import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import {
   mockGoogleText,
   VERTEX_TEXT_URL,
+  vertexTextRequest,
   vertexTextResponse,
 } from "./helpers/google-text";
 import { randomUUID } from "node:crypto";
@@ -301,4 +302,54 @@ test("workflow-recap-003 discards generation that races a private edit", async (
   const result = await accept(details.get({ headers, params }), [200]);
   expect(result.body.instruction).toBe("A different workflow");
   expect(result.body.recap).toBeNull();
+});
+
+test("workflow-recap-004 supplies the saved language sample separately from the current instructions", async () => {
+  const owner = {
+    userId: "user_" + randomUUID(),
+    orgId: "org_" + randomUUID(),
+  };
+  installWorkflowVolumeS3Fixture(context);
+  await updateFeatureSwitchesForUser(context, owner, {
+    [FeatureSwitchKey.WorkflowRecap]: true,
+  });
+  const instruction = "Review requests and prepare drafts for approval.";
+  const chinese = {
+    steps: [{ title: "整理请求", description: "起草回复并等待审核" }],
+    outputs: ["草稿"],
+  };
+  mockGoogleText();
+  const inputs: unknown[] = [];
+  server.use(
+    http.post(VERTEX_TEXT_URL, async ({ request }) => {
+      const { contents } = vertexTextRequest(await request.json(), request.url);
+      inputs.push(JSON.parse(contents[0]!.parts[0]!.text));
+      return vertexTextResponse(JSON.stringify(revised));
+    }),
+  );
+  for (const [name, prior] of [
+    ["with-recap", chinese],
+    ["without-recap", undefined],
+  ] as const) {
+    const created = await accept(
+      collection.create({ headers, body: { name, instruction, recap: prior } }),
+      [201],
+    );
+    const params = { workflowId: created.body.id };
+    const saved = await accept(details.get({ params, headers }), [200]);
+    await accept(
+      details.regenerateRecap({
+        params,
+        headers,
+        body: { expectedUpdatedAt: saved.body.updatedAt },
+      }),
+      [200],
+    );
+  }
+  expect(inputs[0]).toMatchObject({
+    instruction,
+    recapLanguageSample: chinese.steps,
+  });
+  expect(inputs[1]).toMatchObject({ instruction });
+  expect(inputs[1]).not.toHaveProperty("recapLanguageSample");
 });

@@ -205,11 +205,13 @@ describe("okou workflow edit command", () => {
     });
   });
   it("submits the recap with the workflow in one request", async () => {
-    const path = join(workflowDir, "recap.yaml");
-    writeFileSync(
-      path,
-      "icon: mail\nsteps:\n  - title: Review inbox\n    connectors: [gmail]\noutputs: [Drafts]\n",
-    );
+    const path = join(workflowDir, "recap.json");
+    const recap = {
+      icon: "mail",
+      steps: [{ title: "审核收件箱", connectors: ["gmail"] }],
+      outputs: ["草稿"],
+    };
+    writeFileSync(path, JSON.stringify(recap));
     let payload: unknown;
     server.use(
       http.patch(
@@ -232,11 +234,7 @@ describe("okou workflow edit command", () => {
     expect(payload).toMatchObject({
       instruction: "Review inbox",
       recapOperationId: expect.any(String),
-      recap: {
-        icon: "mail",
-        steps: [{ title: "Review inbox", connectors: ["gmail"] }],
-        outputs: ["Drafts"],
-      },
+      recap,
     });
   });
 });
