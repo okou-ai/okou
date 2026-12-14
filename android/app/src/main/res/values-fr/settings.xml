@@ -61,6 +61,7 @@
     <string name="settings_minute_quota">Quota de %1$d min</string>
     <string name="settings_day_quota">Quota de %1$d jours</string>
     <string name="settings_weekly_quota">Quota hebdomadaire</string>
+    <string name="settings_model_weekly_quota">Quota hebdomadaire %1$s</string>
     <string name="settings_quota_unavailable">Quota temporairement indisponible</string>
     <string name="settings_quota_resets_today">Réinitialisation aujourd’hui à %1$s</string>
     <string name="settings_quota_resets">Réinitialisation le %1$s à %2$s</string>

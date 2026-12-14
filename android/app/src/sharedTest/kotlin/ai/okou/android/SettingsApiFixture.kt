@@ -65,6 +65,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     val resetExpiryByAccount = java.util.concurrent.ConcurrentHashMap<String, String>()
     val resetRemainingShortByAccount = java.util.concurrent.ConcurrentHashMap<String, Int>()
     val resetRemainingWeekByAccount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    val modelWindowsByAccount =
+        java.util.concurrent.ConcurrentHashMap<String, List<ModelWindowFixture>>()
     val resetRequests = CopyOnWriteArrayList<Pair<String, String>>()
     private val redeemedResetKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var billingStatus = 200
@@ -326,11 +328,37 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
             resetExpiryByAccount[id]
                 ?.let { ""","subscriptionResetCreditsNextExpiresAt":"$it"""" }
                 .orEmpty()
+        val modelWindowsField =
+            modelWindowsByAccount[id]
+                ?.let { windows ->
+                    val items = windows.joinToString(",", transform = ::modelWindowJson)
+                    ""","modelWindows":[$items]"""
+                }
+                .orEmpty()
         return Json.parseToJsonElement(
-                """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":$resetSupport$resetCreditsField$resetExpiryField,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week}$credits}""",
+                """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":$resetSupport$resetCreditsField$resetExpiryField,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week$modelWindowsField}$credits}""",
             )
             .jsonObject
     }
+
+    private fun modelWindowJson(item: ModelWindowFixture): String {
+        val key = JsonPrimitive(item.key)
+        val label = JsonPrimitive(item.label)
+        val used = item.usedPercent?.toString() ?: "null"
+        val rem = item.remainingPercent?.toString() ?: "null"
+        val reset = item.resetAt?.let { JsonPrimitive(it.toString()).toString() } ?: "null"
+        val seconds = item.windowSeconds?.toString() ?: "null"
+        return """{"key":$key,"label":$label,"usedPercent":$used,"remainingPercent":$rem,"resetAt":$reset,"windowSeconds":$seconds}"""
+    }
+
+    internal data class ModelWindowFixture(
+        val key: String,
+        val label: String,
+        val remainingPercent: Int? = null,
+        val usedPercent: Int? = null,
+        val resetAt: Instant? = null,
+        val windowSeconds: Int? = 604_800,
+    )
 
     private fun window(remaining: Int, seconds: Int, reset: Instant) =
         """{"usedPercent":${100 - remaining},"remainingPercent":$remaining,"windowSeconds":$seconds,"resetAt":"$reset"}"""
