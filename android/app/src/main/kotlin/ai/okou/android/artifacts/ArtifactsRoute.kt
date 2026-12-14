@@ -334,7 +334,8 @@ internal fun ArtifactSelectionPreview(
                     ?.info
                     ?.sourceChatId
                     ?.takeIf {
-                        onSource != null && (preview.isHosted || !preview.problem.isImageUnavailable)
+                        onSource != null &&
+                            (preview.isHosted || !preview.problem.isImageUnavailable)
                     }
                     ?.let { sourceId ->
                         threads.firstOrNull { it.id == sourceId && it.hidden != true }

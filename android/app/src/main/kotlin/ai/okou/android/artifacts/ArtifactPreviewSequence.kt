@@ -415,8 +415,7 @@ private fun ArtifactPreviewSequenceContent(
     }
     val mediaSource =
         sourceChat(current).takeIf { fullScreenMedia && revoked == null && effectiveSource != null }
-    val presentationSource =
-        sourceChat(current).takeIf { presentation && effectiveSource != null }
+    val presentationSource = sourceChat(current).takeIf { presentation && effectiveSource != null }
     val toolbarSource = mediaSource ?: presentationSource
     val presentationBrowserUrl =
         current?.info?.browserUrl.takeIf {
@@ -638,8 +637,7 @@ private fun ArtifactPreviewSequenceContent(
                                 restoreSourceFocus &&
                                 !hasMediaActions &&
                                 preview?.hasReadResult == true
-                        val restoreBrowserViewport =
-                            active && restorePresentationViewportForBrowser
+                        val restoreBrowserViewport = active && restorePresentationViewportForBrowser
                         PresentationViewerPage(
                             preview = preview,
                             description =
