@@ -474,6 +474,7 @@ internal fun ImageViewerToolbar(
     wideDetailInset: Boolean = false,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     onOpenInBrowser: (() -> Unit)? = null,
+    onActionsFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions = onOpenInBrowser != null || onSave != null || onSource != null || links != null
@@ -583,6 +584,7 @@ internal fun ImageViewerToolbar(
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,
+                onFocusChanged = onActionsFocusChanged,
             )
         } else {
             Spacer(Modifier.size(48.dp))

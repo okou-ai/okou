@@ -656,7 +656,7 @@ private fun ChatResourcesList(
                                 item.kind == ArtifactKind.Image,
                                 item.kind.isVideoKind,
                                 item.kind == ArtifactKind.Pdf,
-                                item.kind == ArtifactKind.Presentation,
+                                !item.fileBacked && item.kind == ArtifactKind.Presentation,
                             )
                         page.selectedId = item.id
                         page.restoreSourceArtifactId = null

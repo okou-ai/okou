@@ -41,6 +41,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -321,11 +322,13 @@ private fun ArtifactPreviewSequenceContent(
     val context = LocalContext.current
     var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
     var browserReturned by remember { mutableStateOf(false) }
+    var actionsFocused by remember { mutableStateOf(false) }
     var lastSelected by remember { mutableStateOf(selected) }
     if (lastSelected != selected) {
         lastSelected = selected
         browserReturned = false
         restoreBrowserFocus = false
+        actionsFocused = false
     }
     var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
     val original = current?.access?.save.takeIf { revoked == null }
@@ -437,14 +440,21 @@ private fun ArtifactPreviewSequenceContent(
     val linkSource = current?.linkSource.takeIf { revoked == null }
     val hasMediaActions =
         toolbarSource != null || original != null || linkSource != null || onOpenInBrowser != null
-    LaunchedEffect(browserReturned, hasMediaActions, currentStarted) {
-        if (browserReturned && !hasMediaActions && currentStarted) {
+    val actionsAvailable by rememberUpdatedState(hasMediaActions)
+    LaunchedEffect(presentation, browserReturned, restoreBrowserFocus) {
+        if (!presentation && (browserReturned || restoreBrowserFocus)) {
             browserReturned = false
             restoreBrowserFocus = false
+            actionsFocused = false
         }
     }
     val restoreToolbarFocus =
         (restoreSourceFocus && fullViewport) || (browserReturned && hasMediaActions)
+    val currentUnavailable = revoked != null || current?.problem.isImageUnavailable
+    val restorePresentationViewportForBrowser =
+        presentation &&
+            !hasMediaActions &&
+            ((browserReturned && currentStarted) || (actionsFocused && currentUnavailable))
     visit.readingHistory.Content { savedPages ->
         ImageViewerGroup(
             pager,
@@ -486,6 +496,10 @@ private fun ArtifactPreviewSequenceContent(
                         imageActions = image,
                         wideDetailInset = !fullViewport,
                         onOpenInBrowser = onOpenInBrowser,
+                        onActionsFocusChanged = { focused ->
+                            // Losing the menu on access loss still requires a focus handoff.
+                            if (focused || actionsAvailable) actionsFocused = focused
+                        },
                     )
                 }
             },
@@ -619,6 +633,13 @@ private fun ArtifactPreviewSequenceContent(
                             },
                         )
                     } else if (entryIsPresentation) {
+                        val restoreSourceViewport =
+                            active &&
+                                restoreSourceFocus &&
+                                !hasMediaActions &&
+                                preview?.hasReadResult == true
+                        val restoreBrowserViewport =
+                            active && restorePresentationViewportForBrowser
                         PresentationViewerPage(
                             preview = preview,
                             description =
@@ -635,11 +656,16 @@ private fun ArtifactPreviewSequenceContent(
                                 active && (restoreSourceFocus || restoreBrowserFocus)
                             },
                             onViewportFocusRestored =
-                                finishSourceReturn.takeIf {
-                                    active &&
-                                        restoreSourceFocus &&
-                                        !hasMediaActions &&
-                                        preview?.hasReadResult == true
+                                if (!restoreSourceViewport && !restoreBrowserViewport) null
+                                else {
+                                    {
+                                        if (restoreSourceViewport) finishSourceReturn()
+                                        if (restoreBrowserViewport) {
+                                            browserReturned = false
+                                            restoreBrowserFocus = false
+                                            actionsFocused = false
+                                        }
+                                    }
                                 },
                             shareSnackbar = export.snackbar.takeIf { active },
                         )

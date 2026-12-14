@@ -3880,7 +3880,8 @@ internal fun OkouApp(
                                                 item.kind == ArtifactKind.Image,
                                                 item.kind.isVideoKind,
                                                 item.kind == ArtifactKind.Pdf,
-                                                item.kind == ArtifactKind.Presentation,
+                                                !item.fileBacked &&
+                                                    item.kind == ArtifactKind.Presentation,
                                             )
                                         if (
                                             listWidth == null ||

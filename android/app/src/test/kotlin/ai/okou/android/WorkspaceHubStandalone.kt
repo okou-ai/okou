@@ -516,7 +516,7 @@ internal fun WorkspaceHubStandalone(
                                     item.kind == ArtifactKind.Image,
                                     item.kind.isVideoKind,
                                     item.kind == ArtifactKind.Pdf,
-                                    item.kind == ArtifactKind.Presentation,
+                                    !item.fileBacked && item.kind == ArtifactKind.Presentation,
                                 )
                             if (!wide || inputMode.inputMode != InputMode.Keyboard)
                                 focus.clearFocus()

@@ -20,6 +20,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -38,6 +40,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -47,6 +52,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -634,5 +641,326 @@ class ArtifactPresentationAndAvatarTest {
 
         compose.onNodeWithContentDescription("Avatar").assertExists()
         compose.onNodeWithContentDescription("Video").assertDoesNotExist()
+    }
+
+    @Test
+    fun sequencePresentationBrowserReturnMovesFocusToViewportAfterRestoreAccessLoss() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val viewModels = ViewModelStore()
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides =
+                    ArtifactItem(
+                        fixture.slides.id,
+                        fixture.slides.title,
+                        ArtifactKind.Presentation,
+                        null,
+                    )
+                val image =
+                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries = listOf(slides.previewEntry(), image.previewEntry()),
+                        start = 0,
+                    )
+                val model = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            showArtifactVisit(visit)
+                        }
+                }
+                val page = ArtifactPageState(selectedId = fixture.slides.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                val restoration = StateRestorationTester(compose)
+                restoration.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            ArtifactPreviewSequence(
+                                model = model,
+                                visit = visit,
+                                wide = false,
+                                onBack = {},
+                                backLabel = R.string.artifact_return_list,
+                                page = page,
+                                saveLauncher = saveLauncher,
+                            )
+                        }
+                    }
+                }
+
+                val moreActionsMatcher =
+                    hasContentDescription("More actions") and
+                        hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+                val moreActions = compose.onNode(moreActionsMatcher)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(moreActionsMatcher).fetchSemanticsNodes().isNotEmpty()
+                }
+                moreActions.performClick()
+                compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+                val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    if (
+                        request.requestUrl?.encodedPath ==
+                            "/api/artifacts/catalog/${fixture.slides.id}"
+                    ) {
+                        MockResponse().setResponseCode(403)
+                    } else previous(request)
+                }
+                compose.runOnIdle {
+                    lifecycle.currentState = Lifecycle.State.STARTED
+                    model.pause()
+                    model.resume()
+                }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        model.observePreview(fixture.slides.id).value?.problem ==
+                            ArtifactProblem.Denied
+                    }
+                }
+                restoration.emulateSavedInstanceStateRestore()
+                compose.onNodeWithContentDescription(fixture.slides.title).assertIsNotFocused()
+
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+                moreActions.assertDoesNotExist()
+                compose.onNodeWithText("You don’t have access to this artifact").assertIsDisplayed()
+                compose
+                    .onNodeWithContentDescription(fixture.slides.title)
+                    .assertIsFocused()
+                    .performKeyInput { pressKey(Key.DirectionRight) }
+                compose.waitUntil(5_000) { compose.runOnIdle { visit.selectedIndex == 1 } }
+            }
+        } finally {
+            compose.runOnUiThread { viewModels.clear() }
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun sequencePresentationBrowserReturnHandsFocusToViewportOnInFlightAccessLoss() =
+        verifySequencePresentationInFlightAccessLoss(moveFocus = false)
+
+    @Test
+    fun sequencePresentationBrowserReturnKeepsManualFocusOnInFlightAccessLoss() =
+        verifySequencePresentationInFlightAccessLoss(moveFocus = true)
+
+    private fun verifySequencePresentationInFlightAccessLoss(moveFocus: Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val viewModels = ViewModelStore()
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides =
+                    ArtifactItem(
+                        fixture.slides.id,
+                        fixture.slides.title,
+                        ArtifactKind.Presentation,
+                        null,
+                    )
+                val image =
+                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries = listOf(slides.previewEntry(), image.previewEntry()),
+                        start = 0,
+                    )
+                val model = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            showArtifactVisit(visit)
+                        }
+                }
+                val page = ArtifactPageState(selectedId = fixture.slides.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                compose.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            ArtifactPreviewSequence(
+                                model = model,
+                                visit = visit,
+                                wide = false,
+                                onBack = {},
+                                backLabel = R.string.artifact_return_list,
+                                page = page,
+                                saveLauncher = saveLauncher,
+                            )
+                        }
+                    }
+                }
+
+                val moreActionsMatcher =
+                    hasContentDescription("More actions") and
+                        hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+                val moreActions = compose.onNode(moreActionsMatcher)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(moreActionsMatcher).fetchSemanticsNodes().isNotEmpty()
+                }
+                moreActions.performClick()
+                compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+                val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    if (
+                        request.requestUrl?.encodedPath ==
+                            "/api/artifacts/catalog/${fixture.slides.id}"
+                    ) {
+                        refreshStarted.countDown()
+                        check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                        MockResponse().setResponseCode(403)
+                    } else previous(request)
+                }
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+                compose.runOnIdle {
+                    lifecycle.currentState = Lifecycle.State.RESUMED
+                    model.pause()
+                    model.resume()
+                }
+                compose.waitUntil(5_000) { compose.runOnIdle { refreshStarted.count == 0L } }
+                moreActions.assertIsFocused()
+
+                val back = compose.onNodeWithContentDescription("Back to artifacts")
+                if (moveFocus) {
+                    back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                    back.assertIsFocused()
+                }
+
+                releaseRefresh.countDown()
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        model.observePreview(fixture.slides.id).value?.problem ==
+                            ArtifactProblem.Denied
+                    }
+                }
+                moreActions.assertDoesNotExist()
+                compose.onNodeWithText("You don’t have access to this artifact").assertIsDisplayed()
+                if (moveFocus) {
+                    back.assertIsFocused()
+                    compose.onNodeWithContentDescription(fixture.slides.title).assertIsNotFocused()
+                } else {
+                    compose
+                        .onNodeWithContentDescription(fixture.slides.title)
+                        .assertIsFocused()
+                        .performKeyInput { pressKey(Key.DirectionRight) }
+                    compose.waitUntil(5_000) { compose.runOnIdle { visit.selectedIndex == 1 } }
+                }
+            }
+        } finally {
+            releaseRefresh.countDown()
+            compose.runOnUiThread { viewModels.clear() }
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun standalonePresentationBrowserReturnKeepsViewportFocusedAfterAccessLoss() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            val item = ArtifactItem("slides-2", "Quarterly deck", ArtifactKind.Presentation, null)
+            val siteUrl = "https://slides.okou.app/deck".toHttpUrl()
+            val info =
+                ArtifactInfo(item, null, ArtifactResource.Site(siteUrl), browserUrl = siteUrl)
+            val ready =
+                ArtifactPreviewState(
+                    item.id,
+                    item,
+                    info = info,
+                    content = ArtifactContent.HostedPresentation(siteUrl, remainingRetries = 2),
+                )
+            val previewState = mutableStateOf(ready)
+            lateinit var lifecycle: TestLifecycleOwner
+            compose.setContent {
+                lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+                CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                    OkouTheme(false) {
+                        ArtifactPresentationViewer(
+                            preview = previewState.value,
+                            wide = false,
+                            backLabel = R.string.artifact_return_list,
+                            onBack = {},
+                            shareSnackbar = remember { SnackbarHostState() },
+                            links = null,
+                            onSource = null,
+                            restoreSourceFocus = false,
+                            onSourceFocusRestored = {},
+                            onBrowserLaunchFailure = null,
+                            scopeTitle = "Presentations",
+                        )
+                    }
+                }
+            }
+
+            val moreActions =
+                compose.onNode(
+                    hasContentDescription("More actions") and
+                        hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+                )
+            moreActions.performClick()
+            compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+            val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, intent.action)
+
+            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+            moreActions.assertIsFocused()
+
+            compose.runOnIdle {
+                previewState.value =
+                    ArtifactPreviewState(item.id, item, problem = ArtifactProblem.Denied)
+            }
+            moreActions.assertDoesNotExist()
+            compose.onNodeWithText("You don’t have access to this artifact").assertIsDisplayed()
+            val viewport = compose.onNodeWithContentDescription(item.title)
+            viewport.assertIsFocused()
+
+            val back = compose.onNodeWithContentDescription("Back to artifacts")
+            back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            back.assertIsFocused()
+            viewport.assertIsNotFocused()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
     }
 }

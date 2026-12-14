@@ -45,12 +45,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -97,6 +99,7 @@ internal fun ArtifactPresentationViewer(
     val browserUrl = preview.info?.browserUrl.takeUnless { preview.problem.isImageUnavailable }
     var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
     var browserReturned by remember { mutableStateOf(false) }
+    var actionsFocused by remember { mutableStateOf(false) }
     val focusActive = LocalDestinationInteractive.current
     if (focusActive && (browserUrl != null || restoreBrowserFocus)) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
@@ -113,13 +116,13 @@ internal fun ArtifactPresentationViewer(
         }
     }
     val hasActions = onOpenInBrowser != null || onSource != null || links != null
-    LaunchedEffect(browserReturned, hasActions, preview.hasReadResult) {
-        if (browserReturned && !hasActions && preview.hasReadResult) {
-            browserReturned = false
-            restoreBrowserFocus = false
-        }
-    }
+    val actionsAvailable by rememberUpdatedState(hasActions)
     val restoreActionsFocus = restoreSourceFocus || (browserReturned && hasActions)
+    val restoreViewportForSource = restoreSourceFocus && preview.hasReadResult && !hasActions
+    val restoreViewportForBrowser =
+        !hasActions &&
+            ((browserReturned && preview.hasReadResult) ||
+                (actionsFocused && preview.problem.isImageUnavailable))
     ImageViewerSurface(
         wide,
         expanded,
@@ -150,6 +153,10 @@ internal fun ArtifactPresentationViewer(
                 wideDetailInset = false,
                 startupBackFocus = startupBackFocus,
                 onOpenInBrowser = onOpenInBrowser,
+                onActionsFocusChanged = { focused ->
+                    // Losing the menu on access loss still requires a focus handoff.
+                    if (focused || actionsAvailable) actionsFocused = focused
+                },
             )
         },
     ) { modifier ->
@@ -163,8 +170,16 @@ internal fun ArtifactPresentationViewer(
                 restoreSourceFocus || restoreBrowserFocus || startupBackFocus?.isFocused == true
             },
             onViewportFocusRestored =
-                onSourceFocusRestored.takeIf {
-                    restoreSourceFocus && preview.hasReadResult && !hasActions
+                if (!restoreViewportForSource && !restoreViewportForBrowser) null
+                else {
+                    {
+                        if (restoreViewportForSource) onSourceFocusRestored()
+                        if (restoreViewportForBrowser) {
+                            browserReturned = false
+                            restoreBrowserFocus = false
+                            actionsFocused = false
+                        }
+                    }
                 },
             shareSnackbar = shareSnackbar,
             startupLoading = startupLoading,
@@ -202,7 +217,12 @@ internal fun PresentationViewerPage(
     val skeletonAnimationScale = if (adjacent) 0f else animationScale
     var siteScroll by rememberArtifactWebScroll()
 
-    val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
+    var keepViewportFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) keepViewportFocus = false }
+    val restoringViewportFocus by rememberUpdatedState(onViewportFocusRestored != null)
+    val latestOnViewportFocusRestored by rememberUpdatedState(onViewportFocusRestored)
+    val needsViewportFocus =
+        active && (focusForPaging || onViewportFocusRestored != null || keepViewportFocus)
     val label =
         description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_presentation)
     val pagingModifier =
@@ -218,13 +238,21 @@ internal fun PresentationViewerPage(
             }
             if (onViewportFocusRestored != null) {
                 LaunchedWhenInteractive(focus) {
-                    if (focus.requestFocus()) onViewportFocusRestored()
+                    if (focus.requestFocus()) {
+                        keepViewportFocus = true
+                        latestOnViewportFocusRestored?.invoke()
+                    }
                 }
             }
-            Modifier.focusRequester(focus).focusable().semantics {
-                contentDescription = label
-                if (pagingActions.isNotEmpty()) customActions = pagingActions
-            }
+            Modifier.focusRequester(focus)
+                .onFocusChanged {
+                    if (!it.hasFocus && !restoringViewportFocus) keepViewportFocus = false
+                }
+                .focusable()
+                .semantics {
+                    contentDescription = label
+                    if (pagingActions.isNotEmpty()) customActions = pagingActions
+                }
         } else {
             Modifier.semantics { contentDescription = label }
         }
