@@ -298,9 +298,10 @@ internal fun ConversationShareChrome(
 ) {
     val viewport = LocalWindowInfo.current.containerSize
     val reducedMotion = rememberReducedMotion()
+    val activeSharing = sharing && conversationId != null
     val transition =
         key(transitionKey, viewport, reducedMotion) {
-            updateTransition(sharing, label = "Conversation share selection")
+            updateTransition(activeSharing, label = "Conversation share selection")
         }
     LiveTransitionContent(
         transition,
@@ -309,7 +310,6 @@ internal fun ConversationShareChrome(
         exitMillis = OkouMotion.Short3,
         contentAlignment = alignment,
         fillMaxSize = false,
-        enabled = conversationId != null,
         content = content,
     )
 }

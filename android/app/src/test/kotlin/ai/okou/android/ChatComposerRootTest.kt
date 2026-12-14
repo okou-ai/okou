@@ -1164,7 +1164,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val reopenedDraft = "Draft edited after reopening"
             input.performTextInput(firstChatDraft)
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithText("New chat").performClick()
+            compose
+                .onNode(hasText("New chat") and !hasTestTag("chat_${pending.threadId}"))
+                .performClick()
             input.assertIsDisplayed().performTextInput(newChatDraft)
             compose.onNodeWithContentDescription("Back").performClick()
             compose.onNodeWithTag("chat_${pending.threadId}").assertIsDisplayed().performClick()

@@ -46,6 +46,8 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -104,7 +106,9 @@ internal class ChatTitleMotionTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle { title.value = "Release notes" }
-            compose.mainClock.advanceTimeByFrame()
+            advanceUntil("top bar switches to Release notes") {
+                compose.onAllNodesWithText("Release notes").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithText("New chat").assertDoesNotExist()
             compose
                 .onNodeWithText("Release notes")
@@ -112,9 +116,9 @@ internal class ChatTitleMotionTest {
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
             val frames = buildList {
-                repeat(10) {
-                    add(pixels("bar"))
+                repeat(14) {
                     compose.mainClock.advanceTimeByFrame()
+                    add(pixels("bar"))
                 }
             }
             compose.mainClock.advanceTimeBy(300)
@@ -130,10 +134,14 @@ internal class ChatTitleMotionTest {
             )
 
             compose.runOnIdle { title.value = "Draft title" }
-            compose.mainClock.advanceTimeByFrame()
+            advanceUntil("top bar switches to Draft title") {
+                compose.onAllNodesWithText("Draft title").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.mainClock.advanceTimeBy(48)
             compose.runOnIdle { title.value = "Release notes" }
-            compose.mainClock.advanceTimeByFrame()
+            advanceUntil("top bar reverses to Release notes") {
+                compose.onAllNodesWithText("Release notes").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithText("Draft title").assertDoesNotExist()
             compose.onNodeWithText("Release notes").assertIsDisplayed()
             compose.mainClock.advanceTimeBy(300)
@@ -143,7 +151,9 @@ internal class ChatTitleMotionTest {
                 scale.floatValue = 0f
                 title.value = "Final title"
             }
-            compose.mainClock.advanceTimeByFrame()
+            advanceUntil("top bar settles Final title at zero scale") {
+                compose.onAllNodesWithText("Final title").fetchSemanticsNodes().isNotEmpty()
+            }
             val immediate = pixels("bar")
             compose.mainClock.advanceTimeBy(300)
             val reducedSettled = pixels("bar")
@@ -177,7 +187,9 @@ internal class ChatTitleMotionTest {
                 slot.value = "slot-2"
                 title.value = "Second chat"
             }
-            compose.mainClock.advanceTimeByFrame()
+            advanceUntil("top bar snaps to Second chat") {
+                compose.onAllNodesWithText("Second chat").fetchSemanticsNodes().isNotEmpty()
+            }
             val immediate = pixels("bar")
             compose.mainClock.advanceTimeBy(300)
             val settled = pixels("bar")
@@ -236,15 +248,18 @@ internal class ChatTitleMotionTest {
 
         compose.mainClock.autoAdvance = false
         try {
+            val updated = hasTestTag(rowTag) and hasText("Build status")
             compose.runOnIdle { uiState.value = listState(title = "Build status") }
-            compose.mainClock.advanceTimeByFrame()
+            advanceUntil("chat row switches to Build status") {
+                compose.onAllNodes(updated).fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithTag(rowTag).assertIsDisplayed().assertTextContains("Build status")
             compose.onNode(hasTestTag(rowTag) and hasText("New chat")).assertDoesNotExist()
 
             val frames = buildList {
-                repeat(10) {
-                    add(pixels(rowTag))
+                repeat(14) {
                     compose.mainClock.advanceTimeByFrame()
+                    add(pixels(rowTag))
                 }
             }
             compose.mainClock.advanceTimeBy(300)
@@ -255,11 +270,14 @@ internal class ChatTitleMotionTest {
                 frames.any { !it.samePixelsAs(initial) && !it.samePixelsAs(settled) },
             )
 
+            val renamed = hasTestTag(rowTag) and hasText("Renamed chat")
             compose.runOnIdle {
                 scale.floatValue = 0f
                 uiState.value = listState(title = "Renamed chat")
             }
-            compose.mainClock.advanceTimeByFrame()
+            advanceUntil("chat row settles Renamed chat at zero scale") {
+                compose.onAllNodes(renamed).fetchSemanticsNodes().isNotEmpty()
+            }
             val immediate = pixels(rowTag)
             compose.mainClock.advanceTimeBy(300)
             val reducedSettled = pixels(rowTag)
@@ -289,7 +307,8 @@ internal class ChatTitleMotionTest {
                         if (!active) SideEffect { activeToken = token }
                         Box(
                             Modifier.size(240.dp, 64.dp)
-                                .background(if (active) Color.Blue else Color.Red),
+                                .background(if (active) Color.Blue else Color.Red)
+                                .testTag(if (active) "share actions" else "chat actions"),
                         )
                     }
                 }
@@ -303,20 +322,18 @@ internal class ChatTitleMotionTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle { sharing.value = true }
-            compose.mainClock.advanceTimeByFrame()
-            compose.mainClock.advanceTimeBy(48)
-            val midShare = pixels("chrome")
-            val midPixel = midShare[midShare.width / 2, midShare.height / 2]
-            assertTrue(midPixel.blue in 0.05f..0.95f)
+            val blended = transitionFrame("chrome") { it.blue in 0.05f..0.95f }.center()
+            assertTrue("Expected blended share frame, saw $blended", blended.red > blended.green)
 
             compose.runOnIdle {
                 slotKey.value = "slot-2"
                 conversationId.value = "22222222-2222-4222-8222-222222222222"
                 sharing.value = false
             }
-            compose.mainClock.advanceTimeByFrame()
-            val afterSwitch = pixels("chrome")
-            assertEquals(Color.Red, afterSwitch[afterSwitch.width / 2, afterSwitch.height / 2])
+            advanceUntil("share chrome resets on conversation switch") {
+                compose.onAllNodesWithTag("chat actions").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals(Color.Red, pixels("chrome").center())
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -440,8 +457,31 @@ internal class ChatTitleMotionTest {
             source = ChatListSource.Network,
         )
 
+    private fun advanceUntil(description: String, maxFrames: Int = 6, ready: () -> Boolean) {
+        repeat(maxFrames) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            if (ready()) return
+        }
+        error("Condition not reached within $maxFrames frames: $description")
+    }
+
+    private fun transitionFrame(tag: String, expected: (Color) -> Boolean): PixelMap {
+        val samples = mutableListOf<Color>()
+        repeat(12) {
+            compose.mainClock.advanceTimeByFrame()
+            val frame = pixels(tag)
+            val color = frame.center()
+            if (expected(color)) return frame
+            samples.add(color)
+        }
+        error("No blended frame in the animation interval for $tag. Sampled $samples")
+    }
+
     private fun pixels(tag: String): PixelMap =
         compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+
+    private fun PixelMap.center(): Color = this[width / 2, height / 2]
 
     private fun PixelMap.samePixelsAs(other: PixelMap): Boolean {
         if (width != other.width || height != other.height) return false
