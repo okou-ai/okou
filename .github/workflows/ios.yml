@@ -566,6 +566,11 @@ jobs:
         uses: ./.github/actions/setup-ios-build-cache
         with:
           target: archive
+      # The main-only refill selector reads this step's conclusion via the jobs API.
+      # A compatible compiler cache from an earlier main revision is sufficient.
+      - name: Request Release cache refill
+        if: steps.cache.outputs.dependencies-hit != 'true' || steps.cache.outputs.compilation-matched-key == ''
+        run: echo "Missing shared Release build inputs. Request a main cache refill." >> "$GITHUB_STEP_SUMMARY"
       - name: Capture archive toolchain
         run: |
           mkdir -p "$IOS_ARCHIVE_DIR"
