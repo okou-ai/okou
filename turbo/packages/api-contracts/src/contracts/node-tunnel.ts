@@ -166,13 +166,16 @@ export const nodeTunnelContract = initContract().router({
   createTicket: {
     method: "POST",
     path: "/api/node-tunnel/tickets",
+    query: object({ wake: literal("resources").optional() }),
     headers: authHeadersSchema,
     body: object({
       connectionId: uuid(),
       services: nodeTunnelServicesSchema,
     }).strict(),
     responses: {
-      200: nodeTunnelTicketSchema,
+      200: nodeTunnelTicketSchema.extend({
+        grant: nodeTunnelPipeGrantSchema.optional(),
+      }),
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,

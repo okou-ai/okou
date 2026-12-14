@@ -307,9 +307,22 @@ const createTicketInner$ = command(
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
     });
+    // Only a browser opening the resource monitor needs a wake with its ticket.
+    const pipe =
+      access.browser &&
+      body.data.services.length === 1 &&
+      body.data.services[0] === "svc:resources" &&
+      get(queryOf(nodeTunnelContract.createTicket)).wake === "resources"
+        ? await set(wakePipe$, access, undefined, signal)
+        : undefined;
+    signal.throwIfAborted();
+    if (pipe && pipe.status !== 200) {
+      return pipe;
+    }
     return {
       status: 200 as const,
       body: {
+        ...(pipe ? { grant: pipe.body } : {}),
         ticket,
         ticketExp,
         nodeId: access.hostId,

@@ -1,8 +1,10 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
+import type { TunnelStage } from "@okouai/core/node-tunnel/index";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { command, computed, state } from "ccstate";
 import { number, object, string, type infer as Infer } from "zod";
 import { accept } from "../lib/accept.ts";
+import { captureNodeResourceStartup } from "../lib/posthog.ts";
 import { monotonicNow } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import { openTunnel$ } from "./node-tunnel-transport.ts";
@@ -79,8 +81,13 @@ const readResources$ = command(
     viewer$: ReturnType<typeof createViewer>,
     signal: AbortSignal,
   ) => {
+    // All milestones share one origin. Preserve the first ICE connection even
+    // when the browser subsequently reports both connected and completed.
+    const started = monotonicNow();
+    const stages: Partial<Record<TunnelStage, number>> = {};
     const issued = await accept(
       get(apiClient$)(nodeTunnelContract).createTicket({
+        query: { wake: "resources" },
         body: { connectionId: id, services: ["svc:resources"] },
         fetchOptions: { signal },
       }),
@@ -97,13 +104,19 @@ const readResources$ = command(
       openTunnel$,
       id,
       ticket,
-      ["svc:resources"],
+      {
+        services: ["svc:resources"],
+        onStage(stage) {
+          stages[stage] ??= Math.round(monotonicNow() - started);
+        },
+      },
       signal,
     );
     signal.throwIfAborted();
     if (!("session" in opened)) {
       return opened.kind === "timeout" || opened.kind === "transport-error";
     }
+    const authenticatedMs = Math.round(monotonicNow() - started);
     const { session } = opened;
     const close = () => {
       session.close("Resource subscription ended");
@@ -125,6 +138,14 @@ const readResources$ = command(
       for await (const value of samples(result.body)) {
         signal.throwIfAborted();
         const at = monotonicNow();
+        if (traffic.length === 0) {
+          captureNodeResourceStartup({
+            stages,
+            bundled: !!ticket.grant,
+            authenticatedMs,
+            firstDataMs: Math.round(at - started),
+          });
+        }
         traffic = [
           ...traffic.slice(-29).filter((point) => {
             return at - point.at < 30_000;

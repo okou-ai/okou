@@ -179,10 +179,15 @@ describe("node tunnel routes", () => {
     const ticket = await accept(
       nodeTunnelApi.createTicket({
         headers,
+        query: { wake: "resources" },
         body: { connectionId, services: ["svc:resources"] },
       }),
       [200],
     );
+    expect(ticket.body.grant).toMatchObject({
+      mode: "tunnel",
+      pipeId: expect.any(String),
+    });
     const claims = decodeSegment(ticket.body.ticket.split(".")[1]);
     expect(claims).toMatchObject({
       owner: true,
@@ -215,6 +220,7 @@ describe("node tunnel routes", () => {
     await accept(
       nodeTunnelApi.createTicket({
         headers,
+        query: { wake: "resources" },
         body: { connectionId: foreign.hostId, services: ["svc:resources"] },
       }),
       [404],

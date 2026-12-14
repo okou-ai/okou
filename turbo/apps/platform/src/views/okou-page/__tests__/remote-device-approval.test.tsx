@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://app.okou.ai"}
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
@@ -1232,7 +1233,7 @@ function mockResourceDirectory() {
   });
 }
 
-function mockResourceDevice() {
+function mockResourceDevice(bundleResourceGrant = false) {
   mockResourceDirectory();
   const sample = {
     host: "office",
@@ -1253,6 +1254,7 @@ function mockResourceDevice() {
   };
   mockRelayNode(context, {
     nodeId: deviceId,
+    bundleResourceGrant,
     resources: [
       // The initial spike should be outside both 30-second peaks by the final frame.
       { ...sample, tx: 900, rx: 800 },
@@ -1443,10 +1445,18 @@ test("opens terminal and desktop beside the directory and returns to the same de
 
 test("opening the node sidebar starts one resource stream and closing it leaves permissions independent", async () => {
   const user = userEvent.setup();
-  mockResourceDevice();
+  const analytics = context.mocks.posthog();
+  mockResourceDevice(true);
+  // A bundled grant must be usable even if the standalone Pipe endpoint is down.
+  context.mocks.api(nodeTunnelContract.createPipe, ({ respond }) => {
+    return respond(503, {
+      error: { code: "UNAVAILABLE", message: "Unavailable" },
+    });
+  });
   mockResourceHost();
   await setupPage({
     context,
+    host: "app.okou.ai",
     path: "/connectors?scope=remote-control",
     featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
   });
@@ -1456,6 +1466,24 @@ test("opening the node sidebar starts one resource stream and closing it leaves 
     await screen.findByRole("region", { name: "Build Mac" }),
   );
   await sidebar.findByTitle("macOS · office");
+  expect(
+    analytics.events
+      .filter((event) => {
+        return event.name === "node_resource_startup";
+      })
+      .map((event) => {
+        return event.properties;
+      }),
+  ).toStrictEqual([
+    expect.objectContaining({
+      bundled: true,
+      transport: "relay",
+      grant_ms: expect.any(Number),
+      relay_start_ms: expect.any(Number),
+      authenticated_ms: expect.any(Number),
+      first_data_ms: expect.any(Number),
+    }),
+  ]);
   expect(sidebar.getByText("37 ms")).toBeInTheDocument();
   expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
   await user.click(await findFastControl("button", "Disconnect"));

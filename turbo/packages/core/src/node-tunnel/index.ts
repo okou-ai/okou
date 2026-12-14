@@ -4,7 +4,12 @@
  * Session types and errors live in `./session`, HTTP requests in `./http`,
  * and commands in `./exec`.
  */
-import { openWebRtcLink, nativePeer, type PeerFactory } from "./webrtc";
+import {
+  openWebRtcLink,
+  nativePeer,
+  type PeerFactory,
+  type WebRtcStage,
+} from "./webrtc";
 import { RelayLink, type RelayLinkOptions } from "./links";
 import {
   startTunnelSession,
@@ -49,6 +54,8 @@ export function buildRelayClientUrl(grant: NodeTunnelPipeGrant): string {
   return url.toString();
 }
 
+export type TunnelStage = "grant" | WebRtcStage | "relay";
+
 interface RelayTunnelOptions {
   readonly grant: NodeTunnelPipeGrant;
   readonly ticket: string;
@@ -57,6 +64,7 @@ interface RelayTunnelOptions {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly createPeer?: PeerFactory;
+  readonly onStage?: (stage: TunnelStage) => void;
 }
 
 export type RelayDial = (
@@ -71,6 +79,7 @@ const DIRECT_SETUP_MS = 3000;
 type TunnelOptions = RelayTunnelOptions & { readonly dial?: RelayDial };
 
 async function tryDirect(options: RelayTunnelOptions) {
+  options.onStage?.("grant");
   const { pipeId, webRtcToken, port } = options.grant;
   const createPeer = options.createPeer ?? nativePeer();
   if (!webRtcToken || !createPeer || port === DELEGATED_PORT) return;
@@ -80,7 +89,13 @@ async function tryDirect(options: RelayTunnelOptions) {
     AbortSignal.timeout(DIRECT_SETUP_MS),
   ]);
   try {
-    const link = await openWebRtcLink(createPeer, pipeId, webRtcToken, signal);
+    const link = await openWebRtcLink(
+      createPeer,
+      pipeId,
+      webRtcToken,
+      signal,
+      options.onStage,
+    );
     return await startTunnelSession(link, { ...options, signal });
   } catch {
     // Only setup may fall back. Both carriers verify the same signed ticket.
@@ -90,6 +105,7 @@ async function tryDirect(options: RelayTunnelOptions) {
 }
 
 async function openPipe(options: TunnelOptions) {
+  options.onStage?.("relay");
   if (options.dial) return options.dial(options);
   const link = await RelayLink.open(
     buildRelayClientUrl(options.grant),
@@ -165,6 +181,7 @@ export async function openWokenRelayTunnel(options: {
   readonly signal: AbortSignal;
   readonly relay?: RelayLinkOptions;
   readonly createPeer?: PeerFactory;
+  readonly onStage?: (stage: TunnelStage) => void;
   /** Called before attempt `attempt` (from 2) of `total` wakes the node again. */
   readonly onRewake?: (attempt: number, total: number) => void;
   /** Measures a window; real timers unless the caller keeps its own clock. */

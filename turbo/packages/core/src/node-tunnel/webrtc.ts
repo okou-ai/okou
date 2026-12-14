@@ -5,8 +5,12 @@ interface Peer {
   readonly localDescription: { readonly sdp: string } | null;
   readonly iceGatheringState: string;
   readonly connectionState: string;
+  readonly iceConnectionState?: string;
   addEventListener(
-    type: "icegatheringstatechange" | "connectionstatechange",
+    type:
+      | "icegatheringstatechange"
+      | "connectionstatechange"
+      | "iceconnectionstatechange",
     listener: () => void,
   ): void;
   setLocalDescription(): Promise<unknown>;
@@ -59,11 +63,14 @@ export function nativePeer(): PeerFactory | undefined {
   };
 }
 
+export type WebRtcStage = "offer" | "answer" | "ice" | "channel";
+
 async function signalPeer(
   peer: Peer,
   pipeId: string,
   token: string,
   signal: AbortSignal,
+  onStage?: (stage: WebRtcStage) => void,
 ) {
   const base = `https://rest.ably.io/channels/okou-rtc-${pipeId}`;
   const headers = {
@@ -93,6 +100,7 @@ async function signalPeer(
     redirect: "error" as const,
     cache: "no-store" as const,
   };
+  onStage?.("offer");
   const published = await fetch(`${base}-offer/messages`, {
     ...options,
     method: "POST",
@@ -107,6 +115,7 @@ async function signalPeer(
     if (Array.isArray(messages) && messages.length) {
       const answer: unknown = messages[0]?.data;
       if (typeof answer !== "string") throw new Error("Invalid WebRTC answer");
+      onStage?.("answer");
       await peer.setRemoteDescription({ type: "answer", sdp: answer });
       return;
     }
@@ -122,6 +131,7 @@ export function openWebRtcLink(
   pipeId: string,
   token: string,
   signal: AbortSignal,
+  onStage?: (stage: WebRtcStage) => void,
 ): Promise<TunnelLink> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
@@ -180,14 +190,26 @@ export function openWebRtcLink(
       if (["disconnected", "failed", "closed"].includes(peer.connectionState))
         close("WebRTC disconnected");
     });
+    if (onStage) {
+      peer.addEventListener("iceconnectionstatechange", () => {
+        if (
+          !ended &&
+          (peer.iceConnectionState === "connected" ||
+            peer.iceConnectionState === "completed")
+        ) {
+          onStage("ice");
+        }
+      });
+    }
     channel.addEventListener("open", () => {
       if (ended) return;
       signal.removeEventListener("abort", abort);
+      onStage?.("channel");
       mux = createTunnelMux(transport);
       resolve({ mux, closed, close });
     });
     signal.addEventListener("abort", abort, { once: true });
-    void signalPeer(peer, pipeId, token, signal).catch(() => {
+    void signalPeer(peer, pipeId, token, signal, onStage).catch(() => {
       return close("WebRTC signaling failed");
     });
   });

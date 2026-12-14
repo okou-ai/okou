@@ -139,6 +139,7 @@ describe("remote tunnel routing", () => {
   }
 
   it("uses direct for the first stream and never replays work after a disconnect", async () => {
+    const stages: string[] = [];
     const pipe = fakeNode();
     const channel = Object.assign(new MessageChannel().port1, {
       binaryType: "arraybuffer",
@@ -164,15 +165,21 @@ describe("remote tunnel routing", () => {
     );
     const session = await openRelayTunnel({
       ...connection(pipe),
+      onStage(stage) {
+        stages.push(stage);
+      },
       createPeer: () => {
+        const peer = new EventTarget();
         return {
           channel,
-          peer: Object.assign(new EventTarget(), {
+          peer: Object.assign(peer, {
             connectionState: "connected",
             iceGatheringState: "complete",
             localDescription: null,
+            iceConnectionState: "connected",
             setLocalDescription() {
               queueMicrotask(() => {
+                peer.dispatchEvent(new Event("iceconnectionstatechange"));
                 channel.dispatchEvent(new Event("open"));
               });
               return new Promise<void>(() => {});
@@ -190,6 +197,7 @@ describe("remote tunnel routing", () => {
         };
       },
     });
+    expect(stages).toStrictEqual(["grant", "ice", "channel"]);
     await session.openStream("svc:exec");
     channel.dispatchEvent(new Event("close"));
     await session.closed;
