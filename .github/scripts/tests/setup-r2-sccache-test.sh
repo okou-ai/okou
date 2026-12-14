@@ -91,7 +91,7 @@ def run_case(label, architecture="arm64", overrides=None, mode="valid", export_f
     return result, directory, env_file, output
 
 
-for architecture in ["arm64", "x86_64"]:
+for architecture in ["arm64", "x86_64", "macos-arm64"]:
     result, directory, env_file, output = run_case(architecture, architecture)
     assert result.returncode == 0, result.stderr
     assert (directory / "started").exists()

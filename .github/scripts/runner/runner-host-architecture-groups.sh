@@ -48,9 +48,8 @@ append_group() {
     return 0
   fi
 
-  local uname_m cache_suffix asset_suffix
+  local uname_m asset_suffix
   uname_m=$(runner_image_expected_uname_m "$target")
-  cache_suffix=$(runner_image_cache_suffix "$target")
   asset_suffix=$(runner_image_asset_suffix "$target")
 
   jq -c \
@@ -59,7 +58,6 @@ append_group() {
     --arg hosts "$hosts" \
     --arg target "$target" \
     --arg uname_m "$uname_m" \
-    --arg cache_suffix "$cache_suffix" \
     --arg asset_suffix "$asset_suffix" \
     '. + [{
       id: $id,
@@ -67,7 +65,6 @@ append_group() {
       hosts: $hosts,
       target: $target,
       unameM: $uname_m,
-      cacheSuffix: $cache_suffix,
       assetSuffix: $asset_suffix
     }]' <<<"$groups"
 }
@@ -172,7 +169,6 @@ matrix_from_groups() {
     label,
     target,
     unameM,
-    cacheSuffix,
     assetSuffix
   })' <<<"$groups"
 }

@@ -37,7 +37,6 @@ APPROVED_ACTIONS = {
     "okou-ai/release-please-action": "9d88edc37d41b22dcc46ab3fb56f19aec0e8b3d2",  # v5.0.0-okou
     "pnpm/action-setup": "73e46992e05b19abd31f2f3c20e0e7370d762115",  # v6.1.1
     "slackapi/slack-github-action": "0bc3581177d9a0f8d555e07689384b376528e8fa",  # v4.1.0
-    "swatinem/rust-cache": "d1527c8f67ef9af357290475d4af4b0fab8f12e0",  # v2.9.3
     "taiki-e/install-action": "ddbdb3c12fbe943b2930a6348dda5ca57d70454f",  # v2.90.18
 }
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")

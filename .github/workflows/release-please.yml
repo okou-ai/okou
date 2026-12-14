@@ -2760,9 +2760,7 @@ jobs:
           set -euo pipefail
           . .github/scripts/runner/runner-image-target.sh
           runner_image_validate_target "$TARGET_TRIPLE"
-          cache_suffix=$(runner_image_cache_suffix "$TARGET_TRIPLE")
           sccache_architecture=$(runner_image_sccache_architecture "$TARGET_TRIPLE")
-          echo "cache_suffix=$cache_suffix" >> "$GITHUB_OUTPUT"
           echo "sccache_architecture=$sccache_architecture" >> "$GITHUB_OUTPUT"
 
       - name: Setup R2 sccache
@@ -2774,12 +2772,6 @@ jobs:
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
           r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.2
-        with:
-          workspaces: crates -> target
-          shared-key: ${{ steps.target-metadata.outputs.cache_suffix }}-release-${{ hashFiles('crates/Cargo.toml') }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Notify Slack - Starting
         id: slack-start
