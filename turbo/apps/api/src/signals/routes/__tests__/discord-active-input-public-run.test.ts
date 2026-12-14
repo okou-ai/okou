@@ -539,7 +539,7 @@ test(
       expect.objectContaining({
         channel_id: channelId,
         content:
-          "The workspace has reached its concurrent run limit; this will start automatically when a slot frees up.",
+          "All cloud computers are busy. Your task is queued and will start automatically when a cloud computer becomes available.",
         message_reference: expect.objectContaining({
           message_id: secondMention.id,
         }),

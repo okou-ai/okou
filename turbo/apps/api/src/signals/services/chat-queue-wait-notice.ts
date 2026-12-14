@@ -1,7 +1,7 @@
 import type { ChatQueueWaitReason } from "./chat-queue-wait-reason";
 
 export const CHAT_QUEUE_ORG_FULL_NOTICE =
-  "The workspace has reached its concurrent run limit; this will start automatically when a slot frees up.";
+  "All cloud computers are busy. Your task is queued and will start automatically when a cloud computer becomes available.";
 
 /**
  * The one wait notice integrations send after enqueueing a chat input.

@@ -32,7 +32,7 @@ const adminRequired = Object.freeze({
   status: 403 as const,
   body: Object.freeze({
     error: Object.freeze({
-      message: "Only org admins can manage concurrency subscriptions",
+      message: "Only org admins can manage cloud computer subscriptions",
       code: "FORBIDDEN",
     }),
   }),
@@ -80,31 +80,29 @@ const previewConcurrencySubscriptionChangeAuthed$ = command(
     if (!result.ok) {
       switch (result.reason) {
         case "not_found": {
-          return notFound("Concurrency subscription not found");
+          return notFound("Cloud computer subscription not found");
         }
         case "canceling": {
           return badRequestMessage(
-            "Restore the concurrency subscription before changing slots",
+            "Restore the cloud computer subscription before changing the number of cloud computers",
           );
         }
         case "invalid_quantity": {
-          return badRequestMessage(
-            "Concurrency quantity cannot exceed 1000 slots",
-          );
+          return badRequestMessage("You can add up to 1000 cloud computers");
         }
         case "no_change": {
           return badRequestMessage(
-            "New concurrency quantity must differ from the current quantity",
+            "Choose a different number of cloud computers",
           );
         }
         case "pending_update": {
           return conflict(
-            "Complete the pending concurrency update before changing slots",
+            "Complete the pending cloud computer update before changing the number of cloud computers",
           );
         }
         case "plan_ending": {
           return conflict(
-            "Restore your Plan before reducing concurrency while a Plan downgrade or cancellation is scheduled.",
+            "Restore your Plan before reducing the number of cloud computers while a Plan downgrade or cancellation is scheduled.",
           );
         }
       }
@@ -189,7 +187,7 @@ const confirmConcurrencySubscriptionChangeAuthed$ = command(
         preview.subscriptionId !== subscriptionId ||
         new Date(preview.expiresAt) <= nowDate()
       ) {
-        return conflict("Concurrency change preview is no longer valid");
+        return conflict("Cloud computer change preview is no longer valid");
       }
       const revalidated = await revalidateBillingPurchase(
         {
@@ -205,7 +203,7 @@ const confirmConcurrencySubscriptionChangeAuthed$ = command(
         signal,
       );
       if (revalidated.kind === "invalid_preview") {
-        return conflict("Concurrency change preview is no longer valid");
+        return conflict("Cloud computer change preview is no longer valid");
       }
       if (revalidated.kind === "preview") {
         paymentMethod = revalidated;
@@ -227,30 +225,28 @@ const confirmConcurrencySubscriptionChangeAuthed$ = command(
       switch (result.reason) {
         case "billing_changed": {
           return conflict(
-            "Billing changed while updating concurrency; refresh and try again",
+            "Billing changed while updating your cloud computer subscription. Refresh and try again",
           );
         }
         case "not_found": {
-          return notFound("Concurrency subscription not found");
+          return notFound("Cloud computer subscription not found");
         }
         case "canceling": {
           return badRequestMessage(
-            "Restore the concurrency subscription before changing slots",
+            "Restore the cloud computer subscription before changing the number of cloud computers",
           );
         }
         case "invalid_quantity": {
-          return badRequestMessage(
-            "Concurrency quantity must be between 1 and 1000 slots",
-          );
+          return badRequestMessage("Choose between 1 and 1000 cloud computers");
         }
         case "pending_update": {
           return conflict(
-            "Complete the pending concurrency update before changing slots",
+            "Complete the pending cloud computer update before changing the number of cloud computers",
           );
         }
         case "plan_ending": {
           return conflict(
-            "Restore your Plan before reducing concurrency while a Plan downgrade or cancellation is scheduled.",
+            "Restore your Plan before reducing the number of cloud computers while a Plan downgrade or cancellation is scheduled.",
           );
         }
       }
@@ -302,20 +298,20 @@ const cancelConcurrencySubscriptionAuthed$ = command(
       switch (result.reason) {
         case "billing_changed": {
           return conflict(
-            "Billing changed while updating concurrency; refresh and try again",
+            "Billing changed while updating your cloud computer subscription. Refresh and try again",
           );
         }
         case "not_found": {
-          return notFound("Concurrency subscription not found");
+          return notFound("Cloud computer subscription not found");
         }
         case "pending_update": {
           return conflict(
-            "Complete the pending subscription update before canceling concurrency",
+            "Complete the pending subscription update before canceling your cloud computer subscription",
           );
         }
         case "plan_ending": {
           return conflict(
-            "Restore your Plan before canceling concurrency while a Plan downgrade or cancellation is scheduled.",
+            "Restore your Plan before canceling your cloud computer subscription while a Plan downgrade or cancellation is scheduled.",
           );
         }
       }
@@ -373,20 +369,20 @@ const restoreConcurrencySubscriptionAuthed$ = command(
       switch (result.reason) {
         case "billing_changed": {
           return conflict(
-            "Billing changed while updating concurrency; refresh and try again",
+            "Billing changed while updating your cloud computer subscription. Refresh and try again",
           );
         }
         case "not_found": {
-          return notFound("Concurrency subscription not found");
+          return notFound("Cloud computer subscription not found");
         }
         case "plan_ending": {
           return conflict(
-            "Restore your Plan to keep concurrency active while a Plan downgrade or cancellation is scheduled.",
+            "Restore your Plan to keep your cloud computers active while a Plan downgrade or cancellation is scheduled.",
           );
         }
         case "pending_update": {
           return conflict(
-            "Complete the pending subscription update before restoring concurrency",
+            "Complete the pending subscription update before restoring your cloud computer subscription",
           );
         }
       }

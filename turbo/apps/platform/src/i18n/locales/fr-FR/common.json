@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Attendez la fin de votre exécution en cours avant d'en démarrer une nouvelle.",
-          "title": "Limite d'exécutions simultanées atteinte"
+          "guidance": "Réessayez dès qu’un ordinateur cloud se libère.",
+          "title": "Tous les ordinateurs cloud sont occupés"
         },
         "paidPlanRequired": {
           "title": "Plan payant requis"
@@ -799,49 +799,49 @@
     },
     "concurrency": {
       "activeUntil": "Actif jusqu'au {{date}}",
-      "addSlots": "Ajouter des créneaux",
+      "addSlots": "Ajouter des ordinateurs cloud",
       "billedMonthly": "Facturé mensuellement",
       "buyAmount": "Acheter {{amount}}",
-      "buyButton": "Acheter des exécutions simultanées",
-      "buyTitle": "Acheter simultanéité",
-      "cancelDescription": "Cela arrête le renouvellement à la fin de la période de facturation en cours. Les créneaux existants restent actifs jusqu'à cette date.",
+      "buyButton": "Ajouter des ordinateurs cloud",
+      "buyTitle": "Ajouter des ordinateurs cloud",
+      "cancelDescription": "Cela arrête le renouvellement à la fin de la période de facturation en cours. Les ordinateurs cloud existants restent actifs jusqu'à cette date.",
       "cancelEntireOption": "Annuler l'abonnement entier",
       "cancellationScheduled": "Annulation programmée",
       "changeButton": "Modifier",
       "changeQuantityOptionDescription": "Les augmentations s'appliquent immédiatement. Les réductions commencent à la prochaine date de facturation.",
-      "changeTitle": "Modifier la concurrence",
-      "concurrentRun_one": "{{value}} exécution concurrente",
-      "concurrentRun_many": "{{value}} exécutions concurrentes",
-      "concurrentRun_other": "{{value}} exécutions concurrentes",
-      "decreaseAria": "Diminuer la quantité de concurrence supplémentaire",
+      "changeTitle": "Gérer les ordinateurs cloud",
+      "concurrentRun_one": "{{value}} ordinateur cloud",
+      "concurrentRun_many": "{{value}} ordinateurs cloud",
+      "concurrentRun_other": "{{value}} ordinateurs cloud",
+      "decreaseAria": "Réduire le nombre d’ordinateurs cloud",
       "dueNow": "À payer maintenant",
       "dueToday": "À payer aujourd’hui",
-      "emptyDescription": "Acheter des exécutions concurrentes supplémentaires pour cet espace de travail.",
-      "emptyTitle": "Aucun abonnement de concurrence",
+      "emptyDescription": "Ajoutez des ordinateurs cloud à cet espace de travail avec facturation mensuelle.",
+      "emptyTitle": "Aucun abonnement d’ordinateurs cloud",
       "includedWithPlan": "inclus dans votre forfait",
-      "increaseAria": "Augmenter la quantité de concurrence supplémentaire",
+      "increaseAria": "Augmenter le nombre d’ordinateurs cloud",
       "monthlyTotal": "Total mensuel",
       "paidAddOn": "option payante",
-      "payAndAddSlots": "Payer et ajouter des créneaux",
+      "payAndAddSlots": "Payer et ajouter des ordinateurs cloud",
       "payAndUpdate": "Payer et mettre à jour",
-      "restoreConcurrency": "Restaurer la concurrence",
-      "restoreQuantityDescription": "Cela rétablit le renouvellement de votre concurrence payante ({{quantity}}). Votre forfait ne changera pas.",
+      "restoreConcurrency": "Restaurer les ordinateurs cloud",
+      "restoreQuantityDescription": "Cela rétablit le renouvellement de votre offre payante d’ordinateurs cloud ({{quantity}}). Votre forfait ne changera pas.",
       "restoreTeamPlan": "Restaurer le forfait Team",
-      "restoreTitle": "Restaurer l'abonnement de concurrence ?",
+      "restoreTitle": "Restaurer l'abonnement d’ordinateurs cloud ?",
       "reviewChange": "Vérifier la modification",
       "reviewDescription": "Vérifiez le montant à payer maintenant et votre abonnement mensuel mis à jour.",
       "reviewPurchase": "Vérifier l’achat",
-      "reviewPurchaseTitle": "Vérifier l’achat de capacité simultanée",
-      "reviewTitle": "Vérifier la modification de concurrence",
+      "reviewPurchaseTitle": "Vérifier l’achat d’ordinateurs cloud",
+      "reviewTitle": "Vérifier la modification d’ordinateurs cloud",
       "scheduleChange": "Planifier la modification",
       "scheduledChange": "Passe à {{quantity}} le {{date}}",
-      "scheduledReviewDescription": "Vos créneaux actuels restent actifs pendant cette période de facturation. La quantité réduite commence au renouvellement, sans remboursement ni crédit sur le compte.",
-      "slot_one": "{{value}} créneau",
-      "slot_many": "{{value}} créneaux",
-      "slot_other": "{{value}} créneaux",
-      "slots": "Créneaux",
-      "title": "Concurrence",
-      "updateSlots": "Mettre à jour les créneaux"
+      "scheduledReviewDescription": "Vos ordinateurs cloud actuels restent actifs pendant cette période de facturation. La quantité réduite commence au renouvellement, sans remboursement ni crédit sur le compte.",
+      "slot_one": "{{value}} ordinateur cloud",
+      "slot_many": "{{value}} ordinateurs cloud",
+      "slot_other": "{{value}} ordinateurs cloud",
+      "slots": "Ordinateurs cloud",
+      "title": "Ordinateurs cloud",
+      "updateSlots": "Mettre à jour les ordinateurs cloud"
     },
     "credits": {
       "amount": "Montant",
@@ -864,8 +864,8 @@
     "downgrade": {
       "cancelSubscription": "Annuler l'abonnement",
       "chooseTarget": "Choisissez le plan vers lequel rétrograder.",
-      "concurrencyEndsDate": "Votre concurrence payante ({{quantity}}) restera active jusqu’au {{date}}, puis prendra fin avec votre forfait Team. Tous les slots ajoutés d’ici là prendront fin à la même date.",
-      "concurrencyEndsPeriod": "Votre concurrence payante ({{quantity}}) restera active jusqu’à la fin de la période de facturation, puis prendra fin avec votre forfait Team. Tous les slots ajoutés d’ici là prendront fin au même moment.",
+      "concurrencyEndsDate": "Votre offre payante d’ordinateurs cloud ({{quantity}}) restera active jusqu’au {{date}}, puis prendra fin avec votre forfait Team. Tous les ordinateurs cloud ajoutés d’ici là prendront fin à la même date.",
+      "concurrencyEndsPeriod": "Votre offre payante d’ordinateurs cloud ({{quantity}}) restera active jusqu’à la fin de la période de facturation, puis prendra fin avec votre forfait Team. Tous les ordinateurs cloud ajoutés d’ici là prendront fin au même moment.",
       "confirmProCancellation": "Êtes-vous sûr de vouloir annuler votre plan Pro ?",
       "confirmTarget": "Rétrograder vers {{plan}} ?",
       "inProgress": "Rétrogradation en cours...",
@@ -904,7 +904,7 @@
         "name": "Gratuit"
       },
       "highlights": {
-        "addOnConcurrency": "Ajoutez de la capacité",
+        "addOnConcurrency": "Ajouter des ordinateurs cloud",
         "advancedTools": "Des dizaines d’outils avancés intégrés",
         "appPermissions": "Accès aux apps ciblé et temporaire",
         "browserAndComputer": "Utilisation du navigateur et de l’ordinateur",
@@ -950,7 +950,7 @@
         "bonusCredits": "Crédits bonus",
         "bonusIncluded": "{{credits}} en bonus inclus",
         "choosePlan": "Choisissez un forfait",
-        "concurrentSlots": "Emplacements simultanés",
+        "concurrentSlots": "Ordinateurs cloud",
         "configurePackages": "Configurer les forfaits des membres",
         "credits": "Crédits",
         "currentMember": "Membre actuel",
@@ -1017,13 +1017,13 @@
     "restore": {
       "cancellationDescription": "Cela annulera l'annulation programmée de votre forfait {{plan}}.",
       "cancellationDescriptionDate": "Cela annulera l'annulation programmée de votre forfait {{plan}}. Il sera renouvelé le {{date}}.",
-      "concurrencyContinues": "Votre concurrence payante ({{quantity}}) restera active et continuera à être renouvelée avec votre forfait.",
+      "concurrencyContinues": "Votre offre payante d’ordinateurs cloud ({{quantity}}) restera active et continuera à être renouvelée avec votre forfait.",
       "downgradeDescription": "Cela annulera la rétrogradation programmée vers {{target}}. Votre forfait {{plan}} continuera à se renouveler.",
       "inProgress": "Restauration...",
       "title": "Restaurer le forfait {{plan}} ?"
     },
     "sidebar": {
-      "description": "Plus de crédits et d'exécutions simultanées",
+      "description": "Plus de crédits et d’ordinateurs cloud",
       "getPlan": "Obtenir {{plan}}"
     },
     "toasts": {
@@ -1031,12 +1031,12 @@
       "cancellationScheduledDate": "Annulation programmée. Votre forfait actuel reste actif jusqu'au {{date}}.",
       "cancellationScheduledPeriod": "Annulation programmée. Votre forfait actuel reste actif jusqu'à la fin de la période de facturation.",
       "checkoutCompleted": "Paiement du forfait {{plan}} terminé. Les crédits seront ajoutés après le paiement de la facture.",
-      "concurrencyAdded": "Concurrence ajoutée. Vos nouveaux créneaux seront disponibles après que Stripe ait confirmé l'abonnement.",
-      "concurrencyCanceled": "Abonnement de concurrence annulé.",
-      "concurrencyCanceledDate": "Abonnement de concurrence annulé. Les créneaux restent actifs jusqu'au {{date}}.",
-      "concurrencyChanged": "Modification de concurrence confirmée. Le nombre de créneaux sera mis à jour après le traitement de la modification par Stripe.",
-      "concurrencyReduced": "La réduction de concurrence est prévue pour la prochaine date de facturation.",
-      "concurrencyRestored": "Abonnement concurrentiel restauré.",
+      "concurrencyAdded": "Ordinateurs cloud ajoutés. Vos nouveaux ordinateurs cloud seront disponibles après que Stripe ait confirmé l'abonnement.",
+      "concurrencyCanceled": "Abonnement d’ordinateurs cloud annulé.",
+      "concurrencyCanceledDate": "Abonnement d’ordinateurs cloud annulé. Les ordinateurs cloud restent actifs jusqu'au {{date}}.",
+      "concurrencyChanged": "Modification d’ordinateurs cloud confirmée. Le nombre d’ordinateurs cloud sera mis à jour après le traitement de la modification par Stripe.",
+      "concurrencyReduced": "La réduction d’ordinateurs cloud est prévue pour la prochaine date de facturation.",
+      "concurrencyRestored": "Abonnement aux ordinateurs cloud restauré.",
       "creditPurchaseConfirmed": "Paiement confirmé. Les crédits apparaîtront une fois la facture traitée par Stripe.",
       "creditsAdded": "Crédits ajoutés. Vous pouvez continuer à discuter avec {{assistantName}}.",
       "downgradeScheduledDate": "Rétrogradation programmée. Votre forfait actuel reste actif jusqu'au {{date}}.",
@@ -4907,39 +4907,39 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} exécution(s) simultanée(s)",
-    "concurrentRuns_many": "{{count}} exécutions simultanées",
-    "concurrentRuns_other": "{{count}} exécutions simultanées",
-    "description": "Voyez combien d'exécutions simultanées sont utilisées et passez à une version supérieure pour éviter l'attente.",
+    "concurrentRuns_one": "{{count}} ordinateur cloud",
+    "concurrentRuns_many": "{{count}} ordinateurs cloud",
+    "concurrentRuns_other": "{{count}} ordinateurs cloud",
+    "description": "Votre tâche est en attente et démarrera automatiquement dès qu’un ordinateur cloud se libérera.",
     "perMonth": "/mois",
     "pricePerMonth": "{{price}}/mois",
     "purchase": {
       "addOn": "Extension",
       "addsToLimit": "S'ajoute à votre limite actuelle",
       "appliedAfterCheckout": "Appliqué après la fin du paiement",
-      "buy": "Acheter {{price}}/mois",
-      "decreaseQuantity": "Diminuer la quantité de simultanéité",
-      "description": "Ajouter des exécutions concurrentes dédiées à cet espace de travail, facturées mensuellement.",
-      "increaseQuantity": "Augmenter la quantité de simultanéité",
+      "buy": "Ajouter · {{price}}/mois",
+      "decreaseQuantity": "Réduire le nombre d’ordinateurs cloud",
+      "description": "Ajoutez des ordinateurs cloud à cet espace de travail avec facturation mensuelle.",
+      "increaseQuantity": "Augmenter le nombre d’ordinateurs cloud",
       "quantity": "Quantité",
-      "subscription_one": "Abonnement mensuel de {{count}} créneau",
-      "subscription_many": "Abonnement mensuel de {{count}} créneaux",
-      "subscription_other": "Abonnement mensuel de {{count}} créneaux",
-      "title": "Concurrence supplémentaire"
+      "subscription_one": "{{count}} ordinateur cloud, facturation mensuelle",
+      "subscription_many": "{{count}} ordinateurs cloud, facturation mensuelle",
+      "subscription_other": "{{count}} ordinateurs cloud, facturation mensuelle",
+      "title": "Ajouter des ordinateurs cloud"
     },
     "redirecting": "Redirection en cours...",
     "status": {
       "availableNow": "Disponible maintenant",
-      "inUse_one": "{{active}} sur {{limit}} emplacement utilisé",
-      "inUse_many": "{{active}} sur {{limit}} emplacements utilisés",
-      "inUse_other": "{{active}} sur {{limit}} emplacements utilisés"
+      "inUse_one": "{{active}} sur {{limit}} ordinateur cloud en cours d’utilisation",
+      "inUse_many": "{{active}} sur {{limit}} ordinateurs cloud en cours d’utilisation",
+      "inUse_other": "{{active}} sur {{limit}} ordinateurs cloud en cours d’utilisation"
     },
     "tiers": {
       "free": "Gratuit",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "Votre demande est en attente",
+    "title": "Tous les ordinateurs cloud sont occupés",
     "upgrade": {
       "action": "Passer à {{plan}}",
       "features": {
@@ -4951,7 +4951,9 @@
       "proDescription": "Forfait Pro avec un pack d’utilisation membre à {{price}}.",
       "recommended": "Recommandé",
       "teamDescription": "Exécutez plus de tâches en parallèle avec Team."
-    }
+    },
+    "usageDescription": "Chaque ordinateur cloud traite une tâche à la fois.",
+    "usageTitle": "Utilisation des ordinateurs cloud"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Comment utiliser l’accès à distance"

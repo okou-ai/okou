@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "Espera a que termine la ejecución actual antes de iniciar otra.",
-          "title": "Se alcanzó el límite de ejecuciones simultáneas"
+          "guidance": "Vuelve a intentarlo cuando se libere un ordenador en la nube.",
+          "title": "Todos los ordenadores en la nube están ocupados"
         },
         "paidPlanRequired": {
           "title": "Se requiere un plan de pago"
@@ -799,49 +799,49 @@
     },
     "concurrency": {
       "activeUntil": "Activo hasta {{date}}",
-      "addSlots": "Añadir cupos",
+      "addSlots": "Añadir ordenadores en la nube",
       "billedMonthly": "Facturado mensualmente",
       "buyAmount": "Compra {{amount}}",
-      "buyButton": "Comprar concurrencia",
-      "buyTitle": "Comprar concurrencia",
-      "cancelDescription": "La renovación se detendrá al final del periodo de facturación actual. Los cupos existentes seguirán activos hasta entonces.",
+      "buyButton": "Añadir ordenadores en la nube",
+      "buyTitle": "Añadir ordenadores en la nube",
+      "cancelDescription": "La renovación se detendrá al final del periodo de facturación actual. Los ordenadores en la nube existentes seguirán activos hasta entonces.",
       "cancelEntireOption": "Cancelar toda la suscripción",
       "cancellationScheduled": "Cancelación programada",
       "changeButton": "Cambiar",
       "changeQuantityOptionDescription": "Los aumentos se aplican de inmediato. Las reducciones comienzan en la próxima fecha de facturación.",
-      "changeTitle": "Cambiar concurrencia",
-      "concurrentRun_one": "{{value}} ejecución simultánea",
-      "concurrentRun_many": "{{value}} ejecuciones simultáneas",
-      "concurrentRun_other": "{{value}} ejecuciones simultáneas",
-      "decreaseAria": "Reducir la cantidad adicional de concurrencia",
+      "changeTitle": "Gestionar ordenadores en la nube",
+      "concurrentRun_one": "{{value}} ordenador en la nube",
+      "concurrentRun_many": "{{value}} ordenadores en la nube",
+      "concurrentRun_other": "{{value}} ordenadores en la nube",
+      "decreaseAria": "Reducir el número de ordenadores en la nube",
       "dueNow": "A pagar ahora",
       "dueToday": "A pagar hoy",
-      "emptyDescription": "Compra ejecuciones concurrentes adicionales para este espacio de trabajo.",
-      "emptyTitle": "No hay suscripciones de concurrencia",
+      "emptyDescription": "Añade ordenadores en la nube a este espacio de trabajo con facturación mensual.",
+      "emptyTitle": "No hay suscripciones de ordenadores en la nube",
       "includedWithPlan": "incluidos con tu plan",
-      "increaseAria": "Aumentar la cantidad adicional de concurrencia",
+      "increaseAria": "Aumentar el número de ordenadores en la nube",
       "monthlyTotal": "Total mensual",
       "paidAddOn": "complemento de pago",
-      "payAndAddSlots": "Pagar y añadir cupos",
+      "payAndAddSlots": "Pagar y añadir ordenadores en la nube",
       "payAndUpdate": "Pagar y actualizar",
-      "restoreConcurrency": "Restaurar concurrencia",
-      "restoreQuantityDescription": "Esto restaura la renovación de tu concurrencia de pago ({{quantity}}). Tu plan no cambiará.",
+      "restoreConcurrency": "Restaurar ordenadores en la nube",
+      "restoreQuantityDescription": "Esto restaura la renovación de tu suscripción a ordenadores en la nube ({{quantity}}). Tu plan no cambiará.",
       "restoreTeamPlan": "Restaurar plan Team",
-      "restoreTitle": "¿Restaurar la suscripción de concurrencia?",
+      "restoreTitle": "¿Restaurar la suscripción de ordenadores en la nube?",
       "reviewChange": "Revisar cambio",
       "reviewDescription": "Revisa el importe a pagar ahora y tu suscripción mensual actualizada.",
       "reviewPurchase": "Revisar compra",
-      "reviewPurchaseTitle": "Revisar compra de concurrencia",
-      "reviewTitle": "Revisar cambio de concurrencia",
+      "reviewPurchaseTitle": "Revisar compra de ordenadores en la nube",
+      "reviewTitle": "Revisar cambio de ordenadores en la nube",
       "scheduleChange": "Programar cambio",
       "scheduledChange": "Cambia a {{quantity}} el {{date}}",
-      "scheduledReviewDescription": "Tus cupos actuales permanecen activos durante este periodo de facturación. La cantidad menor comienza al renovar, sin reembolso ni crédito en la cuenta.",
-      "slot_one": "{{value}} cupo",
-      "slot_many": "{{value}} cupos",
-      "slot_other": "{{value}} cupos",
-      "slots": "Cupos",
-      "title": "Concurrencia",
-      "updateSlots": "Actualizar cupos"
+      "scheduledReviewDescription": "Tus ordenadores en la nube actuales permanecen activos durante este periodo de facturación. La cantidad menor comienza al renovar, sin reembolso ni crédito en la cuenta.",
+      "slot_one": "{{value}} ordenador en la nube",
+      "slot_many": "{{value}} ordenadores en la nube",
+      "slot_other": "{{value}} ordenadores en la nube",
+      "slots": "Ordenadores en la nube",
+      "title": "Ordenadores en la nube",
+      "updateSlots": "Actualizar ordenadores en la nube"
     },
     "credits": {
       "amount": "Cantidad",
@@ -864,8 +864,8 @@
     "downgrade": {
       "cancelSubscription": "Cancelar suscripción",
       "chooseTarget": "Elige a qué plan inferior quieres cambiar.",
-      "concurrencyEndsDate": "Tu concurrencia de pago ({{quantity}}) seguirá activa hasta el {{date}} y después finalizará junto con tu plan Team. Los slots que añadas hasta entonces finalizarán en la misma fecha.",
-      "concurrencyEndsPeriod": "Tu concurrencia de pago ({{quantity}}) seguirá activa hasta el final del periodo de facturación y después finalizará junto con tu plan Team. Los slots que añadas hasta entonces finalizarán al mismo tiempo.",
+      "concurrencyEndsDate": "Tu suscripción a ordenadores en la nube ({{quantity}}) seguirá activa hasta el {{date}} y después finalizará junto con tu plan Team. Los ordenadores en la nube que añadas hasta entonces finalizarán en la misma fecha.",
+      "concurrencyEndsPeriod": "Tu suscripción a ordenadores en la nube ({{quantity}}) seguirá activa hasta el final del periodo de facturación y después finalizará junto con tu plan Team. Los ordenadores en la nube que añadas hasta entonces finalizarán al mismo tiempo.",
       "confirmProCancellation": "¿Estás seguro de que quieres cancelar tu plan Pro?",
       "confirmTarget": "¿Cambiar al plan {{plan}}?",
       "inProgress": "Cambiando de plan...",
@@ -904,7 +904,7 @@
         "name": "Gratis"
       },
       "highlights": {
-        "addOnConcurrency": "Añade más capacidad",
+        "addOnConcurrency": "Añadir ordenadores en la nube",
         "advancedTools": "Decenas de herramientas avanzadas integradas",
         "appPermissions": "Acceso específico y temporal a apps",
         "browserAndComputer": "Uso del navegador y ordenador",
@@ -950,7 +950,7 @@
         "bonusCredits": "Créditos de bonificación",
         "bonusIncluded": "{{credits}} de bonificación incluidos",
         "choosePlan": "Elige un plan",
-        "concurrentSlots": "Espacios simultáneos",
+        "concurrentSlots": "Ordenadores en la nube",
         "configurePackages": "Configurar paquetes de miembros",
         "credits": "Créditos",
         "currentMember": "Miembro actual",
@@ -1017,13 +1017,13 @@
     "restore": {
       "cancellationDescription": "Esto anulará la cancelación programada de tu plan {{plan}}.",
       "cancellationDescriptionDate": "Esto anulará la cancelación programada de tu plan {{plan}}. Se renovará el {{date}}.",
-      "concurrencyContinues": "Tu concurrencia de pago ({{quantity}}) seguirá activa y renovándose junto con tu plan.",
+      "concurrencyContinues": "Tu suscripción a ordenadores en la nube ({{quantity}}) seguirá activa y renovándose junto con tu plan.",
       "downgradeDescription": "Esto cancelará el cambio programado a {{target}}. Tu plan {{plan}} seguirá renovándose.",
       "inProgress": "Restaurando...",
       "title": "¿Restaurar el plan {{plan}}?"
     },
     "sidebar": {
-      "description": "Más créditos y ejecuciones simultáneas",
+      "description": "Más créditos y ordenadores en la nube",
       "getPlan": "Obtener {{plan}}"
     },
     "toasts": {
@@ -1031,12 +1031,12 @@
       "cancellationScheduledDate": "Cancelación programada. Tu plan actual permanece activo hasta {{date}}.",
       "cancellationScheduledPeriod": "Cancelación programada. Tu plan actual permanece activo hasta que termine el periodo de facturación.",
       "checkoutCompleted": "Compra de {{plan}} completada. Los créditos se añadirán después de pagar la factura.",
-      "concurrencyAdded": "Se añadió la concurrencia. Tus nuevos cupos estarán disponibles cuando Stripe confirme la suscripción.",
-      "concurrencyCanceled": "Suscripción de concurrencia cancelada.",
-      "concurrencyCanceledDate": "Se canceló la suscripción de concurrencia. Los cupos seguirán activos hasta {{date}}.",
-      "concurrencyChanged": "Cambio de concurrencia confirmado. La cantidad de cupos se actualizará cuando Stripe procese el cambio.",
-      "concurrencyReduced": "La reducción de concurrencia está programada para la próxima fecha de facturación.",
-      "concurrencyRestored": "Se ha restaurado la suscripción de concurrencia.",
+      "concurrencyAdded": "Se añadieron ordenadores en la nube. Tus nuevos ordenadores en la nube estarán disponibles cuando Stripe confirme la suscripción.",
+      "concurrencyCanceled": "Suscripción de ordenadores en la nube cancelada.",
+      "concurrencyCanceledDate": "Se canceló la suscripción de ordenadores en la nube. Los ordenadores en la nube seguirán activos hasta {{date}}.",
+      "concurrencyChanged": "Cambio de ordenadores en la nube confirmado. La cantidad de ordenadores en la nube se actualizará cuando Stripe procese el cambio.",
+      "concurrencyReduced": "La reducción de ordenadores en la nube está programada para la próxima fecha de facturación.",
+      "concurrencyRestored": "Se ha restaurado la suscripción de ordenadores en la nube.",
       "creditPurchaseConfirmed": "Pago confirmado. Los créditos aparecerán cuando Stripe procese la factura.",
       "creditsAdded": "Créditos añadidos. Puedes seguir chateando con {{assistantName}}.",
       "downgradeScheduledDate": "Cambio de plan programado. Tu plan actual permanecerá activo hasta {{date}}.",
@@ -4907,39 +4907,39 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} ejecución simultánea",
-    "concurrentRuns_many": "{{count}} ejecuciones simultáneas",
-    "concurrentRuns_other": "{{count}} ejecuciones simultáneas",
-    "description": "Consulta cuántas ejecuciones simultáneas están en uso y mejora para evitar la espera.",
+    "concurrentRuns_one": "{{count}} ordenador en la nube",
+    "concurrentRuns_many": "{{count}} ordenadores en la nube",
+    "concurrentRuns_other": "{{count}} ordenadores en la nube",
+    "description": "Tu tarea está en cola y empezará automáticamente cuando se libere un ordenador en la nube.",
     "perMonth": "/mes",
     "pricePerMonth": "{{price}}/mes",
     "purchase": {
       "addOn": "Complemento",
       "addsToLimit": "Añade a tu límite actual",
       "appliedAfterCheckout": "Se aplica al finalizar el pago",
-      "buy": "Comprar por {{price}} al mes",
-      "decreaseQuantity": "Reducir la cantidad de concurrencia",
-      "description": "Añade ejecuciones simultáneas dedicadas a este espacio de trabajo, facturadas mensualmente.",
-      "increaseQuantity": "Aumentar la cantidad de concurrencia",
+      "buy": "Añadir · {{price}}/mes",
+      "decreaseQuantity": "Reducir el número de ordenadores en la nube",
+      "description": "Añade ordenadores en la nube a este espacio de trabajo con facturación mensual.",
+      "increaseQuantity": "Aumentar el número de ordenadores en la nube",
       "quantity": "Cantidad",
-      "subscription_one": "{{count}} cupo con suscripción mensual",
-      "subscription_many": "{{count}} cupos con suscripción mensual",
-      "subscription_other": "{{count}} cupos con suscripción mensual",
-      "title": "Concurrencia adicional"
+      "subscription_one": "{{count}} ordenador en la nube con facturación mensual",
+      "subscription_many": "{{count}} ordenadores en la nube con facturación mensual",
+      "subscription_other": "{{count}} ordenadores en la nube con facturación mensual",
+      "title": "Añadir ordenadores en la nube"
     },
     "redirecting": "Redirigiendo...",
     "status": {
       "availableNow": "Disponible ahora",
-      "inUse_one": "{{active}} de {{limit}} cupo en uso",
-      "inUse_many": "{{active}} de {{limit}} cupos en uso",
-      "inUse_other": "{{active}} de {{limit}} cupos en uso"
+      "inUse_one": "{{active}} de {{limit}} ordenador en la nube en uso",
+      "inUse_many": "{{active}} de {{limit}} ordenadores en la nube en uso",
+      "inUse_other": "{{active}} de {{limit}} ordenadores en la nube en uso"
     },
     "tiers": {
       "free": "Gratis",
       "pro": "Pro",
       "team": "Equipo"
     },
-    "title": "Tu solicitud está en cola",
+    "title": "Todos los ordenadores en la nube están ocupados",
     "upgrade": {
       "action": "Actualizar a {{plan}}",
       "features": {
@@ -4951,7 +4951,9 @@
       "proDescription": "Plan Pro con un paquete de uso por miembro de {{price}}.",
       "recommended": "Recomendado",
       "teamDescription": "Ejecuta más tareas en paralelo con Team."
-    }
+    },
+    "usageDescription": "Cada ordenador en la nube procesa una tarea a la vez.",
+    "usageTitle": "Uso de ordenadores en la nube"
   },
   "remoteAccessGuide": {
     "bannerTitle": "Cómo usar el acceso remoto"

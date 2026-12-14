@@ -9,8 +9,8 @@
     "detail": {
       "errorGuidance": {
         "concurrentRunLimitReached": {
-          "guidance": "请等当前运行结束后再发起新的运行。",
-          "title": "已达并发运行上限"
+          "guidance": "请等云电脑空闲后再试。",
+          "title": "所有云电脑都在忙"
         },
         "paidPlanRequired": {
           "title": "需要付费套餐"
@@ -786,47 +786,47 @@
     },
     "concurrency": {
       "activeUntil": "有效期至{{date}}",
-      "addSlots": "增加名额",
+      "addSlots": "增加云电脑",
       "billedMonthly": "按月计费",
       "buyAmount": "购买 {{amount}}",
-      "buyButton": "购买并发",
-      "buyTitle": "购买并发",
-      "cancelDescription": "这会在当前账单周期结束时停止续订，已有名额在那之前仍然有效。",
+      "buyButton": "增加云电脑",
+      "buyTitle": "增加云电脑",
+      "cancelDescription": "这会在当前账单周期结束时停止续订，已有云电脑在那之前仍然有效。",
       "cancelEntireOption": "取消整个订阅",
       "cancellationScheduled": "已安排取消",
       "changeButton": "变更",
       "changeQuantityOptionDescription": "增加立即生效，减少从下个账单日开始。",
-      "changeTitle": "变更并发",
-      "concurrentRun_one": "{{value}} 个并发运行",
-      "concurrentRun_other": "{{value}} 个并发运行",
-      "decreaseAria": "减少额外并发数量",
+      "changeTitle": "管理云电脑",
+      "concurrentRun_one": "{{value}} 台云电脑",
+      "concurrentRun_other": "{{value}} 台云电脑",
+      "decreaseAria": "减少云电脑数量",
       "dueNow": "现在应付",
       "dueToday": "今日应付",
-      "emptyDescription": "为这个工作区购买额外的并发运行。",
-      "emptyTitle": "暂无并发订阅",
+      "emptyDescription": "为工作区增加云电脑，按月计费。",
+      "emptyTitle": "暂无云电脑订阅",
       "includedWithPlan": "套餐已包含",
-      "increaseAria": "增加额外并发数量",
+      "increaseAria": "增加云电脑数量",
       "monthlyTotal": "每月合计",
       "paidAddOn": "付费加购",
-      "payAndAddSlots": "支付并增加名额",
+      "payAndAddSlots": "支付并增加云电脑",
       "payAndUpdate": "支付并更新",
-      "restoreConcurrency": "恢复并发",
-      "restoreQuantityDescription": "这会恢复你已付费并发（{{quantity}}）的续订，套餐不会变化。",
+      "restoreConcurrency": "恢复云电脑",
+      "restoreQuantityDescription": "这会恢复你已付费云电脑订阅（{{quantity}}）的续订，套餐不会变化。",
       "restoreTeamPlan": "恢复 Team 套餐",
-      "restoreTitle": "恢复并发订阅？",
+      "restoreTitle": "恢复云电脑订阅？",
       "reviewChange": "确认变更",
       "reviewDescription": "确认现在应付的金额和更新后的月度订阅。",
       "reviewPurchase": "确认购买",
-      "reviewPurchaseTitle": "确认并发购买",
-      "reviewTitle": "确认并发变更",
+      "reviewPurchaseTitle": "确认云电脑购买",
+      "reviewTitle": "确认云电脑变更",
       "scheduleChange": "安排变更",
       "scheduledChange": "将于{{date}}变更为{{quantity}}",
-      "scheduledReviewDescription": "你当前的名额在本账单周期内仍然有效。较少的数量从续订时开始生效，不退款，也不返还账户余额。",
-      "slot_one": "{{value}} 个名额",
-      "slot_other": "{{value}} 个名额",
-      "slots": "名额",
-      "title": "并发",
-      "updateSlots": "更新名额"
+      "scheduledReviewDescription": "你当前的云电脑在本账单周期内仍然有效。较少的数量从续订时开始生效，不退款，也不返还账户余额。",
+      "slot_one": "{{value}} 台云电脑",
+      "slot_other": "{{value}} 台云电脑",
+      "slots": "云电脑",
+      "title": "云电脑",
+      "updateSlots": "更新云电脑"
     },
     "credits": {
       "amount": "金额",
@@ -849,8 +849,8 @@
     "downgrade": {
       "cancelSubscription": "取消订阅",
       "chooseTarget": "选择要降级到的套餐。",
-      "concurrencyEndsDate": "你已付费的并发（{{quantity}}）会持续到{{date}}，然后随 Team 套餐一起结束。在那之前新增的名额也会在同一天结束。",
-      "concurrencyEndsPeriod": "你已付费的并发（{{quantity}}）会持续到本账单周期结束，然后随 Team 套餐一起结束。在那之前新增的名额也会在同一时间结束。",
+      "concurrencyEndsDate": "你已付费的云电脑订阅（{{quantity}}）会持续到{{date}}，然后随 Team 套餐一起结束。在那之前新增的云电脑也会在同一天结束。",
+      "concurrencyEndsPeriod": "你已付费的云电脑订阅（{{quantity}}）会持续到本账单周期结束，然后随 Team 套餐一起结束。在那之前新增的云电脑也会在同一时间结束。",
       "confirmProCancellation": "确定要取消 Pro 套餐吗？",
       "confirmTarget": "降级到{{plan}}？",
       "inProgress": "降级中…",
@@ -889,7 +889,7 @@
         "name": "免费版"
       },
       "highlights": {
-        "addOnConcurrency": "随时扩充任务容量",
+        "addOnConcurrency": "增加云电脑",
         "advancedTools": "内置数十种高级工具",
         "appPermissions": "按操作和时限授权",
         "browserAndComputer": "浏览器与电脑操作",
@@ -935,7 +935,7 @@
         "bonusCredits": "赠送积分",
         "bonusIncluded": "含 {{credits}} 赠送积分",
         "choosePlan": "选择套餐",
-        "concurrentSlots": "并发名额",
+        "concurrentSlots": "云电脑",
         "configurePackages": "配置成员套包",
         "credits": "积分",
         "currentMember": "当前成员",
@@ -995,20 +995,20 @@
         "selectUsage": "{{name}}的用量",
         "stepOfTotal": "第 {{current}} 步，共 {{total}} 步",
         "taskEstimate": "约 {{everyday}} 个日常任务或 {{research}} 个研究任务",
-        "teamCapacitySummary": "包含 {{plan}} 全部功能，更多云电脑支持并行运行。",
+        "teamCapacitySummary": "包含 {{plan}} 全部功能，可用更多云电脑同时处理多项任务。",
         "totalCreditsWithBonus": "{{credits}} 积分 · 赠送 {{bonus}}"
       }
     },
     "restore": {
       "cancellationDescription": "这会撤销你{{plan}}套餐已安排的取消。",
       "cancellationDescriptionDate": "这会撤销你{{plan}}套餐已安排的取消，套餐将于{{date}}续订。",
-      "concurrencyContinues": "你已付费的并发（{{quantity}}）会继续有效，并随套餐一起续订。",
+      "concurrencyContinues": "你已付费的云电脑订阅（{{quantity}}）会继续有效，并随套餐一起续订。",
       "downgradeDescription": "这会取消降级到{{target}}的安排，你的{{plan}}套餐会继续续订。",
       "inProgress": "恢复中…",
       "title": "恢复{{plan}}套餐？"
     },
     "sidebar": {
-      "description": "更多积分和并发运行",
+      "description": "更多积分和云电脑",
       "getPlan": "获取{{plan}}"
     },
     "toasts": {
@@ -1016,12 +1016,12 @@
       "cancellationScheduledDate": "已安排取消。你当前的套餐在{{date}}前仍然有效。",
       "cancellationScheduledPeriod": "已安排取消。你当前的套餐在本账单周期结束前仍然有效。",
       "checkoutCompleted": "{{plan}}结算完成。账单支付后会添加积分。",
-      "concurrencyAdded": "并发已添加。Stripe 确认订阅后，新名额即可使用。",
-      "concurrencyCanceled": "并发订阅已取消。",
-      "concurrencyCanceledDate": "并发订阅已取消。名额在 {{date}} 前仍然有效。",
-      "concurrencyChanged": "并发调整已确认。Stripe 处理完成后，名额数量会随之更新。",
-      "concurrencyReduced": "并发缩减将在下个账单日生效。",
-      "concurrencyRestored": "并发订阅已恢复。",
+      "concurrencyAdded": "云电脑已添加。Stripe 确认订阅后，新云电脑即可使用。",
+      "concurrencyCanceled": "云电脑订阅已取消。",
+      "concurrencyCanceledDate": "云电脑订阅已取消。云电脑在 {{date}} 前仍然有效。",
+      "concurrencyChanged": "云电脑调整已确认。Stripe 处理完成后，云电脑数量会随之更新。",
+      "concurrencyReduced": "云电脑数量将在下个账单日减少。",
+      "concurrencyRestored": "云电脑订阅已恢复。",
       "creditPurchaseConfirmed": "付款已确认。Stripe 处理账单后，积分就会到账。",
       "creditsAdded": "积分已到账，你可以继续和 {{assistantName}} 对话。",
       "downgradeScheduledDate": "降级已安排。当前套餐在 {{date}} 前仍然有效。",
@@ -4821,36 +4821,36 @@
     "untitledThread": "未命名聊天"
   },
   "queue": {
-    "concurrentRuns_one": "{{count}} 个并发运行",
-    "concurrentRuns_other": "{{count}} 个并发运行",
-    "description": "查看正在使用的并发运行数，升级即可免去等待。",
+    "concurrentRuns_one": "{{count}} 台云电脑",
+    "concurrentRuns_other": "{{count}} 台云电脑",
+    "description": "你的任务已排队，云电脑空闲后将自动开始。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "附加包",
       "addsToLimit": "在当前上限基础上叠加",
       "appliedAfterCheckout": "支付完成后生效",
-      "buy": "购买 {{price}}/月",
-      "decreaseQuantity": "减少并发数量",
-      "description": "为该工作区增加专属并发运行，按月计费。",
-      "increaseQuantity": "增加并发数量",
+      "buy": "增加云电脑 · {{price}}/月",
+      "decreaseQuantity": "减少云电脑数量",
+      "description": "为工作区增加云电脑，按月计费。",
+      "increaseQuantity": "增加云电脑数量",
       "quantity": "数量",
-      "subscription_one": "{{count}} 个名额的月度订阅",
-      "subscription_other": "{{count}} 个名额月度订阅",
-      "title": "增加并发数"
+      "subscription_one": "{{count}} 台云电脑，按月计费",
+      "subscription_other": "{{count}} 台云电脑，按月计费",
+      "title": "增加云电脑"
     },
     "redirecting": "正在跳转…",
     "status": {
       "availableNow": "当前可用",
-      "inUse_one": "{{limit}} 个名额中已使用 {{active}} 个",
-      "inUse_other": "{{limit}} 个名额中已使用 {{active}} 个"
+      "inUse_one": "共 {{limit}} 台云电脑，{{active}} 台使用中",
+      "inUse_other": "共 {{limit}} 台云电脑，{{active}} 台使用中"
     },
     "tiers": {
       "free": "免费",
       "pro": "Pro",
       "team": "Team"
     },
-    "title": "你的请求正在排队",
+    "title": "所有云电脑都在忙",
     "upgrade": {
       "action": "升级到{{plan}}",
       "features": {
@@ -4862,7 +4862,9 @@
       "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
       "teamDescription": "升级 Team，支持更多任务并行。"
-    }
+    },
+    "usageDescription": "每台云电脑一次可以处理一个任务。",
+    "usageTitle": "云电脑使用情况"
   },
   "remoteAccessGuide": {
     "bannerTitle": "如何使用远程访问"

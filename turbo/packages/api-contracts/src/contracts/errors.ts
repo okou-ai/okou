@@ -196,9 +196,8 @@ export const RUN_ERROR_GUIDANCE: Record<
       "Every built-in model route for this model is temporarily unavailable. Please try again later.",
   },
   TOO_MANY_REQUESTS: {
-    title: "Concurrent run limit reached",
-    guidance:
-      "Wait for your current run to complete before starting a new one.",
+    title: "All cloud computers are busy",
+    guidance: "Wait for a cloud computer to become available, then try again.",
   },
   SOCIAL_TRANSCRIPT_UNAVAILABLE: {
     title: "Transcript unavailable",

@@ -211,23 +211,25 @@ test("org-billing-tab-031 Five slots have distinct quoted and payable amounts", 
     },
   );
   await openWorkspace(context);
-  click(await action("Buy concurrency"));
-  const buy = await screen.findByRole("dialog", { name: "Buy concurrency" });
-  const slots = within(buy).getByRole("textbox", { name: "Slots" });
+  click(await action("Add cloud computers"));
+  const buy = await screen.findByRole("dialog", {
+    name: "Add cloud computers",
+  });
+  const slots = within(buy).getByRole("textbox", { name: "Cloud computers" });
   await fill(slots, "");
   await expect(action("Review purchase", buy)).resolves.toBeDisabled();
   await fill(slots, "5");
   expect(buy).toHaveTextContent("$210/month");
   click(await action("Review purchase", buy));
   const review = await screen.findByRole("dialog", {
-    name: "Review concurrency purchase",
+    name: "Review cloud computer purchase",
   });
   expect(review).toHaveTextContent("Due today$120.00");
   expect(review).toHaveTextContent("$360.00/month");
-  click(await action("Pay and add slots", review));
+  click(await action("Pay and add cloud computers", review));
   await expect(
     screen.findByText(
-      "Concurrency added. Your new slots will become available after Stripe confirms the subscription.",
+      "Cloud computers added. Your new cloud computers will become available after Stripe confirms the subscription.",
     ),
   ).resolves.toBeInTheDocument();
   expect(purchased).toBe(5);
@@ -792,7 +794,7 @@ test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new
   for (const [label, from, to] of [
     ["Plan", "TeamLegacy", "Team"],
     ["Member packages", "$0", "$70"],
-    ["Concurrent slots", "10", "10"],
+    ["Cloud computers", "10", "10"],
     ["Purchased credits", "120,000", "70,000"],
     ["Bonus credits", "0", "5,555"],
     ["Monthly total", "$200/month", "$230/month"],
@@ -809,7 +811,7 @@ test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new
     "$70",
     "75,555",
     "5,555 bonus included",
-    "10 concurrent runs",
+    "10 cloud computers",
     "$229.50",
     "Sep 1, 2026",
   ]) {
@@ -977,17 +979,19 @@ test("org-billing-tab-028 Restoring a scheduled slot reduction leaves the ending
   await openWorkspace(context);
   click(await action("Change"));
   const edit = await screen.findByRole("dialog", {
-    name: "Change concurrency",
+    name: "Manage cloud computers",
   });
   await expect(
-    action("Decrease additional concurrency quantity", edit),
+    action("Decrease cloud computer count", edit),
   ).resolves.toBeDisabled();
   expect(findAction("Cancel entire subscription", edit)).toBeUndefined();
-  click(await action("Increase additional concurrency quantity", edit));
-  expect(within(edit).getByRole("textbox", { name: "Slots" })).toHaveValue("6");
+  click(await action("Increase cloud computer count", edit));
+  expect(
+    within(edit).getByRole("textbox", { name: "Cloud computers" }),
+  ).toHaveValue("6");
   click(await action("Review change", edit));
   const review = await screen.findByRole("dialog", {
-    name: "Review concurrency change",
+    name: "Review cloud computer change",
   });
   expect(review).toHaveTextContent("$252");
   click(await action("Cancel", review));
@@ -996,22 +1000,22 @@ test("org-billing-tab-028 Restoring a scheduled slot reduction leaves the ending
     name: "Restore Team plan?",
   });
   expect(plan).toHaveTextContent(
-    "Your paid concurrency (5 slots) will remain active and continue renewing with your plan.",
+    "Your cloud computer subscription (5 cloud computers) will remain active and continue renewing with your plan.",
   );
   click(await action("Cancel", plan));
   await expect(action("Change")).resolves.toBeEnabled();
   scheduled = 3;
   context.mocks.ably.trigger("billing:changed", {});
   await expect(
-    screen.findByText("Changes to 3 slots on Jun 1, 2026"),
+    screen.findByText("Changes to 3 cloud computers on Jun 1, 2026"),
   ).resolves.toBeInTheDocument();
-  click(await action("Restore concurrency"));
+  click(await action("Restore cloud computers"));
   const confirm = await screen.findByRole("dialog", {
-    name: "Restore concurrency subscription?",
+    name: "Restore cloud computer subscription?",
   });
-  click(await action("Restore concurrency", confirm));
+  click(await action("Restore cloud computers", confirm));
   await expect(
-    screen.findByText("Concurrency subscription restored."),
+    screen.findByText("Cloud computer subscription restored."),
   ).resolves.toBeInTheDocument();
   await expect(action("Change")).resolves.toBeEnabled();
   expect(
@@ -1037,7 +1041,7 @@ test("The free workspace can buy a one-time credit pack", async () => {
   await openWorkspace(context);
   await screen.findByRole("heading", { name: "Buy credits" });
   expect(screen.queryByLabelText("Enable auto-recharge")).toBeNull();
-  expect(screen.queryByRole("heading", { name: "Concurrency" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Cloud computers" })).toBeNull();
   const quickBuy = await action("Quick buy $20.00");
   await waitFor(() => {
     expect(quickBuy).toBeEnabled();
