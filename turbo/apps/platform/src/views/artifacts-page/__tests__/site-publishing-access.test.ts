@@ -291,15 +291,8 @@ test("owners search accounts in Share, grant access, and remove a named viewer",
   let shared = false;
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, {
-      shares: shared
-        ? [
-            {
-              userId: account.userId,
-              email: account.email,
-              name: account.name,
-            },
-          ]
-        : [],
+      invitations: [],
+      shares: shared ? [{ ...account, role: "viewer" }] : [],
     });
   });
   context.mocks.api(
@@ -316,11 +309,7 @@ test("owners search accounts in Share, grant access, and remove a named viewer",
       expect(body).toStrictEqual({ userId: account.userId });
       shared = true;
       return respond(200, {
-        share: {
-          userId: account.userId,
-          email: account.email,
-          name: account.name,
-        },
+        share: { ...account, role: "viewer" },
       });
     },
   );
@@ -379,14 +368,17 @@ test("a complete email can be shared by email fallback and private access includ
   );
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, {
-      shares: invited ? [{ userId: resolvedUserId, email }] : [],
+      invitations: [],
+      shares: invited
+        ? [{ userId: resolvedUserId, email, role: "viewer" }]
+        : [],
     });
   });
   context.mocks.api(artifactAccessContract.addShare, ({ body, respond }) => {
     expect(body).toStrictEqual({ email });
     invited = true;
     return respond(200, {
-      share: { userId: resolvedUserId, email },
+      share: { userId: resolvedUserId, email, role: "viewer" },
     });
   });
   await openSharing(context, {
@@ -414,7 +406,7 @@ test("a complete email can be shared by email fallback and private access includ
 
 test("a limited member search shows a recoverable message while complete email sharing remains available", async () => {
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-    return respond(200, { shares: [] });
+    return respond(200, { shares: [], invitations: [] });
   });
   context.mocks.api(
     artifactAccessContract.searchShareAccounts,
@@ -453,7 +445,7 @@ test("a limited member search shows a recoverable message while complete email s
 
 test("a limited invitation keeps its email draft and shows no success confirmation", async () => {
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-    return respond(200, { shares: [] });
+    return respond(200, { shares: [], invitations: [] });
   });
   context.mocks.api(
     artifactAccessContract.searchShareAccounts,
@@ -498,11 +490,12 @@ test("people controls stay available in every audience and keep drafts and invit
   let shares = [
     {
       userId: sharedUserId,
+      role: "viewer" as const,
       email: "invited@example.com",
     },
   ];
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
-    return respond(200, { shares });
+    return respond(200, { shares, invitations: [] });
   });
   context.mocks.api(
     artifactAccessContract.searchShareAccounts,

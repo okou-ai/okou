@@ -743,7 +743,6 @@ export interface StripeCreditNotesApi {
     params: StripeCreditNoteParams,
     options?: StripeRequestOptions,
   ): Promise<StripeCreditNote>;
-  retrieve(id: string): Promise<StripeCreditNote>;
 }
 
 export interface StripePaymentMethodsApi {

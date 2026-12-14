@@ -75,7 +75,7 @@ export const artifactUserShareEntrySchema = object({
   userId: string().min(1),
   email: string(),
   name: string().nullable().optional(),
-  role: artifactShareRoleSchema.optional(),
+  role: artifactShareRoleSchema,
   hasWorkspaceEditorAccess: boolean().optional(),
 });
 export type ArtifactUserShareEntry = zInfer<
@@ -251,7 +251,7 @@ export const artifactAccessContract = c.router({
     responses: {
       200: object({
         shares: array(artifactUserShareEntrySchema),
-        invitations: array(artifactEmailInvitationSchema).optional(),
+        invitations: array(artifactEmailInvitationSchema),
       }),
       ...baseErrors,
     },

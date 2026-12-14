@@ -1082,11 +1082,7 @@ export const addArtifactShares$ = command(
     return {
       status: "ok" as const,
       grantedCount: grants.length,
-      roles: new Map(
-        grants.map((grant) => {
-          return [grant.user_id, grant.role] as const;
-        }),
-      ),
+      grants,
       invitations,
     };
   },
@@ -1111,12 +1107,13 @@ export const addArtifactShare$ = command(
         status: result.status === "self" ? "self" : "not_found",
       } as const;
     }
+    const [grant] = result.grants;
+    if (!grant || grant.user_id !== args.recipient.userId) {
+      throw new Error("Artifact grant does not match the requested recipient");
+    }
     return {
       status: "ok" as const,
-      share: {
-        ...args.recipient,
-        role: result.roles.get(args.recipient.userId),
-      },
+      share: { ...args.recipient, role: grant.role },
       invitation: result.invitations[0] ?? null,
     };
   },

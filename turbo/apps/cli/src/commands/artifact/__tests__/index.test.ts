@@ -79,21 +79,6 @@ describe("okou artifact", () => {
     process.exitCode = 0;
   });
 
-  it("lists existing recipients when the serving API omits invitation and role fields", async () => {
-    serveStatus();
-    server.use(
-      http.get(`${API}/api/artifacts/:artifactId/shares`, () => {
-        return HttpResponse.json({
-          shares: [{ userId: "external-user", email: "external@example.test" }],
-        });
-      }),
-    );
-    await artifactCommand.parseAsync(["shares", REFERENCE], { from: "user" });
-    expect(log.mock.calls.flat().join("\n")).toContain(
-      "external@example.test  role unavailable  --user external-user",
-    );
-  });
-
   it("invites an unregistered external email, lists, changes and revokes its pending invitation", async () => {
     serveStatus();
     const invitation = {
