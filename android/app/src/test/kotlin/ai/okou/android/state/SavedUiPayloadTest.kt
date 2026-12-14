@@ -52,7 +52,15 @@ class SavedUiPayloadTest {
                 target = WorkspaceTarget.Chat("thread"),
                 settings = SettingsDestination.Account,
                 search = SearchRoute.OpenBeforeLink,
-                artifacts = ArtifactsDestination("source", "result", true, true),
+                artifacts =
+                    ArtifactsDestination(
+                        sourceId = "source",
+                        searchResultId = "result",
+                        searchResultIsImage = true,
+                        searchResultIsVideo = true,
+                        searchResultIsPdf = true,
+                        searchResultIsPresentation = true,
+                    ),
                 chatResourcesId = "resources",
                 chatArtifactLink = "https://example.com/" + "x".repeat(520),
                 chatArtifactFocusKey = "artifact:result",
@@ -207,6 +215,42 @@ class SavedUiPayloadTest {
             assertEquals("picker", page.pickerArtifactId)
             assertEquals(DirectoryOpeningRow(5, 24), page.openingRow)
             assertEquals(opening.copy(isImage = false, isVideo = true), page.catalogOpening)
+        }
+    }
+
+    @Test
+    fun artifactPageResolvesAvatarAsVideoAndPreservesPresentationOpening() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var avatarPage: ArtifactPageState
+        lateinit var presentationPage: ArtifactPageState
+        restoration.setContent {
+            ThroughParcel {
+                val avatar = rememberArtifactPageState { ArtifactKind.Avatar }
+                val presentation = rememberArtifactPageState { ArtifactKind.Presentation }
+                SideEffect {
+                    avatarPage = avatar
+                    presentationPage = presentation
+                }
+            }
+        }
+        val query = ArtifactQuery(ArtifactFilter.All, "demo")
+        compose.runOnIdle {
+            avatarPage.selectedId = "avatar-1"
+            avatarPage.catalogOpening = ArtifactCatalogOpening(query, isImage = false)
+            presentationPage.selectedId = "slides-1"
+            presentationPage.catalogOpening =
+                ArtifactCatalogOpening(query, isImage = false, isPresentation = true)
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(
+                ArtifactCatalogOpening(query, isImage = false, isVideo = true),
+                avatarPage.catalogOpening,
+            )
+            assertEquals(
+                ArtifactCatalogOpening(query, isImage = false, isPresentation = true),
+                presentationPage.catalogOpening,
+            )
         }
     }
 

@@ -92,9 +92,11 @@ internal fun ArtifactDetailPane(
     onSource: (ConversationLink.Chat) -> Unit,
     modifier: Modifier = Modifier,
     openingIsPdf: Boolean = false,
+    openingIsPresentation: Boolean = false,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val openingFullScreenMedia = openingIsImage || openingIsVideo || openingIsPdf
+    val openingFullViewport = openingFullScreenMedia || openingIsPresentation
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
     val startupBackFocus =
         if (previewStartedDuringStartup) remember(selectedId) { ArtifactPreviewBackFocus() }
@@ -131,7 +133,7 @@ internal fun ArtifactDetailPane(
         val openingFallback = model == null || saveLauncher == null || previewRecovery != null
         Column(
             modifier.fillMaxSize().let {
-                if (openingFullScreenMedia && openingFallback) {
+                if (openingFullViewport && openingFallback) {
                     it.background(MaterialTheme.colorScheme.surface)
                 } else it
             },
@@ -171,6 +173,7 @@ internal fun ArtifactDetailPane(
                     openingIsImage = openingIsImage,
                     openingIsVideo = openingIsVideo,
                     openingIsPdf = openingIsPdf,
+                    openingIsPresentation = openingIsPresentation,
                 )
             } else {
                 ImageViewerToolbar(
@@ -186,7 +189,7 @@ internal fun ArtifactDetailPane(
                     links = null,
                     scopeTitle = scopeTitle,
                     imageActions = openingIsImage,
-                    wideDetailInset = !openingFullScreenMedia,
+                    wideDetailInset = !openingFullViewport,
                     startupBackFocus = startupBackFocus,
                 )
                 if (previewRecovery != null) {
@@ -203,6 +206,11 @@ internal fun ArtifactDetailPane(
                     )
                 } else if (openingIsPdf) {
                     ArtifactPdfStartupPlaceholder(
+                        startupPreviewLoading == true,
+                        Modifier.weight(1f).fillMaxSize(),
+                    )
+                } else if (openingIsPresentation) {
+                    ArtifactPresentationStartupPlaceholder(
                         startupPreviewLoading == true,
                         Modifier.weight(1f).fillMaxSize(),
                     )
@@ -269,6 +277,7 @@ internal fun ArtifactSelectionPreview(
     openingIsImage: Boolean = false,
     openingIsVideo: Boolean = false,
     openingIsPdf: Boolean = false,
+    openingIsPresentation: Boolean = false,
 ) {
     // Back clears the shared selection before the outgoing preview finishes drawing.
     val interactive = LocalDestinationInteractive.current
@@ -324,7 +333,9 @@ internal fun ArtifactSelectionPreview(
                 preview
                     ?.info
                     ?.sourceChatId
-                    ?.takeIf { onSource != null && !preview.problem.isImageUnavailable }
+                    ?.takeIf {
+                        onSource != null && (preview.isHosted || !preview.problem.isImageUnavailable)
+                    }
                     ?.let { sourceId ->
                         threads.firstOrNull { it.id == sourceId && it.hidden != true }
                     }
@@ -417,6 +428,24 @@ internal fun ArtifactSelectionPreview(
                         onSource = source?.let { { openSource(it) } },
                         restoreSourceFocus = restoreSourceFocus,
                         onSourceFocusRestored = finishSourceReturn,
+                        scopeTitle = scopeTitle,
+                        startupLoading = startupLoading,
+                        startupBackFocus = startupBackFocus,
+                    )
+                } else if (
+                    imagePreview.isHosted || (preview?.item == null && openingIsPresentation)
+                ) {
+                    ArtifactPresentationViewer(
+                        preview = imagePreview,
+                        wide = wide,
+                        backLabel = backLabel,
+                        onBack = onBack,
+                        shareSnackbar = export.snackbar,
+                        links = links,
+                        onSource = source?.let { { openSource(it) } },
+                        restoreSourceFocus = restoreSourceFocus,
+                        onSourceFocusRestored = finishSourceReturn,
+                        onBrowserLaunchFailure = export.onBrowserLaunchFailure,
                         scopeTitle = scopeTitle,
                         startupLoading = startupLoading,
                         startupBackFocus = startupBackFocus,

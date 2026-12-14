@@ -999,6 +999,8 @@ contract. Preserve the remaining selection when an event becomes unavailable.
 Preview, Link created, and Manage access follow the shared
 [visibility scope and confirmed link](../shared/components.md#visibility-scope-and-confirmed-link)
 contract used for [artifact sharing and access](artifacts-and-sharing.md#sharing-and-access).
+As a confirmation flow, Share preview remains in the adaptive panel per
+[preview container and viewport framing](artifacts-and-sharing.md#preview-container-and-viewport-framing).
 Preview places Who can view first, followed by a concise snapshot summary
 (selected messages, attachments, and linked artifacts; new messages are not
 included) and the selected messages in their conversation order, with sender
@@ -1490,7 +1492,9 @@ replace that preview with `All 4 recipients bounced` (using the actual
 count), a shared reason only when identical, and `Show addresses`.
 Expand in place and offer `Show less` to collapse the list.
 
-Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+Open native review in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+(as an action-confirmation flow per
+[preview container and viewport framing](artifacts-and-sharing.md#preview-container-and-viewport-framing)).
 A batch lists the unique drafts in stored order, with sent progress, the same
 queued summary as the card, and individual statuses. Offer wrapping Material 3
 `FilterChip` filters (`All`, `Drafts`, `Sent`) with full-batch counts. Bounced

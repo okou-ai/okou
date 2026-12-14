@@ -435,6 +435,7 @@ class ColdStartArtifactPreviewTest {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.slides.id,
+                            searchArtifactIsPresentation = true,
                         )
                     }
                 }
@@ -497,6 +498,7 @@ class ColdStartArtifactPreviewTest {
         searchArtifactId: String,
         searchArtifactIsImage: Boolean = false,
         searchArtifactIsVideo: Boolean = false,
+        searchArtifactIsPresentation: Boolean = false,
         onClose: () -> Unit = {},
         startupRecovery: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     ) {
@@ -513,6 +515,7 @@ class ColdStartArtifactPreviewTest {
             fromAllSearch = true,
             openingIsImage = searchArtifactIsImage,
             openingIsVideo = searchArtifactIsVideo,
+            openingIsPresentation = searchArtifactIsPresentation,
             wide = false,
             saveLauncher = saveLauncher,
             threads = emptyList(),

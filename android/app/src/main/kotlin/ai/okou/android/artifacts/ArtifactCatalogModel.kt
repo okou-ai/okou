@@ -79,7 +79,7 @@ internal data class ArtifactPreviewState(
         get() = access?.linkSource ?: info?.linkSource
 
     val isVideo: Boolean
-        get() = item?.kind == ArtifactKind.Video || isExternalVideoSource(id)
+        get() = item?.kind?.isVideoKind == true || isExternalVideoSource(id)
 
     val isPdf: Boolean
         get() = item?.kind == ArtifactKind.Pdf || isChatAttachmentPdf(id)
@@ -1809,7 +1809,7 @@ internal constructor(
         isChatAttachmentVisual(id) ||
             (service.parseArtifact(id) as? MessageArtifact.AuthenticatedFile)?.let { file ->
                 val kind = knownArtifactKind(id) ?: file.kind
-                kind == ArtifactKind.Image || kind == ArtifactKind.Video
+                kind == ArtifactKind.Image || kind.isVideoKind
             } == true
 
     private fun refreshRelatedChats() {
@@ -2566,7 +2566,7 @@ internal constructor(
                                             }
                                         val image = resolvedKind == ArtifactKind.Image
                                         val fullScreenMedia =
-                                            image || resolvedKind == ArtifactKind.Video || pdf
+                                            image || resolvedKind.isVideoKind || pdf
                                         val prepareImage = image && selectedPreviewId != id
                                         val preparePdf = pdf && selectedPreviewId != id
                                         val initialAccess =

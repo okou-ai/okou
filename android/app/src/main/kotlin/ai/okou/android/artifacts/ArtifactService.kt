@@ -54,6 +54,9 @@ enum class ArtifactKind {
     SharedConversation,
 }
 
+internal val ArtifactKind.isVideoKind: Boolean
+    get() = this == ArtifactKind.Video || this == ArtifactKind.Avatar
+
 internal enum class ArtifactFilter(val kind: ArtifactCatalogQueryKind?) {
     All(null),
     Files(kind = ArtifactCatalogQueryKind.FILE),
@@ -761,7 +764,7 @@ internal constructor(
         if (source.startsWith(ExternalImagePreviewPrefix)) {
             val info = externalImageInfo(source)
             val url = checkNotNull(info.resolvedAccess?.url)
-            if (info.item.kind == ArtifactKind.Video) {
+            if (info.item.kind.isVideoKind) {
                 onAuthorized(
                     InlineImageGrant(
                         source,
@@ -1285,6 +1288,8 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.previewImageUrl,
                     file.id,
                 ),
+                thumbnail = thumbnail?.url,
+                updated = updatedAt,
             )
         is ArtifactDetailVariant4 ->
             site(

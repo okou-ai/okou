@@ -1,0 +1,273 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.FakeMediaPlayerRegistry
+import ai.okou.android.OkouTheme
+import ai.okou.android.R
+import ai.okou.android.TestOkouApplication
+import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.mockwebserver.MockResponse
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+class ArtifactPresentationAndAvatarTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun avatarArtifactDetailForwardsThumbnailUpdatedAtAndVideoFlags() = runBlocking {
+        ChatListApiFixture().use { api ->
+            val avatarId = "10000000-1000-4000-8000-000000000099"
+            val posterUrl = api.server.url("/artifact-bytes/avatar-poster.png").toString()
+            val videoUrl = api.server.url("/artifact-bytes/avatar.mp4").toString()
+            val updatedAt = "2026-12-14T08:30:00.000Z"
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/$avatarId") {
+                    MockResponse()
+                        .setHeader("Content-Type", "application/json")
+                        .setBody(
+                            """
+                            {
+                              "id": "$avatarId",
+                              "kind": "avatar",
+                              "title": "Host avatar intro",
+                              "thumbnail": {"url": "$posterUrl"},
+                              "createdAt": "2026-12-14T08:00:00.000Z",
+                              "updatedAt": "$updatedAt",
+                              "sourceChatThreadId": "thread-1",
+                              "file": {
+                                "id": "file-avatar-1",
+                                "filename": "avatar.mp4",
+                                "contentType": "video/mp4",
+                                "size": 2048,
+                                "url": "$videoUrl",
+                                "previewImageUrl": null
+                              },
+                              "model": "avatar-v1",
+                              "durationSeconds": 12.5
+                            }
+                            """
+                                .trimIndent(),
+                        )
+                } else previous(request)
+            }
+
+            val info = api.service.artifacts.info(avatarId)
+            assertEquals(ArtifactKind.Avatar, info.item.kind)
+            assertTrue(info.item.kind.isVideoKind)
+            assertEquals(R.string.artifact_avatar, info.item.kind.label())
+            assertEquals(R.drawable.ic_videocam, info.item.kind.icon())
+            assertEquals(posterUrl, info.item.thumbnail)
+            assertEquals(posterUrl, info.thumbnailUrl)
+            assertEquals(updatedAt, info.item.updatedAt)
+            assertEquals("$avatarId@$updatedAt", info.item.catalogImageIdentity)
+
+            val preview = ArtifactPreviewState(avatarId, info.item, info = info)
+            assertTrue(preview.isVideo)
+            assertTrue(preview.isFullScreenMedia)
+            assertFalse(preview.isImage)
+            assertFalse(preview.isHosted)
+
+            val entry = ArtifactPreviewEntry(avatarId, info.item.title, item = info.item)
+            assertTrue(entry.isVideo)
+            assertFalse(entry.isImage)
+            assertFalse(entry.isHostedPresentation)
+        }
+    }
+
+    @Test
+    fun avatarVideoPreviewRendersInVideoViewerInsteadOfBlank() {
+        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val avatar = ArtifactItem("avatar-1", "Host avatar intro", ArtifactKind.Avatar, null)
+        val media =
+            ArtifactContent.Media(
+                url = "https://cdn.example.test/avatar.mp4".toHttpUrl(),
+                video = true,
+            )
+        val preview = ArtifactPreviewState(avatar.id, avatar, content = media)
+        assertTrue(preview.isVideo)
+
+        try {
+            compose.setContent {
+                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+                CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                    OkouTheme(false) {
+                        VideoViewerPage(
+                            preview = preview,
+                            model = null,
+                            description = avatar.title,
+                            modifier = Modifier.fillMaxSize(),
+                            active = true,
+                            paging = false,
+                            autoPlay = false,
+                        )
+                    }
+                }
+            }
+
+            compose.onNodeWithTag("artifact_preview_surface").assertIsDisplayed()
+            compose.onNodeWithTag("artifact_video_play_overlay").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Play").assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodes(hasContentDescription("Pause"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+        } finally {
+            app.mediaPlayerFactory = null
+        }
+    }
+
+    @Test
+    fun hostedPresentationFillsFullViewportAndRestoresBrowserFocusThroughMoreActions() {
+        val item = ArtifactItem("slides-1", "Quarterly deck", ArtifactKind.Presentation, null)
+        val siteUrl = "https://slides.okou.app/deck".toHttpUrl()
+        val info = ArtifactInfo(item, null, ArtifactResource.Site(siteUrl), browserUrl = siteUrl)
+        val ready =
+            ArtifactPreviewState(
+                item.id,
+                item,
+                info = info,
+                content = ArtifactContent.HostedPresentation(siteUrl, remainingRetries = 2),
+            )
+        assertTrue(ready.isHosted)
+        assertFalse(ready.isFullScreenMedia)
+
+        val previewState = mutableStateOf(ready)
+        lateinit var lifecycle: TestLifecycleOwner
+        compose.setContent {
+            lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                OkouTheme(false) {
+                    ArtifactPresentationViewer(
+                        preview = previewState.value,
+                        wide = false,
+                        backLabel = R.string.artifact_return_list,
+                        onBack = {},
+                        shareSnackbar = remember { SnackbarHostState() },
+                        links = null,
+                        onSource = null,
+                        restoreSourceFocus = false,
+                        onSourceFocusRestored = {},
+                        onBrowserLaunchFailure = null,
+                        scopeTitle = "Presentations",
+                    )
+                }
+            }
+        }
+
+        val previewBounds = compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
+        val toolbarBounds =
+            compose.onNodeWithTag("artifact_image_toolbar").getUnclippedBoundsInRoot()
+        val surfaceBounds =
+            compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+        assertEquals(previewBounds.left, surfaceBounds.left)
+        assertEquals(previewBounds.right, surfaceBounds.right)
+        assertEquals(toolbarBounds.bottom, surfaceBounds.top)
+        assertEquals(previewBounds.bottom, surfaceBounds.bottom)
+
+        val moreActions =
+            compose.onNode(
+                hasContentDescription("More actions") and
+                    hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+            )
+        moreActions.performClick()
+        compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+
+        val activity = shadowOf(compose.activity)
+        val intent = checkNotNull(activity.nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(siteUrl.toString(), intent.dataString)
+        assertFalse(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+
+        // Simulate returning while access is still refreshing, then finishing refresh.
+        compose.runOnIdle {
+            lifecycle.currentState = Lifecycle.State.STARTED
+            previewState.value = ready.copy(info = null, content = null)
+        }
+        compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+        moreActions.assertDoesNotExist()
+
+        compose.runOnIdle { previewState.value = ready }
+        moreActions.assertIsFocused()
+        assertNull(activity.nextStartedActivity)
+    }
+
+    @Test
+    fun fileBackedPptxPresentationIsNotTreatedAsHostedSite() {
+        val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.Presentation, null)
+        val fileInfo =
+            ArtifactInfo(
+                item,
+                sourceChatId = null,
+                resource =
+                    ArtifactResource.File(
+                        url = "https://cdn.example.test/board-slides.pptx",
+                        name = "Board slides.pptx",
+                        type =
+                            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        cover = null,
+                        fileId = "file-pptx-1",
+                    ),
+            )
+        val preview = ArtifactPreviewState(item.id, item, info = fileInfo)
+        assertFalse(preview.isHosted)
+        assertFalse(preview.isFullScreenMedia)
+    }
+
+    @Test
+    fun presentationStartupPlaceholderStaysBlankBeforeLoadingAndShowsSkeletonWhenLoading() {
+        val loading = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) {
+                ArtifactPresentationStartupPlaceholder(
+                    loading = loading.value,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+
+        compose.runOnIdle { loading.value = true }
+        compose.onNodeWithTag("artifact_preview_loading").assertIsDisplayed()
+    }
+}

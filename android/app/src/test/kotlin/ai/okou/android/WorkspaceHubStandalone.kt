@@ -5,6 +5,7 @@ import ai.okou.android.artifacts.ArtifactDetailPane
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEdge
 import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.isVideoKind
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConversationLink
@@ -513,7 +514,9 @@ internal fun WorkspaceHubStandalone(
                                 ArtifactCatalogOpening(
                                     artifactsQuery,
                                     item.kind == ArtifactKind.Image,
-                                    item.kind == ArtifactKind.Video,
+                                    item.kind.isVideoKind,
+                                    item.kind == ArtifactKind.Pdf,
+                                    item.kind == ArtifactKind.Presentation,
                                 )
                             if (!wide || inputMode.inputMode != InputMode.Keyboard)
                                 focus.clearFocus()
@@ -668,6 +671,9 @@ internal fun WorkspaceHubStandalone(
                                 openingIsVideo =
                                     if (initialArtifactId != null) initialArtifactIsVideo
                                     else artifactPage.catalogOpening?.isVideo == true,
+                                openingIsPdf = artifactPage.catalogOpening?.isPdf == true,
+                                openingIsPresentation =
+                                    artifactPage.catalogOpening?.isPresentation == true,
                                 wide = wide,
                                 saveLauncher = artifactSaveLauncher,
                                 threads = emptyList(),
