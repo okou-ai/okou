@@ -44,6 +44,16 @@ export function managedUsagePackSelection(
     : allocation.usagePackUsd;
 }
 
+export type UsagePackMigrationPreviewState =
+  | {
+      readonly kind: "initial";
+      readonly preview: UsagePackMigrationPreviewResponse;
+    }
+  | {
+      readonly kind: "revision";
+      readonly preview: UsagePackMigrationRevisionPreviewResponse;
+    };
+
 const internalSelectedUsagePackPlan$ = state<UsagePackPlanTier | null>(null);
 
 const internalMemberUsageSelections$ = state<
@@ -52,9 +62,7 @@ const internalMemberUsageSelections$ = state<
 const internalUsagePackSubscriptionChangePreview$ =
   state<UsagePackSubscriptionChangePreviewResponse | null>(null);
 const internalUsagePackMigrationPreview$ =
-  state<UsagePackMigrationPreviewResponse | null>(null);
-const internalUsagePackMigrationRevisionPreview$ =
-  state<UsagePackMigrationRevisionPreviewResponse | null>(null);
+  state<UsagePackMigrationPreviewState | null>(null);
 
 export const memberUsageSelections$ = computed((get) => {
   return get(internalMemberUsageSelections$);
@@ -72,10 +80,6 @@ export const usagePackMigrationPreview$ = computed((get) => {
   return get(internalUsagePackMigrationPreview$);
 });
 
-export const usagePackMigrationRevisionPreview$ = computed((get) => {
-  return get(internalUsagePackMigrationRevisionPreview$);
-});
-
 export const setSelectedUsagePackPlan$ = command(
   ({ set }, plan: UsagePackPlanTier | null) => {
     set(internalSelectedUsagePackPlan$, plan);
@@ -83,14 +87,8 @@ export const setSelectedUsagePackPlan$ = command(
 );
 
 export const setUsagePackMigrationPreview$ = command(
-  ({ set }, preview: UsagePackMigrationPreviewResponse | null) => {
+  ({ set }, preview: UsagePackMigrationPreviewState | null) => {
     set(internalUsagePackMigrationPreview$, preview);
-  },
-);
-
-export const setUsagePackMigrationRevisionPreview$ = command(
-  ({ set }, preview: UsagePackMigrationRevisionPreviewResponse | null) => {
-    set(internalUsagePackMigrationRevisionPreview$, preview);
   },
 );
 
@@ -98,16 +96,11 @@ export const closeUsagePackMigrationPreview$ = command(({ set }) => {
   set(internalUsagePackMigrationPreview$, null);
 });
 
-export const closeUsagePackMigrationRevisionPreview$ = command(({ set }) => {
-  set(internalUsagePackMigrationRevisionPreview$, null);
-});
-
 export const resetUsagePackPricing$ = command(({ set }) => {
   set(internalSelectedUsagePackPlan$, null);
   set(internalMemberUsageSelections$, {});
   set(internalUsagePackSubscriptionChangePreview$, null);
   set(internalUsagePackMigrationPreview$, null);
-  set(internalUsagePackMigrationRevisionPreview$, null);
 });
 
 export const setUsagePackSubscriptionChangePreview$ = command(

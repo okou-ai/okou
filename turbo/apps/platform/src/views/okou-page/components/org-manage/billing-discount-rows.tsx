@@ -2,6 +2,7 @@ import { Tag } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AppliedDiscount } from "@okouai/api-contracts/contracts/billing";
 import { useTranslation } from "react-i18next";
+import { i18n } from "../../../../i18n/index.ts";
 import { formatPurchaseAmount } from "./purchase-confirm-dialog-shell.tsx";
 
 export function PromotionBadge({
@@ -28,6 +29,36 @@ export function PromotionBadge({
   );
 }
 
+export function formatDiscountDurationText(
+  discount: Pick<AppliedDiscount, "duration" | "percentOff"> & {
+    readonly months?: number | null;
+  },
+): string | null {
+  if (!discount.duration) {
+    return null;
+  }
+  if (discount.duration === "forever") {
+    return discount.percentOff
+      ? i18n.t(($) => {
+          return $.billing.plans.usagePacks.promotion.permanent;
+        })
+      : i18n.t(($) => {
+          return $.billing.plans.usagePacks.promotion.forever;
+        });
+  }
+  if (discount.duration === "once") {
+    return i18n.t(($) => {
+      return $.billing.plans.usagePacks.promotion.once;
+    });
+  }
+  return i18n.t(
+    ($) => {
+      return $.billing.plans.usagePacks.promotion.repeating;
+    },
+    { months: discount.months },
+  );
+}
+
 export function DiscountDuration({
   discount,
 }: {
@@ -36,7 +67,8 @@ export function DiscountDuration({
   };
 }) {
   const { t } = useTranslation();
-  if (!discount.duration && !discount.percentOff) {
+  const durationText = formatDiscountDurationText(discount);
+  if (!durationText && !discount.percentOff) {
     return null;
   }
   return (
@@ -49,25 +81,8 @@ export function DiscountDuration({
             { percent: discount.percentOff },
           )
         : null}
-      {discount.percentOff && discount.duration ? " · " : null}
-      {!discount.duration
-        ? null
-        : discount.duration === "forever"
-          ? t(($) => {
-              return discount.percentOff
-                ? $.billing.plans.usagePacks.promotion.permanent
-                : $.billing.plans.usagePacks.promotion.forever;
-            })
-          : discount.duration === "once"
-            ? t(($) => {
-                return $.billing.plans.usagePacks.promotion.once;
-              })
-            : t(
-                ($) => {
-                  return $.billing.plans.usagePacks.promotion.repeating;
-                },
-                { months: discount.months },
-              )}
+      {discount.percentOff && durationText ? " · " : null}
+      {durationText}
     </span>
   );
 }
