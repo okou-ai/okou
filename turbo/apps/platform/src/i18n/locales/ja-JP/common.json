@@ -838,6 +838,9 @@
       "deviceCreated": "デバイスを追加しました",
       "deviceDeleted": "デバイスを削除しました",
       "deviceRenamed": "デバイス名を変更しました",
+      "nodeAdded": "ノードを追加",
+      "nodeRemoved": "ノードを削除",
+      "nodeShared": "ノードを共有",
       "operationCompleted": "リモート操作が完了しました",
       "permissionChanged": "権限を更新しました",
       "requestCompleted": "コネクターリクエストが完了しました",
@@ -855,12 +858,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "今日、{{date}}",
       "yesterday": "昨日、{{date}}"
     },
     "deletedMarker": "削除済み",
-    "description": "コネクターとリモートデバイスのアクティビティを確認します。",
     "detail": {
       "access": "アクセス",
       "accessAllowed": "許可",
@@ -870,9 +871,9 @@
       "authMethod": "認証方式",
       "changedFields": "変更フィールド",
       "close": "イベントの詳細を閉じる",
-      "connectionSubtitle": "{{kind}} 接続",
       "conversation": "会話",
       "copyEventId": "イベント ID をコピー",
+      "copyRequestId": "リクエスト ID をコピー",
       "copyRunId": "実行 ID をコピー",
       "copySessionId": "セッション ID をコピー",
       "eventId": "イベント ID",
@@ -886,11 +887,13 @@
       "permissions": "権限変更",
       "reason": "理由",
       "request": "リクエスト",
+      "requestId": "リクエスト ID",
       "resource": "リソース",
       "run": "実行",
       "scopeNotice": "このワークスペース内のあなたのアクティビティのみ表示されます。",
       "sessionId": "セッション ID",
-      "status": "ステータス"
+      "status": "ステータス",
+      "technicalDetails": "技術情報"
     },
     "eventTitles": {
       "accountAccessAllowed": "アカウントアクセスを許可しました",
@@ -901,6 +904,8 @@
       "deviceAccessRevoked": "デバイスアクセスを取り消しました",
       "operationBlocked": "リモート操作がブロックされました",
       "operationFailed": "リモート操作に失敗しました",
+      "permissionGranted": "権限を付与",
+      "permissionsGranted": "{{total}} 件の権限を付与",
       "requestBlocked": "コネクターリクエストがブロックされました",
       "requestFailed": "コネクターリクエストに失敗しました"
     },
@@ -916,23 +921,15 @@
       "allResults": "すべての結果",
       "anyTime": "すべての期間",
       "clearRunFilter": "実行フィルターをクリア",
-      "clearSearch": "検索をクリア",
       "clearThreadFilter": "会話フィルターをクリア",
       "deletedResourceOption": "{{name}}（削除済み）",
       "refresh": "履歴を更新",
       "runChip": "実行 {{id}}",
-      "searchAriaLabel": "監査履歴を検索",
-      "searchPlaceholder": "リソース、イベント、または ID を検索",
+      "showFilters": "フィルター",
       "threadChip": "会話 {{id}}",
       "typeAriaLabel": "監査タイプ"
     },
     "inspectEventAriaLabel": "{{resource}} の {{event}}",
-    "journey": {
-      "backgroundRun": "実行 {{id}}",
-      "otherChanges": "その他の変更",
-      "recordsOnPage_one": "このページに {{count}} 件の記録",
-      "recordsOnPage_other": "このページに {{count}} 件の記録"
-    },
     "outcomes": {
       "denied": "拒否",
       "failure": "失敗",
@@ -951,15 +948,6 @@
       "default": "デフォルト",
       "deny": "拒否"
     },
-    "scope": {
-      "currentWorkspace": "このワークスペースでのあなたのアクティビティ",
-      "inWorkspace": "{{workspace}} でのあなたのアクティビティ"
-    },
-    "scopeBadges": {
-      "connector": "コネクター",
-      "mixed": "コネクター + リモートデバイス",
-      "remoteDevice": "リモートデバイス"
-    },
     "states": {
       "clearFilters": "フィルターをクリア",
       "emptyDescription": "コネクターとリモートデバイスのアクティビティがここに表示されます。",
@@ -970,15 +958,9 @@
       "errorTitle": "アクティビティを読み込めませんでした",
       "loadingFooter": "アクティビティを読み込み中…",
       "loadingHeader": "あなたのアクティビティ",
-      "noResultsDescription": "別のキーワードを試すか、フィルターをクリアしてください。",
       "noResultsTitle": "一致するアクティビティがありません",
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
-    },
-    "summary": {
-      "permissionAllowed": "権限を許可",
-      "permissionDefault": "既定のアクセスに戻しました",
-      "permissionDenied": "権限を拒否"
     },
     "tabs": {
       "all": "すべてのアクティビティ",
@@ -991,7 +973,7 @@
       "last30Days": "過去 30 日間",
       "last7Days": "過去 7 日間"
     },
-    "title": "監査履歴"
+    "title": "アクティビティ履歴"
   },
   "auth": {
     "documentTitles": {

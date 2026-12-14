@@ -856,6 +856,9 @@
       "deviceCreated": "Dispositivo aggiunto",
       "deviceDeleted": "Dispositivo eliminato",
       "deviceRenamed": "Dispositivo rinominato",
+      "nodeAdded": "Nodo aggiunto",
+      "nodeRemoved": "Nodo rimosso",
+      "nodeShared": "Nodo condiviso",
       "operationCompleted": "Operazione remota completata",
       "permissionChanged": "Autorizzazione aggiornata",
       "requestCompleted": "Richiesta connettore completata",
@@ -873,12 +876,10 @@
       "vnc": "VNC"
     },
     "dates": {
-      "dayWithZone": "{{day}} · {{zone}}",
       "today": "Oggi, {{date}}",
       "yesterday": "Ieri, {{date}}"
     },
     "deletedMarker": "Eliminato",
-    "description": "Controlla l’attività dei tuoi connettori e dispositivi remoti.",
     "detail": {
       "access": "Accesso",
       "accessAllowed": "Consentito",
@@ -888,9 +889,9 @@
       "authMethod": "Metodo di autenticazione",
       "changedFields": "Campi modificati",
       "close": "Chiudi dettagli evento",
-      "connectionSubtitle": "Connessione {{kind}}",
       "conversation": "Conversazione",
       "copyEventId": "Copia ID evento",
+      "copyRequestId": "Copia ID richiesta",
       "copyRunId": "Copia ID esecuzione",
       "copySessionId": "Copia ID sessione",
       "eventId": "ID evento",
@@ -904,11 +905,13 @@
       "permissions": "Autorizzazioni",
       "reason": "Motivo",
       "request": "Richiesta",
+      "requestId": "ID richiesta",
       "resource": "Risorsa",
       "run": "Esecuzione",
       "scopeNotice": "Viene mostrata solo la tua attività in questo spazio di lavoro.",
       "sessionId": "ID sessione",
-      "status": "Stato"
+      "status": "Stato",
+      "technicalDetails": "Dettagli tecnici"
     },
     "eventTitles": {
       "accountAccessAllowed": "Accesso all’account consentito",
@@ -919,6 +922,8 @@
       "deviceAccessRevoked": "Accesso al dispositivo revocato",
       "operationBlocked": "Operazione remota bloccata",
       "operationFailed": "Operazione remota non riuscita",
+      "permissionGranted": "Autorizzazione concessa",
+      "permissionsGranted": "{{total}} autorizzazioni concesse",
       "requestBlocked": "Richiesta connettore bloccata",
       "requestFailed": "Richiesta connettore non riuscita"
     },
@@ -934,24 +939,15 @@
       "allResults": "Tutti i risultati",
       "anyTime": "Qualsiasi periodo",
       "clearRunFilter": "Rimuovi filtro esecuzione",
-      "clearSearch": "Cancella ricerca",
       "clearThreadFilter": "Rimuovi filtro conversazione",
       "deletedResourceOption": "{{name}} (Eliminato)",
       "refresh": "Aggiorna cronologia",
       "runChip": "Esecuzione {{id}}",
-      "searchAriaLabel": "Cerca nella cronologia di audit",
-      "searchPlaceholder": "Cerca risorse, eventi o ID",
+      "showFilters": "Filtri",
       "threadChip": "Conversazione {{id}}",
       "typeAriaLabel": "Tipo di audit"
     },
     "inspectEventAriaLabel": "{{event}} su {{resource}}",
-    "journey": {
-      "backgroundRun": "Esecuzione {{id}}",
-      "otherChanges": "Altre modifiche",
-      "recordsOnPage_one": "{{count}} record in questa pagina",
-      "recordsOnPage_many": "",
-      "recordsOnPage_other": "{{count}} record in questa pagina"
-    },
     "outcomes": {
       "denied": "Negato",
       "failure": "Non riuscito",
@@ -970,15 +966,6 @@
       "default": "predefinito",
       "deny": "nega"
     },
-    "scope": {
-      "currentWorkspace": "La tua attività in questo spazio di lavoro",
-      "inWorkspace": "La tua attività in {{workspace}}"
-    },
-    "scopeBadges": {
-      "connector": "Connettore",
-      "mixed": "Connettore + dispositivo remoto",
-      "remoteDevice": "Dispositivo remoto"
-    },
     "states": {
       "clearFilters": "Cancella filtri",
       "emptyDescription": "L’attività dei tuoi connettori e dispositivi remoti apparirà qui.",
@@ -989,15 +976,9 @@
       "errorTitle": "Impossibile caricare l’attività",
       "loadingFooter": "Caricamento attività…",
       "loadingHeader": "La tua attività",
-      "noResultsDescription": "Prova un’altra ricerca o rimuovi i filtri.",
       "noResultsTitle": "Nessuna attività corrispondente",
       "tryAgain": "Riprova",
       "viewConnectors": "Visualizza connettori"
-    },
-    "summary": {
-      "permissionAllowed": "Autorizzazione concessa",
-      "permissionDefault": "Accesso predefinito ripristinato",
-      "permissionDenied": "Autorizzazione negata"
     },
     "tabs": {
       "all": "Tutta l’attività",
@@ -1010,7 +991,7 @@
       "last30Days": "Ultimi 30 giorni",
       "last7Days": "Ultimi 7 giorni"
     },
-    "title": "Cronologia di audit"
+    "title": "Cronologia attività"
   },
   "auth": {
     "documentTitles": {

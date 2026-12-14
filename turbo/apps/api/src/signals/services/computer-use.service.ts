@@ -668,7 +668,12 @@ export const enrollNodeComputerUseHost$ = command(
           },
         })
         .returning({
-          auditEventId: desktopRegistrationAudit(),
+          auditEventId: remoteConnectionAuditSql(
+            computerUseHosts,
+            "desktop",
+            "connection.node_added",
+            sql`${computerUseHosts.id} = ${candidateHostId}::uuid`,
+          ).as("audit_event_id"),
           id: computerUseHosts.id,
           orgId: computerUseHosts.orgId,
           userId: computerUseHosts.userId,
@@ -857,7 +862,8 @@ export const revokeNodeComputerUseHost$ = command(
         auditEventId: remoteConnectionAuditSql(
           computerUseHosts,
           "desktop",
-          "connection.deleted",
+          "connection.node_removed",
+          sql`${computerUseHosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"}`,
         ).as("audit_event_id"),
         id: computerUseHosts.id,
         userId: computerUseHosts.userId,
