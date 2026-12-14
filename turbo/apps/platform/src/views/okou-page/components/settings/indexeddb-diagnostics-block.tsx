@@ -19,7 +19,27 @@ import {
 } from "../../../../signals/locale-formatters.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
 import { detach, Reason } from "../../../../signals/utils.ts";
-import { formatSize } from "../network-badge.tsx";
+
+interface SizeFormats {
+  readonly ungrouped: Intl.NumberFormat;
+  readonly oneDecimal: Intl.NumberFormat;
+}
+
+function formatSize(
+  bytes: number | undefined | null,
+  formats: SizeFormats,
+): string {
+  if (bytes === null || bytes === undefined) {
+    return "—";
+  }
+  if (bytes < 1024) {
+    return `${formats.ungrouped.format(bytes)}B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${formats.oneDecimal.format(bytes / 1024)}KB`;
+  }
+  return `${formats.oneDecimal.format(bytes / (1024 * 1024))}MB`;
+}
 
 function totalRecords(diagnostics: IndexedDbDiagnostics): number {
   return diagnostics.stores.reduce((total, store) => {

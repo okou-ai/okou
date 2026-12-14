@@ -6,6 +6,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
+import { billingInvoicesContract } from "@okouai/api-contracts/contracts/billing";
 import { chatThreadDraftContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
@@ -32,76 +33,40 @@ test.each([
   },
 );
 
-const RUN_ID = "d0000000-0000-4000-a000-000000000d81";
-
-/** The value shown beside the activity's Duration label. */
-function durationValue(): string | undefined {
-  const label = screen.getByText("Duration");
-  return label.nextElementSibling?.textContent?.trim();
-}
-
 test("French uses local number formatting", async () => {
   const user = userEvent.setup({ delay: null });
-  await setupPage({
-    context,
-    path: "/activities/inspect",
-  });
-  await expect(
-    screen.findByRole("heading", { name: "No log loaded" }),
-  ).resolves.toBeInTheDocument();
-  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) {
-    throw new Error("Expected the log upload input");
-  }
-  const file = new File(
-    [
-      JSON.stringify({
-        meta: {
-          id: RUN_ID,
-          displayName: "Quarterly summary",
-          framework: "claude-code",
-          status: "completed",
-          triggerSource: "web",
-          createdAt: "2026-11-21T09:00:00.000Z",
-          startedAt: "2026-11-21T09:00:01.000Z",
-          completedAt: "2026-11-21T09:00:02.200Z",
-          prompt: "Summarize the quarter",
+  context.mocks.data.org({ id: "org_invoices", name: "Acme", role: "admin" });
+  context.mocks.api(billingInvoicesContract.get, ({ respond }) => {
+    return respond(200, {
+      invoices: [
+        {
+          id: "in_march_2026",
+          number: "OKOU-0326",
+          date: Date.parse("2026-03-15T12:00:00.000Z") / 1000,
+          amount: 4950,
+          status: "paid",
+          hostedInvoiceUrl: null,
         },
-        events: [],
-      }),
-    ],
-    "summary.json",
-    { type: "application/json" },
-  );
-  await user.upload(input, file);
-  await waitFor(() => {
-    expect(durationValue()).toBe("1.2s");
+      ],
+    });
   });
 
-  const accountButton = await waitFor(() => {
-    const found = queryAllByRoleFast("button").find((button) => {
-      const label =
-        button.getAttribute("aria-label") ?? button.textContent ?? "";
-      return /Test User|Account/iu.test(label);
-    });
-    if (!found) {
-      throw new Error("Expected account menu button");
-    }
-    return found;
+  await setupPage({
+    context,
+    path: "/?settings=invoices",
   });
-  await user.click(accountButton);
-  const menu = await screen.findByRole("menu");
-  await user.click(within(menu).getByText("Settings"));
   const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await expect(within(settings).findByText("$49.50")).resolves.toBeVisible();
+
   const preferenceTab = queryAllByRoleFast("button", settings).find(
     (button) => {
       return button.textContent?.trim() === "Preference";
     },
   );
-  if (preferenceTab) {
-    await user.click(preferenceTab);
+  if (!preferenceTab) {
+    throw new Error("Expected Preference tab button");
   }
-  expect(durationValue()).toBe("1.2s");
+  await user.click(preferenceTab);
 
   await user.click(
     within(settings).getByRole("combobox", { name: "Language" }),
@@ -110,12 +75,28 @@ test("French uses local number formatting", async () => {
   await waitFor(() => {
     expect(document.documentElement).toHaveAttribute("lang", "fr-FR");
   });
-  await user.keyboard("{Escape}");
 
-  await waitFor(() => {
-    expect(settings).not.toBeInTheDocument();
+  const invoicesTab = queryAllByRoleFast("button", settings).find((button) => {
+    return button.textContent?.trim() === "Invoices";
   });
-  expect(durationValue()).toBe("1,2s");
+  if (!invoicesTab) {
+    throw new Error("Expected Invoices tab button");
+  }
+  await user.click(invoicesTab);
+
+  const expectedFrenchAmount = new Intl.NumberFormat("fr-FR", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(49.5);
+  await expect(
+    within(settings).findByText(expectedFrenchAmount, {
+      normalizer: (text) => {
+        return text;
+      },
+    }),
+  ).resolves.toBeVisible();
 });
 
 const THREAD_ID = "b0000000-0000-4000-a000-000000000d91";
