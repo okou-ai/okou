@@ -47,23 +47,22 @@ internal fun BrowserUserActionCard(
         model.resume(request)
         onPauseOrDispose { model.pause(request) }
     }
-    val entry by
-        remember(model, request) { model.observe(request) }.collectAsStateWithLifecycle(null)
-    val current = entry?.withRecordedFollowup()
-    val editor = current?.editor?.takeIf { it.source == source }
+    val current by
+        remember(model, request) { model.observe(request) }
+            .collectAsStateWithLifecycle(remember(model, request) { model.currentEntry(request) })
+    val entry = current
+    val editor = entry?.editor?.takeIf { it.source == source }
     val focus = remember(model, request) { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     var returnFocus by
         remember(model, request, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
-    LaunchedWhenInteractive(editor != null, current?.operation, returnFocus) {
-        if (editor == null && current?.operation == null && returnFocus) {
+    LaunchedWhenInteractive(editor != null, entry?.operation, returnFocus) {
+        if (editor == null && entry?.operation == null && returnFocus) {
             if (
                 inputMode.inputMode == InputMode.Keyboard &&
-                    current != null &&
-                    !current.terminalProblem &&
-                    (current.showsCheck ||
-                        current.pending && current.editor == null ||
-                        current.canContinue)
+                    entry != null &&
+                    !entry.terminalProblem &&
+                    (entry.showsCheck || entry.pending && entry.editor == null || entry.canContinue)
             ) {
                 try {
                     focus.requestFocus()
@@ -72,12 +71,12 @@ internal fun BrowserUserActionCard(
             returnFocus = false
         }
     }
-    if (current?.problem == BrowserActionProblem.Unavailable) {
+    if (entry?.problem == BrowserActionProblem.Unavailable) {
         ConversationUnavailableActionCard(modifier)
         return
     }
 
-    val action = current?.action
+    val action = entry?.action
     FailureFeedbackCard(
         R.string.browser_input_title,
         modifier,
@@ -86,35 +85,19 @@ internal fun BrowserUserActionCard(
     ) {
         action?.reason?.let { ConversationActionText(it) }
         action?.siteOrigin?.let { ConversationActionText(it) }
-        if (action == null && current?.problem == null) {
+        if (action == null && entry?.problem == null) {
             ConversationActionSkeleton(request, "browser-input-skeleton")
         } else {
-            BrowserActionStatus(current)
+            val loaded = checkNotNull(entry)
+            BrowserActionStatus(loaded)
             if (editor == null)
-                BrowserActionButtons(current, model, focus) {
+                BrowserActionButtons(loaded, model, focus) {
                     returnFocus = inputMode.inputMode == InputMode.Keyboard
                     model.open(request, source)
                 }
         }
     }
-    if (current != null && editor != null) BrowserUserActionSheet(current, editor, model)
-}
-
-@Composable
-private fun BrowserActionEntry.withRecordedFollowup(): BrowserActionEntry {
-    if (terminalProblem || followupEventId == null) return this
-    val recorded =
-        followup.withRecordedFollowup(
-            followupEventId,
-            BrowserFollowup.Sent,
-            BrowserFollowup.Rejected,
-            BrowserFollowup.Revoked,
-        )
-    if (recorded == followup) return this
-    return copy(
-        followup = recorded,
-        problem = problem?.takeUnless { it == BrowserActionProblem.ReadFailed },
-    )
+    if (entry != null && editor != null) BrowserUserActionSheet(entry, editor, model)
 }
 
 @Composable
@@ -126,18 +109,18 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
             entry.operation == BrowserActionOperation.Cancelling ->
                 R.string.browser_input_cancelling
             entry.operation == BrowserActionOperation.FollowingUp &&
-                (entry.followup == BrowserFollowup.Ready ||
-                    entry.followup == BrowserFollowup.NeedsProof) -> R.string.composer_sending
+                (entry.followup == FollowupState.Ready ||
+                    entry.followup == FollowupState.Unconfirmed) -> R.string.composer_sending
             entry.problem == BrowserActionProblem.ReadFailed -> R.string.chat_remote_check_failed
             entry.problem == BrowserActionProblem.WriteFailed -> R.string.browser_input_write_failed
             entry.action?.state == ActionState.APPLYING -> R.string.browser_input_applying
             entry.pendingWrite != null -> R.string.browser_input_write_unconfirmed
-            entry.followup == BrowserFollowup.NeedsProof ->
+            entry.followup == FollowupState.Unconfirmed ->
                 R.string.browser_input_followup_unconfirmed
-            entry.followup == BrowserFollowup.Refused ||
-                entry.followup == BrowserFollowup.Rejected -> R.string.chat_followup_rejected
-            entry.followup == BrowserFollowup.Revoked -> R.string.chat_followup_revoked
-            entry.followup == BrowserFollowup.Sent -> R.string.chat_remote_followup_sent
+            entry.followup == FollowupState.Refused || entry.followup == FollowupState.Rejected ->
+                R.string.chat_followup_rejected
+            entry.followup == FollowupState.Revoked -> R.string.chat_followup_revoked
+            entry.followup == FollowupState.Sent -> R.string.chat_remote_followup_sent
             else ->
                 when (entry.action?.state) {
                     ActionState.SUCCEEDED -> R.string.browser_input_succeeded

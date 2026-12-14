@@ -152,6 +152,7 @@ jobs:
         with:
           workspaces: crates
           shared-key: package-macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build bundled okou-node helper
         env:
@@ -353,6 +354,7 @@ jobs:
         with:
           workspaces: crates
           shared-key: package-macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Test and build canonical Desktop app
         if: steps.existing.outputs.exists != 'true'

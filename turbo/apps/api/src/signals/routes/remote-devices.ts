@@ -3,6 +3,7 @@ import {
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { remotePipes } from "@okouai/db/schema/remote-sharing";
+import { NODE_HOST_SESSION_PREFIX } from "../services/computer-use-host-auth.service";
 import { shareConnection$ } from "../services/remote-sharing";
 import {
   revocationPending,
@@ -465,11 +466,17 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
         table === computerUseHosts
           ? computerUseHosts.connectionGeneration
           : phoneUseDevices.generation,
-      auditEventId: remoteConnectionAuditSql(
-        table,
-        table === computerUseHosts ? "desktop" : "ios",
-        "connection.deleted",
-      ).as("audit_event_id"),
+      auditEventId:
+        table === computerUseHosts
+          ? remoteConnectionAuditSql(
+              computerUseHosts,
+              "desktop",
+              "connection.node_removed",
+              sql`${computerUseHosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"} AND ${computerUseHosts.revokedAt} IS NULL`,
+            ).as("audit_event_id")
+          : remoteConnectionAuditSql(table, "ios", "connection.deleted").as(
+              "audit_event_id",
+            ),
     });
   signal.throwIfAborted();
   // A retry after a failed Worker acknowledgement has no host row left.

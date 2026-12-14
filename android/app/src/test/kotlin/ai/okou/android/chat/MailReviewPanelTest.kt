@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason as BounceReason
 import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
@@ -1702,20 +1703,23 @@ abstract class MailReviewPanelFixture {
         val externalLinks = mutableListOf<String>()
         val partReads = mutableListOf<String>()
         var readPart: suspend () -> ByteArray = { error("Unexpected part") }
+        private val featureSwitches =
+            WorkspaceFeatureSwitches({
+                    switchReads++
+                    switchGate?.await()
+                    switchFailure?.let { throw it }
+                    buildSet {
+                        if (batchEnabled) add("mailBatchSend")
+                        if (bounceEnabled) add("mailBounceStatus")
+                    }
+                })
+                .also { owners.put("switches", it) }
         val model =
             MailDraftModel(
                     this,
-                    {
-                        switchReads++
-                        switchGate?.await()
-                        switchFailure?.let { throw it }
-                        buildList {
-                            if (batchEnabled) add("mailBatchSend")
-                            if (bounceEnabled) add("mailBounceStatus")
-                        }
-                    },
+                    featureSwitches,
                     { throw AssertionError(it) },
-                    authorization,
+                    authorization?.let(::ConversationConnectorAuthorization),
                     changes = changes,
                 )
                 .also { owners.put("mail", it) }

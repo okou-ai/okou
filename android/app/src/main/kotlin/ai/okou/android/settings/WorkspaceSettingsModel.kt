@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.UsagePackCredits
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.contentReadCacheIsStale
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -159,6 +161,7 @@ internal constructor(
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
     onFeedSourcesChanged: () -> Unit = {},
+    private val workspaceFeatureSwitches: WorkspaceFeatureSwitches? = null,
 ) : ViewModel() {
     private val mutable =
         MutableStateFlow(WorkspaceSettingsState(showWorkspaceCredits = initialWorkspaceAdmin))
@@ -267,6 +270,7 @@ internal constructor(
             ConversationSwitches.serializer(),
             confirmed,
         )
+        workspaceFeatureSwitches?.markDisabled("usageSubscriptionTokens")
     }
 
     private fun applyFeatureSwitchStates(effective: Map<String, Boolean>) {
@@ -290,6 +294,7 @@ internal constructor(
             ConversationSwitches.serializer(),
             confirmed,
         )
+        workspaceFeatureSwitches?.applyEffective(effective)
     }
 
     private var restore: Job? = null
@@ -311,6 +316,55 @@ internal constructor(
     private val pendingResetKeys = mutableMapOf<String, PendingResetKey>()
     private val switchingJobs = mutableMapOf<ModelAccountProvider, Job>()
     private val resettingJobs = mutableMapOf<String, Job>()
+
+    init {
+        workspaceFeatureSwitches?.let { shared ->
+            viewModelScope.launch {
+                shared.snapshot
+                    .map { it["_debug"] to it["usageSubscriptionTokens"] }
+                    .distinctUntilChanged()
+                    .collect { (debug, usage) ->
+                        if (
+                            !authorized() ||
+                                !debugRestored ||
+                                !debugObserved ||
+                                visible == SettingsDestination.FeatureSwitches ||
+                                conversationOptionsRead?.isActive == true
+                        ) {
+                            return@collect
+                        }
+                        if (debug == null && usage == null) return@collect
+                        val current = mutable.value.conversationOptions
+                        if (current.value == null && (debug == null || usage == null)) {
+                            return@collect
+                        }
+                        val base = current.value ?: ConversationSwitches()
+                        val next =
+                            ConversationSwitches(
+                                debug = debug ?: base.debug,
+                                usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
+                            )
+                        if (current.value == next && !current.unavailable && !current.refreshing) {
+                            return@collect
+                        }
+                        val confirmed = ConfirmedSetting(next, nowMillis())
+                        if (!confirmed.value.usageSubscriptionTokens) modelUsage.evictSnapshots()
+                        mutable.update {
+                            it.copy(
+                                conversationOptions =
+                                    SettingsRead(confirmed.value, readAt = confirmed.readAt),
+                            )
+                        }
+                        cache?.save(
+                            identity,
+                            WorkspaceSettingsResource.ConversationSwitches.cacheKey,
+                            ConversationSwitches.serializer(),
+                            confirmed,
+                        )
+                    }
+            }
+        }
+    }
 
     internal fun visible(destination: SettingsDestination?) {
         if (visible == destination) return
@@ -460,7 +514,12 @@ internal constructor(
                     read(
                         WorkspaceSettingsResource.ConversationSwitches,
                         ConversationSwitches.serializer(),
-                        { conversationSwitches(service.featureSwitches().enabled.toSet()) },
+                        {
+                            conversationSwitches(
+                                workspaceFeatureSwitches?.read()
+                                    ?: service.featureSwitches().enabled.toSet(),
+                            )
+                        },
                         { mutable.value.conversationOptions },
                         canContinue = ::canReadDebug,
                     ) { data ->

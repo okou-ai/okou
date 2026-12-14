@@ -1,9 +1,10 @@
+import { Collapsible } from "@base-ui/react/collapsible";
 import type { AuditAction } from "@okouai/api-contracts/contracts/audit-events";
 import {
   Badge,
+  Button,
   cn,
   IconButton,
-  Input,
   SegmentControl,
   SegmentControlItem,
   Select,
@@ -13,7 +14,7 @@ import {
   SelectValue,
 } from "@okouai/ui";
 import { useGet, useSet } from "ccstate-react";
-import { RefreshCw, Search, X } from "lucide-react";
+import { SlidersHorizontal, RefreshCw, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   actionsForAuditType,
@@ -33,8 +34,6 @@ import {
   type AuditTypeFilter,
 } from "../../signals/audit-page/audit-page-model.ts";
 import {
-  auditSearchInput$,
-  clearAuditSearch$,
   clearAuditThreadFilter$,
   refreshAuditPage$,
   setAuditActionFilter$,
@@ -44,7 +43,6 @@ import {
   setAuditRunFilter$,
   setAuditTimeRange$,
   setAuditTypeFilter$,
-  updateAuditSearchInput$,
 } from "../../signals/audit-page/audit-page-signals.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -152,60 +150,20 @@ function ActionFilterSelect({
 
 function PrimaryFilterRow({
   filters,
-  availableActions,
+  activeCount,
   loading,
 }: {
   readonly filters: AuditFilters;
-  readonly availableActions: readonly AuditAction[];
+  readonly activeCount: number;
   readonly loading: boolean;
 }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const searchInput = useGet(auditSearchInput$);
-  const updateSearch = useSet(updateAuditSearchInput$);
-  const clearSearch = useSet(clearAuditSearch$);
   const setTimeRange = useSet(setAuditTimeRange$);
   const refresh = useSet(refreshAuditPage$);
 
   return (
     <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-      <div className="relative min-w-0 flex-1 basis-full sm:basis-auto">
-        <Search
-          aria-hidden="true"
-          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground/60"
-        />
-        <Input
-          value={searchInput}
-          onChange={(event) => {
-            runAuditCommand(updateSearch(event.target.value, pageSignal));
-          }}
-          aria-label={t(($) => {
-            return $.auditHistory.filters.searchAriaLabel;
-          })}
-          placeholder={t(($) => {
-            return $.auditHistory.filters.searchPlaceholder;
-          })}
-          className="pl-9 pr-9"
-        />
-        {searchInput.length > 0 && (
-          <IconButton
-            type="button"
-            aria-label={t(($) => {
-              return $.auditHistory.filters.clearSearch;
-            })}
-            onClick={() => {
-              runAuditCommand(clearSearch(pageSignal));
-            }}
-            className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
-          >
-            <X className="size-3.5" aria-hidden="true" />
-          </IconButton>
-        )}
-      </div>
-      <ActionFilterSelect
-        value={filters.action}
-        availableActions={availableActions}
-      />
       <Select
         value={filters.timeRange}
         onValueChange={(value) => {
@@ -233,6 +191,13 @@ function PrimaryFilterRow({
           })}
         </SelectContent>
       </Select>
+      <Collapsible.Trigger render={<Button variant="neutral" />}>
+        <SlidersHorizontal className="size-4" aria-hidden="true" />
+        {t(($) => {
+          return $.auditHistory.filters.showFilters;
+        })}
+        {activeCount > 0 && <span>{activeCount}</span>}
+      </Collapsible.Trigger>
       <IconButton
         type="button"
         aria-label={t(($) => {
@@ -412,7 +377,11 @@ function SecondaryFilterRow({
         </SegmentControlItem>
       </SegmentControl>
 
-      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+        <ActionFilterSelect
+          value={filters.action}
+          availableActions={actionsForAuditType(filters.type)}
+        />
         <Select
           value={filters.resourceKey}
           onValueChange={(value) => {
@@ -466,20 +435,32 @@ export function AuditToolbar({
   const pageSignal = useGet(pageSignal$);
   const clearThread = useSet(clearAuditThreadFilter$);
   const setRun = useSet(setAuditRunFilter$);
-  const availableActions = actionsForAuditType(filters.type);
+  const activeCount = [
+    filters.action,
+    filters.type,
+    filters.resourceKey,
+    filters.outcome,
+    filters.actorType,
+  ].filter((value) => {
+    return value !== "all";
+  }).length;
 
   return (
     <div className="shrink-0 px-4 pt-5 sm:px-6 md:pt-6">
       <div className="mx-auto flex w-full max-w-[1000px] flex-col gap-3">
-        <PrimaryFilterRow
-          filters={filters}
-          availableActions={availableActions}
-          loading={loading}
-        />
-        <SecondaryFilterRow
-          filters={filters}
-          resourceOptions={resourceOptions}
-        />
+        <Collapsible.Root>
+          <PrimaryFilterRow
+            filters={filters}
+            activeCount={activeCount}
+            loading={loading}
+          />
+          <Collapsible.Panel className="pt-3">
+            <SecondaryFilterRow
+              filters={filters}
+              resourceOptions={resourceOptions}
+            />
+          </Collapsible.Panel>
+        </Collapsible.Root>
         {(filters.threadId !== null || filters.runId !== null) && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {filters.threadId !== null && (

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.1](https://github.com/okou-ai/okou/compare/okou-node-v1.17.0...okou-node-v1.17.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* separate shared device web access from agent permissions ([#56184](https://github.com/okou-ai/okou/issues/56184)) ([593e68e](https://github.com/okou-ai/okou/commit/593e68e3dbe47f6705cbb4c5cdbfc18346cb275e))
+
 ## [1.17.0](https://github.com/okou-ai/okou/compare/okou-node-v1.16.0...okou-node-v1.17.0) (2026-12-14)
 
 

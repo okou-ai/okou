@@ -11,7 +11,6 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -47,6 +46,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -338,7 +339,7 @@ abstract class BankingActionCardFixture {
         clock: Clock = Clock.System,
         lifecycleOwner: LifecycleOwner = compose.activity,
         recovered: Map<String, BankingRecovery> = emptyMap(),
-        receipts: () -> Map<String, FollowupDelivery> = { emptyMap() },
+        history: StateFlow<ConversationUiState>? = null,
         unavailable: () -> Unit = {},
     ) {
         val owner =
@@ -356,13 +357,13 @@ abstract class BankingActionCardFixture {
                         { throw it },
                         clock,
                         recovered,
+                        history = history,
                     )
                 }
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycleOwner,
                     LocalBankingActions provides model,
-                    LocalConversationInputReceipts provides receipts(),
                     LocalConversationBrowserUnavailable provides unavailable,
                 ) {
                     BankingActionCard(bankingBlock, "message")
@@ -788,22 +789,26 @@ class BankingActionCardTest : BankingActionCardFixture() {
             api.status = bankingStatusFixture(granted = true)
             api.failFollowupWithUnavailable()
             val store = ViewModelStore()
-            val receipts = mutableStateOf<Map<String, FollowupDelivery>>(emptyMap())
+            val history = MutableStateFlow(ConversationUiState())
             val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
             try {
-                render(api, store, receipts = { receipts.value })
+                render(api, store, history = history)
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
                 compose.onNodeWithText("Continue").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Check status"), 5_000)
                 compose.onNodeWithText("Manage").performClick()
                 compose.waitUntilAtLeastOneExists(hasText("Revoke"), 5_000)
                 compose.runOnIdle {
-                    receipts.value = mapOf(key.clientEventId to FollowupDelivery.Rejected)
+                    history.value =
+                        historyWithInput(
+                            bankingRequest.threadId,
+                            key.clientEventId,
+                            FollowupDelivery.Rejected,
+                        )
                 }
-                assertEquals(
-                    2,
-                    compose.onAllNodesWithText("Follow-up rejected").fetchSemanticsNodes().size,
-                )
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Follow-up rejected").fetchSemanticsNodes().size == 2
+                }
                 compose.onNodeWithText("Check status").assertDoesNotExist()
                 compose.onNodeWithText("Continue").assertDoesNotExist()
                 compose.onNodeWithText("Revoke").assertIsEnabled()

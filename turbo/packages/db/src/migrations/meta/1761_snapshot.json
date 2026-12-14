@@ -1,5 +1,5 @@
 {
-  "id": "60344f82-a0c1-405c-941c-0b5e3b5f86b9",
+  "id": "9382f148-8e33-47e5-8e2e-dd6fc3e8dd0a",
   "prevId": "4e8611d6-762c-43d9-a7cf-0db67d08bbe7",
   "version": "7",
   "dialect": "postgresql",
@@ -2600,6 +2600,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_audit_events_request_sequence": {
+          "name": "idx_audit_events_request_sequence",
+          "columns": [
+            {
+              "expression": "request_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sequence",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"audit_events\".\"request_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -26816,163 +26838,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.run_estimate_outcomes": {
-      "name": "run_estimate_outcomes",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "settled_at": {
-          "name": "settled_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actual_seconds": {
-          "name": "actual_seconds",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actual_credits": {
-          "name": "actual_credits",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "steered": {
-          "name": "steered",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "idx_run_estimate_outcomes_completed_at": {
-          "name": "idx_run_estimate_outcomes_completed_at",
-          "columns": [
-            {
-              "expression": "completed_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "run_estimate_outcomes_run_id_run_estimates_run_id_fk": {
-          "name": "run_estimate_outcomes_run_id_run_estimates_run_id_fk",
-          "tableFrom": "run_estimate_outcomes",
-          "tableTo": "run_estimates",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "run_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "run_estimate_outcomes_totals_check": {
-          "name": "run_estimate_outcomes_totals_check",
-          "value": "\"run_estimate_outcomes\".\"actual_seconds\" >= 0 AND \"run_estimate_outcomes\".\"actual_credits\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.run_estimate_parameters": {
-      "name": "run_estimate_parameters",
-      "schema": "",
-      "columns": {
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "baseline": {
-          "name": "baseline",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "as_of": {
-          "name": "as_of",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seconds_per_unit": {
-          "name": "seconds_per_unit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "credits_per_unit": {
-          "name": "credits_per_unit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "training_runs": {
-          "name": "training_runs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "validation_runs": {
-          "name": "validation_runs",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "run_estimate_parameters_baseline_kind_as_of_pk": {
-          "name": "run_estimate_parameters_baseline_kind_as_of_pk",
-          "columns": [
-            "baseline",
-            "kind",
-            "as_of"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "run_estimate_parameters_kind_check": {
-          "name": "run_estimate_parameters_kind_check",
-          "value": "\"run_estimate_parameters\".\"kind\" IN ('presentation', 'document', 'report', 'website', 'image')"
-        },
-        "run_estimate_parameters_values_check": {
-          "name": "run_estimate_parameters_values_check",
-          "value": "\"run_estimate_parameters\".\"seconds_per_unit\" > 0 AND \"run_estimate_parameters\".\"credits_per_unit\" >= 0 AND \"run_estimate_parameters\".\"training_runs\" > 0 AND \"run_estimate_parameters\".\"validation_runs\" > 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.run_estimates": {
       "name": "run_estimates",
       "schema": "",
@@ -27046,21 +26911,6 @@
         }
       },
       "indexes": {
-        "idx_run_estimates_created_at": {
-          "name": "idx_run_estimates_created_at",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "idx_run_estimates_chat_thread": {
           "name": "idx_run_estimates_chat_thread",
           "columns": [

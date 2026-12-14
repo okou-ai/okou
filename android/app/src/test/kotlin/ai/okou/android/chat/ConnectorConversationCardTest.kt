@@ -852,7 +852,7 @@ class ConnectorConversationCardTest {
                 ConnectorConversationModel(
                     service,
                     composer,
-                    auth,
+                    ConversationConnectorAuthorization(auth),
                     {},
                     { throw it },
                     invalidations = invalidations,

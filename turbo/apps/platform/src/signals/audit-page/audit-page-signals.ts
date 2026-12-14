@@ -9,7 +9,7 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { pageSignal$ } from "../page-signal.ts";
 import { replaceSearchParams$ } from "../route.ts";
-import { debounceCommand, onRef, resetSignal } from "../utils.ts";
+import { onRef, resetSignal } from "../utils.ts";
 import {
   buildAuditFilterSearchParams,
   computeSinceIso,
@@ -36,10 +36,7 @@ export interface AuditPageData {
   readonly limit: AuditPageSize;
 }
 
-const SEARCH_DEBOUNCE_MS = 250;
-
 const internalFilters$ = state<AuditFilters>(DEFAULT_AUDIT_FILTERS);
-const internalSearchInput$ = state("");
 const internalCursorStack$ = state<readonly string[]>([]);
 const internalAnchorMs$ = state(0);
 const internalSelectedEventId$ = state<string | null>(null);
@@ -58,14 +55,9 @@ const internalPageRequest$ = state<Promise<AuditPageData>>(
 );
 
 const resetFetchSignal$ = resetSignal();
-const resetSearchDebounce$ = resetSignal();
 
 export const auditFilters$ = computed((get) => {
   return get(internalFilters$);
-});
-
-export const auditSearchInput$ = computed((get) => {
-  return get(internalSearchInput$);
 });
 
 export const auditSelectedEventId$ = computed((get) => {
@@ -93,7 +85,6 @@ function buildListQuery(
     filters.resourceKey === "all"
       ? null
       : parseResourceKey(filters.resourceKey);
-  const trimmed = filters.q.trim();
   const since = computeSinceIso(filters.timeRange, anchorMs);
   return {
     ...(filters.type !== "all" ? { type: filters.type } : {}),
@@ -110,7 +101,6 @@ function buildListQuery(
     ...(filters.threadId ? { threadId: filters.threadId } : {}),
     ...(filters.runId ? { runId: filters.runId } : {}),
     ...(since ? { since } : {}),
-    ...(trimmed.length > 0 ? { q: trimmed } : {}),
     ...(before ? { before } : {}),
     limit: filters.limit,
   };
@@ -185,30 +175,14 @@ const applyFilters$ = command(
   },
 );
 
-const commitDebouncedSearch$ = debounceCommand(
-  command(({ get, set }, raw: string, debounceSignal: AbortSignal) => {
-    debounceSignal.throwIfAborted();
-    const current = get(internalFilters$);
-    const clipped = raw.slice(0, 200);
-    if (current.q.trim() === clipped.trim()) {
-      return Promise.resolve(get(internalPageRequest$));
-    }
-    return set(applyFilters$, { ...current, q: clipped }, get(pageSignal$));
-  }),
-  SEARCH_DEBOUNCE_MS,
-);
-
 export const initializeAuditPageFromRoute$ = command(
   ({ set }, searchParams: URLSearchParams, signal: AbortSignal) => {
-    set(resetSearchDebounce$);
     const parsed = parseAuditFilterSearchParams(searchParams);
-    set(internalSearchInput$, parsed.q);
     return set(applyFilters$, parsed, signal, false);
   },
 );
 
 export const cancelAuditPageWork$ = command(({ set }) => {
-  set(resetSearchDebounce$);
   set(resetFetchSignal$);
   set(internalSelectedEventId$, null);
   set(internalDetailTrigger$, null);
@@ -279,27 +253,6 @@ export const setAuditPageSize$ = command(
   },
 );
 
-export const updateAuditSearchInput$ = command(
-  ({ set }, raw: string, signal: AbortSignal) => {
-    const clipped = raw.slice(0, 200);
-    set(internalSearchInput$, clipped);
-    const debounceSignal = set(resetSearchDebounce$, signal);
-    return set(commitDebouncedSearch$, clipped, debounceSignal);
-  },
-);
-
-export const clearAuditSearch$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    set(resetSearchDebounce$);
-    set(internalSearchInput$, "");
-    const current = get(internalFilters$);
-    if (current.q.length === 0) {
-      return Promise.resolve(get(internalPageRequest$));
-    }
-    return set(applyFilters$, { ...current, q: "" }, signal);
-  },
-);
-
 export const setAuditRunFilter$ = command(
   ({ get, set }, runId: string | null, signal: AbortSignal) => {
     const current = get(internalFilters$);
@@ -316,8 +269,6 @@ export const clearAuditThreadFilter$ = command(
 
 export const clearAllAuditFilters$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    set(resetSearchDebounce$);
-    set(internalSearchInput$, "");
     const current = get(internalFilters$);
     return set(
       applyFilters$,

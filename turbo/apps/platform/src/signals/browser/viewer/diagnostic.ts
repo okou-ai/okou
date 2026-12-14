@@ -67,6 +67,7 @@ export function diagnostic(error: unknown): ViewerError {
       ...(error.request ? { request: error.request } : {}),
       ...(error.connection ? { connection: error.connection } : {}),
       ...(error.window ? { window: error.window } : {}),
+      ...(error.frame ? { frame: error.frame } : {}),
       ...(error.cause instanceof BrowserBridgeError
         ? { bridge: error.cause.diagnostics }
         : {}),

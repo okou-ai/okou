@@ -136,7 +136,7 @@ async function listDevices() {
 }
 
 describe("Phone Use native connection authority", () => {
-  it("finds a phone access grant by the phone's current name after a rename", async () => {
+  it("shows the current phone name on an earlier access grant after a rename", async () => {
     const owner = phoneUser(STAFF_ORG_ID);
     const { device } = await registeredPhone(owner);
     webSession(owner);
@@ -169,7 +169,7 @@ describe("Phone Use native connection authority", () => {
       auditEventsContract,
     );
     const result = await accept(
-      history.list({ headers, query: { q: displayName } }),
+      history.list({ headers, query: params }),
       [200],
     );
     expect(result.body.events).toStrictEqual([

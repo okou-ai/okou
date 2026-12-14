@@ -1,5 +1,4 @@
 import { computed } from "ccstate";
-import { nowDate } from "../lib/time.ts";
 import { locale$ } from "./locale.ts";
 import { userPreferences$ } from "./okou-page/settings/user-preferences.ts";
 
@@ -293,13 +292,10 @@ export const relativeTimeFormat$ = computed((get) => {
 
 export interface AuditFormatters {
   readonly timeZone: string;
-  readonly zoneLabel: string;
   readonly timeWithSeconds: Intl.DateTimeFormat;
-  readonly shortTime: Intl.DateTimeFormat;
   readonly fullDateTime: Intl.DateTimeFormat;
   readonly dayHeading: Intl.DateTimeFormat;
   readonly dayHeadingWithYear: Intl.DateTimeFormat;
-  readonly shortMonthDay: Intl.DateTimeFormat;
   readonly dayKey: Intl.DateTimeFormat;
 }
 
@@ -307,29 +303,13 @@ function buildAuditFormatters(
   locale: string,
   timeZone: string,
 ): AuditFormatters {
-  const zoneParts = new Intl.DateTimeFormat(locale, {
-    timeZone,
-    timeZoneName: "shortOffset",
-  }).formatToParts(nowDate());
-  const zoneLabel =
-    zoneParts.find((part) => {
-      return part.type === "timeZoneName";
-    })?.value ?? timeZone;
-
   return {
     timeZone,
-    zoneLabel,
     timeWithSeconds: new Intl.DateTimeFormat(locale, {
       timeZone,
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
-      hour12: false,
-    }),
-    shortTime: new Intl.DateTimeFormat(locale, {
-      timeZone,
-      hour: "2-digit",
-      minute: "2-digit",
       hour12: false,
     }),
     fullDateTime: new Intl.DateTimeFormat(locale, {
@@ -352,11 +332,6 @@ function buildAuditFormatters(
       day: "numeric",
       month: "long",
       year: "numeric",
-    }),
-    shortMonthDay: new Intl.DateTimeFormat(locale, {
-      timeZone,
-      day: "numeric",
-      month: "short",
     }),
     dayKey: new Intl.DateTimeFormat("en-CA", {
       timeZone,

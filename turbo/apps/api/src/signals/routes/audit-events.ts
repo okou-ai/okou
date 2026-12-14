@@ -1,14 +1,19 @@
 import {
+  NODE_AUDIT_ACTIONS,
   CONNECTOR_AUDIT_HISTORY_ACTIONS,
   REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
 } from "@okouai/api-contracts/validators/audit-events";
+import { alias } from "drizzle-orm/pg-core";
+import { array, object, uuid } from "zod";
 import { command } from "ccstate";
 import {
   and,
+  type SQLWrapper,
   desc,
   eq,
   gte,
-  ilike,
+  gt,
+  notExists,
   inArray,
   isNull,
   lt,
@@ -26,6 +31,7 @@ import { phoneUseDevices } from "@okouai/db/runtime/phone-use";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
+  zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
@@ -35,51 +41,62 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
-import { db$ } from "../external/db";
+import { db$, type ReadonlyDb } from "../external/db";
 import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import type { RouteEntry } from "../route-entry";
 
-function escapeLikePattern(raw: string): string {
-  return `%${raw
-    .replaceAll("\\", String.raw`\\`)
-    .replaceAll("%", String.raw`\%`)
-    .replaceAll("_", String.raw`\_`)}%`;
+const grantDetailsSchema = auditDetailsSchema.required({ permissions: true });
+
+function hasAllowedGrant(event: { readonly details: SQLWrapper }) {
+  return sql`EXISTS (
+    SELECT 1 FROM jsonb_array_elements(${event.details}->'permissions') AS grant_detail
+    WHERE grant_detail->>'action' = 'allow'
+  )`;
 }
 
-function searchFilter(rawQuery: string | undefined) {
-  if (!rawQuery) {
-    return undefined;
-  }
-  const pattern = escapeLikePattern(rawQuery);
-  return or(
-    ilike(auditEvents.connectorSlug, pattern),
-    ilike(auditEvents.action, pattern),
-    ilike(auditEvents.source, pattern),
-    ilike(auditEvents.connectionKind, pattern),
-    ilike(auditEvents.sessionId, pattern),
-    ilike(sql`${auditEvents.details}->>'displayName'`, pattern),
-    ilike(sql`${auditEvents.details}->>'operation'`, pattern),
-    ilike(sql`${auditEvents.details}->>'permission'`, pattern),
-    sql`EXISTS (
-      SELECT 1 FROM jsonb_array_elements(${auditEvents.details}->'permissions') AS grant_detail
-      WHERE ${ilike(sql`grant_detail->>'permission'`, pattern)}
-    )`,
-    ilike(sql`${auditEvents.details}->>'host'`, pattern),
-    ilike(sql`${auditEvents.details}->>'reason'`, pattern),
-    ilike(chatThreads.title, pattern),
-    ilike(computerUseHosts.displayName, pattern),
-    ilike(phoneUseDevices.displayName, pattern),
-    ilike(orgCustomConnectors.displayName, pattern),
-    ilike(orgCustomConnectors.slug, pattern),
-    ilike(sql`${auditEvents.id}::text`, pattern),
-    ilike(sql`${auditEvents.accountId}::text`, pattern),
-    ilike(sql`${auditEvents.deviceId}::text`, pattern),
-    ilike(sql`${auditEvents.connectionId}::text`, pattern),
-    ilike(sql`${auditEvents.customConnectorId}::text`, pattern),
-    ilike(sql`${auditEvents.threadId}::text`, pattern),
-    ilike(sql`${auditEvents.runId}::text`, pattern),
-    ilike(sql`${auditEvents.requestId}::text`, pattern),
+// Keep the newest event as the cursor. Look beyond the cursor for newer
+// siblings so older grants cannot reappear on the next page.
+function permissionBatch(db: ReadonlyDb) {
+  const member = alias(auditEvents, "batch_member");
+  const eligible = and(
+    eq(auditEvents.action, "permission.changed"),
+    sql`${auditEvents.requestId} IS NOT NULL`,
   );
+  const sameBatch = and(
+    eq(member.requestId, auditEvents.requestId),
+    eq(member.orgId, auditEvents.orgId),
+    eq(member.userId, auditEvents.userId),
+    eq(member.type, "connector"),
+    eq(member.action, "permission.changed"),
+    eq(member.outcome, "success"),
+    eq(member.actorType, "user"),
+    isNull(member.runId),
+    sql`${member.connectorSlug} IS NOT DISTINCT FROM ${auditEvents.connectorSlug}`,
+    sql`${member.customConnectorId} IS NOT DISTINCT FROM ${auditEvents.customConnectorId}`,
+    hasAllowedGrant(member),
+  );
+  const newer = db
+    .select({ id: member.id })
+    .from(member)
+    .where(and(sameBatch, gt(member.sequence, auditEvents.sequence)));
+  const decoder = nullableDriverValueDecoder(
+    zodDriverValueDecoder(
+      array(object({ id: uuid(), details: grantDetailsSchema })),
+    ),
+  );
+  const earlier = db
+    .select({
+      events:
+        sql`jsonb_agg(jsonb_build_object('id', ${member.id}, 'details', ${member.details}) ORDER BY ${member.sequence})`.mapWith(
+          decoder,
+        ),
+    })
+    .from(member)
+    .where(and(sameBatch, lt(member.sequence, auditEvents.sequence)));
+  return {
+    representative: sql`CASE WHEN ${eligible} THEN ${notExists(newer)} ELSE true END`,
+    earlier: sql`CASE WHEN ${eligible} THEN (${earlier}) END`.mapWith(decoder),
+  };
 }
 
 /** Apply the write policy to historical rows before limiting or paginating. */
@@ -100,6 +117,8 @@ function memberHistoryFilter() {
       inArray(auditEvents.action, [
         "account.connected",
         "account.disconnected",
+        "account.default_changed",
+        ...NODE_AUDIT_ACTIONS,
       ]),
       and(
         eq(auditEvents.actorType, "user"),
@@ -107,10 +126,7 @@ function memberHistoryFilter() {
         or(
           and(
             eq(auditEvents.action, "permission.changed"),
-            sql`EXISTS (
-              SELECT 1 FROM jsonb_array_elements(${auditEvents.details}->'permissions') AS grant_detail
-              WHERE grant_detail->>'action' = 'allow'
-            )`,
+            hasAllowedGrant(auditEvents),
           ),
           and(
             inArray(auditEvents.action, [
@@ -159,7 +175,6 @@ function buildAuditWhere(
       ? gte(auditEvents.occurredAt, new Date(query.since))
       : undefined,
     query.until ? lt(auditEvents.occurredAt, new Date(query.until)) : undefined,
-    searchFilter(query.q),
     cursor,
   );
 }
@@ -189,6 +204,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
         .where(and(ownerWhere, eq(auditEvents.id, query.before)))
         .limit(1)})`
     : sql`true`;
+  const batch = permissionBatch(db);
   const rows = await db
     .select({
       id: auditEvents.id,
@@ -214,6 +230,7 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
       sessionId: auditEvents.sessionId,
       requestId: auditEvents.requestId,
       source: auditEvents.source,
+      earlier: batch.earlier,
       details: auditEvents.details,
       occurredAt: auditEvents.occurredAt,
     })
@@ -251,7 +268,9 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
         eq(orgCustomConnectors.orgId, owner.orgId),
       ),
     )
-    .where(buildAuditWhere(ownerWhere, query, cursor))
+    .where(
+      and(buildAuditWhere(ownerWhere, query, cursor), batch.representative),
+    )
     .orderBy(desc(auditEvents.sequence))
     .limit(query.limit + 1);
   signal.throwIfAborted();
@@ -259,11 +278,26 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
     body: {
-      events: page.map((row) => {
+      events: page.map(({ earlier, ...row }) => {
+        const entry = { ...row, occurredAt: row.occurredAt.toISOString() };
+        if (!earlier) {
+          return { ...entry, details: auditDetailsSchema.parse(row.details) };
+        }
+        const details = grantDetailsSchema.parse(row.details);
         return {
-          ...row,
-          details: auditDetailsSchema.parse(row.details),
-          occurredAt: row.occurredAt.toISOString(),
+          ...entry,
+          details: {
+            ...details,
+            permissions: [
+              ...earlier.flatMap((event) => {
+                return event.details.permissions;
+              }),
+              ...details.permissions,
+            ],
+          },
+          relatedEventIds: earlier.map((event) => {
+            return event.id;
+          }),
         };
       }),
       nextCursor: rows.length > query.limit ? (page.at(-1)?.id ?? null) : null,

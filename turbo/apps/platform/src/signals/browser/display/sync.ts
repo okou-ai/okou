@@ -74,7 +74,7 @@ export interface DisplaySync {
   readonly setTarget$: Command<void, [DisplayTarget | null]>;
   readonly setMode$: Command<void, [WindowSizeSync]>;
   readonly measure$: Command<void, [DisplaySize | null]>;
-  readonly setSuspended$: Command<void, [boolean]>;
+  readonly setSuspended$: Command<void, [boolean, boolean?]>;
   readonly close$: Command<void, []>;
   readonly syncDisplay$: Command<Promise<void>, [AbortSignal]>;
   readonly waitForIdle$: Command<Promise<void>, [AbortSignal]>;
@@ -601,25 +601,32 @@ function createSyncDomainCommands(context: SyncScheduling) {
     set(schedule$);
   });
 
-  const setSuspended$ = command(({ get, set }, value: boolean) => {
-    if (get(policy$).suspended === value) {
-      return;
-    }
-    if (value) {
-      set(cancelManual$);
-      set(resetWork$);
-    }
-    const selection = get(selection$);
-    if (selection) {
-      if (value) {
-        set(selection.target.geometry.suspendPresentation$);
-      } else if (get(policy$).local) {
-        set(selection.target.geometry.resumePresentation$);
+  const setSuspended$ = command(
+    ({ get, set }, value: boolean, preservePresentation = false) => {
+      const selection = get(selection$);
+      if (get(policy$).suspended === value) {
+        if (value && !preservePresentation && selection) {
+          set(selection.target.geometry.suspendPresentation$);
+        }
+        return;
       }
-    }
-    set(dispatch$, { type: "suspend", value });
-    set(schedule$);
-  });
+      if (value) {
+        set(cancelManual$);
+        set(resetWork$);
+      }
+      if (selection) {
+        if (value) {
+          if (!preservePresentation) {
+            set(selection.target.geometry.suspendPresentation$);
+          }
+        } else if (get(policy$).local) {
+          set(selection.target.geometry.resumePresentation$);
+        }
+      }
+      set(dispatch$, { type: "suspend", value });
+      set(schedule$);
+    },
+  );
 
   const close$ = command(({ get, set }) => {
     set(cancelManual$);

@@ -278,7 +278,7 @@ class ConnectorConversationModelTest {
                         ConnectorConversationModel(
                             fixture.service,
                             TestChatComposerService(),
-                            authorization,
+                            ConversationConnectorAuthorization(authorization),
                             {},
                             { throw it },
                             permissionInvalidations = changes,
@@ -347,7 +347,7 @@ class ConnectorConversationModelTest {
                         ConnectorConversationModel(
                             fixture.service,
                             TestChatComposerService(),
-                            authorization,
+                            ConversationConnectorAuthorization(authorization),
                             {},
                             { if (it !is ApiFailure.Http || it.status != 503) throw it },
                             invalidations = realtime,
@@ -687,7 +687,8 @@ class ConnectorConversationModelTest {
                             requests.map { request ->
                                 ConnectorConversationModel.Entry(
                                     request,
-                                    phase = Phase.FollowupUnconfirmed,
+                                    phase = Phase.Applied,
+                                    followup = FollowupState.Unconfirmed,
                                     connectedAccountId =
                                         when (request.action) {
                                             is ConnectorConversationAction.Authorize ->
@@ -711,7 +712,7 @@ class ConnectorConversationModelTest {
                     ids.zip(requests).forEach { (id, request) -> model.activate(id, request) }
                     val settled =
                         model.state.first { snapshot ->
-                            ids.none { snapshot.entries[it]?.phase == Phase.Continuing }
+                            ids.none { snapshot.entries[it]?.followup == FollowupState.Sending }
                         }
                     assertEquals(
                         List(ids.size) { Phase.Ready },
@@ -784,7 +785,9 @@ class ConnectorConversationModelTest {
                             model.state.first { it.entries[requestId]?.phase == Phase.Ready }
                         assertEquals("Calendar Tools", review.entries.getValue(requestId).label)
                         model.confirmPolicy(requestId, review.entries.getValue(requestId))
-                        model.state.first { it.entries[requestId]?.phase == Phase.Sent }
+                        model.state.first {
+                            it.entries[requestId]?.followup == FollowupState.Sent
+                        }
                         assertEquals(requestId, sent.single().clientEventId)
                         assertTrue(
                             sent
@@ -898,7 +901,10 @@ class ConnectorConversationModelTest {
                             reply.countDown()
                         }
                         val settled = model.state.first { it.entries[id]?.phase != Phase.Applying }
-                        assertEquals(Phase.FollowupRevoked, settled.entries.getValue(id).phase)
+                        assertEquals(
+                            FollowupState.Revoked,
+                            settled.entries.getValue(id).followup,
+                        )
                         assertEquals(true, settled.entries.getValue(id).permissions.first().allowed)
                         assertEquals(1, fixture.firewallWrites.size)
                     }
@@ -969,7 +975,7 @@ class ConnectorConversationModelTest {
                         ConnectorConversationModel(
                             fixture.service,
                             composer,
-                            auth,
+                            ConversationConnectorAuthorization(auth),
                             {},
                             { throw it },
                             history = history,
@@ -984,12 +990,14 @@ class ConnectorConversationModelTest {
                     assertEquals(Phase.Ready, review.phase)
                     model.confirmPolicy(requestId, review)
                     if (refused) {
-                        model.state.first { it.entries[requestId]?.phase == Phase.FollowupRefused }
+                        model.state.first {
+                            it.entries[requestId]?.followup == FollowupState.Refused
+                        }
                     } else checkedAfterSend.await()
                     val submitted = model.state.value.entries.getValue(requestId)
                     assertEquals(
-                        if (refused) Phase.FollowupRefused else Phase.Continuing,
-                        submitted.phase,
+                        if (refused) FollowupState.Refused else FollowupState.Sending,
+                        submitted.followup,
                     )
                     assertEquals(true, submitted.member?.enabled)
                     assertEquals(listOf(requestId), sentInputs)
@@ -1008,12 +1016,15 @@ class ConnectorConversationModelTest {
                         )
                     history.value = withHistory(chat, input)
                     runCurrent()
-                    assertEquals(Phase.Sent, model.state.value.entries.getValue(requestId).phase)
+                    assertEquals(
+                        FollowupState.Sent,
+                        model.state.value.entries.getValue(requestId).followup,
+                    )
                     history.value = withHistory(chat, input, revokedInput(threadId, requestId))
                     runCurrent()
                     assertEquals(
-                        Phase.FollowupRevoked,
-                        model.state.value.entries.getValue(requestId).phase,
+                        FollowupState.Revoked,
+                        model.state.value.entries.getValue(requestId).followup,
                     )
                     advanceTimeBy(30_000)
                     runCurrent()
@@ -1068,7 +1079,8 @@ class ConnectorConversationModelTest {
                             id to
                                 ConnectorConversationModel.Entry(
                                     request,
-                                    Phase.FollowupUnconfirmed,
+                                    Phase.Applied,
+                                    followup = FollowupState.Unconfirmed,
                                 ),
                         )
                     else emptyMap()
@@ -1091,14 +1103,14 @@ class ConnectorConversationModelTest {
                     runCurrent()
                     if (!alreadyQueued) history.value = withHistory(chat, queued)
                     runCurrent()
-                    assertEquals(Phase.Sent, model.state.value.entries[id]?.phase)
+                    assertEquals(FollowupState.Sent, model.state.value.entries[id]?.followup)
                     status.complete(TextDisposition.Revoked)
                     runCurrent()
-                    assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+                    assertEquals(FollowupState.Revoked, model.state.value.entries[id]?.followup)
                     model.deactivate(id)
                     model.activate(id, request)
                     runCurrent()
-                    assertEquals(Phase.FollowupRevoked, model.state.value.entries[id]?.phase)
+                    assertEquals(FollowupState.Revoked, model.state.value.entries[id]?.followup)
                 }
             }
         }
@@ -1130,7 +1142,7 @@ class ConnectorConversationModelTest {
                     // Scroll the card offscreen so only completion of the account read can
                     // publish the receipt. An explicit action outlives the card collector.
                     model.deactivate(id)
-                    model.state.first { it.entries[id]?.phase == Phase.FollowupRevoked }
+                    model.state.first { it.entries[id]?.followup == FollowupState.Revoked }
                     assertEquals(null, model.state.value.authorizing)
                     assertEquals(0, fixture.manualRequests.get())
                 }
@@ -1189,7 +1201,7 @@ class ConnectorConversationModelTest {
                 ConnectorConversationModel(
                     service,
                     composer,
-                    auth,
+                    ConversationConnectorAuthorization(auth),
                     {},
                     { throw it },
                     recoveredEntries = recoveredEntries,

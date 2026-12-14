@@ -981,12 +981,6 @@ const prepareConnectorDefaultProjections$ = command(
   },
 );
 
-function defaultAccountAudit() {
-  return connectorAccountAuditSql("account.default_changed").as(
-    "audit_event_id",
-  );
-}
-
 function defaultProjectionCtes(
   db: Db,
   args: ConnectorDefaultChangeInput,
@@ -1095,7 +1089,12 @@ const publishConnectorDefault$ = command(
         .returning({
           id: connectors.id,
           updatedAt: connectors.updatedAt,
-          auditEventId: defaultAccountAudit(),
+          // A retry still refreshes projections but does not change the default.
+          auditEventId:
+            sql`CASE WHEN ${exists(db.select({ id: cleared.id }).from(cleared))}
+            THEN ${connectorAccountAuditSql("account.default_changed")} END`
+              .mapWith(nullableDriverValueDecoder(pgTextDecoder))
+              .as("audit_event_id"),
         }),
     );
     const chosenIds = db.select({ id: chosen.id }).from(chosen);
