@@ -273,6 +273,8 @@ role group may contain many messages, and backward expansion grows the suffix.
   Edits, defaults and sheet dismissal never send. Submit includes validated values,
   while Decline to answer and Cancel request send distinct actions without values.
 - The approval registry shares one form draft and operation per request ID.
+  Edited drafts and unconfirmed responses protect the card and conversation
+  from cache eviction. They remain in memory only for the workspace session.
   Persisted conversation events and the input status endpoint confirm answers.
   Both event IDs use that request ID. If a send has an uncertain outcome, the
   card can check the receipt again without repeating the write.

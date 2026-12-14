@@ -83,6 +83,7 @@ final class ConversationStore {
     get { projection.history }
     set {
       projection.confirmHistory(newValue)
+      approvals.reconcileElicitationDrafts()
       reconcileActivitySummary()
       reconcileRecommendedFollowup()
     }

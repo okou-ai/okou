@@ -14,18 +14,21 @@ final class ElicitationCardTests: XCTestCase {
   private let id = "09b9dff6-5539-44a8-bc04-0f35c1e8887d"
   private let web = URL(string: "https://app.okou.ai")!
 
-  private func link(options: Int = 2) -> String {
+  private func link(
+    options: Int = 2, requestID: String? = nil, hasDefault: Bool = false
+  ) -> String {
     let values = (1...options).map { "\"choice-\($0)\"" }.joined(separator: ",")
+    let initial = hasDefault ? #","default":"choice-1""# : ""
     let payload = """
       {"v":1,"source":"Example","message":"Pick one","requestedSchema":{
-        "type":"object","properties":{"decision":{"type":"string","enum":[\(values)]}},
+        "type":"object","properties":{"decision":{"type":"string","enum":[\(values)]\(initial)}},
         "required":["decision"]}}
       """
     let encoded = Data(payload.utf8).base64EncodedString()
       .replacingOccurrences(of: "=", with: "")
       .replacingOccurrences(of: "/", with: "_")
       .replacingOccurrences(of: "+", with: "-")
-    return "\(web)/elicitation/\(id)?payload=\(encoded)&threadId=\(thread)"
+    return "\(web)/elicitation/\(requestID ?? id)?payload=\(encoded)&threadId=\(thread)"
   }
 
   func testAssistantMarkdownPromotesOnlyEligibleFormsAndKeepsSurroundingText() async throws {
@@ -84,8 +87,35 @@ final class ElicitationCardTests: XCTestCase {
     await card.respond(.decline)
     let prompts = scope.server.state.withLock { $0.prompts }
     XCTAssertTrue(card.current.submitted)
+    XCTAssertFalse(scope.registry.isBusy)
     XCTAssertEqual(prompts.count, 1)
     XCTAssertTrue(try XCTUnwrap(prompts.first).contains(#""decision":"choice-2""#))
+  }
+
+  func testDraftsSurviveRowRecyclingAndProtectTheConversationUntilReset() throws {
+    let scope = try setup()
+    // Exceed the read cache without keeping any of the edited card stores alive here.
+    let forms = try (0..<80).map { _ in
+      try XCTUnwrap(
+        ChatElicitation(
+          value: link(requestID: UUID().uuidString.lowercased(), hasDefault: true),
+          webURL: web, threadID: thread))
+    }
+    for form in forms {
+      let card = try XCTUnwrap(scope.registry.elicitation(form))
+      card.edit(try XCTUnwrap(form.inlineChoice), value: .string("choice-2"))
+    }
+    scope.registry.deactivate()
+    XCTAssertTrue(scope.registry.isBusy)
+    scope.registry.activate()
+    for form in forms {
+      let card = try XCTUnwrap(scope.registry.elicitation(form))
+      let field = try XCTUnwrap(form.inlineChoice)
+      XCTAssertEqual(card.current.values[field.id], .string("choice-2"))
+      card.edit(field, value: .string("choice-1"))
+    }
+    XCTAssertFalse(scope.registry.isBusy)
+    XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
   }
 
   func testFeatureAndHistoryBlockFurtherRequests() async throws {
@@ -99,8 +129,14 @@ final class ElicitationCardTests: XCTestCase {
       scope.flags,
       WorkspaceFeatureSwitches.Confirmed(
         switches: SidebarFeatureSwitches(enabled: ["mcpFormElicitation"]), revision: 3))
+    scope.card.edit(try XCTUnwrap(scope.card.form.inlineChoice), value: .string("choice-2"))
+    scope.registry.deactivate()
     try scope.card.graph.set(scope.events, [id])
+    scope.registry.reconcileElicitationDrafts()
+    scope.registry.activate()
     XCTAssertTrue(scope.card.current.submitted)
+    XCTAssertTrue(scope.card.current.values.isEmpty)
+    XCTAssertFalse(scope.registry.isBusy)
     await scope.card.respond(.decline)
     XCTAssertEqual(scope.server.state.withLock { $0.reads }, 0)
     XCTAssertTrue(scope.server.state.withLock { $0.prompts.isEmpty })
@@ -170,6 +206,7 @@ final class ElicitationCardTests: XCTestCase {
       await scope.card.respond(.decline)
       XCTAssertEqual(scope.card.current.submitted, accepted)
       XCTAssertEqual(scope.card.current.unconfirmed, !accepted)
+      XCTAssertEqual(scope.registry.isBusy, !accepted)
       await scope.card.respond(.cancel)
       let prompts = scope.server.state.withLock { $0.prompts }
       XCTAssertEqual(prompts.count, 1)

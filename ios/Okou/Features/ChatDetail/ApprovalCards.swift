@@ -24,7 +24,7 @@ final class ApprovalCardRegistry {
 
   private enum LifecycleState { case inactive, active, closed }
 
-  /// Advisory read retention with weak live lookup and explicit retention for active mutations.
+  /// Reads are disposable. Drafts and active mutations survive cache eviction.
   @MainActor
   private struct RetainedCards<Key: Hashable, Card: AnyObject> {
     private let cache: NSCache<KeyBox<Key>, Card> = {
@@ -33,7 +33,7 @@ final class ApprovalCardRegistry {
       return cache
     }()
     private var live: [Key: WeakBox<Card>] = [:]
-    private var interactions: [Key: Card] = [:]
+    private(set) var interactions: [Key: Card] = [:]
 
     mutating func resolve(
       _ key: Key, state: LifecycleState,
@@ -151,7 +151,14 @@ final class ApprovalCardRegistry {
   var isBusy: Bool {
     mailDraftBatches.liveCards().contains(where: \.isWorking)
       || mailDrafts.liveCards().contains(where: \.isWorking)
-      || elicitations.liveCards().contains(where: \.isWorking)
+      || !elicitations.interactions.isEmpty
+  }
+
+  /// A reply from another device can settle a draft even while its row is offscreen.
+  func reconcileElicitationDrafts() {
+    for card in elicitations.interactions.values where card.current.submitted {
+      card.confirmReceipt()
+    }
   }
 
   func elicitation(_ form: ChatElicitation) -> ElicitationStore? {
@@ -360,7 +367,8 @@ final class ApprovalCardRegistry {
     browserSessions.forEachLive { $0.deactivate() }
     browserUserActions.forEachLive { $0.deactivate() }
     bankingCards.forEachLive { $0.deactivate() }
-    elicitations.forEachLive { $0.deactivate() }
+    // Cancelling a preflight can release the card from interactions.
+    for card in elicitations.liveCards() { card.deactivate() }
     walletCards.forEachLive { $0.deactivate() }
     subscriptionResets.forEachLive { $0.deactivate() }
     planUpgrades.forEachLive { $0.deactivate() }

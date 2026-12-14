@@ -22,6 +22,7 @@ final class ElicitationStore {
   let presentation: Computed<Presentation>
   private(set) lazy var receipt = makeReceipt()
   private let model: CCState.State<Presentation>
+  private let initialValues: [String: MessageJSON]
   private let active: Computed<Bool>
   private let answered: Computed<Bool>
   private let revision = CCState.State(0)
@@ -50,7 +51,8 @@ final class ElicitationStore {
     self.didContinue = didContinue
     self.retain = retain
     self.release = release
-    let model = CCState.State(Presentation(values: form.initialValues))
+    initialValues = form.initialValues
+    let model = CCState.State(Presentation(values: initialValues))
     self.model = model
     active = Computed { get in try get(model).active && get(enabled) }
     let answered = Computed { get in
@@ -151,9 +153,8 @@ final class ElicitationStore {
   }
 
   func confirmReceipt() {
-    guard !closed, current.active, !isWorking, !current.submitted else { return }
+    guard !closed, current.submitted || (current.active && !isWorking) else { return }
     markSubmitted()
-    release()
   }
 
   func respond(_ action: ChatElicitation.Action) async {
@@ -165,7 +166,6 @@ final class ElicitationStore {
       $0.error = nil
     }
     guard issues.isEmpty else { return }
-    retain(self)
     update { $0.working = true }
     let task = Task { @MainActor [weak self] in
       guard let self, !Task.isCancelled else { return }
@@ -173,7 +173,6 @@ final class ElicitationStore {
         if !Task.isCancelled {
           operation = nil
           update { $0.working = false }
-          if !current.unconfirmed { release() }
         }
       }
       do {
@@ -236,11 +235,19 @@ final class ElicitationStore {
     }
   }
 
+  private func needsRetention(_ state: Presentation) -> Bool {
+    state.working || state.unconfirmed || (!state.submitted && state.values != initialValues)
+  }
+
   private func update(_ mutate: (inout Presentation) -> Void) {
     do {
-      var next = try graph.get(model)
+      let previous = try graph.get(model)
+      var next = previous
       mutate(&next)
       try graph.set(model, next)
+      let keep = needsRetention(next)
+      guard !closed, needsRetention(previous) != keep else { return }
+      if keep { retain(self) } else { release() }
     } catch {
       preconditionFailure("Cannot update the form graph: \(error)")
     }
