@@ -392,4 +392,88 @@ class ArtifactPdfFilesTest {
                 }
             }
         }
+
+    @Test
+    fun repinAfterOsCachePurgeEvictsStaleHoldAndRecoversOnSubsequentRead() = runBlocking {
+        val dir = temporary.newFolder("pdf-os-purge")
+        MockWebServer().use { server ->
+            val bodyFirst = "%PDF-1.7 original"
+            val bodyRecovered = "%PDF-1.7 recovered"
+            server.enqueue(MockResponse().setBody(bodyFirst))
+            server.enqueue(MockResponse().setBody(bodyRecovered))
+            val url = server.url("/trimmed.pdf")
+            SignedTransferClient().use { transfers ->
+                ArtifactPdfFiles({ dir }, transfers).use { files ->
+                    val firstHandle = checkNotNull(files.withFile(url, "k-trim") { it })
+                    assertTrue(firstHandle.file.isFile)
+                    assertEquals(1, server.requestCount)
+
+                    // Readers dropped to 0; simulate Android OS reclaiming cacheDir.
+                    assertTrue(firstHandle.file.delete())
+                    val repin = checkNotNull(firstHandle.pin())
+                    try {
+                        // Cache-only read detects missing file, evicts stale hold, and misses.
+                        assertNull(files.withFile(url, "k-trim", cachedOnly = true) { it })
+                        assertFalse(files.isValid(firstHandle))
+                        assertNull(firstHandle.pin())
+
+                        // Full read re-downloads cleanly with a higher generation.
+                        val recovered = checkNotNull(files.withFile(url, "k-trim") { it })
+                        assertTrue(recovered.generation > firstHandle.generation)
+                        assertEquals(bodyRecovered, recovered.file.readText())
+                        assertEquals(2, server.requestCount)
+                    } finally {
+                        repin.close()
+                    }
+
+                    // Releasing the evicted repin must leave the newly recovered copy intact.
+                    files.awaitMaintenance()
+                    assertEquals(
+                        bodyRecovered,
+                        files.withFile(url, "k-trim", cachedOnly = true) { it.file.readText() },
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun evictDuringInFlightDownloadAbortsCommitWithoutPublishingStaleFile() = runBlocking {
+        val dir = temporary.newFolder("pdf-evict-inflight")
+        MockWebServer().use { server ->
+            val release = CountDownLatch(1)
+            server.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        check(release.await(10, TimeUnit.SECONDS))
+                        return MockResponse().setBody("%PDF-1.7 stale")
+                    }
+                }
+            val url = server.url("/inflight.pdf")
+            SignedTransferClient().use { transfers ->
+                ArtifactPdfFiles({ dir }, transfers).use { files ->
+                    try {
+                        val download =
+                            async(start = CoroutineStart.UNDISPATCHED) {
+                                files.withFile(url, "k-inflight") { it.file.readText() }
+                            }
+                        assertNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                        files.evict(listOf("k-inflight"))
+                        release.countDown()
+                        try {
+                            download.await()
+                            fail("Expected CancellationException when evicted mid-download")
+                        } catch (_: CancellationException) {}
+                        files.awaitMaintenance()
+                        assertNull(files.withFile(url, "k-inflight", cachedOnly = true) { it })
+                        assertTrue(
+                            dir.listFiles()?.none { it.name.endsWith(".pdf") } ?: true,
+                        )
+                    } finally {
+                        release.countDown()
+                    }
+                }
+            }
+        }
+    }
 }

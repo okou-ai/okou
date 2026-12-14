@@ -659,4 +659,354 @@ class ArtifactPdfDetectionTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun reopeningCachedPdfAndSwipingBackInPagerReuseDiskCacheWithoutRedownloading() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val pdfId = "10000000-1000-4000-8000-000000000101"
+                val middleId = "10000000-1000-4000-8000-000000000102"
+                val farId = "10000000-1000-4000-8000-000000000103"
+                val pdfDownloads = AtomicInteger()
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog/$pdfId" ->
+                            jsonResponse(
+                                """{"id":"$pdfId","title":"Cached Spec","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-cached-1","filename":"spec.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/cached-spec.pdf")}","previewImageUrl":null}}""",
+                            )
+                        "/api/artifacts/catalog/$middleId" ->
+                            jsonResponse(
+                                """{"id":"$middleId","title":"Middle Note","kind":"file","createdAt":"2026-12-10T09:00:00.000Z","updatedAt":"2026-12-10T09:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-mid-1","filename":"mid.txt","contentType":"text/plain","size":16,"url":"${api.server.url("/artifact-bytes/mid.txt")}","previewImageUrl":null}}""",
+                            )
+                        "/api/artifacts/catalog/$farId" ->
+                            jsonResponse(
+                                """{"id":"$farId","title":"Far Note","kind":"file","createdAt":"2026-12-10T08:00:00.000Z","updatedAt":"2026-12-10T08:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-far-1","filename":"far.txt","contentType":"text/plain","size":16,"url":"${api.server.url("/artifact-bytes/far.txt")}","previewImageUrl":null}}""",
+                            )
+                        "/artifact-bytes/cached-spec.pdf" -> {
+                            pdfDownloads.incrementAndGet()
+                            MockResponse().setBody("%PDF-1.7 cached-once")
+                        }
+                        "/artifact-bytes/mid.txt" -> MockResponse().setBody("middle")
+                        "/artifact-bytes/far.txt" -> MockResponse().setBody("far")
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                val itemPdf = ArtifactItem(pdfId, "Cached Spec", ArtifactKind.Pdf, null)
+                val itemMid = ArtifactItem(middleId, "Middle Note", ArtifactKind.File, null)
+                val itemFar = ArtifactItem(farId, "Far Note", ArtifactKind.File, null)
+
+                // Open, close, and reopen must hit the disk cache without re-downloading.
+                model.select(pdfId, itemPdf)
+                val firstOpen = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                val firstFile = (firstOpen.preview?.content as ArtifactContent.Pdf).source.file
+                assertEquals("%PDF-1.7 cached-once", firstFile.readText())
+                assertEquals(1, pdfDownloads.get())
+
+                model.select(null)
+                api.service.artifacts.pdfs.awaitMaintenance()
+                assertTrue("Expected cached PDF preserved across close", firstFile.isFile)
+
+                model.select(pdfId, itemPdf)
+                val reopened = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                assertEquals(
+                    "%PDF-1.7 cached-once",
+                    (reopened.preview?.content as ArtifactContent.Pdf).source.file.readText(),
+                )
+                assertEquals(1, pdfDownloads.get())
+
+                // Swiping two pages away drops PDF from adjacentPreviews; swiping back to middle
+                // must populate adjacentPreviews[pdfId] directly from disk cache with 0 downloads.
+                val visit =
+                    ArtifactPreviewVisit(
+                        CHAT_PERSONAL,
+                        listOf(
+                            ArtifactPreviewEntry(pdfId, itemPdf.title, item = itemPdf),
+                            ArtifactPreviewEntry(middleId, itemMid.title, item = itemMid),
+                            ArtifactPreviewEntry(farId, itemFar.title, item = itemFar),
+                        ),
+                        start = 0,
+                    )
+                model.showArtifactVisit(visit)
+                model.select(farId, itemFar)
+                model.state.first { it.preview?.content is ArtifactContent.Text }
+                model.prepareNeighbors(visit, index = 2, ready = true)
+                assertNull(model.state.value.adjacentPreviews[pdfId])
+
+                visit.selectedIndex = 1
+                model.select(middleId, itemMid)
+                model.state.first { it.preview?.content is ArtifactContent.Text }
+                model.prepareNeighbors(visit, index = 1, ready = true)
+                val neighborLoaded =
+                    model.state.first { state ->
+                        val content = state.adjacentPreviews[pdfId]?.content
+                        content is ArtifactContent.Pdf && content.prepared
+                    }
+                val neighborPdf =
+                    neighborLoaded.adjacentPreviews[pdfId]?.content as ArtifactContent.Pdf
+                assertEquals("%PDF-1.7 cached-once", neighborPdf.source.file.readText())
+                assertEquals(1, pdfDownloads.get())
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun closedPdfReplacedOrDemotedEvictsOldDiskFileAndChatLinkUsesPassedThreadId() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val artifactId = "10000000-1000-4000-8000-000000000104"
+                val siteConvertedId = "10000000-1000-4000-8000-000000000105"
+                var mode = "pdf-v1"
+                var siteMode = false
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog/$artifactId" ->
+                            when (mode) {
+                                "pdf-v1" ->
+                                    jsonResponse(
+                                        """{"id":"$artifactId","title":"Doc v1","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-closed-v1","filename":"doc.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/closed-v1.pdf")}","previewImageUrl":null}}""",
+                                    )
+                                "pdf-v2" ->
+                                    jsonResponse(
+                                        """{"id":"$artifactId","title":"Doc v2","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:05:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-closed-v2","filename":"doc.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/closed-v2.pdf")}","previewImageUrl":null}}""",
+                                    )
+                                "image" ->
+                                    jsonResponse(
+                                        """{"id":"$artifactId","title":"Doc Image","kind":"image","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:08:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"model":null,"provider":null,"file":{"id":"file-closed-img","filename":"doc.png","contentType":"image/png","size":16,"url":"${api.server.url("/artifact-bytes/closed.png")}","previewImageUrl":null}}""",
+                                    )
+                                else ->
+                                    jsonResponse(
+                                        """{"id":"$artifactId","title":"Doc Text","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:10:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-closed-txt","filename":"doc.txt","contentType":"text/plain","size":16,"url":"${api.server.url("/artifact-bytes/closed.txt")}","previewImageUrl":null}}""",
+                                    )
+                            }
+                        "/api/artifacts/catalog/$siteConvertedId" ->
+                            if (!siteMode) {
+                                jsonResponse(
+                                    """{"id":"$siteConvertedId","title":"Deck PDF","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-site-pdf","filename":"deck.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/site-pdf.pdf")}","previewImageUrl":null}}""",
+                                )
+                            } else {
+                                jsonResponse(
+                                    """{"id":"$siteConvertedId","title":"Deck Site","kind":"hosted-site","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:05:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"site":{"id":"$siteConvertedId","slug":"fixture","publicSlug":"fixture","url":"https://fixture.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                                )
+                            }
+                        "/artifact-bytes/closed-v1.pdf" -> MockResponse().setBody("%PDF-v1")
+                        "/artifact-bytes/closed-v2.pdf" -> MockResponse().setBody("%PDF-v2")
+                        "/artifact-bytes/closed.png" -> MockResponse().setBody("PNG")
+                        "/artifact-bytes/closed.txt" -> MockResponse().setBody("plain text")
+                        "/artifact-bytes/site-pdf.pdf" -> MockResponse().setBody("%PDF-site")
+                        "/api/web/file-url" ->
+                            jsonResponse(
+                                """{"url":"${api.server.url("/artifact-bytes/chat-link.pdf")}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url("/artifact-bytes/chat-link.pdf")}","publicUrl":null,"previewImageUrl":null}""",
+                            )
+                        "/artifact-bytes/chat-link.pdf" -> MockResponse().setBody("%PDF-chat-link")
+                        else -> previous(request)
+                    }
+                }
+                val unavailableChat = MutableStateFlow<String?>(null)
+                val model =
+                    ArtifactCatalogModel(api.service.artifacts, unavailableChat = unavailableChat) {
+                        throw it
+                    }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                // 1. Replace PDF while closed -> reopening evicts v1 and caches v2.
+                model.select(artifactId)
+                val v1File =
+                    (model.state
+                            .first { it.preview?.content is ArtifactContent.Pdf }
+                            .preview
+                            ?.content as ArtifactContent.Pdf)
+                        .source
+                        .file
+                assertTrue(v1File.isFile)
+
+                model.select(null)
+                mode = "pdf-v2"
+                model.select(artifactId)
+                val v2File =
+                    (model.state
+                            .first { it.preview?.content is ArtifactContent.Pdf }
+                            .preview
+                            ?.content as ArtifactContent.Pdf)
+                        .source
+                        .file
+                api.service.artifacts.pdfs.awaitMaintenance()
+                assertFalse("Expected v1 evicted when replaced while closed", v1File.exists())
+                assertTrue(v2File.isFile)
+
+                // 2. Demote PDF to Image (fullScreenMedia, replaced == false) while closed ->
+                // reopening evicts v2.
+                model.select(null)
+                mode = "image"
+                model.select(artifactId)
+                model.state.first { it.preview?.content is ArtifactContent.OriginalImage }
+                api.service.artifacts.pdfs.awaitMaintenance()
+                assertFalse(
+                    "Expected v2 evicted when demoted to image while closed",
+                    v2File.exists(),
+                )
+
+                // 3. Cache PDF again, close, then demote to plain text -> reopening evicts PDF.
+                model.select(null)
+                mode = "pdf-v2"
+                model.select(artifactId)
+                val v2AgainFile =
+                    (model.state
+                            .first { it.preview?.content is ArtifactContent.Pdf }
+                            .preview
+                            ?.content as ArtifactContent.Pdf)
+                        .source
+                        .file
+                assertTrue(v2AgainFile.isFile)
+                model.select(null)
+                mode = "text"
+                model.select(artifactId)
+                model.state.first { it.preview?.content is ArtifactContent.Text }
+                api.service.artifacts.pdfs.awaitMaintenance()
+                assertFalse(
+                    "Expected v2 evicted when demoted to text while closed",
+                    v2AgainFile.exists(),
+                )
+
+                // 3. Convert PDF to hosted site while closed -> reopening evicts cached PDF.
+                model.select(siteConvertedId)
+                val sitePdfFile =
+                    (model.state
+                            .first { it.preview?.content is ArtifactContent.Pdf }
+                            .preview
+                            ?.content as ArtifactContent.Pdf)
+                        .source
+                        .file
+                assertTrue(sitePdfFile.isFile)
+
+                model.select(null)
+                siteMode = true
+                model.select(siteConvertedId)
+                model.state.first { it.preview?.content is ArtifactContent.WebsiteCover }
+                api.service.artifacts.pdfs.awaitMaintenance()
+                assertFalse(
+                    "Expected cached PDF evicted when converted to hosted site while closed",
+                    sitePdfFile.exists(),
+                )
+
+                // 4. Direct chat attachment link opened with threadId is evicted on chat loss.
+                val chatPdfId =
+                    ChatAttachmentReference("file-chat-link", "brief.pdf", "application/pdf")
+                        .attachmentPreviewId()
+                model.select(chatPdfId, threadId = CHAT_PERSONAL)
+                val chatLinkFile =
+                    (model.state
+                            .first { it.preview?.content is ArtifactContent.Pdf }
+                            .preview
+                            ?.content as ArtifactContent.Pdf)
+                        .source
+                        .file
+                assertTrue(chatLinkFile.isFile)
+
+                unavailableChat.value = CHAT_PERSONAL
+                runCurrent()
+                api.service.artifacts.pdfs.awaitMaintenance()
+                assertFalse(
+                    "Expected direct chat-link PDF evicted when chat becomes unavailable",
+                    chatLinkFile.exists(),
+                )
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun resumeAfterOsCachePurgeRedownloadsFreshPdfAndClearsDeadHandleOnOfflineFailure() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api)
+                fixture.install()
+                val pdfId = "10000000-1000-4000-8000-000000000106"
+                val downloads = AtomicInteger()
+                var failDownload = false
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    when (request.requestUrl?.encodedPath) {
+                        "/api/artifacts/catalog/$pdfId" ->
+                            jsonResponse(
+                                """{"id":"$pdfId","title":"Trimmed PDF","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-trim-1","filename":"trimmed.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/trimmed.pdf")}","previewImageUrl":null}}""",
+                            )
+                        "/artifact-bytes/trimmed.pdf" ->
+                            if (failDownload) {
+                                MockResponse().setResponseCode(503).addHeader("Retry-After", "0")
+                            } else {
+                                val attempt = downloads.incrementAndGet()
+                                MockResponse().setBody("%PDF-1.7 trimmed-$attempt")
+                            }
+                        else -> previous(request)
+                    }
+                }
+                val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                owners.put("catalog", model)
+                model.setActive(true, showCatalog = false)
+
+                model.select(pdfId, ArtifactItem(pdfId, "Trimmed PDF", ArtifactKind.Pdf, null))
+                val initial = model.state.first { it.preview?.content is ArtifactContent.Pdf }
+                val firstSource = (initial.preview?.content as ArtifactContent.Pdf).source
+                assertEquals(1, downloads.get())
+
+                // Simulate background pause + OS reclaiming cacheDir while readers == 0.
+                model.pause()
+                runCurrent()
+                assertTrue(firstSource.file.delete())
+
+                // Simulate PdfViewerPage re-pinning the handle before resume triggers readPreview.
+                val viewerPin = checkNotNull(firstSource.pin())
+                try {
+                    model.resume()
+                    val recovered =
+                        model.state.first { state ->
+                            val pdf = state.preview?.content as? ArtifactContent.Pdf
+                            pdf != null && pdf.source.generation > firstSource.generation
+                        }
+                    val secondSource = (recovered.preview?.content as ArtifactContent.Pdf).source
+                    assertEquals(2, downloads.get())
+                    assertEquals("%PDF-1.7 trimmed-2", secondSource.file.readText())
+                } finally {
+                    viewerPin.close()
+                }
+
+                // If OS trims cacheDir again and re-download fails transiently, drop the dead
+                // handle so the UI shows a retryable temporary failure instead of a dead file.
+                val secondSource =
+                    (model.state.value.preview?.content as ArtifactContent.Pdf).source
+                model.pause()
+                runCurrent()
+                assertTrue(secondSource.file.delete())
+                failDownload = true
+                model.resume()
+                val failed = model.state.first { it.preview?.problem == ArtifactProblem.Temporary }
+                assertNull(failed.preview?.content)
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
 }

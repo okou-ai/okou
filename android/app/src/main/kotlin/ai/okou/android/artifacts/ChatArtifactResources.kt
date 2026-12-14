@@ -74,8 +74,8 @@ internal fun ChatArtifactLinkPreview(
         model.state.value.preview(id)?.info?.item?.kind
     }
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    InteractiveLifecycleStartEffect(model, link) {
-        model.select(link)
+    InteractiveLifecycleStartEffect(model, link, threadId) {
+        model.select(link, threadId = threadId)
         model.setActive(true, showCatalog = false)
         onStopOrDispose { model.setActive(false) }
     }
