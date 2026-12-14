@@ -115,13 +115,15 @@ internal class ArtifactPdfFiles(
 
     private suspend fun serve(read: Read, key: String, url: HttpUrl, cachedOnly: Boolean) {
         val cache = diskCache()
-        cache.openSnapshot(key)?.let { snapshot ->
+        openSnapshotOrNull(cache, key)?.let { snapshot ->
             val cached = snapshot.data.toFile()
             if (cached.isFile && cached.length() > 0L) {
                 snapshot.use { hold(read, key, cached) }
             } else {
-                snapshot.close()
-                cache.remove(key)
+                try {
+                    snapshot.close()
+                } catch (_: IOException) {}
+                removeQuietly(cache, key)
             }
         }
         if (cachedOnly) {
@@ -188,13 +190,28 @@ internal class ArtifactPdfFiles(
             null // Cache writes are optional; the working file still serves the viewer.
         }
 
+    private fun openSnapshotOrNull(cache: DiskCache, key: String): DiskCache.Snapshot? =
+        try {
+            cache.openSnapshot(key)
+        } catch (_: IOException) {
+            null // Cache storage failures degrade silently to working-file reads.
+        }
+
+    private fun removeQuietly(cache: DiskCache, key: String) {
+        try {
+            cache.remove(key)
+        } catch (_: IOException) {
+            // Cache storage failures stay silent in the UI; the active read still detaches.
+        }
+    }
+
     /** Corrupt bytes may be retried. Permission changes never evict local media. */
     private suspend fun discardUnreadable(key: String, read: Read) {
         withContext(Dispatchers.IO) {
             synchronized(reads) {
                 // A late opener failure must not evict a replacement for this snapshot.
                 if (reads[key] !== read || !read.job.isActive) return@withContext
-                diskCache().remove(key)
+                removeQuietly(diskCache(), key)
                 reads.remove(key)
             }
         }

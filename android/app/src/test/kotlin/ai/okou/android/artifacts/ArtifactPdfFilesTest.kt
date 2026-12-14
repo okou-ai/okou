@@ -20,6 +20,8 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
+import okio.FileSystem
+import okio.Path
 import okio.Path.Companion.toOkioPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -334,6 +336,66 @@ class ArtifactPdfFilesTest {
                     )
                     assertEquals(4, server.requestCount)
                 }
+            }
+        }
+    }
+
+    @Test
+    fun diskCacheIoFailuresFallBackToWorkingFileAndDetachUnreadableReads() = runBlocking {
+        val workingDir = temporary.newFolder("pdf-io-fallback-reads")
+        val brokenDir = temporary.newFolder("pdf-io-broken-cache").toOkioPath()
+        val brokenCache =
+            object : DiskCache {
+                override val size: Long = 0L
+                override val maxSize: Long = 1024L * 1024
+                override val directory: Path = brokenDir
+                override val fileSystem: FileSystem = FileSystem.SYSTEM
+
+                override fun openSnapshot(key: String): DiskCache.Snapshot? =
+                    throw IOException("snapshot failed")
+
+                override fun openEditor(key: String): DiskCache.Editor? =
+                    throw IOException("editor failed")
+
+                override fun remove(key: String): Boolean = throw IOException("remove failed")
+
+                override fun clear() {}
+
+                override fun shutdown() {}
+            }
+
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("%PDF-corrupt"))
+            server.enqueue(MockResponse().setBody("%PDF-recovered"))
+            val url = server.url("/fallback.pdf")
+            val version = imageVersion("fallback-v1", url)
+            SignedTransferClient().use { transfers ->
+                ArtifactPdfFiles(
+                        diskCache = { brokenCache },
+                        createReadFile = { File.createTempFile("read-", ".pdf", workingDir) },
+                        transfers = transfers,
+                    )
+                    .use { files ->
+                        assertNull(files.withFile(url, version, cachedOnly = true) { it.file })
+                        assertEquals(0, server.requestCount)
+
+                        files.withFile(url, version) { old ->
+                            assertEquals("%PDF-corrupt", old.file.readText())
+                            val pin = checkNotNull(old.pin())
+                            try {
+                                old.discardUnreadable()
+                                assertNull(old.pin())
+                                assertEquals(
+                                    "%PDF-recovered",
+                                    files.withFile(url, version) { it.file.readText() },
+                                )
+                                assertEquals("%PDF-corrupt", old.file.readText())
+                            } finally {
+                                pin.close()
+                            }
+                        }
+                        assertEquals(2, server.requestCount)
+                    }
             }
         }
     }

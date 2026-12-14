@@ -525,8 +525,9 @@ cancelling system UI restores item, zoom, scroll and focus.
   rendering (scroll, pinch zoom, text selection), password unlock (valid,
   incorrect, cancel/re-unlock, and unsupported-device message), external link
   confirmation and scheme rejection, Save/Share actions, mixed-sequence pager
-  locking while zoomed, and immediate cache/document cleanup on dismissal or
-  revocation.
+  locking while zoomed, immediate `PdfDocument` release on dismissal, and
+  visible preview and action retirement on revocation without erasing
+  app-owned disk cache bytes.
 - Compare no thumbnail, thumbnail-only, successful original,
   terminal original failure, and access loss during preparation.
   Preserve allowed content and Back. Change pages during a pending
