@@ -10,6 +10,7 @@ import {
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
 import { nowDate } from "../../lib/time";
+import { claimArtifactEmailInvitations$ } from "./artifact-email-invitations.service";
 
 const ACTIVE_FILE_ARTIFACT_COLUMNS = {
   id: artifacts.id,
@@ -149,6 +150,15 @@ export const resolveInvitedArtifactFile$ = command(
     if (!artifact) {
       return null;
     }
+    await set(
+      claimArtifactEmailInvitations$,
+      {
+        artifactId: artifact.id,
+        orgId: file.orgId,
+        userId: args.userId,
+      },
+      signal,
+    );
     const [share] = await get(db$)
       .select({ userId: artifactShares.userId })
       .from(artifactShares)

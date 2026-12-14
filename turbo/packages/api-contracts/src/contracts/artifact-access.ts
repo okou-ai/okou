@@ -1,6 +1,7 @@
 import { hostedSitePublicSlugSchema } from "./host";
 import {
   array,
+  boolean,
   enum as zEnum,
   literal,
   record,
@@ -75,9 +76,19 @@ export const artifactUserShareEntrySchema = object({
   email: string(),
   name: string().nullable().optional(),
   role: artifactShareRoleSchema.optional(),
+  hasWorkspaceEditorAccess: boolean().optional(),
 });
 export type ArtifactUserShareEntry = zInfer<
   typeof artifactUserShareEntrySchema
+>;
+
+export const artifactEmailInvitationSchema = object({
+  invitationId: uuid(),
+  email: artifactShareEmailSchema,
+  role: artifactShareRoleSchema,
+});
+export type ArtifactEmailInvitation = zInfer<
+  typeof artifactEmailInvitationSchema
 >;
 
 export const addArtifactShareBodySchema = union([
@@ -139,9 +150,8 @@ const editableContentSchema = union([
 export type EditableArtifactContent = zInfer<typeof editableContentSchema>;
 
 /**
- * Unified Artifact visibility and per-user sharing contract keyed solely by
- * `artifactId` and workspace member `userId`. Shields clients from underlying
- * `file` vs `hosted-site` storage.
+ * Unified visibility, recipient grants, and pending email invitations keyed by
+ * `artifactId`, independent of file or hosted-site storage.
  */
 export const artifactAccessContract = c.router({
   getEditableContent: {
@@ -239,10 +249,14 @@ export const artifactAccessContract = c.router({
     pathParams: artifactIdPathParamsSchema,
     headers: authHeadersSchema,
     responses: {
-      200: object({ shares: array(artifactUserShareEntrySchema) }),
+      200: object({
+        shares: array(artifactUserShareEntrySchema),
+        invitations: array(artifactEmailInvitationSchema).optional(),
+      }),
       ...baseErrors,
     },
-    summary: "List workspace members shared on an owned artifact",
+    summary:
+      "List recipient grants and pending email invitations for an owned artifact",
   },
   searchShareAccounts: {
     method: "GET",
@@ -266,9 +280,34 @@ export const artifactAccessContract = c.router({
     body: addArtifactShareBodySchema,
     responses: {
       200: object({ share: artifactUserShareEntrySchema }),
+      202: object({ invitation: artifactEmailInvitationSchema }),
       ...limitedErrors,
     },
-    summary: "Grant a workspace member access to an owned artifact",
+    summary: "Invite a verified account or email address to an owned artifact",
+  },
+  updateInvitationRole: {
+    method: "PATCH",
+    path: "/api/artifacts/:artifactId/invitations/:invitationId",
+    pathParams: artifactIdPathParamsSchema.extend({ invitationId: uuid() }),
+    headers: authHeadersSchema,
+    body: object({ role: artifactShareRoleSchema }),
+    responses: {
+      200: object({ role: artifactShareRoleSchema }),
+      ...baseErrors,
+    },
+    summary: "Change a pending invitation's role without sending another email",
+  },
+  removeInvitation: {
+    method: "DELETE",
+    path: "/api/artifacts/:artifactId/invitations/:invitationId",
+    pathParams: artifactIdPathParamsSchema.extend({ invitationId: uuid() }),
+    headers: authHeadersSchema,
+    body: c.noBody(),
+    responses: {
+      200: object({ removed: uuid() }),
+      ...baseErrors,
+    },
+    summary: "Revoke a pending email invitation from an owned artifact",
   },
   updateShareRole: {
     method: "PATCH",
@@ -297,7 +336,7 @@ export const artifactAccessContract = c.router({
       200: object({ removed: string().min(1) }),
       ...baseErrors,
     },
-    summary: "Revoke a workspace member's access from an owned artifact",
+    summary: "Revoke a recipient's access from an owned artifact",
   },
 });
 

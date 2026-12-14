@@ -659,6 +659,7 @@
       "label": "Bagikan dengan orang",
       "noAccounts": "Tidak ada anggota yang cocok. Masukkan email lengkap untuk mengundang.",
       "owner": "Pemilik",
+      "pendingInvitation": "Undangan tertunda",
       "placeholder": "Nama atau alamat email",
       "remove": "Hapus akses {{email}}",
       "removeAccess": "Hapus akses",

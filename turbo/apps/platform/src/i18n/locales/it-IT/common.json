@@ -676,6 +676,7 @@
       "label": "Condividi con persone",
       "noAccounts": "Nessun membro corrispondente. Inserisci un indirizzo e-mail completo per invitare.",
       "owner": "Proprietario",
+      "pendingInvitation": "Invito in attesa",
       "placeholder": "Nome o indirizzo e-mail",
       "remove": "Rimuovi l’accesso di {{email}}",
       "removeAccess": "Rimuovi accesso",

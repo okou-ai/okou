@@ -79,6 +79,91 @@ describe("okou artifact", () => {
     process.exitCode = 0;
   });
 
+  it("invites an unregistered external email, lists, changes and revokes its pending invitation", async () => {
+    serveStatus();
+    const invitation = {
+      invitationId: "55000000-0000-4000-8000-000000000777",
+      email: "external@example.test",
+      role: "viewer",
+    };
+    let pending = true;
+    server.use(
+      http.post(
+        `${API}/api/artifacts/:artifactId/shares`,
+        async ({ request }) => {
+          expect(await request.json()).toEqual({
+            email: invitation.email,
+            role: "viewer",
+          });
+          return HttpResponse.json({ invitation }, { status: 202 });
+        },
+      ),
+      http.get(`${API}/api/artifacts/:artifactId/shares`, () => {
+        return HttpResponse.json({
+          shares: [],
+          invitations: pending ? [invitation] : [],
+        });
+      }),
+      http.patch(
+        `${API}/api/artifacts/:artifactId/invitations/:invitationId`,
+        async ({ request }) => {
+          expect(await request.json()).toEqual({ role: "editor" });
+          return HttpResponse.json({ role: "editor" });
+        },
+      ),
+      http.delete(
+        `${API}/api/artifacts/:artifactId/invitations/:invitationId`,
+        () => {
+          pending = false;
+          return HttpResponse.json({ removed: invitation.invitationId });
+        },
+      ),
+    );
+    await artifactCommand.parseAsync(
+      ["invite", REFERENCE, "--email", invitation.email, "--json"],
+      { from: "user" },
+    );
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] ?? "{}")).toEqual({
+      invitation,
+    });
+    await artifactCommand.parseAsync(["shares", REFERENCE, "--json"], {
+      from: "user",
+    });
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] ?? "{}")).toEqual({
+      shares: [],
+      invitations: [invitation],
+    });
+    await artifactCommand.parseAsync(
+      [
+        "role",
+        REFERENCE,
+        "--invitation",
+        invitation.invitationId,
+        "--role",
+        "editor",
+        "--json",
+      ],
+      { from: "user" },
+    );
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] ?? "{}")).toEqual({
+      role: "editor",
+    });
+    await artifactCommand.parseAsync(
+      ["revoke", REFERENCE, "--invitation", invitation.invitationId, "--json"],
+      { from: "user" },
+    );
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] ?? "{}")).toEqual({
+      removed: invitation.invitationId,
+    });
+    await artifactCommand.parseAsync(["shares", REFERENCE, "--json"], {
+      from: "user",
+    });
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] ?? "{}")).toEqual({
+      shares: [],
+      invitations: [],
+    });
+  });
+
   it("reads an owner URL without creating a share or returning temporary credentials", async () => {
     serveStatus();
     await artifactCommand.parseAsync([`${OWNER_URL}#page=2`, "--json"], {

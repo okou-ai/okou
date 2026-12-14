@@ -676,6 +676,7 @@
       "label": "Partager avec des personnes",
       "noAccounts": "Aucun membre correspondant. Saisissez une adresse e-mail complète pour inviter.",
       "owner": "Propriétaire",
+      "pendingInvitation": "Invitation en attente",
       "placeholder": "Nom ou adresse e-mail",
       "remove": "Retirer l’accès de {{email}}",
       "removeAccess": "Retirer l’accès",

@@ -16,6 +16,7 @@ import {
 } from "@okouai/api-contracts/contracts/link-layout";
 import { artifacts, presentationArtifacts } from "@okouai/db/schema/artifact";
 import { artifactShares } from "@okouai/db/schema/artifact-share";
+import { claimArtifactEmailInvitations$ } from "./artifact-email-invitations.service";
 import { hostedSites, hostedDeployments } from "@okouai/db/runtime/hosted-site";
 import {
   nullableDriverValueDecoder,
@@ -156,7 +157,7 @@ type SitePolicy = Awaited<ReturnType<typeof readHostedSitePolicy$.write>>;
 /** Evaluate the policy snapshot already read for this admission. */
 export const checkHostedSitePolicyAccess$ = command(
   async (
-    { get },
+    { get, set },
     policy: SitePolicy,
     userId: string | undefined,
     signal: AbortSignal,
@@ -174,6 +175,15 @@ export const checkHostedSitePolicyAccess$ = command(
       return { allowed: true, decision: "allow" };
     }
     if (policy.artifactId) {
+      await set(
+        claimArtifactEmailInvitations$,
+        {
+          artifactId: policy.artifactId,
+          orgId: policy.site.orgId,
+          userId,
+        },
+        signal,
+      );
       const [share] = await get(db$)
         .select({ userId: artifactShares.userId })
         .from(artifactShares)
