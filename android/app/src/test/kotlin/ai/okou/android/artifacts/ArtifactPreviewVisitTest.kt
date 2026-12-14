@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -35,6 +36,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.mockwebserver.MockResponse
+import okio.ByteString.Companion.encodeUtf8
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -273,17 +276,32 @@ class ArtifactPreviewVisitTest {
 
             compose.runOnIdle {
                 model.showArtifactVisit(visit)
+                model.openDocumentChat(summary.id, "rev-1".encodeUtf8(), "link:chat")
                 model.retainSourcePreview()
                 model.showArtifactVisit(null)
                 assertNull(model.previewVisit)
+                assertNull(model.documentReturn)
 
                 model.finishSourceDetour(restore = true)
                 assertSame(visit, model.previewVisit)
+                assertEquals(summary.id, model.documentReturn?.artifactId)
+                assertEquals("link:chat", model.documentReturn?.openingFocus)
 
                 model.retainSourcePreview()
                 model.showArtifactVisit(null)
                 model.finishSourceDetour(restore = false)
                 assertNull(model.previewVisit)
+                assertNull(model.documentReturn)
+
+                model.openDocumentChat(summary.id, "rev-1".encodeUtf8(), "link:hub")
+                model.retainSourcePreview()
+                model.showArtifactVisit(null)
+                assertNull(model.documentReturn)
+
+                model.finishSourceDetour(restore = true)
+                assertNull(model.previewVisit)
+                assertEquals(summary.id, model.documentReturn?.artifactId)
+                assertEquals("link:hub", model.documentReturn?.openingFocus)
             }
         }
     }
@@ -357,6 +375,76 @@ class ArtifactPreviewVisitTest {
             assertNull(model.documentReturn)
             compose.onNodeWithTag("conversation_full_code").assertDoesNotExist()
             compose.onNodeWithText(unavailable).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun fullCodeLayerStaysReadableWhenUnchangedRefreshFailsTemporarily() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val source = (1..16).joinToString("\n", postfix = "\n") { "val item$it = $it" }
+            val failRefresh = AtomicBoolean(false)
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/api/artifacts/catalog/${fixture.summary.id}" ->
+                        if (failRefresh.get()) {
+                            MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+                        } else previous(request)
+                    "/artifact-bytes/summary" -> MockResponse().setBody("~~~kotlin\n$source~~~")
+                    else -> previous(request)
+                }
+            }
+            val model = compose.runOnIdle {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    ChatArtifactLinkPreview(
+                        model = model,
+                        link = fixture.summary.id,
+                        wide = false,
+                        onClose = {},
+                    )
+                }
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.onAllNodes(hasText("View full code")).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("View full code").performScrollTo().performClick()
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                compose
+                    .onAllNodes(hasTestTag("conversation_full_code"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+
+            failRefresh.set(true)
+            compose.runOnIdle {
+                model.pause()
+                model.resume()
+            }
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.observePreview(fixture.summary.id).value?.problem == ArtifactProblem.Temporary
+            }
+            assertTrue(model.documentOverlay is ArtifactDocumentOverlay.FullCode)
+            compose.onNodeWithTag("conversation_full_code").assertIsDisplayed()
+            compose.onNodeWithText("val item16 = 16", substring = true).assertExists()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(R.string.conversation_code_copy),
+                )
+                .assertIsEnabled()
         }
     }
 

@@ -901,6 +901,61 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             .assertDoesNotExist()
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun missingRunFromCatalogReturnsToSameChatDocumentWithFeedback() = withHardwareKeyboard {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/summary")
+                MockResponse().setBody("[Missing run](/chats/$CHAT_PERSONAL#run-missing)")
+            else respond(request)
+        }
+        awaitSourceChat(fixture.sourceTitle)
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        openArtifactsHub()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitText("Missing run", partial = true)
+        compose.onNodeWithText("Missing run", substring = true).performFirstLinkClick()
+        awaitText(app.getString(R.string.conversation_link_unavailable))
+        compose
+            .onNodeWithText(app.getString(R.string.chat_search_message_unavailable))
+            .assertDoesNotExist()
+        assertLinkFocused("Missing run")
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
+    }
+
+    @Test
+    fun inlineDocumentReturnSurvivesOpeningAnotherArtifactInLinkedChat() = withHardwareKeyboard {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        fixture.installInlineHistory()
+        app.fixture.historyReply += "\n\n[${fixture.checklist.title}](/artifacts/checklist1.md)"
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/summary")
+                MockResponse().setBody("[Self chat](/chats/$CHAT_PERSONAL)")
+            else respond(request)
+        }
+        awaitSourceChat(fixture.sourceTitle)
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitText("Self chat", partial = true)
+        compose.onNodeWithText("Self chat", substring = true).performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        awaitText(fixture.checklist.title)
+        compose.onNodeWithText(fixture.checklist.title).performClick()
+        awaitText("Check the release notes")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        assertLinkFocused("Self chat")
+    }
+
     private fun assertClipboard(expected: String) {
         val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
         compose.waitUntil(5_000) {

@@ -182,6 +182,8 @@ internal constructor(
 
     private var sourceReturnVisit: ArtifactPreviewVisit? = null
 
+    private var sourceReturnDocument: ArtifactDocumentReturn? = null
+
     internal var documentOverlay by mutableStateOf<ArtifactDocumentOverlay?>(null)
         private set
 
@@ -290,6 +292,7 @@ internal constructor(
         previewPageJob = null
         previewVisit = null
         sourceReturnVisit = null
+        sourceReturnDocument = null
         documentOverlay = null
         documentReturn = null
         selectedPreviewId = null
@@ -975,12 +978,18 @@ internal constructor(
 
     internal fun retainSourcePreview() {
         sourceReturnVisit = previewVisit
+        sourceReturnDocument = documentReturn
     }
 
     internal fun finishSourceDetour(restore: Boolean) {
         val retained = sourceReturnVisit
+        val retainedDocument = sourceReturnDocument
         sourceReturnVisit = null
-        if (restore) showArtifactVisit(retained)
+        sourceReturnDocument = null
+        if (restore) {
+            showArtifactVisit(retained)
+            documentReturn = retainedDocument
+        }
     }
 
     internal fun showArtifactVisit(visit: ArtifactPreviewVisit?) {
@@ -1220,6 +1229,10 @@ internal constructor(
         documentReturn = ArtifactDocumentReturn(artifactId = id)
     }
 
+    internal fun restoreDocumentReturn(returned: ArtifactDocumentReturn) {
+        documentReturn = returned
+    }
+
     internal fun clearDocumentSourceChat(artifactId: String) {
         val current = documentReturn ?: return
         if (
@@ -1307,6 +1320,7 @@ internal constructor(
         inlineImages.invalidate(ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope))
         if (documentOverlay?.openerArtifactId in ids) documentOverlay = null
         if (documentReturn?.artifactId in ids) documentReturn = null
+        if (sourceReturnDocument?.artifactId in ids) sourceReturnDocument = null
     }
 
     private fun hydratePreview(recent: PreviewRecord): ArtifactPreviewState {
@@ -2282,6 +2296,7 @@ internal constructor(
         thumbnails.evictAll()
         thumbnailRevision++
         inlineImages.invalidate()
+        sourceReturnDocument = null
         documentOverlay = null
         documentReturn = null
         cache?.let {

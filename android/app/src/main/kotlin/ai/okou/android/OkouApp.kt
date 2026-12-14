@@ -1268,7 +1268,10 @@ internal fun OkouApp(
     fun openSearch() {
         cancelNotificationRouting()
         closeResources()
-        if (artifactSource != null) clearArtifactSelection()
+        if (artifactSource != null) {
+            linkPosition = null
+            clearArtifactSelection()
+        }
         restoreSearchFocus = searchEntryFocused
         focus.clearFocus()
         restoreModelAccountsFailureId = null
@@ -1664,8 +1667,10 @@ internal fun OkouApp(
         linkPosition =
             ConversationLinkPosition(source = source.source).takeUnless { source.fromPreview }
         linkFocusKey = source.source.key.takeUnless { source.fromPreview }
-        if (source.fromPreview && source.preview != null)
-            chatArtifacts?.showArtifactVisit(source.preview)
+        if (source.fromPreview) {
+            if (source.preview != null) chatArtifacts?.showArtifactVisit(source.preview)
+            source.documentReturn?.let { chatArtifacts?.restoreDocumentReturn(it) }
+        }
         val search =
             if (navigation.search == SearchRoute.OpenBeforeLink) source.navigation.search
             else navigation.search
@@ -1776,6 +1781,7 @@ internal fun OkouApp(
                 }
                 if (destination.id == current.id && link.anchor == null && !fromArtifact) return
                 val preview = chatArtifacts?.previewVisit.takeIf { fromArtifact }
+                val documentReturn = chatArtifacts?.documentReturn.takeIf { fromArtifact }
                 val next =
                     linkReturns +
                         ConversationLinkReturn(
@@ -1784,6 +1790,7 @@ internal fun OkouApp(
                             source,
                             fromArtifact,
                             preview,
+                            documentReturn,
                         )
                 linkReturns = next.takeLast(16)
                 linkDepth++
@@ -4573,7 +4580,9 @@ internal fun OkouApp(
                                                 }
                                             }
                                         val notificationPosition = linkPosition?.takeIf {
-                                            linkedFrom == null && it.destination?.isRun == true
+                                            linkedFrom == null &&
+                                                artifactSource == null &&
+                                                it.destination?.isRun == true
                                         }
                                         ConversationRoute(
                                             checkNotNull(listOwner).history,

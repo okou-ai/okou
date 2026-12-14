@@ -170,11 +170,17 @@ internal fun ArtifactDocumentHost(
                             model.observePreview(entry.openerArtifactId)
                         }
                         .collectAsStateWithLifecycle()
-                val document = (preview?.content as? ArtifactContent.Text)?.markdown
+                val current = preview
+                val document = (current?.content as? ArtifactContent.Text)?.markdown
                 val code = document?.codeAt(entry.target)
                 val source =
-                    if (preview?.problem != null || preview?.content == null) null
-                    else retainLivePageContent(LocalDestinationInteractive.current, code)
+                    if (
+                        current?.content == null ||
+                            current.problem.isImageUnavailable ||
+                            document?.revision != entry.openerRevision
+                    ) {
+                        null
+                    } else retainLivePageContent(LocalDestinationInteractive.current, code)
                 DocumentCodePage(source, wide, entry.initiallyExpanded, close)
             }
             is ArtifactDocumentOverlay.Diagram -> {
