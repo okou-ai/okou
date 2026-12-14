@@ -48,7 +48,6 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
-import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,10 +64,24 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
     private val imageReadDirectory by lazy {
         cacheDir.resolve("image_reads").apply { deleteRecursively() }
     }
-    private val pdfCacheProcessId = UUID.randomUUID().toString()
+    // The first PDF transfer clears working files left by a previous process.
+    private val pdfReadDirectory by lazy {
+        cacheDir.resolve("pdf_reads").apply { deleteRecursively() }
+    }
+    private val pdfDiskCacheLazy = lazy {
+        DiskCache.Builder()
+            .directory(pdfCacheDirectory().toOkioPath())
+            .maxSizeBytes(128L * 1024 * 1024)
+            .build()
+    }
+    internal val pdfDiskCache: DiskCache
+        get() = pdfDiskCacheLazy.value
 
-    internal fun pdfCacheDirectory(scope: String): File =
-        cacheDir.resolve("pdf_cache").resolve(pdfCacheProcessId).resolve(scope)
+    protected open fun pdfCacheDirectory(): File = cacheDir.resolve("pdf_cache")
+
+    internal fun shutdownPdfDiskCacheIfInitialized() {
+        if (pdfDiskCacheLazy.isInitialized()) pdfDiskCacheLazy.value.shutdown()
+    }
 
     private val imageLoader by lazy {
         configureImageLoader(
@@ -109,6 +122,12 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
         // Android can reclaim the directory between transfers in the same process.
         imageReadDirectory.mkdirs()
         return File.createTempFile("read-", ".image", imageReadDirectory)
+    }
+
+    internal fun createPdfReadFile(): File {
+        // Android can reclaim the directory between transfers in the same process.
+        pdfReadDirectory.mkdirs()
+        return File.createTempFile("read-", ".pdf", pdfReadDirectory)
     }
 
     open val updates by lazy {
@@ -234,9 +253,6 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory {
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
             cacheDir.resolve("artifact-image-reads").deleteRecursively()
             cacheDir.resolve("coil3_disk_cache").deleteRecursively()
-            cacheDir.resolve("pdf_cache").listFiles()?.forEach { entry ->
-                if (entry.name != pdfCacheProcessId) entry.deleteRecursively()
-            }
             chatCache.removeLegacyReadingAnchors()
         }
         startCrashReporting()

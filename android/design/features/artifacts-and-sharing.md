@@ -358,18 +358,23 @@ pinch-to-zoom, double-tap zoom, pan, text selection, fast-scroll page
 scrubber, and password-protected PDF unlocking. Keep form filling and image
 selection disabled in Phase 1.
 
-- **Cache and lifecycle**: Remote PDFs download into a workspace-session-scoped
-  128 MiB LRU cache under Android's disposable `cacheDir/pdf_cache/<process>/<scope>`
-  with a 128 MiB per-file ceiling, credential-free signed transfer, deduplicated
-  in-flight fetches, active-reader pin protection, and corrupt-file discard.
-  Neighboring PDF pages in `HorizontalPager` defer remote download until settled
-  unless already cached in the current session. Session closure, workspace
-  switch, sign-out, and app startup sweep cached PDF directories; access
-  revocation and chat eviction remove affected cached PDFs. Locally staged draft
-  PDFs and sent chat PDF attachments with a readable local file open directly
-  from local storage without copying into `pdf_cache`. Always release
-  `PdfDocument` after `PdfView` detaches when leaving, switching pages, or
-  closing.
+- **Cache and lifecycle**: Remote PDFs share an application-owned persistent
+  128 MiB raw-byte Coil `DiskCache` LRU under Android's disposable
+  `cacheDir/pdf_cache` (separate from the 256 MiB image cache) with a 128 MiB
+  per-file ceiling, credential-free signed transfer, immutable file/delivery
+  cache keys that ignore rotating URL signatures while distinguishing revisions,
+  deduplicated in-flight fetches, active open-snapshot pinning (with a temporary
+  working-file fallback under `cacheDir/pdf_reads` when disk retention is
+  unavailable), and corrupt-file discard. Cached bytes survive app restarts,
+  sign-out, and workspace changes; permission denial, revocation, or chat loss
+  retires visible previews, metadata, and actions without erasing local disk
+  bytes (matching [shared image cache](#shared-image-cache) and
+  [video and audio playback](#video-and-audio-playback)). Neighboring PDF pages
+  in `HorizontalPager` defer remote download until settled unless already cached
+  on disk. Locally staged draft PDFs and sent chat PDF attachments with a
+  readable local file open directly from local storage without copying into
+  `pdf_cache`. Always release `PdfDocument` after `PdfView` detaches when
+  leaving, switching pages, or closing.
 - **Loading and failure**: Cold remote reads use the shared 250ms threshold and
   3:4 [full-screen media skeleton](../shared/state-and-feedback.md#full-screen-media-skeletons)
   (`Loading PDF…` with animations off). Terminal load, open, and availability

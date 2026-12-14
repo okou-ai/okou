@@ -702,7 +702,6 @@ internal class ArtifactPdfViewerTest {
                             ArtifactPdfFile(
                                 file = cachedFile,
                                 cacheKey = "k-1",
-                                generation = 1L,
                                 pin = { Closeable {} },
                                 discardUnreadable = {},
                             ),
@@ -723,7 +722,6 @@ internal class ArtifactPdfViewerTest {
                             ArtifactPdfFile(
                                 file = cachedFile,
                                 cacheKey = "k-1",
-                                generation = 2L,
                                 pin = { Closeable {} },
                                 discardUnreadable = {},
                             ),
@@ -747,7 +745,6 @@ internal class ArtifactPdfViewerTest {
                             ArtifactPdfFile(
                                 file = cachedFile,
                                 cacheKey = "k-evicted",
-                                generation = 1L,
                                 pin = { null },
                                 discardUnreadable = {},
                             ),
@@ -897,7 +894,6 @@ internal class ArtifactPdfViewerTest {
                                     ArtifactPdfFile(
                                         file = remotePdf,
                                         cacheKey = "k-remote-1",
-                                        generation = 1L,
                                         pin = { Closeable {} },
                                         discardUnreadable = {},
                                     ),
@@ -926,7 +922,6 @@ internal class ArtifactPdfViewerTest {
                                     ArtifactPdfFile(
                                         file = remotePdf,
                                         cacheKey = "k-remote-2",
-                                        generation = 2L,
                                         pin = { Closeable {} },
                                         discardUnreadable = {},
                                     ),

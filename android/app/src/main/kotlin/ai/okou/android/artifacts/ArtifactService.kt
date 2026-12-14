@@ -34,10 +34,8 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.text.AnnotatedString
 import coil3.memory.MemoryCache
-import java.io.File
 import java.io.OutputStream
 import java.util.Locale
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -230,13 +228,10 @@ internal constructor(
     private val transfers: SignedTransferClient,
     private val apiOrigin: String,
     imageContext: () -> Context,
-    pdfCacheDirectory: () -> File = {
-        imageContext().cacheDir.resolve("pdf_cache").resolve(UUID.randomUUID().toString())
-    },
 ) {
     internal val links = ArtifactLinkAccess(api)
     internal val images = ArtifactImageFiles(imageContext, transfers)
-    internal val pdfs = ArtifactPdfFiles(pdfCacheDirectory, transfers)
+    internal val pdfs = ArtifactPdfFiles(imageContext, transfers)
 
     private val usesProductionImageTransforms =
         listOf(apiOrigin, BuildConfig.WEB_ORIGIN).any {

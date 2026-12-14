@@ -92,7 +92,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 import java.util.TimeZone
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -284,32 +283,7 @@ class CanonicalWorkspaceSession(
                 resolver = { imageContext().contentResolver },
             ),
         )
-    private val pdfCacheScope =
-        "${
-            scopeHash(
-                listOf(
-                    identity.apiOrigin,
-                    identity.userId,
-                    identity.sessionId,
-                    identity.workspaceId,
-                    identity.authorizationScope,
-                ),
-            )
-        }-${UUID.randomUUID()}"
-
-    override val artifacts =
-        ArtifactService(
-            api,
-            transfers,
-            identity.apiOrigin,
-            imageContext,
-            pdfCacheDirectory = {
-                val context = imageContext()
-                (context.applicationContext as? ai.okou.android.OkouApplication)?.pdfCacheDirectory(
-                    pdfCacheScope,
-                ) ?: context.cacheDir.resolve("pdf_cache").resolve(pdfCacheScope)
-            },
-        )
+    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin, imageContext)
     private val archiveJson = Json {
         ignoreUnknownKeys = true
         explicitNulls = true

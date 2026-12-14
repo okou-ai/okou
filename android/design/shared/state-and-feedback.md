@@ -30,12 +30,14 @@ content already in memory usable and let subsequent sync restore the local
 copy. Cache storage failures stay silent in the UI.
 
 Media bytes are an application-owned disposable cache, separate from
-permission-scoped business snapshots. Keep cached images and thumbnails
-across restarts and authorization changes; the image library owns memory
-and disk LRU eviction. Canonical resource resolution still selects the
+permission-scoped business snapshots. Keep cached images, thumbnails, video,
+audio, and PDFs across restarts and authorization changes; the media libraries
+own memory and disk LRU eviction. Canonical resource resolution still selects the
 current file revision and terminal unavailable presentation. Media requests
 carry no account cookies, authorization or client identity headers. See
-[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache).
+[shared image cache](../features/artifacts-and-sharing.md#shared-image-cache),
+[video and audio playback](../features/artifacts-and-sharing.md#video-and-audio-playback),
+and [PDF viewer](../features/artifacts-and-sharing.md#pdf-viewer).
 
 Show predictable local changes immediately. Keep unconfirmed reversible
 projections and [pending sends](../features/composer.md#send-and-queue)

@@ -364,12 +364,11 @@ internal fun PdfViewerPage(
     val activeLocal = localFile?.takeUnless { unavailable || localFailed }
     val activeFile = (activeLocal ?: pinnedSource?.file).takeUnless { unavailable }
     val usingLocal = activeLocal != null && activeFile === activeLocal
-    val documentKey =
+    val documentKey: Any? =
         when {
             !shouldOpen || activeFile == null -> null
-            usingLocal -> "local:${activeFile.path}"
-            pinnedSource != null ->
-                "remote:${pinnedSource.cacheKey}:${pinnedSource.generation}:${activeFile.path}"
+            usingLocal -> activeFile.path
+            pinnedSource != null -> pinnedSource
             else -> null
         }
 
