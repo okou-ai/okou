@@ -577,6 +577,22 @@ if mode == "executor-stream-error":
     finish(session)
     sys.exit(0)
 
+if mode == "executor-not-found":
+    for chunk in (
+        "Partial answer.\n",
+        "⚠ NOT_FOUND (code 404): Requested entity was not found.\n",
+    ):
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": chunk},
+            },
+        )
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
 if mode == "steer":
     send_update(
         session,

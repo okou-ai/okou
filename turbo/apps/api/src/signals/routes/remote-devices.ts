@@ -140,9 +140,17 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  // Installed iOS only displays Off, Always or a single deadline. A partial
+  // grant must not look like Always or offer a device-wide approval (#56083).
+  const ios = get(request$).header(CLIENT_TYPE_HEADER) === CLIENT_TYPE_IOS;
+  const visible = ios
+    ? devices.filter(({ batchAccess, unifiedAccess }) => {
+        return !batchAccess || unifiedAccess;
+      })
+    : devices;
   return {
     status: 200 as const,
-    body: { devices: devices.map(directoryItem) },
+    body: { devices: visible.map(directoryItem) },
   };
 });
 
@@ -321,9 +329,7 @@ const applyServiceChange$ = command(
       return missing;
     }
     const close =
-      change.action === "deny" ||
-      change.action === "ask" ||
-      (changed.revoked && changed.service === "mac");
+      change.action === "deny" || change.action === "ask" || changed.revoked;
     const closed =
       !close ||
       (await set(
