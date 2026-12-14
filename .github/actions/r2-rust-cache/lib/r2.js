@@ -129,6 +129,14 @@ function isLoopbackHost(hostname) {
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
 }
 
+function stripTrailingSlashes(str) {
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 0x2f) {
+    end -= 1;
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
 function requestRaw({ method, url, headers, body, timeoutMs }) {
   const parsed = new URL(url);
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopbackHost(parsed.hostname))) {
@@ -143,6 +151,14 @@ function requestRaw({ method, url, headers, body, timeoutMs }) {
   };
 
   return new Promise((resolve, reject) => {
+    let timer;
+    const clearRequestTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
     const req = transport.request(
       parsed,
       {
@@ -150,6 +166,7 @@ function requestRaw({ method, url, headers, body, timeoutMs }) {
         headers,
       },
       (res) => {
+        clearRequestTimer();
         if ((res.statusCode || 0) >= 300) {
           cleanupBody();
         }
@@ -157,17 +174,17 @@ function requestRaw({ method, url, headers, body, timeoutMs }) {
       },
     );
 
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       cleanupBody();
       req.destroy(new R2Error(`R2 ${method} request timed out after ${timeoutMs}ms`, { retryable: true }));
     }, timeoutMs);
 
     req.on("close", () => {
-      clearTimeout(timer);
+      clearRequestTimer();
       cleanupBody();
     });
     req.on("error", (err) => {
-      clearTimeout(timer);
+      clearRequestTimer();
       cleanupBody();
       if (err instanceof R2Error) {
         reject(err);
@@ -189,11 +206,33 @@ function requestRaw({ method, url, headers, body, timeoutMs }) {
   });
 }
 
-function readBoundedResponse(res, maxBytes) {
+function readBoundedResponse(res, maxBytes, timeoutMs = DEFAULT_METADATA_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      res.destroy();
+      reject(new R2Error(`R2 response body timed out after ${timeoutMs}ms`, { retryable: true }));
+    }, timeoutMs);
+
+    const finish = (buf) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(buf);
+    };
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      res.destroy();
+      reject(err);
+    };
 
     res.on("data", (chunk) => {
       if (settled) {
@@ -201,24 +240,21 @@ function readBoundedResponse(res, maxBytes) {
       }
       total += chunk.length;
       if (total > maxBytes) {
-        settled = true;
-        res.destroy();
-        reject(new R2Error(`R2 response exceeded maximum limit (${maxBytes} bytes)`, { statusCode: res.statusCode || 0 }));
+        fail(new R2Error(`R2 response exceeded maximum limit (${maxBytes} bytes)`, { statusCode: res.statusCode || 0 }));
         return;
       }
       chunks.push(chunk);
     });
     res.on("end", () => {
-      if (!settled) {
-        settled = true;
-        resolve(Buffer.concat(chunks));
+      finish(Buffer.concat(chunks));
+    });
+    res.on("close", () => {
+      if (!settled && !res.complete) {
+        fail(new R2Error("R2 response stream closed prematurely", { retryable: true }));
       }
     });
     res.on("error", (err) => {
-      if (!settled) {
-        settled = true;
-        reject(new R2Error(`R2 response read error: ${err.code || err.message}`, { retryable: true }));
-      }
+      fail(new R2Error(`R2 response read error: ${err.code || err.message}`, { retryable: true }));
     });
   });
 }
@@ -244,7 +280,7 @@ class R2Client {
     metadataTimeoutMs = DEFAULT_METADATA_TIMEOUT_MS,
     transferTimeoutMs = DEFAULT_TRANSFER_TIMEOUT_MS,
   }) {
-    this.endpointUrl = endpointUrl.replace(/\/+$/, "");
+    this.endpointUrl = stripTrailingSlashes(endpointUrl);
     this.bucketName = bucketName;
     this.accessKeyId = accessKeyId;
     this.secretAccessKey = secretAccessKey;
@@ -280,11 +316,11 @@ class R2Client {
         return { found: false };
       }
       if (status === 200 || status === 206) {
-        const body = await readBoundedResponse(res, MAX_MANIFEST_BYTES);
+        const body = await readBoundedResponse(res, MAX_MANIFEST_BYTES, this.metadataTimeoutMs);
         const etag = typeof res.headers.etag === "string" ? res.headers.etag.trim() : "";
         return { found: true, body, etag };
       }
-      const errBody = await readBoundedResponse(res, 4096).catch(() => Buffer.alloc(0));
+      const errBody = await readBoundedResponse(res, 4096, this.metadataTimeoutMs).catch(() => Buffer.alloc(0));
       const code = parseS3ErrorCode(errBody.toString("utf8"));
       if (code === "NoSuchKey") {
         return { found: false };
@@ -335,7 +371,7 @@ class R2Client {
         return { found: false };
       }
       if (status !== 200 && status !== 206) {
-        const errBody = await readBoundedResponse(res, 4096).catch(() => Buffer.alloc(0));
+        const errBody = await readBoundedResponse(res, 4096, this.metadataTimeoutMs).catch(() => Buffer.alloc(0));
         const code = parseS3ErrorCode(errBody.toString("utf8"));
         if (code === "NoSuchKey") {
           return { found: false };
@@ -354,9 +390,19 @@ class R2Client {
       try {
         await new Promise((resolve, reject) => {
           let settled = false;
+          const timer = setTimeout(() => {
+            fail(
+              new R2Error(`R2 payload download timed out after ${this.transferTimeoutMs}ms`, {
+                statusCode: status,
+                retryable: true,
+              }),
+            );
+          }, this.transferTimeoutMs);
+
           const fail = (err) => {
             if (settled) return;
             settled = true;
+            clearTimeout(timer);
             res.destroy();
             out.destroy();
             reject(err);
@@ -389,11 +435,17 @@ class R2Client {
               out.end();
             }
           });
+          res.on("close", () => {
+            if (!settled && !res.complete) {
+              fail(new R2Error("R2 payload stream closed prematurely", { statusCode: status, retryable: true }));
+            }
+          });
           res.on("error", (err) => fail(new R2Error(`R2 payload stream error: ${err.code || err.message}`, { retryable: true })));
           out.on("error", (err) => fail(new R2Error(`Local file write error: ${err.message}`, { retryable: false })));
           out.on("finish", () => {
             if (!settled) {
               settled = true;
+              clearTimeout(timer);
               resolve();
             }
           });
@@ -433,7 +485,7 @@ class R2Client {
       timeoutMs: this.metadataTimeoutMs,
     });
     const status = res.statusCode || 0;
-    const errBody = await readBoundedResponse(res, 4096).catch(() => Buffer.alloc(0));
+    const errBody = await readBoundedResponse(res, 4096, this.metadataTimeoutMs).catch(() => Buffer.alloc(0));
     const code = parseS3ErrorCode(errBody.toString("utf8"));
     if (status >= 200 && status < 300) {
       return {
@@ -471,7 +523,7 @@ class R2Client {
       timeoutMs: this.transferTimeoutMs,
     });
     const status = res.statusCode || 0;
-    const errBody = await readBoundedResponse(res, 4096).catch(() => Buffer.alloc(0));
+    const errBody = await readBoundedResponse(res, 4096, this.metadataTimeoutMs).catch(() => Buffer.alloc(0));
     const code = parseS3ErrorCode(errBody.toString("utf8"));
     if (status >= 200 && status < 300) {
       return { status: "ok" };

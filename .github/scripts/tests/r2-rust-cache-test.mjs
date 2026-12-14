@@ -495,10 +495,30 @@ test("config validation, workspace parsing, and lock/env hash stability", async 
     const v1 = extractExternalCargoLockStanzas("[[package]]\nname = \"x\"\n");
     assert.equal(v1.parsed, false);
 
-    // computeEnvHash includes CARGO/RUST prefixes and ignores unrelated env vars.
+    // computeEnvHash includes CARGO/RUST prefixes and ignores unrelated & path/log env vars.
     const execFile = makeFakeExecFile({ workspaceRoot: fixB.workspaceRoot, cargoHome: fixB.cargoHome });
-    const env1 = computeEnvHash({ env: { RUSTC_WRAPPER: "sccache", UNRELATED: "1" }, execFile });
-    const env2 = computeEnvHash({ env: { RUSTC_WRAPPER: "sccache", UNRELATED: "2" }, execFile });
+    const env1 = computeEnvHash({
+      env: {
+        RUSTC_WRAPPER: "sccache",
+        CARGO_HOME: "/usr/local/cargo",
+        RUSTUP_HOME: "/usr/local/rustup",
+        RUST_BACKTRACE: "1",
+        RUST_LOG: "debug",
+        UNRELATED: "1",
+      },
+      execFile,
+    });
+    const env2 = computeEnvHash({
+      env: {
+        RUSTC_WRAPPER: "sccache",
+        CARGO_HOME: "/home/runner/.cargo",
+        RUSTUP_HOME: "/home/runner/.rustup",
+        RUST_BACKTRACE: "full",
+        RUST_LOG: "info",
+        UNRELATED: "2",
+      },
+      execFile,
+    });
     const env3 = computeEnvHash({ env: { RUSTC_WRAPPER: "", UNRELATED: "1" }, execFile });
     assert.equal(env1.envHash, env2.envHash);
     assert.notEqual(env1.envHash, env3.envHash);
@@ -632,6 +652,7 @@ test("tar stream validation rejects traversal, unsafe links, special nodes, setu
     ["disallowed root", [{ name: "other/file", content: "x" }]],
     ["absolute symlink", [{ name: "target/s", typeflag: "2", linkname: "/etc/passwd" }]],
     ["escaping relative symlink", [{ name: "target/a/s", typeflag: "2", linkname: "../../outside" }]],
+    ["nested dotdot symlink lexical-collapse", [{ name: "target/a/s", typeflag: "2", linkname: "sub/../../outside" }]],
     ["cross-root symlink", [{ name: "target/s", typeflag: "2", linkname: "../registry/x" }]],
     [
       "chained symlink traversal",
@@ -1119,6 +1140,53 @@ test("E2E restore/save lifecycle, lookup-only, fallback, 2-gen GC, concurrency 4
       ),
       false,
     );
+
+    // 12. R2Client downloadObject enforces response-body timeout and premature TCP close without leaking partial files.
+    const fastClient = new R2Client({
+      endpointUrl: r2.endpointUrl,
+      bucketName: TEST_BUCKET,
+      accessKeyId: TEST_ACCESS_KEY,
+      secretAccessKey: TEST_SECRET_KEY,
+      metadataTimeoutMs: 250,
+      transferTimeoutMs: 150,
+    });
+    const stalledDest = path.join(tmp, "stalled.tar.gz");
+    const openStalledSockets = [];
+    r2.setHooks({
+      onRequest({ req, res, key }) {
+        if (req.method === "GET" && key === "stalled-object") {
+          res.writeHead(200, { "content-length": "100" });
+          res.write("partial");
+          openStalledSockets.push(res);
+          return true;
+        }
+        return false;
+      },
+    });
+    await assert.rejects(() => fastClient.downloadObject("stalled-object", stalledDest, 100), /timed out/);
+    assert.equal(fs.existsSync(stalledDest), false, "Partial file must be removed after download timeout");
+    for (const s of openStalledSockets) {
+      s.destroy();
+    }
+
+    const truncatedDest = path.join(tmp, "truncated.tar.gz");
+    r2.setHooks({
+      onRequest({ req, res, key }) {
+        if (req.method === "GET" && key === "truncated-object") {
+          res.writeHead(200, { "content-length": "100" });
+          res.write("short");
+          res.socket.destroy();
+          return true;
+        }
+        return false;
+      },
+    });
+    await assert.rejects(
+      () => fastClient.downloadObject("truncated-object", truncatedDest, 100),
+      /closed prematurely|stream error|network error/,
+    );
+    assert.equal(fs.existsSync(truncatedDest), false, "Partial file must be removed after premature close");
+    r2.setHooks(null);
   } finally {
     await r2.close();
     await fsp.rm(tmp, { recursive: true, force: true });

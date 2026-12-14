@@ -131,6 +131,30 @@ function parsePaxRecords(data) {
   return records;
 }
 
+function stripLeadingDotSlash(str) {
+  let start = 0;
+  while (str.startsWith("./", start)) {
+    start += 2;
+  }
+  return start === 0 ? str : str.slice(start);
+}
+
+function stripTrailingSlashes(str) {
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 0x2f) {
+    end -= 1;
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
+function stripTrailingNuls(str) {
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 0) {
+    end -= 1;
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
 function normalizeAndValidateMemberPath(rawPath, allowedRoots) {
   if (!rawPath || rawPath.includes("\0")) {
     throw new Error("Archive contains empty or NUL-bearing member path");
@@ -138,7 +162,7 @@ function normalizeAndValidateMemberPath(rawPath, allowedRoots) {
   if (rawPath.startsWith("/")) {
     throw new Error(`Archive contains absolute member path: ${rawPath}`);
   }
-  const stripped = rawPath.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  const stripped = stripTrailingSlashes(stripLeadingDotSlash(rawPath));
   if (!stripped || stripped === ".") {
     throw new Error(`Archive contains disallowed root member path: ${rawPath}`);
   }
@@ -163,7 +187,7 @@ function validateLinkTarget(entryPath, entryRoot, linkTarget, typeflag) {
   let resolved;
   if (typeflag === "1") {
     // Hardlink targets are archive-root-relative.
-    const cleanTarget = linkTarget.replace(/^(?:\.\/)+/, "");
+    const cleanTarget = stripLeadingDotSlash(linkTarget);
     const segs = cleanTarget.split("/");
     if (segs.some((seg) => seg === "" || seg === "." || seg === "..")) {
       throw new Error(`Archive hardlink '${entryPath}' contains unsafe path: ${linkTarget}`);
@@ -171,6 +195,22 @@ function validateLinkTarget(entryPath, entryRoot, linkTarget, typeflag) {
     resolved = segs.join("/");
   } else {
     // Symlink targets are relative to the symlink's parent directory.
+    // Disallow '..' after any normal path segment so lexical normalization cannot hide
+    // traversal through another symlink (e.g., 'link/../../outside').
+    const rawSegs = stripTrailingSlashes(stripLeadingDotSlash(linkTarget)).split("/");
+    let seenNonParent = false;
+    for (const seg of rawSegs) {
+      if (seg === "" || seg === ".") {
+        continue;
+      }
+      if (seg === "..") {
+        if (seenNonParent) {
+          throw new Error(`Archive symlink '${entryPath}' contains nested parent traversal: ${linkTarget}`);
+        }
+      } else {
+        seenNonParent = true;
+      }
+    }
     const parent = path.posix.dirname(entryPath);
     resolved = path.posix.normalize(path.posix.join(parent, linkTarget));
   }
@@ -229,7 +269,7 @@ async function validateTarStream(readableStream, allowedRoots = ALLOWED_ROOTS) {
       return;
     }
 
-    const pax = { ...globalPax, ...(nextPax || {}) };
+    const pax = Object.assign(Object.create(null), globalPax, nextPax || {});
     nextPax = null;
 
     let fullName = prefix ? `${prefix}/${rawName}` : rawName;
@@ -312,11 +352,11 @@ async function validateTarStream(readableStream, allowedRoots = ALLOWED_ROOTS) {
     if (type === "x") {
       nextPax = parsePaxRecords(raw);
     } else if (type === "g") {
-      globalPax = { ...globalPax, ...parsePaxRecords(raw) };
+      globalPax = Object.assign(Object.create(null), globalPax, parsePaxRecords(raw));
     } else if (type === "L") {
-      gnuLongName = raw.toString("utf8").replace(/\0+$/, "");
+      gnuLongName = stripTrailingNuls(raw.toString("utf8"));
     } else if (type === "K") {
-      gnuLongLink = raw.toString("utf8").replace(/\0+$/, "");
+      gnuLongLink = stripTrailingNuls(raw.toString("utf8"));
     }
     state = paddingBytes > 0 ? "padding" : "header";
   }
@@ -546,7 +586,6 @@ async function runTarExtract({ archivePath, codec, destDir, members, tarBin, env
   const tarDone = waitForProcess(tarChild, "tar extract");
 
   let stdinClosed = false;
-  let feedErr = null;
   const feedDone = new Promise((resolve, reject) => {
     let settled = false;
     const finish = () => {
@@ -558,7 +597,6 @@ async function runTarExtract({ archivePath, codec, destDir, members, tarBin, env
     const fail = (err) => {
       if (!settled) {
         settled = true;
-        feedErr = err;
         reject(err);
       }
     };
@@ -574,15 +612,13 @@ async function runTarExtract({ archivePath, codec, destDir, members, tarBin, env
     tarChild.stdin.on("error", (err) => {
       if (err && (err.code === "EPIPE" || err.code === "ERR_STREAM_DESTROYED")) {
         onStdinCloseOrEpipe();
-      } else if (!feedErr) {
+      } else {
         fail(err);
       }
     });
     tarChild.stdin.on("close", onStdinCloseOrEpipe);
     decomp.stream.on("error", (err) => {
-      if (!feedErr) {
-        fail(err);
-      }
+      fail(err);
     });
     decomp.stream.on("end", () => {
       if (!stdinClosed && !tarChild.stdin.destroyed) {

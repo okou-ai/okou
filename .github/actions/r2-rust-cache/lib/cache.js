@@ -33,15 +33,14 @@ const { R2Client } = require("./r2");
 
 const STATE_KEY = "R2_RUST_CACHE_STATE";
 const DEFAULT_MAX_ARCHIVE_BYTES = 4 * 1024 * 1024 * 1024; // 4 GiB (under R2 5 GiB single-PUT limit)
+const PAYLOAD_FILENAME_RE = /^[0-9a-f]{16}-[1-9][0-9]*-[1-9][0-9]*\.tar\.(zst|gz)$/;
 
-function escapeRegExp(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function buildPayloadKeyPattern(prefix) {
-  return new RegExp(
-    `^${escapeRegExp(prefix)}/[0-9a-f]{16}-[1-9][0-9]*-[1-9][0-9]*\\.tar\\.(zst|gz)$`,
-  );
+function isValidPayloadKey(key, prefix) {
+  const expectedPrefix = `${prefix}/`;
+  if (typeof key !== "string" || !key.startsWith(expectedPrefix)) {
+    return false;
+  }
+  return PAYLOAD_FILENAME_RE.test(key.slice(expectedPrefix.length));
 }
 
 function validateManifest(manifest, { repository, platform, sharedKey, envHash, maxArchiveBytes = DEFAULT_MAX_ARCHIVE_BYTES }) {
@@ -49,7 +48,6 @@ function validateManifest(manifest, { repository, platform, sharedKey, envHash, 
     return false;
   }
   const prefix = buildPrefix({ platform, sharedKey, envHash });
-  const payloadPattern = buildPayloadKeyPattern(prefix);
   const expectedExt = manifest.compression === "zstd" ? ".tar.zst" : manifest.compression === "gzip" ? ".tar.gz" : null;
   if (!expectedExt) {
     return false;
@@ -60,10 +58,10 @@ function validateManifest(manifest, { repository, platform, sharedKey, envHash, 
   if (manifest.sharedKey !== sharedKey) return false;
   if (manifest.envHash !== envHash) return false;
   if (typeof manifest.lockHash !== "string" || !/^[0-9a-f]{16}$/.test(manifest.lockHash)) return false;
-  if (typeof manifest.payloadKey !== "string" || !payloadPattern.test(manifest.payloadKey)) return false;
+  if (!isValidPayloadKey(manifest.payloadKey, prefix)) return false;
   if (!manifest.payloadKey.endsWith(expectedExt)) return false;
   if (manifest.previousPayloadKey !== null && manifest.previousPayloadKey !== "") {
-    if (typeof manifest.previousPayloadKey !== "string" || !payloadPattern.test(manifest.previousPayloadKey)) {
+    if (!isValidPayloadKey(manifest.previousPayloadKey, prefix)) {
       return false;
     }
   }

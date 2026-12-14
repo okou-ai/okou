@@ -19,6 +19,9 @@ const EXCLUDED_ENV_KEYS = new Set([
   "CARGO_TERM_PROGRESS_WIDTH",
   "CARGO_TERM_QUIET",
   "CARGO_TERM_VERBOSE",
+  "RUSTUP_HOME",
+  "RUST_BACKTRACE",
+  "RUST_LOG",
 ]);
 const EXCLUDED_ENV_PREFIXES = ["CARGO_HTTP_", "CARGO_NET_", "CARGO_REGISTRIES_"];
 const SAVE_TARGET_KINDS = new Set([
@@ -182,20 +185,38 @@ function computeEnvHash({ env = process.env, cwd = process.cwd(), execFile = def
 
 function extractExternalCargoLockStanzas(lockContent) {
   const normalized = String(lockContent).replace(/\r\n/g, "\n");
-  const versionMatch = normalized.match(/^version\s*=\s*(\d+)\s*$/m);
-  const version = versionMatch ? Number(versionMatch[1]) : 0;
-  if (version !== 3 && version !== 4) {
-    return { parsed: false, normalized };
+  const lines = normalized.split("\n");
+  let version = 0;
+  const stanzas = [];
+  let current = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (current === null && version === 0) {
+      const m = trimmed.match(/^version\s*=\s*(\d+)$/);
+      if (m) {
+        version = Number(m[1]);
+      }
+    }
+    if (trimmed === "[[package]]") {
+      if (current !== null) {
+        stanzas.push(current.join("\n").trim());
+      }
+      current = [];
+    } else if (current !== null) {
+      current.push(line);
+    }
+  }
+  if (current !== null) {
+    stanzas.push(current.join("\n").trim());
   }
 
-  const parts = normalized.split(/^\[\[package\]\]\s*$/m);
-  if (parts.length < 2) {
+  if ((version !== 3 && version !== 4) || stanzas.length === 0) {
     return { parsed: false, normalized };
   }
 
   const externalStanzas = [];
-  for (let i = 1; i < parts.length; i += 1) {
-    const stanza = parts[i].trim();
+  for (const stanza of stanzas) {
     if (/^source\s*=/m.test(stanza) || /^checksum\s*=/m.test(stanza)) {
       externalStanzas.push(stanza);
     }
@@ -212,7 +233,7 @@ function normalizeWorkspaceMemberMetadata(metadataJson) {
   const packages = Array.isArray(parsed.packages) ? parsed.packages : [];
   const normalized = packages
     .map((pkg) => {
-      const features = {};
+      const features = Object.create(null);
       if (pkg.features && typeof pkg.features === "object") {
         for (const key of Object.keys(pkg.features).sort()) {
           const vals = Array.isArray(pkg.features[key]) ? [...pkg.features[key]].sort() : [];
