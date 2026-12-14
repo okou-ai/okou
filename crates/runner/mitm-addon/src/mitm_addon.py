@@ -277,7 +277,6 @@ def running() -> None:
     control_dir = ctx.options.okou_control_socket_dir
     usage_state_id = ctx.options.okou_usage_state_id
     run_usage.initialize(usage_state_id or None)
-    subscription_usage_corroboration.initialize()
     if control_dir and usage_state_id:
         proxy_server = ctx.master.addons.get("proxyserver")
         if proxy_server is None:
@@ -293,7 +292,6 @@ def running() -> None:
             runner_flush_lifecycle.DeliveryControl(),
             ephemeral_owner=ephemeral_registry.registry,
             usage_snapshot=run_usage.snapshot,
-            subscription_usage_observations=subscription_usage_corroboration.observations,
             # Native server maps are replaced, and is_running only reads each
             # instance's published listener state. No policy work runs here.
             listener_ready=lambda: any(server.is_running for server in proxy_servers),

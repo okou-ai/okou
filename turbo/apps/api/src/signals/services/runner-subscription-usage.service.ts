@@ -1,24 +1,20 @@
 import { randomUUID } from "node:crypto";
 import type {
-  RunnerSubscriptionUsageClaimRequest,
-  RunnerSubscriptionUsageClaimResponse,
-  RunnerSubscriptionUsageCorroboratedBody,
-  RunnerSubscriptionUsageCorroboratedWindow,
+  RunnerSubscriptionUsageBody,
   RunnerSubscriptionUsagePublishRequest,
   RunnerSubscriptionUsagePublishResponse,
+  RunnerSubscriptionUsageStatusResponse,
+  RunnerSubscriptionUsageWindow,
 } from "@okouai/api-contracts/contracts/runners";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import {
-  modelProviderAccounts,
-  modelProviderAccountSecrets,
-} from "@okouai/db/schema/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
-import { now, nowDateSql, timestampWithoutTimeZone } from "../../lib/time";
+import { now } from "../../lib/time";
 import { writeDb$, type Db } from "../external/db";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
@@ -34,50 +30,53 @@ import {
   usageAuthRetryAfterMs,
 } from "./subscription-usage-cache";
 import {
-  codexResetWindow,
   codexUsageFromWindows,
-  codexWindowPeriod,
   providerUsageWindow,
 } from "./subscription-usage-windows";
 
 const CODEX_PROVIDER_TYPE = "codex-oauth-token";
-const CODEX_REQUIRED_SECRETS = [
-  "CHATGPT_ACCESS_TOKEN",
-  "CHATGPT_ACCOUNT_ID",
-] as const;
-
-const SANDBOX_READ_LEASE_MS = 30_000;
-const SANDBOX_COLLECT_TIMEOUT_MS = 20_000;
-const FAILED_PUBLISH_RETRY_DELAY_MS = 60_000;
+const RETRY_DELAY_MS = 60_000;
 const MIN_NEXT_CHECK_DELAY_MS = 1000;
+const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
+const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 const MAX_RFC3339_EPOCH_SECONDS = 253_402_300_799;
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
-type PublishReason = RunnerSubscriptionUsagePublishResponse["reason"];
 
-interface ActiveRunScope {
-  readonly runId: string;
+interface EligibleRunScope {
   readonly orgId: string;
   readonly userId: string;
-  readonly status: string | null;
-  readonly modelProvider: string | null;
-  readonly modelProviderId: string | null;
-  readonly modelProviderCredentialScope: string | null;
+  readonly accountId: string;
 }
 
-interface AccountGrantState {
-  readonly account: AccountRow;
-  readonly hasRequiredSecrets: boolean;
+function clampNextCheckAtMs(
+  candidateMs: number,
+  nowMs: number,
+  minDelayMs = MIN_NEXT_CHECK_DELAY_MS,
+): number {
+  return Math.max(Math.trunc(candidateMs), nowMs + minDelayMs);
 }
 
-async function loadRunScope(
+function nextCheckFromAccount(
+  account: AccountRow,
+  nowMs: number,
+  minDelayMs = MIN_NEXT_CHECK_DELAY_MS,
+): number {
+  return clampNextCheckAtMs(
+    nextSubscriptionUsageCheckAtMs(storedSubscription(account), nowMs),
+    nowMs,
+    minDelayMs,
+  );
+}
+
+async function loadEligibleRunScope(
   db: Db,
   runId: string,
+  expectedAccountId: string | undefined,
   signal: AbortSignal,
-): Promise<ActiveRunScope | undefined> {
-  const [row] = await db
+): Promise<EligibleRunScope | undefined> {
+  const [run] = await db
     .select({
-      runId: activeAgentRuns.runId,
       orgId: activeAgentRuns.orgId,
       userId: activeAgentRuns.userId,
       status: activeAgentRuns.status,
@@ -90,36 +89,36 @@ async function loadRunScope(
     .where(eq(activeAgentRuns.runId, runId))
     .limit(1);
   signal.throwIfAborted();
-  return row;
+  if (
+    !run ||
+    run.status !== "running" ||
+    run.modelProvider !== CODEX_PROVIDER_TYPE ||
+    run.modelProviderCredentialScope !== "member" ||
+    !run.modelProviderId
+  ) {
+    return undefined;
+  }
+  if (
+    expectedAccountId !== undefined &&
+    run.modelProviderId !== expectedAccountId
+  ) {
+    return undefined;
+  }
+  return {
+    orgId: run.orgId,
+    userId: run.userId,
+    accountId: run.modelProviderId,
+  };
 }
 
-async function loadCodexAccountGrantState(
+async function loadConnectedCodexAccount(
   db: Db,
-  scope: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly accountId: string;
-  },
+  scope: EligibleRunScope,
   signal: AbortSignal,
-): Promise<AccountGrantState | undefined> {
-  // Verify concrete account ownership and DB grant presence without
-  // decrypting secrets or triggering OAuth refresh on the claim hot path.
-  const rows = await db
-    .select({
-      account: modelProviderAccounts,
-      secretName: modelProviderAccountSecrets.name,
-    })
+): Promise<AccountRow | undefined> {
+  const [account] = await db
+    .select()
     .from(modelProviderAccounts)
-    .leftJoin(
-      modelProviderAccountSecrets,
-      and(
-        eq(
-          modelProviderAccountSecrets.modelProviderAccountId,
-          modelProviderAccounts.id,
-        ),
-        inArray(modelProviderAccountSecrets.name, [...CODEX_REQUIRED_SECRETS]),
-      ),
-    )
     .where(
       and(
         eq(modelProviderAccounts.id, scope.accountId),
@@ -128,203 +127,14 @@ async function loadCodexAccountGrantState(
         eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
         isNull(modelProviderAccounts.disconnectedAt),
       ),
-    );
+    )
+    .limit(1);
   signal.throwIfAborted();
-  const first = rows[0];
-  if (!first) {
-    return undefined;
-  }
-  const secretNames = new Set(
-    rows
-      .map((row) => {
-        return row.secretName;
-      })
-      .filter((name): name is string => {
-        return name !== null;
-      }),
-  );
-  return {
-    account: first.account,
-    hasRequiredSecrets: CODEX_REQUIRED_SECRETS.every((name) => {
-      return secretNames.has(name);
-    }),
-  };
+  return account;
 }
-
-function clampNextCheckAtMs(
-  candidateMs: number,
-  nowMs: number,
-  minDelayMs = MIN_NEXT_CHECK_DELAY_MS,
-): number {
-  return Math.max(Math.trunc(candidateMs), nowMs + minDelayMs);
-}
-
-function checkGrantEligibility(
-  grantState: AccountGrantState | undefined,
-): RunnerSubscriptionUsageClaimResponse | null {
-  if (!grantState) {
-    return { action: "stop", reason: "account_unavailable" };
-  }
-  if (grantState.account.needsReconnect) {
-    return { action: "stop", reason: "needs_reconnect" };
-  }
-  if (!grantState.hasRequiredSecrets) {
-    return { action: "stop", reason: "credentials_unavailable" };
-  }
-  return null;
-}
-
-function classifyExistingClaimSkip(
-  account: AccountRow,
-  nowMs: number,
-): RunnerSubscriptionUsageClaimResponse | null {
-  const stored = storedSubscription(account);
-  const pendingExpiresAtMs =
-    account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
-  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
-    return {
-      action: "skip",
-      reason: "in_progress",
-      nextCheckAtMs: clampNextCheckAtMs(pendingExpiresAtMs, nowMs),
-    };
-  }
-  const retryAfterMs = stored.snapshot?.usageRetryAfterMs;
-  if (retryAfterMs !== undefined && retryAfterMs > nowMs) {
-    return {
-      action: "skip",
-      reason: "cooldown",
-      nextCheckAtMs: clampNextCheckAtMs(retryAfterMs, nowMs),
-    };
-  }
-  if (!subscriptionUsageDue(stored, nowMs, false)) {
-    return {
-      action: "skip",
-      reason: "fresh",
-      nextCheckAtMs: clampNextCheckAtMs(
-        nextSubscriptionUsageCheckAtMs(stored, nowMs),
-        nowMs,
-      ),
-    };
-  }
-  return null;
-}
-
-export const claimRunnerSubscriptionUsage$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly runId: string;
-      readonly body: RunnerSubscriptionUsageClaimRequest;
-    },
-    signal: AbortSignal,
-  ): Promise<RunnerSubscriptionUsageClaimResponse> => {
-    const db = set(writeDb$);
-    const run = await loadRunScope(db, args.runId, signal);
-    if (!run || run.status !== "running") {
-      return { action: "stop", reason: "run_inactive" };
-    }
-    if (
-      run.modelProvider !== CODEX_PROVIDER_TYPE ||
-      run.modelProviderCredentialScope !== "member"
-    ) {
-      return { action: "stop", reason: "provider_mismatch" };
-    }
-    if (run.modelProviderId !== args.body.accountId) {
-      return { action: "stop", reason: "account_mismatch" };
-    }
-
-    const featureSwitchContext = await get(
-      userFeatureSwitchContext(run.orgId, run.userId),
-    );
-    signal.throwIfAborted();
-    if (
-      !isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
-        featureSwitchContext,
-      )
-    ) {
-      return { action: "stop", reason: "feature_disabled" };
-    }
-
-    const scope = {
-      orgId: run.orgId,
-      userId: run.userId,
-      accountId: args.body.accountId,
-    };
-    const grantState = await loadCodexAccountGrantState(db, scope, signal);
-    const ineligible = checkGrantEligibility(grantState);
-    if (ineligible || !grantState) {
-      return ineligible ?? { action: "stop", reason: "account_unavailable" };
-    }
-
-    const nowMs = now();
-    const skip = classifyExistingClaimSkip(grantState.account, nowMs);
-    if (skip) {
-      return skip;
-    }
-
-    const pendingRead = {
-      id: randomUUID(),
-      startedAtMs: nowMs,
-      expiresAtMs: nowMs + SANDBOX_READ_LEASE_MS,
-    };
-    const cache = modelProviderAccounts.subscriptionUsageCache;
-    const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
-    const claimed = await db
-      .update(modelProviderAccounts)
-      .set({
-        subscriptionUsageCache: sql`coalesce(${cache}, '{}'::jsonb) || ${sql.param({ pendingRead }, cache)}::jsonb`,
-      })
-      .where(
-        and(
-          eq(modelProviderAccounts.id, grantState.account.id),
-          eq(modelProviderAccounts.orgId, run.orgId),
-          eq(modelProviderAccounts.userId, run.userId),
-          eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
-          isNull(modelProviderAccounts.disconnectedAt),
-          eq(modelProviderAccounts.needsReconnect, false),
-          grantState.account.subscriptionUsageCache
-            ? eq(cache, grantState.account.subscriptionUsageCache)
-            : isNull(cache),
-          grantState.account.subscriptionUsageCachedAt
-            ? eq(cachedAt, grantState.account.subscriptionUsageCachedAt)
-            : isNull(cachedAt),
-        ),
-      )
-      .returning({ id: modelProviderAccounts.id });
-    signal.throwIfAborted();
-
-    if (claimed.length === 1) {
-      return {
-        action: "collect",
-        readId: pendingRead.id,
-        timeoutMs: SANDBOX_COLLECT_TIMEOUT_MS,
-        expiresAtMs: pendingRead.expiresAtMs,
-      };
-    }
-
-    // Re-read once after losing the CAS race so the runner receives the winning
-    // claim's deadline or terminal stop state.
-    const latest = await loadCodexAccountGrantState(db, scope, signal);
-    const latestIneligible = checkGrantEligibility(latest);
-    if (latestIneligible || !latest) {
-      return (
-        latestIneligible ?? { action: "stop", reason: "account_unavailable" }
-      );
-    }
-    const latestNowMs = now();
-    return (
-      classifyExistingClaimSkip(latest.account, latestNowMs) ?? {
-        action: "skip",
-        reason: "in_progress",
-        nextCheckAtMs: latestNowMs + SANDBOX_READ_LEASE_MS,
-      }
-    );
-  },
-);
 
 function parseHostWindow(
-  raw: RunnerSubscriptionUsageCorroboratedWindow | null | undefined,
+  raw: RunnerSubscriptionUsageWindow | undefined,
   observedAtMs: number,
 ): SubscriptionUsageWindowMetadata | null {
   if (!raw) {
@@ -332,15 +142,11 @@ function parseHostWindow(
   }
   let resetAt: Date | null = null;
   if (
-    raw.resetAtEpochSeconds !== null &&
     raw.resetAtEpochSeconds !== undefined &&
     raw.resetAtEpochSeconds <= MAX_RFC3339_EPOCH_SECONDS
   ) {
     resetAt = new Date(raw.resetAtEpochSeconds * 1000);
-  } else if (
-    raw.resetAfterSeconds !== null &&
-    raw.resetAfterSeconds !== undefined
-  ) {
+  } else if (raw.resetAfterSeconds !== undefined) {
     const resetMs = observedAtMs + raw.resetAfterSeconds * 1000;
     if (resetMs <= MAX_RFC3339_EPOCH_SECONDS * 1000) {
       resetAt = new Date(resetMs);
@@ -354,7 +160,7 @@ function parseHostWindow(
 }
 
 function buildHostObservedSnapshot(
-  hostBody: RunnerSubscriptionUsageCorroboratedBody,
+  hostBody: RunnerSubscriptionUsageBody,
   observedAtMs: number,
   nowMs: number,
 ): {
@@ -370,21 +176,9 @@ function buildHostObservedSnapshot(
     trimmedPlan && trimmedPlan.toLowerCase() !== "unknown" ? trimmedPlan : null;
   const credits = hostBody.credits ?? null;
   const resetCreditsCount = hostBody.resetCreditsAvailableCount ?? null;
-  const resetWindow = codexResetWindow(
-    usage?.fiveHour ?? null,
-    usage?.weekly ?? null,
-  );
   return {
     snapshot: {
       planType,
-      ...(resetWindow
-        ? {
-            subscriptionResetPeriod: codexWindowPeriod(
-              resetWindow.windowSeconds,
-            ),
-            subscriptionNextResetAt: resetWindow.resetAt?.toISOString() ?? null,
-          }
-        : {}),
       subscriptionCredits: credits
         ? { balance: credits.balance, unlimited: credits.unlimited }
         : null,
@@ -395,176 +189,183 @@ function buildHostObservedSnapshot(
   };
 }
 
-async function stripPendingRead(
-  db: Db,
-  args: {
-    readonly orgId?: string;
-    readonly userId?: string;
-    readonly accountId: string;
-    readonly readId: string;
-  },
-  signal: AbortSignal,
-): Promise<AccountRow | undefined> {
-  const cache = modelProviderAccounts.subscriptionUsageCache;
-  const [updated] = await db
-    .update(modelProviderAccounts)
-    .set({
-      subscriptionUsageCache: sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - 'pendingRead', '{}'::jsonb) END`,
-    })
-    .where(
-      and(
-        eq(modelProviderAccounts.id, args.accountId),
-        ...(args.orgId !== undefined
-          ? [eq(modelProviderAccounts.orgId, args.orgId)]
-          : []),
-        ...(args.userId !== undefined
-          ? [eq(modelProviderAccounts.userId, args.userId)]
-          : []),
-        eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
-        isNull(modelProviderAccounts.disconnectedAt),
-        sql`${cache}->'pendingRead'->>'id' = ${args.readId}`,
-      ),
-    )
-    .returning();
-  signal.throwIfAborted();
-  return updated;
-}
-
-async function commitOwnedReadUpdate(
-  db: Db,
-  args: {
-    readonly orgId: string;
-    readonly userId: string;
-    readonly accountId: string;
-    readonly readId: string;
-    readonly expiresAtMs: number;
-    readonly update: Record<string, unknown>;
-  },
-  signal: AbortSignal,
-): Promise<AccountRow | undefined> {
-  const cache = modelProviderAccounts.subscriptionUsageCache;
-  const [updated] = await db
-    .update(modelProviderAccounts)
-    .set(args.update)
-    .where(
-      and(
-        eq(modelProviderAccounts.id, args.accountId),
-        eq(modelProviderAccounts.orgId, args.orgId),
-        eq(modelProviderAccounts.userId, args.userId),
-        eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
-        isNull(modelProviderAccounts.disconnectedAt),
-        eq(modelProviderAccounts.needsReconnect, false),
-        sql`${cache}->'pendingRead'->>'id' = ${args.readId}`,
-        sql`${nowDateSql()} < ${timestampWithoutTimeZone(new Date(args.expiresAtMs))}::timestamp`,
-      ),
-    )
-    .returning();
-  signal.throwIfAborted();
-  return updated;
-}
-
-function nextCheckFromAccount(
+function shouldIgnoreObservation(
   account: AccountRow,
+  httpStatus: number,
+  observedAtMs: number,
   nowMs: number,
-  minDelayMs = MIN_NEXT_CHECK_DELAY_MS,
-): number {
-  return clampNextCheckAtMs(
-    nextSubscriptionUsageCheckAtMs(storedSubscription(account), nowMs),
-    nowMs,
-    minDelayMs,
+): boolean {
+  const pendingExpiresAtMs =
+    account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
+  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
+    return true;
+  }
+  // Ignore observations captured before the latest account mutation
+  // (reconnect, token rotation, Reset Credit invalidation, disconnect).
+  if (observedAtMs < account.updatedAt.getTime()) {
+    return true;
+  }
+  if (
+    account.subscriptionUsageCachedAt !== null &&
+    observedAtMs <= account.subscriptionUsageCachedAt.getTime()
+  ) {
+    return true;
+  }
+  const stored = storedSubscription(account);
+  return (
+    httpStatus === 401 && (stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs
   );
 }
 
-function classifyPublishFailure(
-  outcome: RunnerSubscriptionUsagePublishRequest["outcome"],
-  hostObservation: RunnerSubscriptionUsagePublishRequest["hostObservation"],
-): PublishReason | null {
-  // Only a trusted MITM HTTP 401 observation triggers 60m cooldown and clears
-  // tokenExpiresAt; failed attempts without host 401 only release the lease.
-  if (hostObservation?.httpStatus === 401) {
-    return "auth_rejected";
+export const getRunnerSubscriptionUsageStatus$ = command(
+  async (
+    { get, set },
+    args: { readonly runId: string },
+    signal: AbortSignal,
+  ): Promise<RunnerSubscriptionUsageStatusResponse> => {
+    const db = set(writeDb$);
+    const scope = await loadEligibleRunScope(db, args.runId, undefined, signal);
+    if (!scope) {
+      return { action: "stop" };
+    }
+
+    const featureSwitchContext = await get(
+      userFeatureSwitchContext(scope.orgId, scope.userId),
+    );
+    signal.throwIfAborted();
+    if (
+      !isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        featureSwitchContext,
+      )
+    ) {
+      return { action: "stop" };
+    }
+
+    const account = await loadConnectedCodexAccount(db, scope, signal);
+    if (!account || account.needsReconnect) {
+      return { action: "stop" };
+    }
+
+    const nowMs = now();
+    const stored = storedSubscription(account);
+    const pendingExpiresAtMs =
+      account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
+    if (
+      (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) ||
+      (stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs ||
+      !subscriptionUsageDue(stored, nowMs, false)
+    ) {
+      return {
+        action: "skip",
+        nextCheckAtMs: nextCheckFromAccount(account, nowMs),
+      };
+    }
+    return { action: "collect" };
+  },
+);
+
+type ParsedObservation =
+  | { readonly kind: "auth_rejected"; readonly effectiveObservedAtMs: number }
+  | {
+      readonly kind: "success";
+      readonly body: RunnerSubscriptionUsageBody;
+      readonly effectiveObservedAtMs: number;
+    };
+
+function parseObservationPayload(
+  body: RunnerSubscriptionUsagePublishRequest,
+  nowMs: number,
+): ParsedObservation | null {
+  const { observedAtMs, httpStatus, body: hostBody } = body;
+  if (
+    observedAtMs < nowMs - MAX_OBSERVATION_AGE_MS ||
+    observedAtMs > nowMs + MAX_FUTURE_CLOCK_SKEW_MS
+  ) {
+    return null;
   }
-  if (outcome === "failed") {
-    return "failed";
+  const effectiveObservedAtMs = Math.min(observedAtMs, nowMs);
+  if (httpStatus === 401) {
+    return { kind: "auth_rejected", effectiveObservedAtMs };
   }
-  if (hostObservation?.httpStatus !== 200 || !hostObservation.body) {
-    return "missing_observation";
+  if (httpStatus === 200 && hostBody !== undefined) {
+    return { kind: "success", body: hostBody, effectiveObservedAtMs };
   }
   return null;
 }
 
-async function commitOwnedPublish(
-  db: Db,
+async function commitObservedAccountUsage(
   args: {
-    readonly orgId: string;
-    readonly userId: string;
+    readonly db: Db;
+    readonly scope: EligibleRunScope;
     readonly account: AccountRow;
-    readonly readId: string;
-    readonly pendingRead: {
-      readonly startedAtMs: number;
-      readonly expiresAtMs: number;
-    };
-    readonly outcome: RunnerSubscriptionUsagePublishRequest["outcome"];
-    readonly hostObservation: RunnerSubscriptionUsagePublishRequest["hostObservation"];
+    readonly parsed: ParsedObservation;
     readonly nowMs: number;
   },
   signal: AbortSignal,
-): Promise<RunnerSubscriptionUsagePublishResponse> {
-  const {
-    orgId,
-    userId,
-    account,
-    readId,
-    pendingRead,
-    outcome,
-    hostObservation,
-    nowMs,
-  } = args;
-  const retryLaterMs = nowMs + FAILED_PUBLISH_RETRY_DELAY_MS;
-  const failureReason = classifyPublishFailure(outcome, hostObservation);
-  const authRejected = failureReason === "auth_rejected";
+): Promise<RunnerSubscriptionUsagePublishResponse | null> {
+  const { db, scope, account, parsed, nowMs } = args;
+  const isAuthRejected = parsed.kind === "auth_rejected";
   const observed =
-    failureReason === null && hostObservation?.body
+    parsed.kind === "success"
       ? buildHostObservedSnapshot(
-          hostObservation.body,
-          hostObservation.observedAtMs,
+          parsed.body,
+          parsed.effectiveObservedAtMs,
           nowMs,
         )
       : null;
-
   const cacheUpdate = subscriptionCacheUpdate({
     account,
-    readId,
+    readId: randomUUID(),
     nowMs,
     observed: observed
       ? {
           snapshot: observed.snapshot,
           usage: observed.usage,
-          startedAtMs: pendingRead.startedAtMs,
+          startedAtMs: parsed.effectiveObservedAtMs,
         }
       : undefined,
-    usageRetryAfterMs: authRejected ? usageAuthRetryAfterMs(nowMs) : undefined,
+    usageRetryAfterMs: isAuthRejected
+      ? usageAuthRetryAfterMs(nowMs)
+      : undefined,
   });
-  const updated = await commitOwnedReadUpdate(
-    db,
-    {
-      orgId,
-      userId,
-      accountId: account.id,
-      readId,
-      expiresAtMs: pendingRead.expiresAtMs,
-      update: authRejected
-        ? { ...cacheUpdate, tokenExpiresAt: null }
-        : cacheUpdate,
-    },
-    signal,
-  );
+
+  const cache = modelProviderAccounts.subscriptionUsageCache;
+  const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
+  const [updated] = await db
+    .update(modelProviderAccounts)
+    .set(
+      isAuthRejected ? { ...cacheUpdate, tokenExpiresAt: null } : cacheUpdate,
+    )
+    .where(
+      and(
+        eq(modelProviderAccounts.id, account.id),
+        eq(modelProviderAccounts.orgId, scope.orgId),
+        eq(modelProviderAccounts.userId, scope.userId),
+        eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
+        isNull(modelProviderAccounts.disconnectedAt),
+        eq(modelProviderAccounts.needsReconnect, false),
+        eq(modelProviderAccounts.updatedAt, account.updatedAt),
+        account.subscriptionUsageCache
+          ? eq(cache, account.subscriptionUsageCache)
+          : isNull(cache),
+        account.subscriptionUsageCachedAt
+          ? eq(cachedAt, account.subscriptionUsageCachedAt)
+          : isNull(cachedAt),
+      ),
+    )
+    .returning();
+  signal.throwIfAborted();
   if (!updated) {
-    return { reason: "claim_not_owned", nextCheckAtMs: retryLaterMs };
+    return null;
   }
-  if (observed?.resetCreditsCount === 0) {
+
+  if (
+    observed !== null &&
+    (updated.subscriptionUsageCache?.subscriptionResetCredits ?? 0) <= 0
+  ) {
     invalidateCodexResetCreditExpiry(
-      { orgId, userId },
+      { orgId: scope.orgId, userId: scope.userId },
       { binding: account.id },
     );
   }
@@ -573,13 +374,13 @@ async function commitOwnedPublish(
     (cacheUpdate.subscriptionUsageCachedAt?.getTime() ?? null) !==
       (account.subscriptionUsageCachedAt?.getTime() ?? null);
   return {
-    reason: failureReason ?? "published",
+    status: isAuthRejected ? "auth_rejected" : "published",
     nextCheckAtMs: nextCheckFromAccount(
       updated,
       nowMs,
-      authRejected || advancedQuotaFreshness
+      isAuthRejected || advancedQuotaFreshness
         ? MIN_NEXT_CHECK_DELAY_MS
-        : FAILED_PUBLISH_RETRY_DELAY_MS,
+        : RETRY_DELAY_MS,
     ),
   };
 }
@@ -593,61 +394,26 @@ export const publishRunnerSubscriptionUsage$ = command(
     },
     signal: AbortSignal,
   ): Promise<RunnerSubscriptionUsagePublishResponse> => {
-    const db = set(writeDb$);
     const nowMs = now();
-    const retryLaterMs = nowMs + FAILED_PUBLISH_RETRY_DELAY_MS;
-    const { readId, accountId, outcome, hostObservation } = args.body;
-    const run = await loadRunScope(db, args.runId, signal);
-
-    // Completed/failed/cancelled runs are removed from active_agent_runs.
-    // Release the exact server-issued readId claim (never publish snapshot data
-    // or set a cooldown) so post-run reads resume immediately.
-    if (!run) {
-      const updated = await stripPendingRead(db, { accountId, readId }, signal);
-      if (outcome === "cancelled" && updated) {
-        return {
-          reason: "cancelled",
-          nextCheckAtMs: nextCheckFromAccount(updated, nowMs),
-        };
-      }
-      return { reason: "run_inactive", nextCheckAtMs: retryLaterMs };
+    const retryLaterMs = nowMs + RETRY_DELAY_MS;
+    const parsed = parseObservationPayload(args.body, nowMs);
+    if (!parsed) {
+      return { status: "ignored", nextCheckAtMs: retryLaterMs };
     }
 
-    if (
-      run.modelProvider !== CODEX_PROVIDER_TYPE ||
-      run.modelProviderCredentialScope !== "member" ||
-      run.modelProviderId !== accountId
-    ) {
-      return { reason: "run_inactive", nextCheckAtMs: retryLaterMs };
-    }
-
-    const leaseScope = {
-      orgId: run.orgId,
-      userId: run.userId,
-      accountId,
-      readId,
-    };
-
-    // Cancellation releases the exact readId claim even if the Run just
-    // transitioned to terminal or the feature switch was turned off mid-flight,
-    // without setting a cooldown or launching an EphemeralTask.
-    if (outcome === "cancelled") {
-      const updated = await stripPendingRead(db, leaseScope, signal);
-      return updated
-        ? {
-            reason: "cancelled",
-            nextCheckAtMs: nextCheckFromAccount(updated, nowMs),
-          }
-        : { reason: "claim_not_owned", nextCheckAtMs: retryLaterMs };
-    }
-
-    if (run.status !== "running") {
-      await stripPendingRead(db, leaseScope, signal);
-      return { reason: "run_inactive", nextCheckAtMs: retryLaterMs };
+    const db = set(writeDb$);
+    const scope = await loadEligibleRunScope(
+      db,
+      args.runId,
+      args.body.accountId,
+      signal,
+    );
+    if (!scope) {
+      return { status: "ignored", nextCheckAtMs: retryLaterMs };
     }
 
     const featureSwitchContext = await get(
-      userFeatureSwitchContext(run.orgId, run.userId),
+      userFeatureSwitchContext(scope.orgId, scope.userId),
     );
     signal.throwIfAborted();
     if (
@@ -656,45 +422,37 @@ export const publishRunnerSubscriptionUsage$ = command(
         featureSwitchContext,
       )
     ) {
-      await stripPendingRead(db, leaseScope, signal);
-      return { reason: "feature_disabled", nextCheckAtMs: retryLaterMs };
+      return { status: "ignored", nextCheckAtMs: retryLaterMs };
     }
 
-    const grantState = await loadCodexAccountGrantState(
-      db,
-      { orgId: run.orgId, userId: run.userId, accountId },
-      signal,
-    );
-    if (!grantState || grantState.account.needsReconnect) {
-      return { reason: "account_unavailable", nextCheckAtMs: retryLaterMs };
+    const account = await loadConnectedCodexAccount(db, scope, signal);
+    if (!account || account.needsReconnect) {
+      return { status: "ignored", nextCheckAtMs: retryLaterMs };
     }
-
-    const { account } = grantState;
-    const pendingRead = account.subscriptionUsageCache?.pendingRead;
     if (
-      !pendingRead ||
-      pendingRead.id !== readId ||
-      pendingRead.expiresAtMs <= nowMs
+      shouldIgnoreObservation(
+        account,
+        args.body.httpStatus,
+        args.body.observedAtMs,
+        nowMs,
+      )
     ) {
       return {
-        reason: "claim_not_owned",
+        status: "ignored",
         nextCheckAtMs: nextCheckFromAccount(account, nowMs),
       };
     }
 
-    return await commitOwnedPublish(
-      db,
+    const result = await commitObservedAccountUsage(
       {
-        orgId: run.orgId,
-        userId: run.userId,
+        db,
+        scope,
         account,
-        readId,
-        pendingRead,
-        outcome,
-        hostObservation,
+        parsed,
         nowMs,
       },
       signal,
     );
+    return result ?? { status: "ignored", nextCheckAtMs: retryLaterMs };
   },
 );

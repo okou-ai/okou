@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use runner_types::subscription_usage::MitmSubscriptionUsageObservation;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead};
 use tokio::sync::mpsc;
 use tracing::{Instrument, error, info, warn};
@@ -18,8 +19,10 @@ use super::managed_process::ManagedMitmdump;
 use super::registry::{ProxyRegistryHandle, SandboxRegistration, write_empty_registry};
 use super::runtime::{CANONICAL_RUNTIME_MARKER_ENV, MitmdumpRuntime};
 use super::stderr::log_mitmdump_stderr_line;
-use super::subscription_usage::SubscriptionUsageSink;
+use super::subscription_usage::{SubscriptionUsageSink, parse_observation_envelope};
 use crate::error::{RunnerError, RunnerResult};
+
+const SUBSCRIPTION_USAGE_OBSERVATION_CHANNEL_CAPACITY: usize = 64;
 
 /// Includes startup probes and catalog warmup (5s framing + 11s completion).
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -168,7 +171,11 @@ where
     }
 }
 
-async fn monitor_mitmdump_stderr<R>(stderr: R, port: u16) -> bool
+async fn monitor_mitmdump_stderr<R>(
+    stderr: R,
+    port: u16,
+    observation_tx: Option<mpsc::Sender<MitmSubscriptionUsageObservation>>,
+) -> bool
 where
     R: AsyncRead + Unpin,
 {
@@ -181,6 +188,10 @@ where
                 if let Some(record) = SubscriptionUsageSink::strip_envelope(&line) {
                     if let Some(sink) = subscription_usage.as_mut() {
                         sink.enqueue(record);
+                    }
+                } else if let Some(observation) = parse_observation_envelope(&line) {
+                    if let (Some(observation), Some(tx)) = (observation, observation_tx.as_ref()) {
+                        let _ = tx.try_send(observation);
                     }
                 } else {
                     port_in_use |= mitmdump_stderr_reports_port_in_use(&line, port);
@@ -236,6 +247,9 @@ pub struct MitmProxy {
     child: Option<ManagedMitmdump>,
     /// Sender used by the stdout monitor task to signal unexpected exit.
     crash_tx: mpsc::Sender<()>,
+    /// Sender used by the stderr monitor task to forward host MITM quota observations.
+    subscription_usage_tx: mpsc::Sender<MitmSubscriptionUsageObservation>,
+    subscription_usage_rx: Option<mpsc::Receiver<MitmSubscriptionUsageObservation>>,
     /// Set to `true` during graceful `stop()` / `Drop` to suppress crash notifications.
     stopping: Arc<AtomicBool>,
     /// Private control generation, rotated before every replacement launch.
@@ -245,12 +259,6 @@ pub struct MitmProxy {
 }
 
 impl From<&MitmProxy> for super::run_usage::MitmUsageHandle {
-    fn from(proxy: &MitmProxy) -> Self {
-        Self::new(proxy.control.clone())
-    }
-}
-
-impl From<&MitmProxy> for super::subscription_usage::MitmSubscriptionUsageHandle {
     fn from(proxy: &MitmProxy) -> Self {
         Self::new(proxy.control.clone())
     }
@@ -312,6 +320,8 @@ impl MitmProxy {
         write_empty_registry(&config.registry_path).await?;
 
         let (crash_tx, crash_rx) = mpsc::channel(1);
+        let (subscription_usage_tx, subscription_usage_rx) =
+            mpsc::channel(SUBSCRIPTION_USAGE_OBSERVATION_CHANNEL_CAPACITY);
         let usage_state_id = uuid::Uuid::new_v4().to_string();
         let control = ControlHandle::default();
 
@@ -322,6 +332,8 @@ impl MitmProxy {
                 runtime: Some(runtime),
                 child: None,
                 crash_tx,
+                subscription_usage_tx,
+                subscription_usage_rx: Some(subscription_usage_rx),
                 stopping: Arc::new(AtomicBool::new(false)),
                 usage_state_id,
                 delivery_flush: None,
@@ -352,6 +364,7 @@ impl MitmProxy {
                 &runtime,
                 self.port,
                 &self.crash_tx,
+                Some(&self.subscription_usage_tx),
                 &stopping,
                 &self.usage_state_id,
             )
@@ -407,6 +420,16 @@ impl MitmProxy {
     /// Capture the current addon launch for one ephemeral task's lifecycle.
     pub fn ephemeral_control(&self) -> Option<super::MitmEphemeralControl> {
         super::MitmEphemeralControl::capture(&self.control)
+    }
+
+    /// Take the receiver for host MITM Codex subscription-usage observations.
+    ///
+    /// Returns `Some` once; across `mitmdump` restarts, new child stderr
+    /// monitors continue feeding the same channel.
+    pub fn take_subscription_usage_observations(
+        &mut self,
+    ) -> Option<mpsc::Receiver<MitmSubscriptionUsageObservation>> {
+        self.subscription_usage_rx.take()
     }
 
     /// Complete catalog initialization after the provider publishes its source.
@@ -515,6 +538,7 @@ impl MitmProxy {
             runtime: self.runtime.clone(),
             port: self.port,
             crash_tx: self.crash_tx.clone(),
+            subscription_usage_tx: self.subscription_usage_tx.clone(),
             stopping: new_stopping,
             usage_state_id,
         }
@@ -567,6 +591,8 @@ impl MitmProxy {
     /// to exercise restart failure handling without starting a process.
     pub fn noop() -> (Self, mpsc::Receiver<()>) {
         let (crash_tx, crash_rx) = mpsc::channel(1);
+        let (subscription_usage_tx, subscription_usage_rx) =
+            mpsc::channel(SUBSCRIPTION_USAGE_OBSERVATION_CHANNEL_CAPACITY);
         (
             Self {
                 port: 0,
@@ -587,6 +613,8 @@ impl MitmProxy {
                 runtime: None,
                 child: None,
                 crash_tx,
+                subscription_usage_tx,
+                subscription_usage_rx: Some(subscription_usage_rx),
                 stopping: Arc::new(AtomicBool::new(false)),
                 usage_state_id: "test-usage-state-id".to_string(),
                 delivery_flush: None,
@@ -634,6 +662,7 @@ pub struct MitmRestartParams {
     runtime: Option<Arc<MitmdumpRuntime>>,
     port: u16,
     crash_tx: mpsc::Sender<()>,
+    subscription_usage_tx: mpsc::Sender<MitmSubscriptionUsageObservation>,
     stopping: Arc<AtomicBool>,
     usage_state_id: String,
 }
@@ -678,6 +707,7 @@ impl MitmRestartParams {
             &runtime,
             self.port,
             &self.crash_tx,
+            Some(&self.subscription_usage_tx),
             &self.stopping,
             &self.usage_state_id,
         )
@@ -694,6 +724,7 @@ async fn spawn_mitmdump(
     runtime: &Arc<MitmdumpRuntime>,
     port: u16,
     crash_tx: &mpsc::Sender<()>,
+    subscription_usage_tx: Option<&mpsc::Sender<MitmSubscriptionUsageObservation>>,
     stopping: &Arc<AtomicBool>,
     usage_state_id: &str,
 ) -> Result<ManagedMitmdump, MitmdumpStartupFailure> {
@@ -769,7 +800,10 @@ async fn spawn_mitmdump(
     let stderr_monitor = child
         .child_mut()
         .and_then(|child| child.stderr.take())
-        .map(|stderr| tokio::spawn(async move { monitor_mitmdump_stderr(stderr, port).await }));
+        .map(|stderr| {
+            let observation_tx = subscription_usage_tx.cloned();
+            tokio::spawn(async move { monitor_mitmdump_stderr(stderr, port, observation_tx).await })
+        });
 
     if let Err(error) = wait_for_ready(
         child.child_mut().ok_or_else(|| {

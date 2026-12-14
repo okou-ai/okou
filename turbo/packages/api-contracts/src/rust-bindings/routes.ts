@@ -86,15 +86,15 @@ export const rustRouteBindings = [
     rustConstName: "SYNC",
   },
   {
-    route: runnersSubscriptionUsageContract.claim,
+    route: runnersSubscriptionUsageContract.status,
     rustModulePath: [
       "runners",
       "runs",
       "by_run_id",
       "subscription_usage",
-      "claim",
+      "status",
     ],
-    rustConstName: "CLAIM",
+    rustConstName: "STATUS",
   },
   {
     route: runnersSubscriptionUsageContract.publish,

@@ -70,20 +70,20 @@ const expectedBindings = [
     rustConstName: "SYNC",
   },
   {
-    method: "POST",
-    path: "/api/runners/runs/:runId/subscription-usage/claim",
+    method: "GET",
+    path: "/api/runners/runs/:runId/subscription-usage",
     rustModulePath: [
       "runners",
       "runs",
       "by_run_id",
       "subscription_usage",
-      "claim",
+      "status",
     ],
-    rustConstName: "CLAIM",
+    rustConstName: "STATUS",
   },
   {
     method: "POST",
-    path: "/api/runners/runs/:runId/subscription-usage/publish",
+    path: "/api/runners/runs/:runId/subscription-usage",
     rustModulePath: [
       "runners",
       "runs",

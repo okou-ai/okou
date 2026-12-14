@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use crate::error::{ProviderError, ProviderResult};
 use crate::provider::builtin_firewall_catalog::BuiltinFirewallCatalog;
 use crate::provider::subscription_usage::{
-    ClaimSubscriptionUsageResponse, PublishSubscriptionUsageResponse,
+    PublishSubscriptionUsageResponse, SubscriptionUsageStatusResponse,
 };
 
 pub(super) trait ApiDecodePath: DeserializeOwned {
@@ -45,9 +45,9 @@ impl ApiDecodePath for BuiltinFirewallCatalog {
         &decode_paths::runners::builtin_firewalls::RESPONSE;
 }
 
-impl ApiDecodePath for ClaimSubscriptionUsageResponse {
+impl ApiDecodePath for SubscriptionUsageStatusResponse {
     const DECODE_PATH_SCHEMA: &'static api_contracts::DecodePathSchema =
-        &decode_paths::runners::runs::by_run_id::subscription_usage::claim::RESPONSE;
+        &decode_paths::runners::runs::by_run_id::subscription_usage::status::RESPONSE;
 }
 
 impl ApiDecodePath for PublishSubscriptionUsageResponse {

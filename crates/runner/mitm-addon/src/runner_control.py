@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     import runner_flush_lifecycle
 
 MAX_FRAME_BYTES = 64 * 1024
-MAX_SAFE_INT = (1 << 53) - 1
 MAX_CONNECTIONS = 16
 CONNECTION_TIMEOUT_SECONDS = 5.0
 CATALOG_WARM_TIMEOUT_SECONDS = 10.0
@@ -94,7 +93,6 @@ class ControlServer:
         *,
         ephemeral_owner: ephemeral_registry.EphemeralRegistry | None = None,
         usage_snapshot: Callable[[str], dict[str, object]] | None = None,
-        subscription_usage_observations: Callable[[str, int], dict[str, object]] | None = None,
         listener_ready: Callable[[], bool] | None = None,
     ) -> None:
         self._directory = directory
@@ -103,7 +101,6 @@ class ControlServer:
         self._delivery_owner = delivery_owner
         self._ephemeral_owner = ephemeral_owner
         self._usage_snapshot = usage_snapshot
-        self._subscription_usage_observations = subscription_usage_observations
         self._listener_ready = listener_ready
         self._started: Future[None] = Future()
         self._shutdown: Future[None] = Future()
@@ -232,25 +229,6 @@ class ControlServer:
                 if self._usage_snapshot is None:
                     return self._error(request_id, "not_ready")
                 return self._result(request_id, self._usage_snapshot(run_id))
-            if method == "subscription_usage.observations":
-                params = request["params"]
-                if "runId" not in params or not set(params).issubset({"runId", "afterSeq"}):
-                    return self._error(request_id, "invalid_request")
-                run_id = _identifier(params["runId"])
-                raw_after_seq = params.get("afterSeq", 0)
-                if (
-                    isinstance(raw_after_seq, bool)
-                    or not isinstance(raw_after_seq, int)
-                    or raw_after_seq < 0
-                    or raw_after_seq > MAX_SAFE_INT
-                ):
-                    return self._error(request_id, "invalid_request")
-                if self._subscription_usage_observations is None:
-                    return self._error(request_id, "not_ready")
-                return self._result(
-                    request_id,
-                    self._subscription_usage_observations(run_id, raw_after_seq),
-                )
             if method in {"delivery.flush", "delivery.status", "delivery.drain"}:
                 return await self._delivery(request_id, method, request["params"])
             if method == "logs.flush":

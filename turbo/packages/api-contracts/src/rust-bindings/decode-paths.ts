@@ -68,16 +68,16 @@ export const rustDecodePathBindings = [
     rustDoc: ["Decode-path schema for the runner realtime token response."],
   },
   {
-    schema: runnersSubscriptionUsageContract.claim.responses[200],
+    schema: runnersSubscriptionUsageContract.status.responses[200],
     rustModulePath: [
       "runners",
       "runs",
       "by_run_id",
       "subscription_usage",
-      "claim",
+      "status",
     ],
     rustConstName: "RESPONSE",
-    rustDoc: ["Decode-path schema for the subscription usage claim response."],
+    rustDoc: ["Decode-path schema for the subscription usage status response."],
   },
   {
     schema: runnersSubscriptionUsageContract.publish.responses[200],

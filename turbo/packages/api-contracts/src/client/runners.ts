@@ -106,9 +106,9 @@ export const runnersSteerContract: ClientDescriptor<
 export const runnersSubscriptionUsageContract: ClientDescriptor<
   typeof OriginalRunnersSubscriptionUsageContract
 > = {
-  claim: {
-    method: "POST",
-    path: "/api/runners/runs/:runId/subscription-usage/claim",
+  status: {
+    method: "GET",
+    path: "/api/runners/runs/:runId/subscription-usage",
     statuses: {
       200: true,
       400: true,
@@ -119,7 +119,7 @@ export const runnersSubscriptionUsageContract: ClientDescriptor<
   },
   publish: {
     method: "POST",
-    path: "/api/runners/runs/:runId/subscription-usage/publish",
+    path: "/api/runners/runs/:runId/subscription-usage",
     statuses: {
       200: true,
       400: true,

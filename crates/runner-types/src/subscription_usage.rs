@@ -2,6 +2,9 @@
 //! the host MITM proxy and forwarded by Runner to the API.
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::ids::RunId;
 
 /// Allowlisted rate-limit window fields observed from upstream Codex usage JSON.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -42,6 +45,19 @@ pub struct ObservedSubscriptionUsageBody {
     pub credits: Option<ObservedSubscriptionUsageCredits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits_available_count: Option<u64>,
+}
+
+/// Host MITM observation emitted over the addon stderr pipe for a Codex
+/// subscription usage response (`GET https://chatgpt.com/backend-api/wham/usage`).
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MitmSubscriptionUsageObservation {
+    pub run_id: RunId,
+    pub account_id: Uuid,
+    pub observed_at_ms: u64,
+    pub http_status: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<ObservedSubscriptionUsageBody>,
 }
 
 #[cfg(test)]

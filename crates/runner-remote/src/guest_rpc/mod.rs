@@ -237,14 +237,13 @@ impl Runtime {
                 usage,
                 debug_events,
                 connectors: self.connectors.clone(),
-                subscription_usage: subscription_usage.clone(),
+                subscription_usage,
             },
         ));
         Run {
             cancel,
             task: Some(task),
             browser,
-            subscription_usage,
         }
     }
 }
@@ -257,7 +256,6 @@ async fn serve(
     consumers: Consumers,
 ) {
     let browser = consumers.browser.clone();
-    let subscription_usage = consumers.subscription_usage.clone();
     let permits = Arc::new(Semaphore::new(RUN_REQUEST_CAPACITY));
     let mut tasks = JoinSet::new();
     loop {
@@ -299,9 +297,6 @@ async fn serve(
     cancel.cancel();
     if let Some(browser) = &browser {
         browser.close();
-    }
-    if let Some(subscription_usage) = &subscription_usage {
-        subscription_usage.close();
     }
     while tasks.join_next().await.is_some() {}
     if let Some(browser) = &browser {
@@ -394,10 +389,7 @@ async fn dispatch(
         } else {
             scope.error(input, ErrorCode::Unavailable).await;
         }
-    } else if matches!(
-        request.method.as_str(),
-        "subscription_usage.claim" | "subscription_usage.report"
-    ) {
+    } else if request.method == "subscription_usage.check" {
         if let Some(subscription_usage) = subscription_usage {
             subscription_usage
                 .dispatch(Request {
@@ -458,7 +450,6 @@ pub struct Run {
     cancel: CancellationToken,
     task: Option<JoinHandle<()>>,
     browser: Option<Arc<browser::Run>>,
-    subscription_usage: Option<Arc<subscription_usage::Run>>,
 }
 
 impl Run {
@@ -466,9 +457,6 @@ impl Run {
         self.cancel.cancel();
         if let Some(browser) = &self.browser {
             browser.close();
-        }
-        if let Some(subscription_usage) = &self.subscription_usage {
-            subscription_usage.close();
         }
     }
 

@@ -8,8 +8,8 @@ use super::builtin_firewall_catalog::{
 };
 use super::connector_runtime_sync::ConnectorRuntimeSyncHandle;
 use super::subscription_usage::{
-    ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, PublishSubscriptionUsageRequest,
-    PublishSubscriptionUsageResponse, SubscriptionUsageHandle,
+    PublishSubscriptionUsageRequest, PublishSubscriptionUsageResponse, SubscriptionUsageHandle,
+    SubscriptionUsageStatusResponse,
 };
 use super::{
     CompletionAuth, CompletionAuthError, CompletionReportTiming, ExecutionJob, JobProvider,
@@ -725,26 +725,25 @@ impl ApiClient {
             .json(&serde_json::json!({ "targets": targets }))
     }
 
-    pub(super) async fn claim_subscription_usage(
+    pub(super) async fn get_subscription_usage_status(
         &self,
         run_id: RunId,
-        request: &ClaimSubscriptionUsageRequest,
         timeout: Duration,
-    ) -> ProviderResult<ClaimSubscriptionUsageResponse> {
-        const LABEL: &str = "subscription usage claim";
+    ) -> ProviderResult<SubscriptionUsageStatusResponse> {
+        const LABEL: &str = "subscription usage status";
         let run_id = run_id.to_string();
         let resp = send_api(
             self.http
                 .request_resolved_route(
-                    routes::runners::runs::by_run_id::subscription_usage::claim::route(
-                        routes::runners::runs::by_run_id::subscription_usage::claim::Params {
+                    routes::runners::runs::by_run_id::subscription_usage::status::route(
+                        routes::runners::runs::by_run_id::subscription_usage::status::Params {
                             run_id: run_id.as_str(),
                         },
                     ),
                     &self.token,
                 )
-                .json(request)
-                .timeout(timeout),
+                .timeout(timeout)
+                .idempotent(),
             LABEL,
         )
         .await?;

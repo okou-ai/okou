@@ -45,7 +45,6 @@ tracing-test-support.workspace = true
 
 httpmock = { workspace = true, features = ["cookies"] }
 rcgen = { workspace = true, features = ["crypto", "ring"] }
-tempfile.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }
 tokio-util = { workspace = true, features = ["codec"] }
 tracing-subscriber = { workspace = true, features = ["ansi", "fmt", "smallvec", "std", "tracing-log"] }

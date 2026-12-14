@@ -1,32 +1,32 @@
 //! Host-owned coordination for running-sandbox Codex subscription usage reads.
 //!
-//! Guest agents inside eligible Codex OAuth Runs issue two narrow guest RPCs:
-//! - `subscription_usage.claim` (`{}`)
-//! - `subscription_usage.report` (`{ attemptId, outcome }`)
-//!
-//! The host Runner exclusively owns feature-flag and credential-binding
-//! eligibility checks, host-enforced throttle intervals, MITM sequence
-//! baselining and trusted observation reads, opaque `attemptId -> readId`
-//! mapping, Official-Runner API publication, and detached `2s`-bounded lease
-//! cancellation on Run shutdown or drop.
+//! Two decoupled paths keep guest privilege minimal and avoid cross-process leases:
+//! - **Trigger plane**: Guest agents inside eligible Codex OAuth Runs call one
+//!   narrow guest RPC (`subscription_usage.check` `{}`). Host checks
+//!   `GET /api/runners/runs/:runId/subscription-usage` with a local cooldown and
+//!   replies `collect { nextCheckAtMs }`, `skip { nextCheckAtMs }`, or `stop`.
+//! - **Data plane**: [`spawn_observation_forwarder`] passively receives trusted
+//!   host MITM observations from the addon stderr pipe, throttles bursts, and
+//!   forwards them to `POST /api/runners/runs/:runId/subscription-usage`.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use runner_network::proxy::{
-    MitmRunSubscriptionUsage, MitmSubscriptionUsageHandle, MitmSubscriptionUsageObservation,
-    SubscriptionUsageObservations,
-};
 use runner_provider::{
-    ClaimSubscriptionUsageRequest, ClaimSubscriptionUsageResponse, HostObservationPayload,
-    PublishSubscriptionUsageOutcome, PublishSubscriptionUsageRequest, SubscriptionUsageHandle,
+    PublishSubscriptionUsageRequest, SubscriptionUsageHandle, SubscriptionUsageStatusResponse,
 };
 use runner_rpc_proto::{ErrorCode, Response, ResponseWriter};
 use runner_types::{
     ids::RunId,
+    subscription_usage::MitmSubscriptionUsageObservation,
     types::{ExecutionContext, SecretConnectorMetadata},
 };
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+use tokio::task::{JoinHandle, JoinSet};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::guest_rpc;
@@ -37,21 +37,23 @@ const CODEX_PROVIDER_TYPE: &str = "codex-oauth-token";
 const MODEL_PROVIDER_SOURCE_TYPE: &str = "model-provider";
 const REQUIRED_SECRET_ALIASES: [&str; 2] = ["CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"];
 
-const MIN_GUEST_TIMEOUT_MS: u64 = 1_000;
-const MAX_GUEST_TIMEOUT_MS: u64 = 20_000;
+const COLLECT_COOLDOWN_MS: u64 = 60_000;
 const IN_FLIGHT_RETRY_MS: u64 = 5_000;
 const ERROR_RETRY_MS: u64 = 30_000;
 const TERMINAL_RESERVE: Duration = Duration::from_secs(1);
 
+const MAX_CONCURRENT_PUBLISHES: usize = 8;
+const PUBLISH_THROTTLE: Duration = Duration::from_secs(15);
+const MAX_THROTTLE_ENTRIES: usize = 256;
+
 #[derive(Clone)]
 pub struct Runtime {
     api: SubscriptionUsageHandle,
-    mitm: MitmSubscriptionUsageHandle,
 }
 
 impl Runtime {
-    pub fn new(api: SubscriptionUsageHandle, mitm: MitmSubscriptionUsageHandle) -> Self {
-        Self { api, mitm }
+    pub fn new(api: SubscriptionUsageHandle) -> Self {
+        Self { api }
     }
 
     /// Return a Run-bound coordinator only when local execution context proves
@@ -59,18 +61,18 @@ impl Runtime {
     /// enabled and unambiguous `CHATGPT_ACCESS_TOKEN` + `CHATGPT_ACCOUNT_ID`
     /// bindings for the exact `subscriptionUsageIdentity` account and user.
     pub(crate) fn for_context(&self, context: &ExecutionContext) -> Option<Arc<Run>> {
-        let account_id = resolve_eligible_codex_account_id(context)?;
+        if !is_eligible_codex_run(context) {
+            return None;
+        }
         Some(Arc::new(Run {
             run_id: context.run_id,
-            account_id,
             api: self.api.clone(),
-            mitm: self.mitm.for_run(context.run_id),
             state: Mutex::new(RunState::default()),
         }))
     }
 }
 
-fn resolve_eligible_codex_account_id(context: &ExecutionContext) -> Option<Uuid> {
+fn is_eligible_codex_run(context: &ExecutionContext) -> bool {
     if context
         .feature_flags
         .as_ref()
@@ -78,27 +80,37 @@ fn resolve_eligible_codex_account_id(context: &ExecutionContext) -> Option<Uuid>
         .copied()
         != Some(true)
     {
-        return None;
+        return false;
     }
     if context.cli_agent_type != CODEX_CLI_AGENT_TYPE {
-        return None;
+        return false;
     }
 
-    let identity = context.subscription_usage_identity.as_ref()?;
+    let Some(identity) = context.subscription_usage_identity.as_ref() else {
+        return false;
+    };
     if identity.user_id.trim().is_empty() || identity.org_id.trim().is_empty() {
-        return None;
+        return false;
     }
     if identity.provider_type.as_deref() != Some(CODEX_PROVIDER_TYPE) {
-        return None;
+        return false;
     }
-    let account_id_str = identity.account_id.as_deref()?;
-    let account_id = Uuid::parse_str(account_id_str).ok()?;
+    let Some(account_id_str) = identity.account_id.as_deref() else {
+        return false;
+    };
+    if Uuid::parse_str(account_id_str).is_err() {
+        return false;
+    }
 
-    let metadata_map = context.secret_connector_metadata_map.as_ref()?;
+    let Some(metadata_map) = context.secret_connector_metadata_map.as_ref() else {
+        return false;
+    };
     for alias in REQUIRED_SECRET_ALIASES {
-        let meta = metadata_map.get(alias)?;
+        let Some(meta) = metadata_map.get(alias) else {
+            return false;
+        };
         if !matches_codex_account_binding(meta, account_id_str, &identity.user_id) {
-            return None;
+            return false;
         }
     }
 
@@ -108,11 +120,11 @@ fn resolve_eligible_codex_account_id(context: &ExecutionContext) -> Option<Uuid>
             && meta.metadata_key.as_deref() == Some(CODEX_PROVIDER_TYPE)
             && !matches_codex_account_binding(meta, account_id_str, &identity.user_id)
         {
-            return None;
+            return false;
         }
     }
 
-    Some(account_id)
+    true
 }
 
 fn matches_codex_account_binding(
@@ -130,15 +142,7 @@ fn matches_codex_account_binding(
 struct RunState {
     stopped: bool,
     next_check_at_ms: u64,
-    claim_in_flight: bool,
-    active_attempt: Option<ActiveAttempt>,
-}
-
-struct ActiveAttempt {
-    attempt_id: Uuid,
-    read_id: Uuid,
-    baseline_seq: u64,
-    expires_at_ms: u64,
+    check_in_flight: bool,
 }
 
 #[derive(Deserialize)]
@@ -147,11 +151,10 @@ struct EmptyParams {}
 
 #[derive(Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
-enum ClaimRpcResponse {
+enum CheckRpcResponse {
     #[serde(rename_all = "camelCase")]
     Collect {
-        attempt_id: Uuid,
-        timeout_ms: u64,
+        next_check_at_ms: u64,
     },
     #[serde(rename_all = "camelCase")]
     Skip {
@@ -160,117 +163,40 @@ enum ClaimRpcResponse {
     Stop {},
 }
 
-#[derive(Clone, Copy, Eq, PartialEq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum GuestReportOutcome {
-    Collected,
-    Failed,
-}
-
-impl From<GuestReportOutcome> for PublishSubscriptionUsageOutcome {
-    fn from(outcome: GuestReportOutcome) -> Self {
-        match outcome {
-            GuestReportOutcome::Collected => Self::Collected,
-            GuestReportOutcome::Failed => Self::Failed,
-        }
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ReportRpcParams {
-    attempt_id: Uuid,
-    outcome: GuestReportOutcome,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ReportRpcResponse {
-    next_check_at_ms: u64,
-}
-
-struct ClaimInFlightGuard<'a> {
+struct CheckInFlightGuard<'a> {
     state: &'a Mutex<RunState>,
     armed: bool,
 }
 
-impl<'a> ClaimInFlightGuard<'a> {
+impl<'a> CheckInFlightGuard<'a> {
     fn new(state: &'a Mutex<RunState>) -> Self {
         Self { state, armed: true }
     }
 
-    fn finish<R>(&mut self, update: impl FnOnce(&mut RunState) -> R) -> R {
+    fn finish(&mut self, update: impl FnOnce(&mut RunState)) {
         let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-        state.claim_in_flight = false;
+        state.check_in_flight = false;
         self.armed = false;
-        update(&mut state)
+        update(&mut state);
     }
 }
 
-impl Drop for ClaimInFlightGuard<'_> {
+impl Drop for CheckInFlightGuard<'_> {
     fn drop(&mut self) {
         if self.armed {
             let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-            state.claim_in_flight = false;
+            state.check_in_flight = false;
         }
     }
 }
 
 pub(crate) struct Run {
     run_id: RunId,
-    account_id: Uuid,
     api: SubscriptionUsageHandle,
-    mitm: MitmRunSubscriptionUsage,
     state: Mutex<RunState>,
 }
 
 impl Run {
-    /// Mark this Run stopped and release any unreported claimed read via a
-    /// detached 2s-bounded cancellation call. Never blocks shutdown.
-    pub(crate) fn close(&self) {
-        let active_read_id = {
-            let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-            state.stopped = true;
-            state.active_attempt.take().map(|attempt| attempt.read_id)
-        };
-        if let Some(read_id) = active_read_id {
-            self.cancel_read(read_id);
-        }
-    }
-
-    fn cancel_read(&self, read_id: Uuid) {
-        let Ok(handle) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        let api = self.api.clone();
-        let run_id = self.run_id;
-        let account_id = self.account_id;
-        handle.spawn(async move {
-            let request = PublishSubscriptionUsageRequest {
-                read_id,
-                account_id,
-                outcome: PublishSubscriptionUsageOutcome::Cancelled,
-                host_observation: None,
-            };
-            if let Err(error) = api.cancel(run_id, &request).await {
-                tracing::warn!(
-                    %run_id,
-                    %read_id,
-                    %error,
-                    "detached subscription usage lease cancellation failed"
-                );
-            }
-        });
-    }
-
-    fn defer_claim(&self, claim_guard: &mut ClaimInFlightGuard<'_>) -> ClaimRpcResponse {
-        let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
-        claim_guard.finish(|state| {
-            state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
-        });
-        ClaimRpcResponse::Skip { next_check_at_ms }
-    }
-
     pub(crate) async fn dispatch(&self, request: guest_rpc::Request) {
         let guest_rpc::Request {
             input,
@@ -299,353 +225,189 @@ impl Run {
             ..scope
         };
 
-        match request.method.as_str() {
-            "subscription_usage.claim" => {
-                if serde_json::from_str::<EmptyParams>(request.params.get()).is_err() {
-                    scope.error(input, ErrorCode::InvalidRequest).await;
-                    return;
-                }
-                self.handle_claim(input, scope).await;
-            }
-            "subscription_usage.report" => {
-                let Ok(params) = serde_json::from_str::<ReportRpcParams>(request.params.get())
-                else {
-                    scope.error(input, ErrorCode::InvalidRequest).await;
-                    return;
-                };
-                self.handle_report(input, scope, params).await;
-            }
-            _ => {
-                scope.error(input, ErrorCode::UnknownMethod).await;
-            }
-        }
-    }
-
-    async fn handle_claim(&self, input: Box<dyn sandbox::GuestRpcStream>, scope: guest_rpc::Scope) {
-        let now_ms = current_time_ms();
-        let immediate_response = {
-            let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-            if state.stopped {
-                Some(ClaimRpcResponse::Stop {})
-            } else {
-                if state
-                    .active_attempt
-                    .as_ref()
-                    .is_some_and(|attempt| now_ms >= attempt.expires_at_ms)
-                {
-                    state.active_attempt = None;
-                }
-                if state.claim_in_flight || state.active_attempt.is_some() {
-                    Some(ClaimRpcResponse::Skip {
-                        next_check_at_ms: state
-                            .next_check_at_ms
-                            .max(now_ms.saturating_add(IN_FLIGHT_RETRY_MS)),
-                    })
-                } else if now_ms < state.next_check_at_ms {
-                    Some(ClaimRpcResponse::Skip {
-                        next_check_at_ms: state.next_check_at_ms,
-                    })
-                } else {
-                    state.claim_in_flight = true;
-                    None
-                }
-            }
-        };
-
-        if let Some(response) = immediate_response {
-            send_result(input, &scope, &response).await;
+        if request.method != "subscription_usage.check" {
+            scope.error(input, ErrorCode::UnknownMethod).await;
             return;
         }
-
-        let mut claim_guard = ClaimInFlightGuard::new(&self.state);
-        let work_scope = guest_rpc::Scope {
-            cancelled: scope.cancelled.clone(),
-            sandbox_cancelled: scope.sandbox_cancelled.clone(),
-            deadline: scope.deadline - TERMINAL_RESERVE,
-        };
-
-        let baseline_seq = match work_scope.wait(self.mitm.observations(0)).await {
-            Some(Ok(SubscriptionUsageObservations::Available { latest_seq, .. })) => latest_seq,
-            Some(Ok(SubscriptionUsageObservations::Unavailable { .. })) => {
-                let response = self.defer_claim(&mut claim_guard);
-                send_result(input, &scope, &response).await;
-                return;
-            }
-            Some(Err(error)) => {
-                tracing::warn!(
-                    run_id = %self.run_id,
-                    %error,
-                    "MITM subscription usage baseline read unavailable; deferring claim"
-                );
-                let response = self.defer_claim(&mut claim_guard);
-                send_result(input, &scope, &response).await;
-                return;
-            }
-            None => return,
-        };
-
-        let claim_request = ClaimSubscriptionUsageRequest {
-            account_id: self.account_id,
-        };
-        let Some(claim_result) = work_scope
-            .wait(self.api.claim(self.run_id, &claim_request))
-            .await
-        else {
-            return;
-        };
-
-        let mut installed_attempt_id: Option<Uuid> = None;
-        let response = match claim_result {
-            Ok(ClaimSubscriptionUsageResponse::Collect {
-                read_id,
-                timeout_ms,
-                expires_at_ms,
-            }) => {
-                let (stopped, response) = claim_guard.finish(|state| {
-                    if state.stopped {
-                        (true, ClaimRpcResponse::Stop {})
-                    } else {
-                        let attempt_id = Uuid::new_v4();
-                        state.active_attempt = Some(ActiveAttempt {
-                            attempt_id,
-                            read_id,
-                            baseline_seq,
-                            expires_at_ms,
-                        });
-                        installed_attempt_id = Some(attempt_id);
-                        (
-                            false,
-                            ClaimRpcResponse::Collect {
-                                attempt_id,
-                                timeout_ms: timeout_ms
-                                    .clamp(MIN_GUEST_TIMEOUT_MS, MAX_GUEST_TIMEOUT_MS),
-                            },
-                        )
-                    }
-                });
-                if stopped {
-                    self.cancel_read(read_id);
-                }
-                response
-            }
-            Ok(ClaimSubscriptionUsageResponse::Skip { next_check_at_ms }) => {
-                claim_guard.finish(|state| {
-                    state.next_check_at_ms = next_check_at_ms;
-                });
-                ClaimRpcResponse::Skip { next_check_at_ms }
-            }
-            Ok(ClaimSubscriptionUsageResponse::Stop {}) => {
-                claim_guard.finish(|state| {
-                    state.stopped = true;
-                });
-                ClaimRpcResponse::Stop {}
-            }
-            Err(error) => {
-                tracing::warn!(
-                    run_id = %self.run_id,
-                    %error,
-                    "subscription usage claim request failed"
-                );
-                self.defer_claim(&mut claim_guard)
-            }
-        };
-
-        let delivered = send_result(input, &scope, &response).await;
-        if !delivered && let Some(attempt_id) = installed_attempt_id {
-            let orphaned_read_id = {
-                let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                if state
-                    .active_attempt
-                    .as_ref()
-                    .is_some_and(|attempt| attempt.attempt_id == attempt_id)
-                {
-                    state.active_attempt.take().map(|attempt| attempt.read_id)
-                } else {
-                    None
-                }
-            };
-            if let Some(read_id) = orphaned_read_id {
-                self.cancel_read(read_id);
-            }
-        }
-    }
-
-    async fn handle_report(
-        &self,
-        input: Box<dyn sandbox::GuestRpcStream>,
-        scope: guest_rpc::Scope,
-        params: ReportRpcParams,
-    ) {
-        let active = {
-            let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-            if state
-                .active_attempt
-                .as_ref()
-                .is_some_and(|attempt| attempt.attempt_id == params.attempt_id)
-            {
-                state.active_attempt.take()
-            } else {
-                None
-            }
-        };
-        let Some(active) = active else {
+        if serde_json::from_str::<EmptyParams>(request.params.get()).is_err() {
             scope.error(input, ErrorCode::InvalidRequest).await;
             return;
-        };
+        }
+        self.handle_check(input, scope).await;
+    }
 
+    async fn handle_check(&self, input: Box<dyn sandbox::GuestRpcStream>, scope: guest_rpc::Scope) {
+        let now_ms = current_time_ms();
+        let immediate = {
+            let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            if state.stopped {
+                Some(CheckRpcResponse::Stop {})
+            } else if state.check_in_flight {
+                Some(CheckRpcResponse::Skip {
+                    next_check_at_ms: state
+                        .next_check_at_ms
+                        .max(now_ms.saturating_add(IN_FLIGHT_RETRY_MS)),
+                })
+            } else if now_ms < state.next_check_at_ms {
+                Some(CheckRpcResponse::Skip {
+                    next_check_at_ms: state.next_check_at_ms,
+                })
+            } else {
+                state.check_in_flight = true;
+                None
+            }
+        };
+        if let Some(response) = immediate {
+            write_json(input, &scope, &response).await;
+            return;
+        }
+
+        let mut guard = CheckInFlightGuard::new(&self.state);
         let work_scope = guest_rpc::Scope {
+            deadline: scope
+                .deadline
+                .checked_sub(TERMINAL_RESERVE)
+                .unwrap_or(scope.deadline),
             cancelled: scope.cancelled.clone(),
             sandbox_cancelled: scope.sandbox_cancelled.clone(),
-            deadline: scope.deadline - TERMINAL_RESERVE,
         };
 
-        let host_observation = match work_scope
-            .wait(self.mitm.observations(active.baseline_seq))
-            .await
-        {
-            Some(Ok(SubscriptionUsageObservations::Available { observations, .. })) => {
-                select_host_observation(params.outcome, observations)
-                    .map(to_host_observation_payload)
+        let response = match work_scope.wait(self.api.status(self.run_id)).await {
+            Some(Ok(SubscriptionUsageStatusResponse::Collect {})) => {
+                let next_check_at_ms = current_time_ms().saturating_add(COLLECT_COOLDOWN_MS);
+                guard.finish(|state| {
+                    state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
+                });
+                CheckRpcResponse::Collect { next_check_at_ms }
             }
-            Some(Ok(SubscriptionUsageObservations::Unavailable { .. })) => None,
+            Some(Ok(SubscriptionUsageStatusResponse::Skip { next_check_at_ms })) => {
+                guard.finish(|state| {
+                    state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
+                });
+                CheckRpcResponse::Skip { next_check_at_ms }
+            }
+            Some(Ok(SubscriptionUsageStatusResponse::Stop {})) => {
+                guard.finish(|state| {
+                    state.stopped = true;
+                });
+                CheckRpcResponse::Stop {}
+            }
             Some(Err(error)) => {
                 tracing::warn!(
                     run_id = %self.run_id,
                     %error,
-                    "MITM subscription usage observation read failed"
-                );
-                None
-            }
-            None => {
-                self.cancel_read(active.read_id);
-                return;
-            }
-        };
-
-        let publish_request = PublishSubscriptionUsageRequest {
-            read_id: active.read_id,
-            account_id: self.account_id,
-            outcome: params.outcome.into(),
-            host_observation,
-        };
-
-        let Some(publish_result) = work_scope
-            .wait(self.api.publish(self.run_id, &publish_request))
-            .await
-        else {
-            self.cancel_read(active.read_id);
-            return;
-        };
-
-        let next_check_at_ms = match publish_result {
-            Ok(resp) => {
-                let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                state.next_check_at_ms = resp.next_check_at_ms;
-                resp.next_check_at_ms
-            }
-            Err(error) => {
-                tracing::warn!(
-                    run_id = %self.run_id,
-                    %error,
-                    "subscription usage publish request failed"
+                    "subscription usage status check failed"
                 );
                 let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
-                let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-                state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
-                next_check_at_ms
+                guard.finish(|state| {
+                    state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
+                });
+                CheckRpcResponse::Skip { next_check_at_ms }
+            }
+            None => {
+                if scope.cancelled.is_cancelled() || scope.sandbox_cancelled.is_cancelled() {
+                    return;
+                }
+                let next_check_at_ms = current_time_ms().saturating_add(ERROR_RETRY_MS);
+                guard.finish(|state| {
+                    state.next_check_at_ms = state.next_check_at_ms.max(next_check_at_ms);
+                });
+                CheckRpcResponse::Skip { next_check_at_ms }
             }
         };
 
-        send_result(input, &scope, &ReportRpcResponse { next_check_at_ms }).await;
+        write_json(input, &scope, &response).await;
     }
 }
 
-impl Drop for Run {
-    fn drop(&mut self) {
-        self.close();
-    }
-}
-
-/// Select the single trusted host MITM observation after `baseline_seq` for
-/// this probe attempt.
-///
-/// Main `codex` runs concurrently in the same sandbox and also calls
-/// `GET /backend-api/wham/usage`, so `observations` may contain both the probe's
-/// response and concurrent main-session responses. Every entry in `observations`
-/// has already passed host MITM firewall/account verification for this exact
-/// Run and account after `baseline_seq`:
-/// - For `Collected`, scan newest-to-oldest:
-///   - A verified HTTP 200 with parsed body wins immediately (newer verified
-///     200 from concurrent main `codex` is fresher authoritative data for the
-///     exact same account).
-///   - Stop at the newest HTTP 401 so revocation is never masked by an older
-///     200; if an unverified HTTP 200 arrived after that 401, return that
-///     unverified 200 so the API releases the lease without arming a stale 401
-///     cooldown.
-///   - Otherwise prefer an unverified HTTP 200 over trailing 429/5xx, falling
-///     back to the newest observation.
-/// - For `Failed`, surface the newest HTTP 401 when no newer HTTP 200 succeeded
-///   after it, even if a trailing concurrent 429/5xx arrived.
-fn select_host_observation(
-    outcome: GuestReportOutcome,
-    mut observations: Vec<MitmSubscriptionUsageObservation>,
-) -> Option<MitmSubscriptionUsageObservation> {
-    if observations.is_empty() {
-        return None;
-    }
-
-    if outcome == GuestReportOutcome::Collected {
-        let mut newest_unverified_200: Option<usize> = None;
-        for (index, observation) in observations.iter().enumerate().rev() {
-            if observation.http_status == 200 {
-                if observation.body.is_some() {
-                    return Some(observations.swap_remove(index));
+/// Passively forward trusted host MITM Codex subscription-usage observations
+/// to the API with bounded concurrency and per-(run, account, status) throttling.
+pub fn spawn_observation_forwarder(
+    mut rx: mpsc::Receiver<MitmSubscriptionUsageObservation>,
+    api: SubscriptionUsageHandle,
+    cancel: CancellationToken,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tasks = JoinSet::new();
+        let mut last_forwarded: HashMap<(RunId, Uuid, u16), Instant> = HashMap::new();
+        loop {
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => break,
+                Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+                maybe_obs = rx.recv() => {
+                    let Some(obs) = maybe_obs else { break };
+                    if tasks.len() >= MAX_CONCURRENT_PUBLISHES {
+                        tracing::warn!(
+                            run_id = %obs.run_id,
+                            "dropping MITM subscription usage observation: publish concurrency saturated"
+                        );
+                        continue;
+                    }
+                    let now = Instant::now();
+                    if !should_forward(&mut last_forwarded, (obs.run_id, obs.account_id, obs.http_status), now) {
+                        continue;
+                    }
+                    let api = api.clone();
+                    tasks.spawn(async move {
+                        let request = PublishSubscriptionUsageRequest {
+                            account_id: obs.account_id,
+                            observed_at_ms: obs.observed_at_ms,
+                            http_status: obs.http_status,
+                            body: obs.body,
+                        };
+                        if let Err(error) = api.publish(obs.run_id, &request).await {
+                            tracing::warn!(
+                                run_id = %obs.run_id,
+                                account_id = %obs.account_id,
+                                http_status = obs.http_status,
+                                %error,
+                                "failed to publish MITM subscription usage observation"
+                            );
+                        }
+                    });
                 }
-                newest_unverified_200.get_or_insert(index);
-            } else if observation.http_status == 401 {
-                return Some(observations.swap_remove(newest_unverified_200.unwrap_or(index)));
             }
         }
-        if let Some(idx_u) = newest_unverified_200 {
-            return Some(observations.swap_remove(idx_u));
+        if cancel.is_cancelled() {
+            tasks.abort_all();
         }
-        return observations.pop();
-    }
-
-    for (index, observation) in observations.iter().enumerate().rev() {
-        if observation.http_status == 200 {
-            break;
-        }
-        if observation.http_status == 401 {
-            return Some(observations.swap_remove(index));
-        }
-    }
-    observations.pop()
+        while tasks.join_next().await.is_some() {}
+    })
 }
 
-fn to_host_observation_payload(
-    observation: MitmSubscriptionUsageObservation,
-) -> HostObservationPayload {
-    HostObservationPayload {
-        observed_at_ms: observation.observed_at_ms,
-        http_status: observation.http_status,
-        body: observation.body,
+fn should_forward(
+    last_forwarded: &mut HashMap<(RunId, Uuid, u16), Instant>,
+    key: (RunId, Uuid, u16),
+    now: Instant,
+) -> bool {
+    if last_forwarded
+        .get(&key)
+        .is_some_and(|prev| now.saturating_duration_since(*prev) < PUBLISH_THROTTLE)
+    {
+        return false;
     }
+    if last_forwarded.len() >= MAX_THROTTLE_ENTRIES {
+        last_forwarded.retain(|_, prev| now.saturating_duration_since(*prev) < PUBLISH_THROTTLE);
+        if last_forwarded.len() >= MAX_THROTTLE_ENTRIES {
+            last_forwarded.clear();
+        }
+    }
+    last_forwarded.insert(key, now);
+    true
 }
 
-async fn send_result<T: Serialize>(
+async fn write_json<T: Serialize>(
     input: Box<dyn sandbox::GuestRpcStream>,
     scope: &guest_rpc::Scope,
     value: &T,
-) -> bool {
+) {
     let Ok(data) = serde_json::value::to_raw_value(value) else {
-        return false;
+        scope.error(input, ErrorCode::Protocol).await;
+        return;
     };
     let mut writer = ResponseWriter::new(input);
-    matches!(
-        scope.wait(writer.send(&Response::Result { data })).await,
-        Some(Ok(()))
-    )
+    let _ = scope.wait(writer.send(&Response::Result { data })).await;
 }
 
 fn current_time_ms() -> u64 {
@@ -659,12 +421,10 @@ fn current_time_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
-    use std::os::unix::fs::PermissionsExt;
     use std::pin::Pin;
     use std::task::{Context, Poll};
 
-    use httpmock::prelude::{MockServer, POST};
-    use runner_network::proxy::MitmProxy;
+    use httpmock::prelude::{GET, MockServer, POST};
     use runner_provider::http::{HttpClient, HttpClientConfig};
     use runner_provider::{ApiClient, SubscriptionUsageHandle};
     use runner_rpc_proto::{Request as RpcRequest, ResponseReader};
@@ -674,8 +434,7 @@ mod tests {
     };
     use runner_types::types::{ExecutionContext, SubscriptionUsageIdentity};
     use sandbox::GuestRpcStream;
-    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
-    use tokio::net::UnixListener;
+    use tokio::io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf};
     use tokio::sync::Semaphore;
     use tokio_util::sync::CancellationToken;
 
@@ -761,8 +520,8 @@ mod tests {
             input: Box::new(TestStream(host_stream)),
             lease: permit,
             run: run.run_id,
-            started: tokio::time::Instant::now(),
-            deadline: tokio::time::Instant::now() + Duration::from_secs(30),
+            started: Instant::now(),
+            deadline: Instant::now() + Duration::from_secs(30),
             cancelled: CancellationToken::new(),
             sandbox_cancelled: CancellationToken::new(),
             request: RpcRequest {
@@ -782,55 +541,33 @@ mod tests {
         response
     }
 
-    fn spawn_mock_mitm_control(
-        responses: Vec<serde_json::Value>,
-    ) -> (tempfile::TempDir, MitmProxy, tokio::task::JoinHandle<()>) {
-        let directory = tempfile::Builder::new()
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir()
-            .unwrap();
-        let listener = UnixListener::bind(directory.path().join("control.sock")).unwrap();
-        let (proxy, _crash_rx) = MitmProxy::noop();
-        proxy.set_control_directory_for_test(directory.path().into());
-        let task = tokio::spawn(async move {
-            for payload in responses {
-                let (mut stream, _) = listener.accept().await.unwrap();
-                let len = stream.read_u32().await.unwrap();
-                let mut buf = vec![0; len as usize];
-                stream.read_exact(&mut buf).await.unwrap();
-                let req: serde_json::Value = serde_json::from_slice(&buf).unwrap();
-                assert_eq!(req["method"], "subscription_usage.observations");
-                let reply = serde_json::to_vec(&serde_json::json!({
-                    "type": "result",
-                    "requestId": req["requestId"],
-                    "generation": req["generation"],
-                    "data": payload
-                }))
-                .unwrap();
-                stream.write_u32(reply.len() as u32).await.unwrap();
-                stream.write_all(&reply).await.unwrap();
-                stream.shutdown().await.unwrap();
-            }
-        });
-        (directory, proxy, task)
+    fn result_json(response: Response) -> serde_json::Value {
+        let Response::Result { data } = response else {
+            panic!("expected RPC result, got {response:?}");
+        };
+        serde_json::from_str(data.get()).unwrap()
     }
 
-    #[test]
-    fn eligibility_fails_closed_on_missing_flag_wrong_agent_or_ambiguous_bindings() {
+    #[tokio::test]
+    async fn for_context_enforces_flag_codex_identity_and_unambiguous_bindings() {
+        let server = MockServer::start_async().await;
+        let runtime = Runtime::new(test_api_handle(&server));
         let run_id = RunId::new_v4();
         let account_id = Uuid::new_v4();
-        assert_eq!(
-            resolve_eligible_codex_account_id(&eligible_context(run_id, account_id)),
-            Some(account_id)
+
+        assert!(
+            runtime
+                .for_context(&eligible_context(run_id, account_id))
+                .is_some()
         );
 
         let mut flag_off = eligible_context(run_id, account_id);
         flag_off.feature_flags = Some(HashMap::from([(FEATURE_FLAG_KEY.to_string(), false)]));
-        assert_eq!(resolve_eligible_codex_account_id(&flag_off), None);
+        assert!(runtime.for_context(&flag_off).is_none());
 
         let mut wrong_agent = eligible_context(run_id, account_id);
-        wrong_agent.cli_agent_type = "claude-code".to_string();
-        assert_eq!(resolve_eligible_codex_account_id(&wrong_agent), None);
+        wrong_agent.cli_agent_type = "claude".to_string();
+        assert!(runtime.for_context(&wrong_agent).is_none());
 
         let mut missing_alias = eligible_context(run_id, account_id);
         missing_alias
@@ -838,7 +575,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .remove("CHATGPT_ACCOUNT_ID");
-        assert_eq!(resolve_eligible_codex_account_id(&missing_alias), None);
+        assert!(runtime.for_context(&missing_alias).is_none());
 
         let mut ambiguous = eligible_context(run_id, account_id);
         ambiguous
@@ -846,7 +583,7 @@ mod tests {
             .as_mut()
             .unwrap()
             .insert(
-                "EXTRA_TOKEN".to_string(),
+                "OTHER_CODEX_SECRET".to_string(),
                 SecretConnectorMetadata {
                     source_type: MODEL_PROVIDER_SOURCE_TYPE.to_string(),
                     source_user_id: Some("user-1".to_string()),
@@ -854,416 +591,185 @@ mod tests {
                     metadata_key: Some(CODEX_PROVIDER_TYPE.to_string()),
                 },
             );
-        assert_eq!(resolve_eligible_codex_account_id(&ambiguous), None);
+        assert!(runtime.for_context(&ambiguous).is_none());
     }
 
     #[tokio::test]
-    async fn claim_report_correlates_mitm_enforces_throttle_and_rejects_replay() {
+    async fn check_enforces_host_cooldown_and_terminal_stop_without_extra_api_calls() {
         let server = MockServer::start_async().await;
         let run_id = RunId::new_v4();
         let account_id = Uuid::new_v4();
-        let read_id = Uuid::new_v4();
-        let now_ms = current_time_ms();
-        let future_check_ms = now_ms + 300_000;
+        let status_path = format!("/api/runners/runs/{run_id}/subscription-usage");
 
-        let (_dir, proxy, mitm_task) = spawn_mock_mitm_control(vec![
-            serde_json::json!({
-                "state": "available",
-                "runId": run_id,
-                "latestSeq": 1,
-                "observations": []
-            }),
-            serde_json::json!({
-                "state": "available",
-                "runId": run_id,
-                "latestSeq": 2,
-                "observations": [{
-                    "seq": 2,
-                    "observedAtMs": now_ms,
-                    "httpStatus": 200,
-                    "body": {
-                        "planType": "pro",
-                        "primaryWindow": {
-                            "usedPercent": 20.0,
-                            "limitWindowSeconds": 18000,
-                            "resetAtEpochSeconds": 1_800_000_000_u64,
-                            "resetAfterSeconds": 9000
-                        },
-                        "credits": { "unlimited": false, "balance": 10.0 },
-                        "resetCreditsAvailableCount": 2
-                    }
-                }]
-            }),
-        ]);
-
-        let claim_mock = server
+        let collect_mock = server
             .mock_async(|when, then| {
-                when.method(POST)
-                    .path(format!(
-                        "/api/runners/runs/{run_id}/subscription-usage/claim"
-                    ))
-                    .json_body(serde_json::json!({ "accountId": account_id }));
-                then.status(200).json_body(serde_json::json!({
-                    "action": "collect",
-                    "readId": read_id,
-                    "timeoutMs": 15000,
-                    "expiresAtMs": now_ms + 60_000
-                }));
+                when.method(GET).path(&status_path);
+                then.status(200)
+                    .json_body(serde_json::json!({ "action": "collect" }));
             })
             .await;
 
-        let publish_mock = server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path(format!(
-                        "/api/runners/runs/{run_id}/subscription-usage/publish"
-                    ))
-                    .json_body_includes(
-                        serde_json::json!({
-                            "readId": read_id,
-                            "accountId": account_id,
-                            "outcome": "collected",
-                            "hostObservation": {
-                                "httpStatus": 200,
-                                "body": {
-                                    "planType": "pro",
-                                    "resetCreditsAvailableCount": 2
-                                }
-                            }
-                        })
-                        .to_string(),
-                    );
-                then.status(200).json_body(serde_json::json!({
-                    "reason": "published",
-                    "nextCheckAtMs": future_check_ms
-                }));
-            })
-            .await;
-
-        let runtime = Runtime::new(
-            test_api_handle(&server),
-            MitmSubscriptionUsageHandle::from(&proxy),
-        );
+        let runtime = Runtime::new(test_api_handle(&server));
         let run = runtime
             .for_context(&eligible_context(run_id, account_id))
             .unwrap();
 
-        // 1. First claim succeeds and issues opaque attemptId.
-        let Response::Result { data } =
-            call_rpc(&run, "subscription_usage.claim", serde_json::json!({})).await
-        else {
-            panic!("expected collect response");
-        };
-        let claim_json: serde_json::Value = serde_json::from_str(data.get()).unwrap();
-        assert_eq!(claim_json["action"], "collect");
-        let attempt_id = claim_json["attemptId"].as_str().unwrap().to_string();
-        assert_ne!(attempt_id, read_id.to_string());
+        let first =
+            result_json(call_rpc(&run, "subscription_usage.check", serde_json::json!({})).await);
+        assert_eq!(first["action"], "collect");
+        assert!(first["nextCheckAtMs"].as_u64().unwrap() > current_time_ms());
 
-        // 2. Concurrent second claim while active skips locally without hitting API.
-        let Response::Result { data } =
-            call_rpc(&run, "subscription_usage.claim", serde_json::json!({})).await
-        else {
-            panic!("expected skip response");
-        };
-        let second_claim: serde_json::Value = serde_json::from_str(data.get()).unwrap();
-        assert_eq!(second_claim["action"], "skip");
-        assert!(second_claim["nextCheckAtMs"].as_u64().unwrap() >= now_ms + IN_FLIGHT_RETRY_MS);
+        // Immediate repeat is throttled locally by host cooldown without calling API.
+        let second =
+            result_json(call_rpc(&run, "subscription_usage.check", serde_json::json!({})).await);
+        assert_eq!(second["action"], "skip");
+        collect_mock.assert_calls_async(1).await;
+        collect_mock.delete_async().await;
 
-        // 3. Wrong attemptId is rejected.
-        let wrong = call_rpc(
-            &run,
-            "subscription_usage.report",
-            serde_json::json!({
-                "attemptId": Uuid::new_v4(),
-                "outcome": "failed"
-            }),
-        )
-        .await;
-        assert!(matches!(
-            wrong,
-            Response::Error {
-                code: ErrorCode::InvalidRequest,
-                ..
-            }
-        ));
-
-        // 4. Report with matching attemptId attaches trusted MITM observation and publishes.
-        let Response::Result { data } = call_rpc(
-            &run,
-            "subscription_usage.report",
-            serde_json::json!({
-                "attemptId": attempt_id,
-                "outcome": "collected"
-            }),
-        )
-        .await
-        else {
-            panic!("expected publish result");
-        };
-        let report_json: serde_json::Value = serde_json::from_str(data.get()).unwrap();
-        assert_eq!(report_json["nextCheckAtMs"], future_check_ms);
-
-        // 5. Replaying the same attemptId is rejected.
-        let replay = call_rpc(
-            &run,
-            "subscription_usage.report",
-            serde_json::json!({
-                "attemptId": attempt_id,
-                "outcome": "failed"
-            }),
-        )
-        .await;
-        assert!(matches!(
-            replay,
-            Response::Error {
-                code: ErrorCode::InvalidRequest,
-                ..
-            }
-        ));
-
-        // 6. Claim before host-enforced nextCheckAtMs is throttled locally with 0 API calls.
-        let Response::Result { data } =
-            call_rpc(&run, "subscription_usage.claim", serde_json::json!({})).await
-        else {
-            panic!("expected throttled skip");
-        };
-        let throttled: serde_json::Value = serde_json::from_str(data.get()).unwrap();
-        assert_eq!(throttled["action"], "skip");
-        assert_eq!(throttled["nextCheckAtMs"], future_check_ms);
-
-        claim_mock.assert_calls_async(1).await;
-        publish_mock.assert_calls_async(1).await;
-        mitm_task.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn close_spawns_detached_cancel_for_unreported_attempt_without_blocking() {
-        let server = MockServer::start_async().await;
-        let run_id = RunId::new_v4();
-        let account_id = Uuid::new_v4();
-        let read_id = Uuid::new_v4();
-        let now_ms = current_time_ms();
-
-        let (_dir, proxy, mitm_task) = spawn_mock_mitm_control(vec![serde_json::json!({
-            "state": "available",
-            "runId": run_id,
-            "latestSeq": 0,
-            "observations": []
-        })]);
-
-        let claim_mock = server
+        // Once cooldown elapses, API `stop` latches permanently on host.
+        run.state.lock().unwrap().next_check_at_ms = 0;
+        let stop_mock = server
             .mock_async(|when, then| {
-                when.method(POST).path(format!(
-                    "/api/runners/runs/{run_id}/subscription-usage/claim"
-                ));
-                then.status(200).json_body(serde_json::json!({
-                    "action": "collect",
-                    "readId": read_id,
-                    "timeoutMs": 15000,
-                    "expiresAtMs": now_ms + 60_000
-                }));
+                when.method(GET).path(&status_path);
+                then.status(200)
+                    .json_body(serde_json::json!({ "action": "stop" }));
             })
             .await;
-
-        let cancel_mock = server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path(format!(
-                        "/api/runners/runs/{run_id}/subscription-usage/publish"
-                    ))
-                    .json_body(serde_json::json!({
-                        "readId": read_id,
-                        "accountId": account_id,
-                        "outcome": "cancelled"
-                    }));
-                then.status(200).json_body(serde_json::json!({
-                    "reason": "cancelled",
-                    "nextCheckAtMs": now_ms + 60_000
-                }));
-            })
-            .await;
-
-        let runtime = Runtime::new(
-            test_api_handle(&server),
-            MitmSubscriptionUsageHandle::from(&proxy),
+        assert_eq!(
+            result_json(call_rpc(&run, "subscription_usage.check", serde_json::json!({})).await),
+            serde_json::json!({ "action": "stop" })
         );
-        let run = runtime
-            .for_context(&eligible_context(run_id, account_id))
-            .unwrap();
-
-        let Response::Result { .. } =
-            call_rpc(&run, "subscription_usage.claim", serde_json::json!({})).await
-        else {
-            panic!("expected collect response");
-        };
-
-        // Close must return immediately and trigger exactly one detached cancel even if called twice.
-        run.close();
-        run.close();
-
-        tokio::time::timeout(Duration::from_secs(2), async {
-            while cancel_mock.calls_async().await == 0 {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("detached cancel should reach API");
-
-        claim_mock.assert_calls_async(1).await;
-        cancel_mock.assert_calls_async(1).await;
-        mitm_task.await.unwrap();
+        assert_eq!(
+            result_json(call_rpc(&run, "subscription_usage.check", serde_json::json!({})).await),
+            serde_json::json!({ "action": "stop" })
+        );
+        stop_mock.assert_calls_async(1).await;
     }
 
     #[tokio::test]
-    async fn unavailable_mitm_run_defers_claim_without_calling_api() {
+    async fn check_defers_on_api_error_and_rejects_unknown_params() {
         let server = MockServer::start_async().await;
         let run_id = RunId::new_v4();
         let account_id = Uuid::new_v4();
+        let status_path = format!("/api/runners/runs/{run_id}/subscription-usage");
 
-        let (_dir, proxy, mitm_task) = spawn_mock_mitm_control(vec![serde_json::json!({
-            "state": "unavailable",
-            "runId": run_id
-        })]);
-
-        let claim_mock = server
+        let error_mock = server
             .mock_async(|when, then| {
-                when.method(POST).path(format!(
-                    "/api/runners/runs/{run_id}/subscription-usage/claim"
-                ));
+                when.method(GET).path(&status_path);
                 then.status(500);
             })
             .await;
 
-        let runtime = Runtime::new(
-            test_api_handle(&server),
-            MitmSubscriptionUsageHandle::from(&proxy),
-        );
+        let runtime = Runtime::new(test_api_handle(&server));
         let run = runtime
             .for_context(&eligible_context(run_id, account_id))
             .unwrap();
 
-        let Response::Result { data } =
-            call_rpc(&run, "subscription_usage.claim", serde_json::json!({})).await
-        else {
-            panic!("expected skip response");
-        };
-        let skip_json: serde_json::Value = serde_json::from_str(data.get()).unwrap();
-        assert_eq!(skip_json["action"], "skip");
-        assert!(skip_json["nextCheckAtMs"].as_u64().unwrap() > 0);
+        assert!(matches!(
+            call_rpc(
+                &run,
+                "subscription_usage.check",
+                serde_json::json!({ "unexpected": true })
+            )
+            .await,
+            Response::Error {
+                code: ErrorCode::InvalidRequest,
+                ..
+            }
+        ));
 
-        claim_mock.assert_calls_async(0).await;
-        mitm_task.await.unwrap();
+        let deferred =
+            result_json(call_rpc(&run, "subscription_usage.check", serde_json::json!({})).await);
+        assert_eq!(deferred["action"], "skip");
+        error_mock.assert_calls_async(1).await;
     }
 
-    fn verified_observation(seq: u64, used_percent: f64) -> MitmSubscriptionUsageObservation {
-        MitmSubscriptionUsageObservation {
-            seq,
-            observed_at_ms: 1_799_990_000_000,
+    #[tokio::test]
+    async fn observation_forwarder_publishes_200_and_401_and_throttles_bursts() {
+        let server = MockServer::start_async().await;
+        let run_id = RunId::new_v4();
+        let account_id = Uuid::new_v4();
+        let publish_path = format!("/api/runners/runs/{run_id}/subscription-usage");
+
+        let ok_mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(&publish_path)
+                    .json_body(serde_json::json!({
+                        "accountId": account_id,
+                        "observedAtMs": 1_800_000_000_000_u64,
+                        "httpStatus": 200,
+                        "body": {
+                            "planType": "pro",
+                            "primaryWindow": { "usedPercent": 42.5, "limitWindowSeconds": 18000 },
+                            "credits": { "unlimited": false, "balance": 10.0 },
+                            "resetCreditsAvailableCount": 1
+                        }
+                    }));
+                then.status(200).json_body(serde_json::json!({
+                    "status": "published",
+                    "nextCheckAtMs": 1_800_000_300_000_u64
+                }));
+            })
+            .await;
+
+        let auth_mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(&publish_path)
+                    .json_body(serde_json::json!({
+                        "accountId": account_id,
+                        "observedAtMs": 1_800_000_001_000_u64,
+                        "httpStatus": 401
+                    }));
+                then.status(200).json_body(serde_json::json!({
+                    "status": "auth_rejected",
+                    "nextCheckAtMs": 1_800_003_601_000_u64
+                }));
+            })
+            .await;
+
+        let (tx, rx) = mpsc::channel(8);
+        let cancel = CancellationToken::new();
+        let task = spawn_observation_forwarder(rx, test_api_handle(&server), cancel);
+
+        let ok_obs = MitmSubscriptionUsageObservation {
+            run_id,
+            account_id,
+            observed_at_ms: 1_800_000_000_000,
             http_status: 200,
             body: Some(ObservedSubscriptionUsageBody {
                 plan_type: Some("pro".to_string()),
                 primary_window: Some(ObservedSubscriptionUsageWindow {
-                    used_percent: Some(used_percent),
+                    used_percent: Some(42.5),
                     limit_window_seconds: Some(18_000),
-                    reset_at_epoch_seconds: Some(1_800_000_000),
-                    reset_after_seconds: Some(10_000),
+                    reset_at_epoch_seconds: None,
+                    reset_after_seconds: None,
                 }),
                 secondary_window: None,
                 credits: Some(ObservedSubscriptionUsageCredits {
                     unlimited: false,
                     balance: Some(10.0),
                 }),
-                reset_credits_available_count: Some(2),
+                reset_credits_available_count: Some(1),
             }),
-        }
-    }
-
-    fn status_observation(seq: u64, http_status: u16) -> MitmSubscriptionUsageObservation {
-        MitmSubscriptionUsageObservation {
-            seq,
-            observed_at_ms: 1_799_990_000_000 + seq * 1_000,
-            http_status,
+        };
+        // Send two 200s immediately (second must be throttled) and one 401 (distinct status key).
+        tx.send(ok_obs.clone()).await.unwrap();
+        tx.send(ok_obs).await.unwrap();
+        tx.send(MitmSubscriptionUsageObservation {
+            run_id,
+            account_id,
+            observed_at_ms: 1_800_000_001_000,
+            http_status: 401,
             body: None,
-        }
-    }
+        })
+        .await
+        .unwrap();
+        drop(tx);
 
-    #[test]
-    fn select_host_observation_handles_concurrent_main_codex_traffic_safely() {
-        // Concurrent main-codex verified 200 after probe: newest verified 200 wins
-        // because every MITM entry is authoritative for the exact same account.
-        let picked = select_host_observation(
-            GuestReportOutcome::Collected,
-            vec![verified_observation(2, 20.0), verified_observation(3, 22.0)],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 3);
-
-        // Trailing transient 429 or unverified 200 does not shadow a verified 200.
-        let picked = select_host_observation(
-            GuestReportOutcome::Collected,
-            vec![verified_observation(2, 20.0), status_observation(3, 429)],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 2);
-        let picked = select_host_observation(
-            GuestReportOutcome::Collected,
-            vec![verified_observation(2, 20.0), status_observation(3, 200)],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 2);
-
-        // Newer 401 after verified 200 is never masked by the older 200.
-        let picked = select_host_observation(
-            GuestReportOutcome::Collected,
-            vec![verified_observation(2, 20.0), status_observation(3, 401)],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 3);
-        assert_eq!(picked.http_status, 401);
-
-        // Newer verified 200 after an earlier 401 (post-refresh recovery) wins.
-        let picked = select_host_observation(
-            GuestReportOutcome::Collected,
-            vec![status_observation(2, 401), verified_observation(3, 20.0)],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 3);
-
-        // Unverified 200 after a 401 prevents false 401 cooldown and does not
-        // publish stale pre-401 verified data.
-        let picked = select_host_observation(
-            GuestReportOutcome::Collected,
-            vec![
-                verified_observation(2, 20.0),
-                status_observation(3, 401),
-                status_observation(4, 200),
-            ],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 4);
-        assert_eq!(to_host_observation_payload(picked).body, None);
-
-        // Unverified probe 200 survives a trailing concurrent 503.
-        let picked = select_host_observation(
-            GuestReportOutcome::Collected,
-            vec![status_observation(2, 200), status_observation(3, 503)],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 2);
-
-        // Failed outcome surfaces 401 even when followed by a trailing concurrent 503,
-        // unless a newer 200 succeeded after the 401.
-        let picked = select_host_observation(
-            GuestReportOutcome::Failed,
-            vec![status_observation(2, 401), status_observation(3, 503)],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 2);
-        let picked = select_host_observation(
-            GuestReportOutcome::Failed,
-            vec![status_observation(2, 401), verified_observation(3, 20.0)],
-        )
-        .unwrap();
-        assert_eq!(picked.seq, 3);
+        task.await.unwrap();
+        ok_mock.assert_calls_async(1).await;
+        auth_mock.assert_calls_async(1).await;
     }
 }

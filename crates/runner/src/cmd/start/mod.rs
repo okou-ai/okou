@@ -769,11 +769,9 @@ async fn run_start_observed(
             runtime = runtime.with_connector_runtime_sync(sync.clone());
         }
         if let Some(handle) = &subscription_usage_handle {
-            runtime =
-                runtime.with_subscription_usage(runner_remote::subscription_usage::Runtime::new(
-                    handle.clone(),
-                    crate::proxy::MitmSubscriptionUsageHandle::from(&mitm),
-                ));
+            runtime = runtime.with_subscription_usage(
+                runner_remote::subscription_usage::Runtime::new(handle.clone()),
+            );
         }
         runtime
     });
@@ -827,6 +825,19 @@ async fn run_start_observed(
             },
         )
         .await?;
+
+    let subscription_usage_observations = mitm.take_subscription_usage_observations();
+    let subscription_usage_forwarder = subscription_usage_handle
+        .zip(subscription_usage_observations)
+        .map(|(handle, rx)| {
+            let forwarder_cancel = cancel.clone();
+            let task = runner_remote::subscription_usage::spawn_observation_forwarder(
+                rx,
+                handle,
+                forwarder_cancel.clone(),
+            );
+            (forwarder_cancel, task)
+        });
 
     let config = RunConfig {
         ingress,
@@ -909,6 +920,12 @@ async fn run_start_observed(
         async {
             if let Some((_, guard)) = run_context_mounts {
                 guard.shutdown().await;
+            }
+        },
+        async {
+            if let Some((forwarder_cancel, task)) = subscription_usage_forwarder {
+                forwarder_cancel.cancel();
+                let _ = task.await;
             }
         },
     );

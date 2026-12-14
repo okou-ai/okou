@@ -151,7 +151,7 @@ async fn stderr_monitor_discards_oversized_record_and_recovers() {
     let future = async {
         let (_, port_in_use) = tokio::join!(
             write_oversized_record_then(writer, next_record),
-            monitor_mitmdump_stderr(reader, 4321),
+            monitor_mitmdump_stderr(reader, 4321, None),
         );
         port_in_use
     };
@@ -1160,6 +1160,7 @@ async fn spawn_mitmdump_rejects_unrecoverable_ca_before_spawn() {
         &runtime,
         port,
         &crash_tx,
+        None,
         &stopping,
         "usage-state-test",
     )
@@ -1210,6 +1211,7 @@ async fn spawn_mitmdump_kills_child_when_handle_is_dropped() {
         &runtime,
         readiness_port,
         &crash_tx,
+        None,
         &stopping,
         "usage-state-test",
     )
@@ -1258,6 +1260,7 @@ fn dropped_mitmdump_without_current_runtime_preserves_launch_for_recovery() {
             &runtime,
             readiness_port,
             &crash_tx,
+            None,
             &stopping,
             "usage-state-test",
         )
