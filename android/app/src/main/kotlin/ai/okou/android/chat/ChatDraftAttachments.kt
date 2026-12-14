@@ -115,7 +115,7 @@ internal fun ChatDraftAttachments(
     editAvailable: Boolean = true,
     horizontalContentPadding: Dp = 0.dp,
     dismissToken: Int = 0,
-    openLocalPdf: ((String) -> Unit)? = null,
+    openLocalFile: ((DraftChatAttachment, LocalFilePreviewKind) -> Unit)? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
@@ -177,19 +177,27 @@ internal fun ChatDraftAttachments(
                     model.readableDraftImages(attachments)
                 else null
             val start = images?.indexOf(preview.key) ?: -1
-            val available =
-                if (images != null) start >= 0
-                else preview.staged && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
+            val localFileSize =
+                if (images != null || !preview.staged) null
+                else
+                    withContext(Dispatchers.IO) {
+                        if (file.isFile && file.canRead()) file.length() else null
+                    }
+            val available = if (images != null) start >= 0 else localFileSize != null
+            val previewKind =
+                if (request != null && images == null && available) {
+                    localFilePreviewKind(
+                        contentType = preview.resolvedContentType(),
+                        filename = preview.filename,
+                        fileSizeBytes = localFileSize,
+                    )
+                } else null
             if (request != requestedKey) return@LaunchedWhenInteractive
             requestedKey = null
             val reference = preview.reference
             when {
                 images != null && available -> openLocalImages(images, start)
-                request != null &&
-                    preview.staged &&
-                    preview.isAttachmentPdf &&
-                    available &&
-                    openLocalPdf != null -> openLocalPdf(preview.key)
+                previewKind != null && openLocalFile != null -> openLocalFile(preview, previewKind)
                 request != null && !available && reference != null && openUploaded != null ->
                     openUploaded(reference)
                 else -> {

@@ -80,17 +80,17 @@ class ChatComposerModel(
     internal var draftImageVisit by mutableStateOf<ChatDraftImageVisit?>(null)
         private set
 
-    internal var draftPdfVisit by mutableStateOf<ChatDraftPdfVisit?>(null)
+    internal var draftFileVisit by mutableStateOf<ChatDraftFileVisit?>(null)
         private set
 
     internal fun showDraftImages(visit: ChatDraftImageVisit?) {
-        if (visit != null) draftPdfVisit = null
+        if (visit != null) draftFileVisit = null
         draftImageVisit = visit
     }
 
-    internal fun showDraftPdf(visit: ChatDraftPdfVisit?) {
+    internal fun showDraftFile(visit: ChatDraftFileVisit?) {
         if (visit != null) draftImageVisit = null
-        draftPdfVisit = visit
+        draftFileVisit = visit
     }
 
     init {

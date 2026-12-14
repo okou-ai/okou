@@ -84,6 +84,7 @@ internal fun VideoViewerPage(
     autoPlay: Boolean,
     animationScale: Float = rememberSystemAnimationScale(),
     localFile: File? = null,
+    unavailableLocal: Boolean = false,
     thumbnail: Bitmap? = null,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
@@ -97,7 +98,7 @@ internal fun VideoViewerPage(
     playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
-    val unavailable = preview?.problem.isImageUnavailable
+    val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val content = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video && !unavailable }
     val readableLocal = localFile?.takeIf { !unavailable && it.isFile && it.canRead() }
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
@@ -162,10 +163,13 @@ internal fun VideoViewerPage(
 
     val failureLabel =
         when {
-            unavailable -> preview?.problem?.videoProblemLabel()
+            unavailable ->
+                preview?.problem?.videoProblemLabel() ?: R.string.artifact_preview_unavailable
             playbackFailed -> R.string.artifact_preview_unavailable
             preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
             !hasPlayableSource && preview?.problem != null -> preview.problem.videoProblemLabel()
+            !hasPlayableSource && localFile != null && preview == null && model == null ->
+                R.string.artifact_preview_unavailable
             else -> null
         }
 
