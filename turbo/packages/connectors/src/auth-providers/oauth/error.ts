@@ -8,6 +8,19 @@ import {
 
 const MAX_DIAGNOSTIC_LENGTH = 500;
 
+export class OAuthOperationError extends Error {
+  constructor(
+    error: unknown,
+    readonly operation: "token_exchange" | "profile",
+    readonly httpStatus: number | undefined,
+  ) {
+    super(error instanceof Error ? error.message : "OAuth operation failed", {
+      cause: error,
+    });
+    this.name = "OAuthOperationError";
+  }
+}
+
 export class OAuthProviderHttpError extends ProviderHttpError {
   readonly oauthError: string | undefined;
   readonly oauthErrorSubtype: string | undefined;
@@ -151,9 +164,27 @@ function safeExceptionClass(error: unknown): string {
   return "NonError";
 }
 
-// Never retain exception names, messages, stacks, or causes. Exception classes
-// come from trusted constructors; cause inspection stops after one boundary.
+// Never retain exception names, messages, stacks, or cause values. Unwrap only
+// the owned operation error, then retain trusted exception/cause classes with
+// at most one immediate cause inspection.
 export function oauthFailureDiagnostics(
+  error: unknown,
+): Readonly<Record<string, string | number>> {
+  if (error instanceof OAuthOperationError) {
+    return {
+      ...oauthErrorDiagnostics(error.cause),
+      oauthOperation: error.operation,
+      providerResponse:
+        error.httpStatus === undefined ? "not_received" : "received",
+      ...(error.httpStatus === undefined
+        ? {}
+        : { httpStatus: error.httpStatus }),
+    };
+  }
+  return oauthErrorDiagnostics(error);
+}
+
+function oauthErrorDiagnostics(
   error: unknown,
 ): Readonly<Record<string, string | number>> {
   if (isOAuthProviderHttpError(error)) {
