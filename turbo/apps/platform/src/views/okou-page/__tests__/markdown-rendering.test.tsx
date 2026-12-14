@@ -5,7 +5,11 @@ import {
   getAction,
   findAction,
 } from "./connector-integrations-test-helpers.ts";
-import { setupPage, click } from "../../../__tests__/page-helper.ts";
+import {
+  setupPage,
+  click,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedMarkdownReply,
@@ -226,4 +230,170 @@ test("clicking a Markdown table does not focus its scroll viewport", async () =>
   const user = userEvent.setup({ delay: null });
   await user.click(cell);
   expect(viewport).not.toHaveFocus();
+});
+
+test("bare URLs stop before adjacent CJK punctuation, backticks, unmatched brackets, and glued prose", async () => {
+  const prUrl = "https://github.com/okou-ai/okou/pull/56082";
+  const wikiUrl = "https://en.wikipedia.org/wiki/Foo_(bar)";
+  const ipv6Url = "https://[2001:db8::1]:8080/report.md?filter=items[0]";
+  const braceUrl = "https://example.com/?a={b}";
+  const zhWikiUrl = "https://zh.wikipedia.org/wiki/中文";
+  const zhCategoryUrl = "https://zh.wikipedia.org/wiki/Category:中文";
+  const zhMiddleDotUrl = "https://zh.wikipedia.org/wiki/列奥纳多·达·芬奇";
+  const zhMixedUrl = "https://example.com/中文2024年报告";
+  const zhQueryUrl = "https://example.com/?q=中文";
+  const ftpUrl = "ftp://files.example.com/report.txt";
+
+  await read(
+    [
+      `- **PR**：${prUrl}（\`MERGED\`，合并时间 \`2026-12-13T14:37:27Z\`，合并者 \`seven332\`）`,
+      "",
+      `[see https://example.com/one] and {https://example.com/two} and (${wikiUrl})`,
+      "",
+      `${ipv6Url}（说明） and ${braceUrl}（参数）`,
+      "",
+      `${zhWikiUrl}（百科）、${zhCategoryUrl}（分类）、${zhMiddleDotUrl}（画家）、${zhMixedUrl}（报告）、${zhQueryUrl}（查询）`,
+      "",
+      `${prUrl}已合并 and https://example.com/path的说明 and https://example.com.说明 and https://example.com/dash——说明`,
+      "",
+      "www.example.com（官网） and www.foo_bar.com and ops@example.org（联系）",
+      "",
+      `https://example.com/a\`code\`b and "https://example.com/quoted" and 'https://example.com/single'`,
+      "",
+      `${ftpUrl}（下载）`,
+    ].join("\n"),
+  );
+
+  const prLinks = queryAllByRoleFast("link").filter((link) => {
+    return link.getAttribute("href") === prUrl;
+  });
+  expect(prLinks).toHaveLength(2);
+  const prItem = prLinks[0]?.closest("li");
+  expect(prItem).toBeInTheDocument();
+  expect(prItem?.textContent).toBe(
+    `PR：${prUrl}（MERGED，合并时间 2026-12-13T14:37:27Z，合并者 seven332）`,
+  );
+  const prCodes = Array.from(prItem?.querySelectorAll("code") ?? []).map(
+    (code) => {
+      return code.textContent;
+    },
+  );
+  expect(prCodes).toStrictEqual(["MERGED", "2026-12-13T14:37:27Z", "seven332"]);
+
+  for (const [label, href] of [
+    ["https://example.com/one", "https://example.com/one"],
+    ["https://example.com/two", "https://example.com/two"],
+    [wikiUrl, wikiUrl],
+    [ipv6Url, "https://[2001:db8::1]:8080/report.md?filter=items%5B0%5D"],
+    [braceUrl, "https://example.com/?a=%7Bb%7D"],
+    [zhWikiUrl, "https://zh.wikipedia.org/wiki/%E4%B8%AD%E6%96%87"],
+    [
+      zhCategoryUrl,
+      "https://zh.wikipedia.org/wiki/Category:%E4%B8%AD%E6%96%87",
+    ],
+    [
+      zhMiddleDotUrl,
+      "https://zh.wikipedia.org/wiki/%E5%88%97%E5%A5%A5%E7%BA%B3%E5%A4%9A%C2%B7%E8%BE%BE%C2%B7%E8%8A%AC%E5%A5%87",
+    ],
+    [
+      zhMixedUrl,
+      "https://example.com/%E4%B8%AD%E6%96%872024%E5%B9%B4%E6%8A%A5%E5%91%8A",
+    ],
+    [zhQueryUrl, "https://example.com/?q=%E4%B8%AD%E6%96%87"],
+    ["https://example.com/path", "https://example.com/path"],
+    ["https://example.com", "https://example.com"],
+    ["https://example.com/dash", "https://example.com/dash"],
+    ["www.example.com", "http://www.example.com"],
+    ["ops@example.org", "mailto:ops@example.org"],
+    ["https://example.com/a", "https://example.com/a"],
+    ["https://example.com/quoted", "https://example.com/quoted"],
+    ["https://example.com/single", "https://example.com/single"],
+    [ftpUrl, ftpUrl],
+  ]) {
+    const link = await findAction("link", label);
+    expect(link).toHaveAttribute("href", href);
+  }
+
+  expect(
+    queryAllByRoleFast("link").some((link) => {
+      return link.textContent?.includes("www.foo_bar.com") === true;
+    }),
+  ).toBeFalsy();
+  expect(screen.getByText("code", { selector: "code" })).toBeInTheDocument();
+  expect(
+    screen.getByText(/已合并 and .*的说明 and .*\.说明 and .*——说明/),
+  ).toBeInTheDocument();
+});
+
+test("bare URLs preserve emphasis, strikethrough, and leading boundary rules alongside CJK prose", async () => {
+  await read(
+    [
+      "**https://example.com/bold**（见下）",
+      "",
+      "前**https://example.com/slash/**后",
+      "",
+      "前**（https://example.com/parens）**后",
+      "",
+      "前**见 https://example.com/a*b（详情）**后",
+      "",
+      "https://example.com/tail**粗体**",
+      "",
+      "前~~https://example.com/del~~（旧）",
+      "",
+      "请看https://example.com/cjk-lead（详情） ❤️https://example.com/heart 1\uFE0F\u20E3https://example.com/keycap",
+      "",
+      "prefixhttps://example.com/embedded foowww.example.com 123https://example.com/num e\u0301https://example.com/mark url=https://example.com/eq foo_https://example.com/under foo/https://example.com/path [www.example.com][ref] [https://example.com/bracketed][ref] https:// https://.",
+    ].join("\n"),
+  );
+
+  for (const [href, selector] of [
+    ["https://example.com/bold", "strong"],
+    ["https://example.com/slash/", "strong"],
+    ["https://example.com/parens", "strong"],
+    ["https://example.com/a*b", "strong"],
+    ["https://example.com/del", "del"],
+  ]) {
+    const link = await findAction("link", href);
+    expect(link).toHaveAttribute("href", href);
+    expect(link.closest(selector)).toBeInTheDocument();
+  }
+
+  const tailLink = await findAction("link", "https://example.com/tail");
+  expect(tailLink).toHaveAttribute("href", "https://example.com/tail");
+  expect(screen.getByText("粗体", { selector: "strong" })).toBeInTheDocument();
+
+  for (const href of [
+    "https://example.com/cjk-lead",
+    "https://example.com/heart",
+    "https://example.com/keycap",
+  ]) {
+    const link = await findAction("link", href);
+    expect(link).toHaveAttribute("href", href);
+  }
+
+  const allHrefs = queryAllByRoleFast("link").map((link) => {
+    return link.getAttribute("href");
+  });
+  for (const rejected of [
+    "https://example.com/embedded",
+    "http://www.example.com",
+    "https://example.com/num",
+    "https://example.com/mark",
+    "https://example.com/eq",
+    "https://example.com/under",
+    "https://example.com/path",
+    "https://example.com/bracketed",
+  ]) {
+    expect(allHrefs).not.toContain(rejected);
+  }
+  expect(
+    screen.getByText(/prefixhttps:\/\/example\.com\/embedded/),
+  ).toBeInTheDocument();
+});
+
+test("a standalone bare ftp URL still links without syntax-rich markers", async () => {
+  const ftpUrl = "ftp://files.example.com/archive.tar.gz";
+  await read(ftpUrl);
+  const link = await findAction("link", ftpUrl);
+  expect(link).toHaveAttribute("href", ftpUrl);
 });

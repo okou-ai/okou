@@ -122,3 +122,14 @@ test("markdown-artifacts-006 a bare artifact opens its image while a fenced addr
     ).toBeVisible();
   });
 });
+
+test("a bare artifact URL followed by CJK punctuation stays recognized and leaves the note outside the link", async () => {
+  const url = prefix + "report.png";
+  await conversation(`附图：${url}（已导出）`);
+  const link = await findAction("link", url);
+  expect(link).toHaveAttribute("href", url);
+  expect(
+    within(link).getByTestId("markdown-artifact-link-icon-image"),
+  ).toBeInTheDocument();
+  expect(link.closest("p")?.textContent).toBe(`附图：${url}（已导出）`);
+});

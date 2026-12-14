@@ -1,5 +1,7 @@
 import { classifyMessageArtifact as classifyChatAttachment } from "@okouai/api-contracts/validators/message-artifact";
-import { getDefaults, Lexer, Tokenizer, type Token, type Tokens } from "marked";
+import { Lexer, Marked, type Token, type Tokens } from "marked";
+import { createBareUrlExtension } from "../../lib/markdown/bare-url.ts";
+import { createCjkEmphasisExtension } from "../../lib/markdown/cjk-emphasis.ts";
 import { authenticatedWebFile, tryParseUrl } from "../../lib/message-url.ts";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import { isArtifactPublicationFilePath } from "@okouai/api-contracts/contracts/artifact-delivery";
@@ -560,23 +562,27 @@ function createWalletActionBlock(url: string): CardDescriptorBlock | null {
   return null;
 }
 
-class WalletActionTokenizer extends Tokenizer {
-  override url(source: string): Tokens.Link | undefined {
-    const candidate = new RegExp(`^${URL_TOKEN_PATTERN}`).exec(source)?.[0];
-    // Marked's GFM autolinker removes trailing underscores. Keep URL data in
-    // wallet signatures while leaving sentence punctuation outside bare links.
-    const url = candidate?.replace(/[)\]}>.,，。；;:：!！?？]+$/gu, "");
-    if (!url || !createWalletActionBlock(url)) {
-      return super.url(source);
-    }
-    return {
-      type: "link",
-      raw: url,
-      href: url,
-      text: url,
-      tokens: [{ type: "text", raw: url, text: url }],
-    };
-  }
+function lexMarkdownBlocks(content: string): readonly Token[] {
+  // Instantiate per call: Tiptap adds editor tokenizers to global Marked.
+  const parser = new Marked(
+    createBareUrlExtension(),
+    createCjkEmphasisExtension({ math: false }),
+  );
+  return parser.lexer(content);
+}
+
+function lexActionInline(source: string): readonly Token[] {
+  // Preserve trailing underscores in Link wallet signatures while keeping
+  // bare-URL and CJK-emphasis boundaries aligned with Markdown rendering.
+  const parser = new Marked(
+    createBareUrlExtension({
+      keepTrailingUnderscore: (candidate) => {
+        return createWalletActionBlock(candidate) !== null;
+      },
+    }),
+    createCjkEmphasisExtension({ math: false }),
+  );
+  return Lexer.lexInline(source, parser.defaults);
 }
 
 function actionCard<Kind extends string, Descriptor>(
@@ -840,7 +846,7 @@ export function markdownMailDraftBatchLinks(
       }
     }
   };
-  blocks(Lexer.lex(content, getDefaults()), requireUrlTerminator, true);
+  blocks(lexMarkdownBlocks(content), requireUrlTerminator, true);
   return links;
 }
 
@@ -1047,13 +1053,9 @@ function actionLinksFromMarkdown(
   if (!new RegExp(URL_TOKEN_PATTERN).test(source)) {
     return { markdown: source, matches: [] };
   }
-  // Use original defaults: Tiptap adds editor tokenizers to global Marked.
   return actionLinksFromTokens(
     source,
-    Lexer.lexInline(source, {
-      ...getDefaults(),
-      tokenizer: new WalletActionTokenizer(),
-    }),
+    lexActionInline(source),
     chatActionContext,
     options,
   );
@@ -1066,7 +1068,7 @@ function standaloneMailDraftRows(content: string): ReadonlySet<number> {
     return rows;
   }
   let row = 0;
-  for (const token of Lexer.lex(content, getDefaults())) {
+  for (const token of lexMarkdownBlocks(content)) {
     if (token.type === "paragraph") {
       const meaningful = token.tokens?.filter((child) => {
         return child.type !== "text" || child.raw.trim() !== "";
@@ -1188,7 +1190,7 @@ function markdownCodeBoundaries(content: string): {
       row += lineBreaks;
     }
   };
-  visit(Lexer.lex(content, getDefaults()), 0);
+  visit(lexMarkdownBlocks(content), 0);
   return { rows, inlineBlockEndRows };
 }
 
