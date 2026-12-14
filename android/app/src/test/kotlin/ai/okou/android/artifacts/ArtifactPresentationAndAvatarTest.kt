@@ -144,7 +144,9 @@ class ArtifactPresentationAndAvatarTest {
             }
 
             compose.onNodeWithTag("artifact_preview_surface").assertIsDisplayed()
-            compose.onNodeWithTag("artifact_video_play_overlay").assertIsDisplayed()
+            compose
+                .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
+                .assertIsDisplayed()
             compose.onNodeWithContentDescription("Play").assertIsDisplayed().performClick()
             compose.waitUntil(5_000) {
                 compose

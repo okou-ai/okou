@@ -420,23 +420,19 @@ private fun ArtifactPreviewSequenceContent(
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
     }
-    val onOpenInBrowser =
-        presentationBrowserUrl?.let { url ->
-            {
-                browserReturned = false
-                restoreBrowserFocus = true
-                if (!openInSystemBrowser(context, url)) {
-                    restoreBrowserFocus = false
-                    export.onBrowserLaunchFailure()
-                }
+    val onOpenInBrowser = presentationBrowserUrl?.let { url ->
+        {
+            browserReturned = false
+            restoreBrowserFocus = true
+            if (!openInSystemBrowser(context, url)) {
+                restoreBrowserFocus = false
+                export.onBrowserLaunchFailure()
             }
         }
+    }
     val linkSource = current?.linkSource.takeIf { revoked == null }
     val hasMediaActions =
-        toolbarSource != null ||
-            original != null ||
-            linkSource != null ||
-            onOpenInBrowser != null
+        toolbarSource != null || original != null || linkSource != null || onOpenInBrowser != null
     LaunchedEffect(browserReturned, hasMediaActions, currentStarted) {
         if (browserReturned && !hasMediaActions && currentStarted) {
             browserReturned = false
@@ -503,8 +499,7 @@ private fun ArtifactPreviewSequenceContent(
                         ?: ArtifactPreviewState(entry.source, entry.item, problem = problem)
             val entryIsImage =
                 preview?.item?.kind?.let { it == ArtifactKind.Image } ?: entry.isImage
-            val entryIsVideo =
-                preview?.item?.kind?.let { it.isVideoKind } ?: entry.isVideo
+            val entryIsVideo = preview?.item?.kind?.let { it.isVideoKind } ?: entry.isVideo
             val entryIsPdf = preview?.item?.kind?.let { it == ArtifactKind.Pdf } ?: entry.isPdf
             val entryIsPresentation = preview?.isHosted ?: entry.isHostedPresentation
             savedPages.SaveableStateProvider(index) {

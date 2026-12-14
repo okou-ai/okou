@@ -102,17 +102,16 @@ internal fun ArtifactPresentationViewer(
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { browserReturned = restoreBrowserFocus }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { browserReturned = false }
     }
-    val onOpenInBrowser =
-        browserUrl?.let { url ->
-            {
-                browserReturned = false
-                restoreBrowserFocus = true
-                if (!openInSystemBrowser(context, url)) {
-                    restoreBrowserFocus = false
-                    onBrowserLaunchFailure?.invoke()
-                }
+    val onOpenInBrowser = browserUrl?.let { url ->
+        {
+            browserReturned = false
+            restoreBrowserFocus = true
+            if (!openInSystemBrowser(context, url)) {
+                restoreBrowserFocus = false
+                onBrowserLaunchFailure?.invoke()
             }
         }
+    }
     val hasActions = onOpenInBrowser != null || onSource != null || links != null
     LaunchedEffect(browserReturned, hasActions, preview.hasReadResult) {
         if (browserReturned && !hasActions && preview.hasReadResult) {
