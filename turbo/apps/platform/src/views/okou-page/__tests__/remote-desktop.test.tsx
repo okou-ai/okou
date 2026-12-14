@@ -113,7 +113,9 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     }
     const iv = Buffer.alloc(12);
     iv.writeUInt32BE(sequence, 8);
-    const decipher = createDecipheriv("aes-256-gcm", receiveKey, iv);
+    const decipher = createDecipheriv("aes-256-gcm", receiveKey, iv, {
+      authTagLength: 16,
+    });
     decipher.setAuthTag(value.subarray(-16));
     const frame = Buffer.concat([
       decipher.update(value.subarray(2, -16)),
