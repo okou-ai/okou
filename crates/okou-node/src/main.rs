@@ -11,7 +11,7 @@ use okou_node::config::{
     NODE_OAUTH_SCOPE, NODE_VERSION, NodeConfig, config_path, home_dir, os_version_string,
     raise_open_file_limit,
 };
-use okou_node::instance::{self, Instance};
+use okou_node::instance::{self, Identity, Instance};
 use okou_node::manager;
 use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
 use okou_node::service::{
@@ -424,10 +424,25 @@ async fn wait_for_shutdown_signal() {
     }
 }
 
+fn service_status(path: &std::path::Path, expected: &Identity) -> Result<Option<bool>, String> {
+    let Some(state) = instance::status(path).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    if state.instance == Instance::Foreground {
+        return Err("A foreground node is running. Stop it before installing the service.".into());
+    }
+    if &state.identity != expected {
+        return Err("A service is running with a different enrollment or name. Stop the old service before reinstalling. Check `okou-node status`.".into());
+    }
+    Ok(Some(state.connected))
+}
+
 async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String> {
     let home = home_dir().map_err(|err| err.to_string())?;
     let path = config_path().map_err(|e| e.to_string())?;
-    if !no_start {
+    let expected = if no_start {
+        None
+    } else {
         // A user service does not inherit shell-only configuration overrides.
         if path != home.join(".config/okou/node.json")
             && path != home.join(".config/okou/gateway.json")
@@ -435,31 +450,26 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
             return Err("Custom config path: use `okou-node run` or `install --no-start` and configure the service environment.".into());
         }
         let config = NodeConfig::load_or_default(&path).map_err(|e| e.to_string())?;
-        if config
+        let credential = config
             .host_credential
             .as_deref()
-            .is_none_or(|s| s.trim().is_empty())
-        {
-            return Err(
-                "Run `okou-node login` first. Use `install --no-start` for configuration only."
-                    .into(),
-            );
-        }
-        if instance::status(&path)
-            .map_err(|e| e.to_string())?
-            .is_some_and(|s| s.instance == Instance::Foreground)
-        {
-            return Err(
-                "A foreground node is running. Stop it before installing the service.".into(),
-            );
-        }
-        println!(
-            "✓ Device enrolled: {}",
-            config.resolved_host_name(name.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or(
+                "Run `okou-node login` first. Use `install --no-start` for configuration only.",
+            )?;
+        let identity = Identity::new(
+            &config.api_url,
+            &config.installation_id,
+            credential,
+            config.resolved_host_name(name.as_deref()),
         );
+        service_status(&path, &identity)?;
+        println!("✓ Device enrolled: {}", identity.name);
         #[cfg(not(target_os = "macos"))]
         manager::preflight()?;
-    }
+        Some(identity)
+    };
     let executable = std::env::current_exe()
         .map_err(|err| format!("Failed to locate okou-node binary: {err}"))?;
     let service = service_file(&home).map_err(|e| e.to_string())?;
@@ -479,10 +489,10 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
     )
     .map_err(|err| err.to_string())?;
 
-    if no_start {
+    let Some(expected) = expected else {
         println!("Installed service definition at {}", service.path.display());
         return Ok(());
-    }
+    };
     println!("✓ Background service installed");
     manager::start(
         &service,
@@ -500,18 +510,13 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut reported_running = false;
     loop {
-        let state = instance::status(&path).map_err(|e| e.to_string())?;
-        if let Some(state) = state {
-            if state.instance == Instance::Foreground {
-                return Err(
-                    "A foreground node is running. Stop it before starting the service.".into(),
-                );
-            }
+        let state = service_status(&path, &expected)?;
+        if let Some(connected) = state {
             if !reported_running {
                 println!("✓ Background service running");
                 reported_running = true;
             }
-            if state.connected {
+            if connected {
                 println!("✓ Connected to Okou");
                 return Ok(());
             }
@@ -559,18 +564,22 @@ fn run_status() -> Result<(), String> {
     );
     println!("Config file:     {}", path.display());
     println!("API URL:         {}", cfg.api_url);
-    println!("Host name:       {}", cfg.resolved_host_name(None));
+    let state = instance::status(&path).map_err(|e| e.to_string())?;
+    let credential = cfg.resolved_credential();
+    let active = state.as_ref().filter(|s| {
+        credential.as_deref().is_some_and(|token| {
+            s.identity.enrollment == Identity::enrollment(&cfg.api_url, &cfg.installation_id, token)
+        })
+    });
+    let name = active.map_or_else(|| cfg.resolved_host_name(None), |s| s.identity.name.clone());
+    println!("Host name:       {name}");
     println!("Installation ID: {}", cfg.installation_id);
     if let Some(ref host_id) = cfg.host_id {
         println!("Host ID:         {host_id}");
     }
     println!(
         "Enrolled:        {}",
-        if cfg.resolved_credential().is_some() {
-            "yes"
-        } else {
-            "no"
-        }
+        if credential.is_some() { "yes" } else { "no" }
     );
     println!(
         "Service file:    {} ({})",
@@ -581,8 +590,12 @@ fn run_status() -> Result<(), String> {
             "not installed"
         }
     );
-    let state = instance::status(&path).map_err(|e| e.to_string())?;
-    let mode = match state.map(|s| s.instance) {
+    if state.is_some() && active.is_none() {
+        println!("Running:         different enrollment (stop the old node and reinstall)");
+        println!("Connected:       no");
+        return Ok(());
+    }
+    let mode = match active.map(|s| s.instance) {
         Some(Instance::Foreground) => "foreground",
         Some(Instance::Service) => "background service",
         None => "not detected",
@@ -590,7 +603,7 @@ fn run_status() -> Result<(), String> {
     println!("Running:         {mode}");
     println!(
         "Connected:       {}",
-        if state.is_some_and(|s| s.connected) {
+        if active.is_some_and(|s| s.connected) {
             "yes"
         } else {
             "no"

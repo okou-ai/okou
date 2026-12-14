@@ -11,7 +11,7 @@ use crate::api::{
 };
 use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
-use crate::instance::{Instance, RunningNode};
+use crate::instance::{Identity, Instance, RunningNode};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::ticket::TicketKeys;
 use crate::node::wake::WakeDispatcher;
@@ -54,7 +54,17 @@ pub async fn run_node_service(
     } else {
         Instance::Foreground
     };
-    let running = RunningNode::acquire(&options.config_path, instance)
+    let identity = Identity::new(
+        &options.api_url,
+        &options.installation_id,
+        &options
+            .token_manager
+            .bearer_token()
+            .await
+            .map_err(|err| err.to_string())?,
+        options.host_name.clone(),
+    );
+    let running = RunningNode::acquire(&options.config_path, instance, &identity)
         .map_err(|err| format!("Cannot start node: {err}"))?;
     let api = ApiClient::with_token_manager(&options.api_url, options.token_manager.clone())
         .map_err(|err| err.to_string())?;

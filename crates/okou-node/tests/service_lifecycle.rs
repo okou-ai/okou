@@ -4,12 +4,21 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use okou_node::instance::{self, Instance, RunningNode};
+use okou_node::instance::{self, Identity, Instance, RunningNode};
 
 fn cli(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_okou-node"));
     cmd.env_clear().env("HOME", home).env("PATH", home);
     cmd
+}
+
+fn identity() -> Identity {
+    Identity::new(
+        "http://127.0.0.1:1",
+        "local-test",
+        "test",
+        "test-box".into(),
+    )
 }
 
 fn enrolled(home: &Path) -> std::path::PathBuf {
@@ -23,16 +32,16 @@ fn enrolled(home: &Path) -> std::path::PathBuf {
 fn foreground_blocks_install_and_stale_connection_state_does_not_survive_exit() {
     let home = tempfile::tempdir().unwrap();
     let path = enrolled(home.path());
-    let node = RunningNode::acquire(&path, Instance::Foreground).unwrap();
+    let node = RunningNode::acquire(&path, Instance::Foreground, &identity()).unwrap();
     node.set_connected(true).unwrap();
     let duplicate = cli(home.path()).arg("install").output().unwrap();
     assert!(!duplicate.status.success());
     assert!(String::from_utf8_lossy(&duplicate.stderr).contains("foreground node"));
-    assert!(RunningNode::acquire(&path, Instance::Service).is_err());
+    assert!(RunningNode::acquire(&path, Instance::Service, &identity()).is_err());
     assert!(instance::status(&path).unwrap().unwrap().connected);
     drop(node);
     assert!(instance::status(&path).unwrap().is_none());
-    let service = RunningNode::acquire(&path, Instance::Service).unwrap();
+    let service = RunningNode::acquire(&path, Instance::Service, &identity()).unwrap();
     assert!(!instance::status(&path).unwrap().unwrap().connected);
     service.set_connected(true).unwrap();
     service.set_connected(false).unwrap();
@@ -88,7 +97,7 @@ mod linux {
         let path = enrolled(home);
         command(home, "systemctl", r#"echo "$*" >> "$HOME/calls""#);
         command(home, "loginctl", r#"echo "$*" >> "$HOME/calls"; echo no"#);
-        let node = RunningNode::acquire(&path, Instance::Service).unwrap();
+        let node = RunningNode::acquire(&path, Instance::Service, &identity()).unwrap();
         node.set_connected(true).unwrap();
         let output = cli(home).arg("install").output().unwrap();
         assert!(output.status.success(), "{output:?}");
@@ -100,6 +109,38 @@ mod linux {
         assert!(calls.contains("--user daemon-reload\n--user enable --now okou-node.service"));
         assert!(calls.lines().last().unwrap().starts_with("show-user "));
         assert!(!calls.contains("enable-linger"));
+    }
+
+    #[test]
+    fn reinstall_cannot_claim_a_previous_services_connection() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let path = enrolled(home);
+        command(home, "systemctl", "exit 0");
+        let node = RunningNode::acquire(&path, Instance::Service, &identity()).unwrap();
+        node.set_connected(true).unwrap();
+
+        let rename = cli(home)
+            .args(["install", "--name", "replacement"])
+            .output()
+            .unwrap();
+        assert!(!rename.status.success());
+        assert!(String::from_utf8_lossy(&rename.stderr).contains("Stop the old service"));
+        assert!(!home.join(".config/systemd/user/okou-node.service").exists());
+
+        let mut config = okou_node::config::NodeConfig::load_or_default(&path).unwrap();
+        config.host_credential = Some("replacement-credential".into());
+        config.save(&path).unwrap();
+        let status = cli(home).arg("status").output().unwrap();
+        let text = String::from_utf8(status.stdout).unwrap();
+        assert!(text.contains("different enrollment"));
+        assert!(
+            text.lines()
+                .any(|line| line.starts_with("Connected:") && line.ends_with("no"))
+        );
+        let reinstall = cli(home).arg("install").output().unwrap();
+        assert!(!reinstall.status.success());
+        assert!(String::from_utf8_lossy(&reinstall.stderr).contains("Stop the old service"));
     }
 
     #[test]

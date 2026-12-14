@@ -1,8 +1,11 @@
 //! One standalone runtime per config. A leftover file is never proof of life.
 use std::fs::{self, File, TryLockError};
-use std::io;
+use std::io::{self, Read, Write};
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instance {
@@ -10,8 +13,33 @@ pub enum Instance {
     Service,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    pub enrollment: [u8; 32],
+}
+
+impl Identity {
+    pub fn new(api: &str, installation: &str, credential: &str, name: String) -> Self {
+        Self {
+            name,
+            enrollment: Self::enrollment(api, installation, credential),
+        }
+    }
+
+    pub fn enrollment(api: &str, installation: &str, credential: &str) -> [u8; 32] {
+        // Compare the actual login without copying the bearer token to the status file.
+        let mut digest = Sha256::new();
+        for field in [api, installation, credential] {
+            digest.update((field.len() as u64).to_be_bytes());
+            digest.update(field.as_bytes());
+        }
+        digest.finalize().into()
+    }
+}
+
 pub struct Status {
+    pub identity: Identity,
     pub instance: Instance,
     pub connected: bool,
 }
@@ -23,7 +51,7 @@ pub struct RunningNode {
 }
 
 impl RunningNode {
-    pub fn acquire(config: &Path, instance: Instance) -> io::Result<Self> {
+    pub fn acquire(config: &Path, instance: Instance, identity: &Identity) -> io::Result<Self> {
         let parent = config
             .parent()
             .ok_or_else(|| io::Error::other("Missing config directory"))?;
@@ -46,32 +74,38 @@ impl RunningNode {
         }
         // Publish a fresh locked inode. Readers never contend with startup or
         // mistake a previous process's last connected state for this one.
-        let pending = tempfile::NamedTempFile::new_in(parent)?;
+        let mut pending = tempfile::NamedTempFile::new_in(parent)?;
+        // Only the first byte changes after publication.
+        pending.write_all(&[instance.state(false)])?;
+        serde_json::to_writer(&mut pending, identity)?;
         pending.as_file().try_lock().map_err(io::Error::from)?;
         let file = pending.persist(config.with_added_extension("run"))?;
-        let node = Self {
+        Ok(Self {
             file,
             _owner: owner,
             instance,
-        };
-        node.set_connected(false)?;
-        Ok(node)
+        })
     }
 
     // Publish both fields in one byte so a reader cannot mix two updates.
     pub fn set_connected(&self, connected: bool) -> io::Result<()> {
-        let state = match (self.instance, connected) {
+        self.file.write_all_at(&[self.instance.state(connected)], 0)
+    }
+}
+
+impl Instance {
+    fn state(self, connected: bool) -> u8 {
+        match (self, connected) {
             (Instance::Foreground, false) => b'f',
             (Instance::Foreground, true) => b'F',
             (Instance::Service, false) => b's',
             (Instance::Service, true) => b'S',
-        };
-        self.file.write_all_at(&[state], 0)
+        }
     }
 }
 
 pub fn status(config: &Path) -> io::Result<Option<Status>> {
-    let file = match File::options()
+    let mut file = match File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(config.with_added_extension("run"))
@@ -85,9 +119,7 @@ pub fn status(config: &Path) -> io::Result<Option<Status>> {
         Err(TryLockError::Error(e)) => return Err(e),
     }
     let mut byte = [0];
-    if file.read_at(&mut byte, 0)? == 0 {
-        return Ok(None);
-    }
+    file.read_exact(&mut byte)?;
     let [state] = byte;
     let instance = match state {
         b'f' | b'F' => Instance::Foreground,
@@ -95,6 +127,7 @@ pub fn status(config: &Path) -> io::Result<Option<Status>> {
         _ => return Err(io::Error::other("Invalid node runtime status")),
     };
     Ok(Some(Status {
+        identity: serde_json::from_reader(file)?,
         instance,
         connected: state.is_ascii_uppercase(),
     }))
