@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormLayout
@@ -255,7 +256,7 @@ internal fun RestoreRenameOriginFocus(
     focus: FocusRequester,
     onFinished: (WorkspaceRenameTarget) -> Unit,
 ) {
-    LaunchedEffect(request) {
+    LaunchedWhenInteractive(request) {
         focus.requestFocus()
         onFinished(request)
     }

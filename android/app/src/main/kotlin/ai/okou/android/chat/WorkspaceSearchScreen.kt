@@ -7,7 +7,6 @@ import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
-import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
@@ -254,7 +253,6 @@ internal fun WorkspaceSearchScreen(
         { _, _ ->
         },
 ) {
-    val interactive = LocalDestinationInteractive.current
     ObserveCommittedSearchInput(search.input, search::onComposingChange, search::commitQuery)
     val incomingResults =
         SearchSources(
@@ -812,7 +810,6 @@ private fun SearchResults(
         remember(messageHits, chatsById) {
             messageHits.asSequence().map { it.threadId }.filterNot(chatsById::containsKey).toSet()
         }
-    val interactive = LocalDestinationInteractive.current
     var unresolvedChats by remember(keyword, messageHits) { mutableStateOf(emptySet<String>()) }
     val uncheckedChats = missingMessageChats - unresolvedChats
     if (missingMessageChats.isNotEmpty()) {
@@ -1007,7 +1004,7 @@ private fun SearchResults(
     val resultFocus = remember { FocusRequester() }
     val anchor = search.pendingAnchor
     val inputMode = LocalInputModeManager.current
-    val activeRestoreResultFocus = restoreResultFocus && interactive
+    val activeRestoreResultFocus = restoreResultFocus && resumed
     val request = search.returnFocus.pending.takeIf { activeRestoreResultFocus }
     val pendingFocus = request?.rowKey
     val position = search.position

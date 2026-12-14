@@ -975,7 +975,7 @@ internal fun ConversationRoute(
                                         )
                                 } else onLink?.invoke(link, source)
                             },
-                            restoringLink.takeIf { interactive && readingReady },
+                            restoringLink.takeIf { destinationResumed && readingReady },
                             linkRestored,
                             canOpenTriggerLink,
                             isNativeMail = { nativeMail(it) != null },
@@ -995,7 +995,7 @@ internal fun ConversationRoute(
                         ?: artifactCardFocusTurn(sourceFocus)
                         ?: triggerFocusMessage(restoringLink)
                         ?: markdownLinkFocusReply(restoringLink)
-                if (interactive && returnMessage != null && readingReady) {
+                if (destinationResumed && returnMessage != null && readingReady) {
                     LaunchedEffect(sourceFocus, visibleTimeline) {
                         val index = visibleTimeline.indexOfFirst {
                             it is ConversationMessage && it.includes(returnMessage)
@@ -1015,10 +1015,15 @@ internal fun ConversationRoute(
                     }
                 }
                 val visibleArtifacts =
-                    if (!interactive || (returnMessage != null && !readingReady)) {
+                    if (!destinationResumed || (returnMessage != null && !readingReady)) {
                         artifactActions?.copy(restoreKey = null)
                     } else artifactActions
-                if (interactive && codeReading != null && returningCode != null && readingReady) {
+                if (
+                    destinationResumed &&
+                        codeReading != null &&
+                        returningCode != null &&
+                        readingReady
+                ) {
                     LaunchedEffect(returningCode, timeline) {
                         val index = timeline.indexOfFirst {
                             it is ConversationMessage && it.includes(returningCode.target.messageId)
@@ -1052,7 +1057,7 @@ internal fun ConversationRoute(
                             codeKeyboard?.hide()
                             reading.open(threadId, target, anchor, previewOffsetPx)
                         },
-                        returning = returningCode.takeIf { interactive && readingReady },
+                        returning = returningCode.takeIf { destinationResumed && readingReady },
                         restored = reading::restored,
                         feedback = copyActions.feedback,
                         mermaid = reading.mermaid,

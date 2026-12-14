@@ -57,10 +57,12 @@ import ai.okou.android.chat.MailDraftStatus
 import ai.okou.android.chat.MailPartPreview
 import ai.okou.android.chat.MailReviewCard
 import ai.okou.android.chat.MailReviewLink
+import ai.okou.android.chat.RestoreRenameOriginFocus
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.RunControlPhase
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.visibleImageState
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorMark
@@ -91,6 +93,7 @@ import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -110,6 +113,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -1322,16 +1327,24 @@ internal class StartedLifecycleSideEffectsTest {
     }
 
     @Test
-    fun pushDiagnosticsAndDirectoryReturnFocusDeferWhileStarted() {
+    fun pushDiagnosticsAndReturnFocusDeferWhileStarted() {
         val app = compose.activity.application as OkouApplication
         val checking = compose.activity.getString(R.string.settings_push_diagnostics_checking)
         val returnFocus = DirectoryReturnFocus()
         returnFocus.returningFrom("row-1", InputMode.Keyboard)
+        val renameTarget = WorkspaceRenameTarget.Chat("chat-1", fromConversation = false)
+        val renameFocus = FocusRequester()
+        var renameFinished: WorkspaceRenameTarget? = null
         var maxState by mutableStateOf(Lifecycle.State.STARTED)
         compose.setContent {
             OkouTheme {
                 ScopedEntryLifecycleOwner(maxState) {
-                    Column(Modifier.observeReturnFocus(returnFocus)) {
+                    Column(
+                        Modifier.observeReturnFocus(returnFocus)
+                            .focusRequester(renameFocus)
+                            .focusable(),
+                    ) {
+                        RestoreRenameOriginFocus(renameTarget, renameFocus) { renameFinished = it }
                         PushDiagnosticsSettings(app.pushDiagnostics, foregroundRevision = 0)
                     }
                 }
@@ -1342,10 +1355,14 @@ internal class StartedLifecycleSideEffectsTest {
         compose.runOnIdle {
             assertEquals(3, compose.onAllNodesWithText(checking).fetchSemanticsNodes().size)
             assertEquals("row-1", returnFocus.pending?.rowKey)
+            assertNull(renameFinished)
             maxState = Lifecycle.State.RESUMED
         }
         awaitCondition { compose.onAllNodesWithText(checking).fetchSemanticsNodes().isEmpty() }
-        compose.runOnIdle { assertNull(returnFocus.pending) }
+        compose.runOnIdle {
+            assertNull(returnFocus.pending)
+            assertEquals(renameTarget, renameFinished)
+        }
     }
 
     private fun awaitCondition(condition: () -> Boolean) {
