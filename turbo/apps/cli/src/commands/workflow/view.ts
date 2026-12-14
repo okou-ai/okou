@@ -36,6 +36,18 @@ Examples:
       if (workflow.description)
         console.log(`Description:  ${workflow.description}`);
 
+      if (workflow.recap) {
+        console.log();
+        console.log(chalk.dim("── Recap ──"));
+        for (const step of workflow.recap.steps) {
+          console.log(
+            step.description
+              ? `${step.title} — ${step.description}`
+              : step.title,
+          );
+        }
+      }
+
       if (workflow.files && workflow.files.length > 0) {
         console.log();
         console.log(chalk.dim("── Files ──"));

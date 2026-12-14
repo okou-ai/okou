@@ -75,7 +75,7 @@ async function signalPeer(
     // Some networks return usable candidates but never finish gathering.
     // Publish what we have while the peer is still listening for an offer.
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 2000);
+      const timer = setTimeout(resolve, 350);
       peer.addEventListener("icegatheringstatechange", () => {
         if (peer.iceGatheringState === "complete") {
           clearTimeout(timer);
@@ -99,7 +99,7 @@ async function signalPeer(
     body: JSON.stringify({ name: "offer", data: sdp }),
   });
   if (!published.ok) throw new Error("WebRTC offer failed");
-  let delay = 150;
+  let delay = 75;
   for (;;) {
     const response = await fetch(`${base}-answer/messages?limit=1`, options);
     if (!response.ok) throw new Error("WebRTC answer failed");
@@ -113,7 +113,7 @@ async function signalPeer(
     await new Promise<void>((resolve) => {
       return setTimeout(resolve, delay);
     });
-    delay = Math.min(1000, delay * 2);
+    delay = Math.min(300, delay * 2);
   }
 }
 

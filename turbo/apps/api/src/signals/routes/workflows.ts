@@ -54,6 +54,13 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { waitUntil } from "../context/wait-until";
+import { publishChatThreadMessageCreated$ } from "../services/chat-event-publication.service";
+import {
+  prepareRecapWrite$,
+  recapWriteCtes,
+  recapNotSent,
+  type RecapDestination,
+} from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { publishChatThreadWorkflowsChangedSafely } from "../external/realtime";
@@ -242,6 +249,7 @@ export interface WorkflowCreationInput {
   readonly orgId: string;
   readonly member: WorkflowMember;
   readonly body: WorkflowCreateRequest;
+  readonly recapTarget?: RecapDestination;
   readonly visibility: "public" | "private";
   /** Set only by the skill import, for the tool the skill came from. */
   readonly importSource?: WorkflowImportSource | null;
@@ -259,6 +267,7 @@ function workflowCreationRowValues(
     name: body.name,
     visibility,
     instruction: body.instruction ?? null,
+    recap: body.recap ?? null,
     ownerUserId: member.userId,
     displayName: body.displayName ?? null,
     description: body.description ?? null,
@@ -388,6 +397,9 @@ function workflowCreationSource(
       instruction: sql`${sql.param(v.instruction, workflows.instruction)}`
         .mapWith(nullableDriverValueDecoder(workflows.instruction))
         .as("instruction"),
+      recap: sql`${sql.param(v.recap, workflows.recap)}`
+        .mapWith(nullableDriverValueDecoder(workflows.recap))
+        .as("recap"),
       attachments: sql`${sql.param(args.attachments, workflows.attachments)}`
         .mapWith(nullableDriverValueDecoder(workflows.attachments))
         .as("attachments"),
@@ -447,7 +459,10 @@ const commitPreparedWorkflow$ = command(
         .insert(workflows)
         .select(
           workflowCreationSource(args, currentTime, sql`${candidate}`).where(
-            notExists(db.select({ id: slug.id }).from(slug)),
+            and(
+              notExists(db.select({ id: slug.id }).from(slug)),
+              recapNotSent(args.recapTarget ?? null),
+            ),
           ),
         )
         .returning({ id: workflows.id }),
@@ -497,7 +512,20 @@ const commitPreparedWorkflow$ = command(
       );
     signal.throwIfAborted();
     const [result] = await db
-      .with(slug, thread, candidate, created, restored, linked)
+      .with(
+        slug,
+        thread,
+        candidate,
+        created,
+        restored,
+        linked,
+        ...recapWriteCtes(
+          db,
+          args.recapTarget ?? null,
+          sql`${created}`,
+          workflowCreationRowValues(args, currentTime),
+        ),
+      )
       .select({
         slugExists: exists(db.select({ id: slug.id }).from(slug)).mapWith(
           pgBooleanDecoder,
@@ -548,7 +576,7 @@ const prepareAndCreateWorkflow$ = command(
       }
       throw publicationPreparation.error;
     }
-    const contentBundle = publicationPreparation.value;
+    const { contentBundle } = publicationPreparation.value;
     const pendingPublication = set(
       commitPreparedWorkflow$,
       { ...args, workflowId, ...prepared, contentBundle },
@@ -647,12 +675,18 @@ const createWorkflowInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
+    const { recap, recapTarget } = await set(
+      prepareRecapWrite$,
+      bodyResult.data,
+      signal,
+    );
     const inserted = await set(
       createWorkflowRecord$,
       {
         orgId: auth.orgId,
         member,
-        body: bodyResult.data,
+        body: { ...bodyResult.data, recap: recap ?? undefined },
+        recapTarget,
         visibility: bodyResult.data.visibility ?? "private",
       },
       signal,
@@ -677,6 +711,9 @@ const createWorkflowInner$ = command(
       workflow: visible.workflow,
       member,
     });
+    if (recapTarget) {
+      await set(publishChatThreadMessageCreated$, recapTarget, signal);
+    }
     await publishCreatedWorkflow(auth.userId, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };
   },
@@ -980,7 +1017,7 @@ const prepareCopiedWorkflowContent$ = command(
       },
       signal,
     );
-    const contentBundle = await set(
+    const { contentBundle } = await set(
       publishWorkflowContentBundle$,
       {
         orgId: args.orgId,

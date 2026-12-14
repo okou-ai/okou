@@ -10,7 +10,7 @@ Provides Okou Desktop's device capabilities without requiring a GUI app or Node.
 
 By default `okou-node run` is shareable with local activity logging off. Use
 `--no-shareable` to disable sharing and `--activity-log` to opt into local
-records independently. Shareable nodes never listen on loopback. With WebRTC enabled, owners and
+records independently. Owners and
 members can connect directly or use the relay. Revocation blocks new grants and
 renewals. A running direct session may survive a Worker revocation until expiry.
 
@@ -140,8 +140,8 @@ existing release in place. An unexpected worker exit routes future requests
 back to the resident version. Interrupted operations are never replayed.
 
 New tunnel requests for execution, files and resources use the new worker.
-Open streams finish on their original worker. Registration, transport, TCP,
-terminal sessions and direct loopback HTTP stay with the running supervisor
+Open streams finish on their original worker. Registration, transport, TCP and
+terminal sessions stay with the running supervisor
 until the next service start. A server minimum version can still require a
 full restart. Okou Desktop updates its signed bundle with Sparkle and waits
 for idle before an optional background relaunch.

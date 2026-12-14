@@ -5373,6 +5373,7 @@
     "title": "Dispositivi remoti",
     "unavailable": "Questo dispositivo non è disponibile.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilizzo CPU",
       "diskUsed": "Disco utilizzato",
@@ -6883,6 +6884,7 @@
       "openPrivateCopy": "Apri copia privata",
       "overridden": "Sostituito per te",
       "overrideHelp": "/{{name}} usa la tua copia privata. Stai visualizzando la definizione condivisa.",
+      "recapVisualization": "Visualizzazione",
       "sharedWith": "Condiviso con {{workspace}}",
       "usedFor": "Usato per /{{name}}"
     }

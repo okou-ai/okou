@@ -10,6 +10,7 @@ import {
 import { onRejection, safeSync, settle } from "../utils";
 
 type AuxiliaryFeature =
+  | "workflow_recap"
   | "chat_title"
   | "chat_pdf_filename"
   | "shared_thread_title"

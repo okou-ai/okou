@@ -5271,6 +5271,7 @@
     "title": "远程设备",
     "unavailable": "此设备不可用。",
     "usage": {
+      "browser": "浏览器",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "diskUsed": "已用磁盘",
@@ -6769,6 +6770,7 @@
       "openPrivateCopy": "打开私有副本",
       "overridden": "已使用你的私有版本",
       "overrideHelp": "/{{name}} 使用你的私有副本。你正在查看共享定义。",
+      "recapVisualization": "可视化",
       "sharedWith": "与 {{workspace}} 共享",
       "usedFor": "用于 /{{name}}"
     }

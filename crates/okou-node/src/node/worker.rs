@@ -118,7 +118,6 @@ impl Worker {
     {
         let managed = match &link {
             LinkKind::WebRtc { managed } | LinkKind::Relay { managed, .. } => managed.clone(),
-            LinkKind::Loopback => None,
             LinkKind::Sandbox(_) => return Err(io::Error::other("Unexpected sandbox stream")),
         };
         let request = Request {

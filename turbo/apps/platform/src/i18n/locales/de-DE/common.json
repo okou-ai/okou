@@ -5301,6 +5301,7 @@
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU-Auslastung",
       "diskUsed": "Belegter Speicherplatz",
@@ -6801,6 +6802,7 @@
       "openPrivateCopy": "Private Kopie öffnen",
       "overridden": "Für dich überschrieben",
       "overrideHelp": "/{{name}} verwendet deine private Kopie. Du siehst die geteilte Definition.",
+      "recapVisualization": "Visualisierung",
       "sharedWith": "Mit {{workspace}} geteilt",
       "usedFor": "Verwendet für /{{name}}"
     }

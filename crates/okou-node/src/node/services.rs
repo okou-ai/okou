@@ -1,4 +1,4 @@
-//! HTTP routing for the node port and tunnel `svc:*` streams.
+//! HTTP routing for tunnel `svc:*` streams.
 
 use std::io;
 use std::path::PathBuf;
@@ -14,27 +14,14 @@ use crate::activity_log::{
     ActivityLabels, PipeActivityRecord, append_activity_record, now_iso8601,
 };
 use crate::node::context::{NodeContext, Workspace};
+use crate::node::exec;
 use crate::node::http::{self, BodyError, Request, Response, ResponseBody, UpgradeSlot};
 use crate::node::policy;
 use crate::node::resources::Resources;
 use crate::node::session::LinkKind;
 use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, TicketClaims};
-use crate::node::{exec, link_ws};
 
 const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
-
-pub async fn serve<S>(io: S, ctx: Arc<NodeContext>) -> io::Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    http::serve_once(io, move |req, upgrade| async move {
-        if req.uri().path() == "/v2/tunnel" {
-            return link_ws::prepare(req, upgrade, ctx);
-        }
-        route(req, upgrade, ctx, None).await
-    })
-    .await
-}
 
 pub(super) async fn serve_tunnel<S>(
     io: S,
@@ -46,7 +33,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     http::serve_once(io, move |req, upgrade| async move {
-        route(req, upgrade, ctx, Some((scope, link))).await
+        route(req, upgrade, ctx, scope, link).await
     })
     .await
 }
@@ -55,29 +42,26 @@ async fn route(
     req: Request,
     upgrade: UpgradeSlot,
     ctx: Arc<NodeContext>,
-    target: Option<(&'static str, LinkKind)>,
+    target_scope: &str,
+    link: LinkKind,
 ) -> Response {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
     let scope = match path.as_str() {
         p if p == "/v1/meta" || p.starts_with("/v1/meta/") => SCOPE_META,
         p if p.starts_with("/v1/fs/") => SCOPE_FS,
-        "/v1/resources" if target.is_some() => SCOPE_RESOURCES,
+        "/v1/resources" => SCOPE_RESOURCES,
         "/v1/exec" => SCOPE_EXEC,
         _ => return http::error_response(StatusCode::NOT_FOUND, "not_found", "Not found"),
     };
-    if let Some((target_scope, _)) = &target
-        && *target_scope != scope
-    {
+    if target_scope != scope {
         return http::error_response(
             StatusCode::NOT_FOUND,
             "not_found",
             "Route is not served by this target",
         );
     }
-    let loopback = LinkKind::Loopback;
-    let link = target.as_ref().map_or(&loopback, |(_, link)| link);
-    let claims = match authorize(&ctx, req.headers(), link, scope).await {
+    let claims = match authorize(&ctx, req.headers(), &link, scope).await {
         Ok(claims) => claims,
         Err((status, code, message)) => return http::error_response(status, code, &message),
     };
@@ -100,7 +84,7 @@ async fn route(
     }
 
     match (&method, path.as_str()) {
-        (&Method::GET, "/v1/resources") if let Some((_, link)) = target => {
+        (&Method::GET, "/v1/resources") => {
             let stream = http::header(req.headers(), "accept") == Some("text/event-stream");
             Resources::handle(ctx, link, stream).await
         }

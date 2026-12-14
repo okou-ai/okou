@@ -5271,6 +5271,7 @@
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",
     "usage": {
+      "browser": "ブラウザ",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "diskUsed": "ディスク使用量",
@@ -6769,6 +6770,7 @@
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
       "overrideHelp": "/{{name}} は自分の非公開コピーを使用します。現在表示しているのは共有定義です。",
+      "recapVisualization": "可視化",
       "sharedWith": "{{workspace}} と共有",
       "usedFor": "/{{name}} で使用"
     }

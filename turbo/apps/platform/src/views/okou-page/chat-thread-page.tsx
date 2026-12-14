@@ -231,7 +231,7 @@ import {
 } from "../../signals/chat-page/chat-thread-rows.ts";
 import { chatEventRenderKey } from "../../signals/chat-page/chat-event-group-keys.ts";
 import {
-  chatGroupForSharing,
+  chatGroupsForSharing,
   shareableEventFromChatEvent,
   type SharedThreadSelectionPhase,
 } from "../../signals/chat-page/chat-thread-sharing.ts";
@@ -5340,32 +5340,51 @@ function shareGroupDates(
   return { leadingDate, contentDates };
 }
 
-function SelectablePagedGroupRow({
+function SelectablePagedGroupRow(props: Parameters<typeof PagedGroupRow>[0]) {
+  const phase = useGet(props.thread.sharing.phase$);
+  if (phase === "idle") {
+    return <PagedGroupRow {...props} />;
+  }
+  const groups = chatGroupsForSharing(
+    props.group,
+    props.runWorkSection?.resultCount,
+  );
+  return groups.map((group, index) => {
+    return (
+      <SharePickerGroup
+        key={group.beginEventId}
+        {...props}
+        displayGroup={group}
+        animateAvatar={props.animateAvatar && index === groups.length - 1}
+        phase={phase}
+      />
+    );
+  });
+}
+
+function SharePickerGroup({
   group,
+  displayGroup,
   thread,
   modelChanges,
   animateAvatar,
-  stackFirstOnPrevious,
   dateDividers,
   runWorkSection,
-  statusRow,
-  statusTailEvents,
-}: Parameters<typeof PagedGroupRow>[0]) {
+  phase,
+}: Parameters<typeof PagedGroupRow>[0] & {
+  displayGroup: ChatEventGroup;
+  phase: SharedThreadSelectionPhase;
+}) {
   const { t } = useTranslation();
-  const phase = useGet(thread.sharing.phase$);
   const selectedEventIds = useGet(thread.sharing.selectedEventIds$);
   const toggle = useSet(thread.sharing.toggle$);
   const nameLine =
     useLastResolved(featureSwitches$)?.[FeatureSwitchKey.ChatReplyNameLine] ===
     true;
-  const sharing = phase !== "idle";
-  const displayGroup = sharing ? chatGroupForSharing(group) : group;
-  const events = sharing
-    ? displayGroup.events.flatMap((event) => {
-        const shareable = shareableEventFromChatEvent(event);
-        return shareable ? [shareable] : [];
-      })
-    : [];
+  const events = displayGroup.events.flatMap((event) => {
+    const shareable = shareableEventFromChatEvent(event);
+    return shareable ? [shareable] : [];
+  });
   const { leadingDate, contentDates } = shareGroupDates(
     displayGroup,
     dateDividers,
@@ -5377,11 +5396,7 @@ function SelectablePagedGroupRow({
       group={displayGroup}
       thread={thread}
       modelChanges={modelChanges}
-      stackFirstOnPrevious={sharing ? false : stackFirstOnPrevious}
       dateDividers={contentDates}
-      runWorkSection={sharing ? undefined : runWorkSection}
-      statusRow={sharing ? undefined : statusRow}
-      statusTailEvents={sharing ? undefined : statusTailEvents}
     />
   );
   if (events.length === 0) {
@@ -5398,7 +5413,7 @@ function SelectablePagedGroupRow({
     if (phase !== "selecting") {
       return;
     }
-    const result = toggle(group.beginEventId, events);
+    const result = toggle(displayGroup.beginEventId, events);
     if (result === "too-large") {
       toast.error(
         t(($) => {
@@ -5409,7 +5424,8 @@ function SelectablePagedGroupRow({
   };
 
   const aliasEventIds =
-    group.role === "assistant"
+    group.role === "assistant" &&
+    group.beginEventId === displayGroup.beginEventId
       ? [...group.events, ...(runWorkSection?.hiddenEvents ?? [])]
           .map((event) => {
             return event.id;
@@ -6699,7 +6715,7 @@ function RunWorkSectionContent({
   group: ChatEventGroup;
   thread: ChatPanelSignals;
   section: RunWorkSectionControl;
-  main: EnrichedChatEvent;
+  main: readonly EnrichedChatEvent[];
 }) {
   const runUsage = useGet(thread.visibleRunUsageSignals$).find((run) => {
     return run.runId === section.runId;
@@ -6713,8 +6729,6 @@ function RunWorkSectionContent({
     resolved?.runId === section.runId
       ? resolved
       : undefined;
-  const freePlan =
-    useLastResolved(billingStatusAsync$)?.tier === "limited-free-1";
   const numberFormat = useGet(numberFormat$);
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
@@ -6743,22 +6757,25 @@ function RunWorkSectionContent({
         ) : null}
       </div>
       <div
-        key={main.id}
+        key={group.beginEventId}
         data-chat-run-work-main
         className={CHAT_THREAD_RESPONSE_STACK_CLASS}
       >
-        <PagedAssistantEventItem event={main} thread={thread} />
+        <AssistantMessages events={main} thread={thread} />
         <PagedGroupActions
           group={group}
-          content={main.content ?? ""}
+          content={main
+            .map((event) => {
+              return event.content;
+            })
+            .join("\n\n")}
           thread={thread}
-          shareEvents={[main]}
+          shareEvents={main}
           estimateAction={
             estimate && (
               <RunEstimateChip
                 estimate={estimate}
                 startTime={section.startTime}
-                showCredits={freePlan}
                 numberFormat={numberFormat}
               />
             )
@@ -6780,7 +6797,7 @@ function PagedRunWorkAssistantContent({
 }: Omit<PagedAssistantGroupProps, "animateAvatar">) {
   // Folding starts a group at every anchor. Its history contains only visible
   // assistant outputs; model switches belong to the input that opened a phase.
-  const main = section ? group.events[0]! : undefined;
+  const main = section ? group.events.slice(0, section.resultCount) : undefined;
   return (
     <>
       {section && main ? (
@@ -6812,7 +6829,7 @@ function PagedRunWorkAssistantContent({
               thread={thread}
               statusRow={statusRow}
               finalEvent={
-                main ??
+                main?.at(-1) ??
                 group.events
                   .filter((event) => {
                     return event.eventType === "output.message";

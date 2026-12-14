@@ -18,7 +18,36 @@ defaults:
     shell: bash
 
 jobs:
+  # Resolve the same development bucket as CI before production overrides its credentials.
+  resolve-r2-cache-credentials:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      r2-account-id: ${{ steps.resolve.outputs.r2-account-id }}
+      r2-access-key-id: ${{ steps.resolve.outputs.r2-access-key-id }}
+      r2-secret-access-key: ${{ steps.resolve.outputs.r2-secret-access-key }}
+      r2-bucket: ${{ steps.resolve.outputs.r2-bucket }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts/release
+          persist-credentials: false
+      - id: resolve
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          # The existing passphrase has repository scope in both jobs.
+          PASSPHRASE: ${{ secrets.GRAFANA_CLOUD_API_KEY }}
+        run: bash .github/scripts/release/r2-cache-credentials.sh resolve
+
   build-release-apk:
+    needs: resolve-r2-cache-credentials
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -58,16 +87,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: external
-      - name: Restore Android Gradle dependencies
-        id: gradle-dependencies
+      - name: Restore trusted Android dependency checksum
+        id: gradle-checksum
+        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          # Match the cache published by instrumentation in android.yml.
-          path: |
-            ~/.gradle/wrapper/dists
-            ~/.gradle/caches/modules-2/files-2.1
-            ~/.gradle/caches/modules-2/metadata-*
-          key: android-instrumentation-gradle-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          path: ~/.gradle/android-r2.sha256
+          key: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
+      - name: Restore verified Android dependencies from the development bucket
+        id: gradle-r2
+        if: steps.gradle-checksum.outputs.cache-matched-key != ''
+        env:
+          R2_BUCKET_NAME: ${{ needs.resolve-r2-cache-credentials.outputs.r2-bucket }}
+          R2_ACCOUNT_ID: ${{ needs.resolve-r2-cache-credentials.outputs.r2-account-id }}
+          PASSPHRASE: ${{ secrets.GRAFANA_CLOUD_API_KEY }}
+          ENCRYPTED_ACCESS_KEY_ID: ${{ needs.resolve-r2-cache-credentials.outputs.r2-access-key-id }}
+          ENCRYPTED_SECRET_ACCESS_KEY: ${{ needs.resolve-r2-cache-credentials.outputs.r2-secret-access-key }}
+          GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+        run: bash .github/scripts/release/r2-cache-credentials.sh run python3 -I android/scripts/gradle-cache.py restore
       - name: Install Android SDK
         run: |
           set -euo pipefail

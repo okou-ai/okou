@@ -94,7 +94,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Show an estimated duration, and estimated credits for free plans, while an Okou Auto artifact task runs.",
+      "Show estimated time and credits while an Okou Auto artifact task runs.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -167,6 +167,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Render static HTML, CSS, and SVG blocks in Markdown reports and preserve them in PDF exports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.WorkflowRecap]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show workflow recap cards instead of Mermaid diagrams in chat and enable the workflow Visualization tab.",
+    enabled: false,
   },
   [FeatureSwitchKey.MarkdownFootnotes]: {
     maintainer: "bingjie@okou.ai",

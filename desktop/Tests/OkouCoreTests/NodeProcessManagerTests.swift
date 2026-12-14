@@ -43,8 +43,8 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
     onExit()
   }
 
-  func ready(port: Int) {
-    onOutputLine(Data(#"{"type":"ready","port":\#(port),"protocol":{"min":2,"max":2}}"#.utf8))
+  func ready() {
+    onOutputLine(Data(#"{"type":"ready","protocol":{"min":2,"max":2}}"#.utf8))
   }
 
   func updateReady() {
@@ -63,10 +63,10 @@ final class FakeNodeProcess: NodeProcessHandle, @unchecked Sendable {
 final class NodeLaunchRecorder: @unchecked Sendable {
   private let lock = NSLock()
   private var launched: [FakeNodeProcess] = []
-  private let readyPort: Int?
+  private let automaticallyReady: Bool
 
-  init(readyPort: Int? = 43_127) {
-    self.readyPort = readyPort
+  init(automaticallyReady: Bool = true) {
+    self.automaticallyReady = automaticallyReady
   }
 
   func launch(
@@ -75,7 +75,7 @@ final class NodeLaunchRecorder: @unchecked Sendable {
   ) -> FakeNodeProcess {
     let process = FakeNodeProcess(onOutputLine: onOutputLine, onExit: onExit)
     lock.withLock { launched.append(process) }
-    if let readyPort { process.ready(port: readyPort) }
+    if automaticallyReady { process.ready() }
     return process
   }
 
@@ -163,17 +163,13 @@ final class NodeProcessManagerTests: XCTestCase {
   }
 
   func testReadyLineParsing() {
-    XCTAssertEqual(
-      NodeControlMessage.readyPort(
-        Data(#"{"type":"ready","port":50123,"protocol":{"min":2,"max":2}}"#.utf8)),
-      50_123)
-    XCTAssertNil(
-      NodeControlMessage.readyPort(
-        Data(#"{"type":"ready","port":50123,"protocol":{"min":1,"max":1}}"#.utf8)))
-    XCTAssertNil(
-      NodeControlMessage.readyPort(
-        Data(#"{"type":"ready","port":0,"protocol":{"min":2,"max":2}}"#.utf8)))
-    XCTAssertNil(NodeControlMessage.readyPort(Data("not json".utf8)))
+    XCTAssertTrue(
+      NodeControlMessage.isReady(
+        Data(#"{"type":"ready","protocol":{"min":2,"max":2}}"#.utf8)))
+    XCTAssertFalse(
+      NodeControlMessage.isReady(
+        Data(#"{"type":"ready","protocol":{"min":1,"max":1}}"#.utf8)))
+    XCTAssertFalse(NodeControlMessage.isReady(Data("not json".utf8)))
   }
 
   func testRestartBackoffDoublesUpToMaximum() {
@@ -198,8 +194,7 @@ final class NodeProcessManagerTests: XCTestCase {
     let manager = makeManager(recorder)
 
     let started = await manager.start()
-    let endpoint = try XCTUnwrap(started)
-    XCTAssertEqual(endpoint.port, 43_127)
+    XCTAssertTrue(started)
 
     await manager.setHostId("00000000-0000-0000-0000-000000000001")
     await manager.updateWorkspaces(["ws": "/Users/test/project"])
@@ -212,8 +207,8 @@ final class NodeProcessManagerTests: XCTestCase {
     await manager.stop()
     XCTAssertEqual(node.messageTypes.last, "goaway")
     XCTAssertTrue(node.didCloseInput)
-    let afterStop = await manager.currentEndpoint()
-    XCTAssertNil(afterStop)
+    let afterStop = await manager.isReady
+    XCTAssertFalse(afterStop)
     XCTAssertEqual(recorder.processes.count, 1)
   }
 
@@ -221,18 +216,16 @@ final class NodeProcessManagerTests: XCTestCase {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)
     let changes = LockedCounter()
-    await manager.setEndpointObserver { changes.increment() }
+    await manager.setReadinessObserver { changes.increment() }
 
     let started = await manager.start()
-    let endpoint = try XCTUnwrap(started)
+    XCTAssertTrue(started)
     await manager.setHostId("00000000-0000-0000-0000-000000000001")
     recorder.processes[0].crash()
 
     await waitUntil { recorder.processes.count == 2 }
-    await waitUntil { await manager.currentEndpoint() != nil }
+    await waitUntil { await manager.isReady }
     XCTAssertEqual(recorder.processes.count, 2)
-    let restarted = await manager.currentEndpoint()
-    XCTAssertEqual(restarted, endpoint)
     let restored = try XCTUnwrap(recorder.processes[1].messages.first)
     XCTAssertEqual(restored["type"].string, "configure")
     XCTAssertEqual(restored["hostId"].string, "00000000-0000-0000-0000-000000000001")

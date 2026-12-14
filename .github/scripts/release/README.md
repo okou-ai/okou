@@ -7,6 +7,7 @@ command. [Artifact tools](../artifacts/) own build, fetch, verification and smok
 | Responsibility                                 | Entry point                                  |
 | ---------------------------------------------- | -------------------------------------------- |
 | Immutable App asset publication                | `publish-okou-app-assets.sh`                 |
+| Shared development R2 cache credentials        | `r2-cache-credentials.sh`                    |
 | Release PR gates                               | `pass-release-pr-ci-gates.sh`                |
 | Browser extension publication                  | `publish-browser-extension.mjs`              |
 | API deployment extension selection             | `resolve-browser-extension.mjs`              |

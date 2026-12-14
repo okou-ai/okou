@@ -5271,6 +5271,7 @@
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
+      "browser": "Browser",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
       "diskUsed": "Disk terpakai",
@@ -6769,6 +6770,7 @@
       "openPrivateCopy": "Buka salinan pribadi",
       "overridden": "Menggunakan versi pribadi Anda",
       "overrideHelp": "/{{name}} menggunakan salinan pribadi Anda. Anda sedang melihat definisi bersama.",
+      "recapVisualization": "Visualisasi",
       "sharedWith": "Dibagikan dengan {{workspace}}",
       "usedFor": "Digunakan untuk /{{name}}"
     }

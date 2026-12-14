@@ -272,7 +272,7 @@ export const publishWorkflowContentBundle$ = command(
       files = verifyWorkflowAttachmentBundle(archive, input.attachments);
     }
     signal.throwIfAborted();
-    return await set(
+    const contentBundle = await set(
       publishContentBundle$,
       [
         {
@@ -283,5 +283,7 @@ export const publishWorkflowContentBundle$ = command(
       ],
       signal,
     );
+    // Reuse the verified files when a save needs a recap, without another download.
+    return { contentBundle, files };
   },
 );

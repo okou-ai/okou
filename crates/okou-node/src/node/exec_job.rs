@@ -505,8 +505,12 @@ async fn send_output<W: AsyncWrite + Unpin>(
     };
 
     if let Some(budget) = request.preview_bytes {
-        let stdout = exit.stdout_bytes.unwrap_or_default();
-        let stderr = exit.stderr_bytes.unwrap_or_default();
+        let (Some(stdout), Some(stderr)) = (exit.stdout_bytes, exit.stderr_bytes) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Script exit missing output byte counts",
+            ));
+        };
         let budgets = super::exec_preview::budgets(budget.min(limit), stdout, stderr);
         for ((tail, size), bytes) in tails.iter_mut().zip([stdout, stderr]).zip(budgets) {
             let (output, truncated) =

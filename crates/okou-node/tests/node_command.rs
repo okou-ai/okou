@@ -1,20 +1,12 @@
 #![cfg(test)]
 //! `okou-node desktop`: the Desktop-supervised resident node process.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-
-fn http_get(port: u16, request: &str) -> String {
-    let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    socket.write_all(request.as_bytes()).unwrap();
-    let mut response = String::new();
-    socket.read_to_string(&mut response).unwrap();
-    response
-}
 
 #[test]
 fn reports_readiness_and_exits_when_the_parent_closes_stdin() {
@@ -27,8 +19,6 @@ fn reports_readiness_and_exits_when_the_parent_closes_stdin() {
             "desktop",
             "--app-version",
             "1.8.0",
-            "--port",
-            "0",
             "--dev-ticket-keys",
             keys,
         ])
@@ -43,7 +33,6 @@ fn reports_readiness_and_exits_when_the_parent_closes_stdin() {
     let ready: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(ready["type"], "ready");
     assert_eq!(ready["protocol"], json!({ "min": 2, "max": 2 }));
-    let port = u16::try_from(ready["port"].as_u64().unwrap()).unwrap();
 
     let mut stdin = child.stdin.take().unwrap();
     let configure = json!({
@@ -55,8 +44,6 @@ fn reports_readiness_and_exits_when_the_parent_closes_stdin() {
     writeln!(stdin, "{configure}").unwrap();
     stdin.flush().unwrap();
 
-    let response = http_get(port, "GET /v1/meta HTTP/1.1\r\nHost: localhost\r\n\r\n");
-    assert!(response.contains("401"), "{response}");
     writeln!(stdin, "{}", json!({"type":"prepareUpdate"})).unwrap();
     line.clear();
     stdout.read_line(&mut line).unwrap();
@@ -145,8 +132,6 @@ fn stdin_wakes_start_tunnels_that_end_with_revocation_and_with_the_parent() {
             "desktop",
             "--app-version",
             "1.8.0",
-            "--port",
-            "0",
             "--dev-ticket-keys",
             keys,
         ])

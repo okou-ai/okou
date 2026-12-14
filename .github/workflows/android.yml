@@ -85,13 +85,49 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: external
-      - &restore-android-gradle-dependencies
-        name: Restore Android Gradle dependencies
-        id: gradle-dependencies
+      - &android-cache-checksum
+        name: Restore trusted Android dependency checksum
+        id: gradle-checksum
+        continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          # Shared by Android CI, screenshots and release publishing.
-          path: &android-gradle-dependencies |
+          path: ~/.gradle/android-r2.sha256
+          key: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-gradle-r2-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}-
+      - &restore-android-r2
+        name: Restore Android dependencies from R2
+        id: gradle-r2
+        if: >-
+          (steps.gradle-checksum.outputs.cache-matched-key != '' || github.event_name == 'push') &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          GH_TOKEN: ${{ github.token }}
+          CACHE_DRIVER: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.workflow_sha }}
+        run: |
+          # Keep the repository credentials out of the target revision's code.
+          if ! timeout 10s gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/android/scripts/gradle-cache.py?ref=$CACHE_DRIVER" \
+            > "$RUNNER_TEMP/gradle-cache.py"; then
+            echo "::warning::Unable to fetch the Android cache helper"
+            exit 0
+          fi
+          python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
+      # Remove the old Android archive reader after main publishes and CI verifies an R2 restore (#56231).
+      - &android-cache-bootstrap
+        name: Bootstrap from the pre-migration cache
+        if: steps.gradle-checksum.outputs.cache-matched-key == ''
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
             ~/.gradle/wrapper/dists
             ~/.gradle/caches/modules-2/files-2.1
             ~/.gradle/caches/modules-2/metadata-*
@@ -135,7 +171,9 @@ jobs:
       - *android-checkout
       - *android-java
       - *android-gradle
-      - *restore-android-gradle-dependencies
+      - *android-cache-checksum
+      - *restore-android-r2
+      - *android-cache-bootstrap
       - name: Verify dependency discovery with shallow history
         if: needs.detect.outputs.shallow-discovery == 'true'
         run: |
@@ -156,7 +194,7 @@ jobs:
           node scripts/theme/generate.mjs --check
       - name: Run source checks, lint, and build the Debug APK
         working-directory: android
-        run: bash scripts/check.sh --exclude-task :app:testDebugUnitTest --stacktrace
+        run: bash scripts/check.sh --no-daemon --exclude-task :app:testDebugUnitTest --stacktrace
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: okou-android-debug-${{ github.sha }}
@@ -190,7 +228,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: external
-      - *restore-android-gradle-dependencies
+      - *android-cache-checksum
+      - *restore-android-r2
+      - *android-cache-bootstrap
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
       - name: Enable emulator hardware acceleration
@@ -236,12 +276,24 @@ jobs:
           overwrite: true
           retention-days: 1
 
-      - name: Save shared Android Gradle dependencies
-        if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-dependencies.outputs.cache-hit != 'true'
+      - name: Refresh Android dependencies in R2
+        id: publish-gradle
+        if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-r2.outputs.refresh != ''
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          GRADLE_INPUTS: ${{ hashFiles('android/**/*.gradle', 'android/**/*.gradle.kts', 'android/**/gradle.properties', 'android/gradle/**/*.toml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          REFRESH: ${{ steps.gradle-r2.outputs.refresh }}
+        run: python3 -I android/scripts/gradle-cache.py publish
+      - name: Save the checksum for the winning R2 upload
+        if: matrix.shard == 0 && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.publish-gradle.outputs.published == 'true'
+        continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: *android-gradle-dependencies
-          key: ${{ steps.gradle-dependencies.outputs.cache-primary-key }}
+          path: ~/.gradle/android-r2.sha256
+          key: ${{ steps.gradle-checksum.outputs.cache-primary-key }}
 
   release-smoke:
     needs: detect
@@ -263,7 +315,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: external
-      - *restore-android-gradle-dependencies
+      - *android-cache-checksum
+      - *restore-android-r2
+      - *android-cache-bootstrap
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
       - name: Enable emulator hardware acceleration

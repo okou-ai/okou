@@ -5301,6 +5301,7 @@
     "title": "रिमोट डिवाइस",
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
     "usage": {
+      "browser": "ब्राउज़र",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU उपयोग",
       "diskUsed": "इस्तेमाल की गई डिस्क",
@@ -6801,6 +6802,7 @@
       "openPrivateCopy": "निजी कॉपी खोलें",
       "overridden": "आपका निजी संस्करण उपयोग में है",
       "overrideHelp": "/{{name}} आपकी निजी कॉपी का उपयोग करता है। आप साझा परिभाषा देख रहे हैं।",
+      "recapVisualization": "विज़ुअलाइज़ेशन",
       "sharedWith": "{{workspace}} के साथ साझा",
       "usedFor": "/{{name}} के लिए उपयोग किया जाता है"
     }

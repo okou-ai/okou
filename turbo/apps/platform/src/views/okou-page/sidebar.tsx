@@ -68,6 +68,7 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
       "workflows",
       "workflowDetail",
       "workflowDetailAutomations",
+      "workflowDetailVisualization",
       "workflowDetailInstructions",
       "workflowDetailInfo",
     ],
