@@ -64,7 +64,9 @@ const estimateKindSchema = zEnum([
 
 const looseCount = number().int().optional();
 const IMAGE_QUALITIES = ["low", "medium", "high"] as const;
+const IMAGE_SHAPES = ["square", "non-square"] as const;
 const imageSpec = {
+  imageShape: zEnum(IMAGE_SHAPES).optional(),
   imageQuality: zEnum(IMAGE_QUALITIES).optional(),
   imageSize: string().optional(),
 } as const;
@@ -100,6 +102,12 @@ const IMAGES_PROPERTY = {
 } as const;
 
 const IMAGE_SPEC_PROPERTIES = {
+  imageShape: {
+    type: "string",
+    enum: IMAGE_SHAPES,
+    description:
+      "Only when the user specifies an image shape or aspect ratio without pixel dimensions. Never infer it from the slide or page format.",
+  },
   imageQuality: {
     type: "string",
     enum: IMAGE_QUALITIES,

@@ -133,7 +133,7 @@ describe("chat thread run estimates", () => {
             pages: 12,
             images: 1,
             estimatedSeconds: 540,
-            estimatedCredits: 157,
+            estimatedCredits: 116,
           },
         ],
       });
@@ -166,7 +166,65 @@ describe("chat thread run estimates", () => {
       prompt: "Draw a watercolor fox",
       images: 1,
       estimatedSeconds: 150,
+      estimatedCredits: 226,
+    },
+    {
+      classification: { kind: "image", imageShape: "non-square" },
+      imageModel: "gpt-image-2",
+      prompt: "Draw a 16:9 watercolor fox",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 416,
+    },
+    {
+      classification: { kind: "image", imageQuality: "medium" },
+      imageModel: "gpt-image-2",
+      prompt: "Draw a medium quality watercolor fox",
+      images: 1,
+      estimatedSeconds: 150,
       estimatedCredits: 68,
+    },
+    {
+      classification: {
+        kind: "image",
+        count: 3,
+        imageQuality: "low",
+        imageSize: "1024x1024",
+      },
+      imageModel: "gpt-image-2",
+      prompt: "Draw three low quality 1024x1024 sketches",
+      images: 3,
+      estimatedSeconds: 450,
+      estimatedCredits: 33,
+    },
+    {
+      classification: { kind: "image" },
+      imageModel: "google/gemini-nano-banana-3",
+      prompt: "Draw a watercolor fox",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 93,
+    },
+    {
+      classification: { kind: "image" },
+      imageModel: "gpt-image-2.5-sunburst",
+      prompt: "Draw a lighthouse",
+      images: 1,
+      estimatedSeconds: 150,
+      estimatedCredits: 23,
+    },
+    {
+      classification: {
+        kind: "website",
+        images: 1,
+        imageQuality: "high",
+        imageShape: "square",
+      },
+      imageModel: "gpt-image-2",
+      prompt: "Build a website with a high quality square illustration",
+      images: 1,
+      estimatedSeconds: 540,
+      estimatedCredits: 331,
     },
     {
       classification: {
@@ -210,7 +268,7 @@ describe("chat thread run estimates", () => {
       prompt: "Create a portfolio website and generate three images",
       images: 3,
       estimatedSeconds: 540,
-      estimatedCredits: 246,
+      estimatedCredits: 345,
     },
     {
       classification: { kind: "document", images: 1 },
@@ -484,7 +542,7 @@ describe("chat thread run estimates", () => {
         [200],
       );
       expect(initial.body.runs).toMatchObject([
-        { estimatedSeconds: 540, estimatedCredits: 279 },
+        { estimatedSeconds: 540, estimatedCredits: 156 },
       ]);
       const { execution, sandboxHeaders } = await fixture.runExecution(
         run.runId,
