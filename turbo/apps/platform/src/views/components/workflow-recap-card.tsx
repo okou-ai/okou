@@ -24,6 +24,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { appendCapturedPreviewBypassToUrl } from "../../lib/preview-bypass-cookie.ts";
 import { resolveApiBaseForTarget } from "../../signals/api-base.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { ChatCard } from "../okou-page/components/chat-card.tsx";
@@ -88,11 +89,12 @@ function RecapConnector({
       encodeURIComponent(slug),
     ),
     resolveApiBaseForTarget("api"),
-  ).href;
+  );
+  appendCapturedPreviewBypassToUrl(url);
   const content = (
     <>
       <ConnectorIcon
-        icon={{ url, invertInDarkMode: false }}
+        icon={{ url: url.href, invertInDarkMode: false }}
         size={compact ? 13 : 16}
       />
       <span className={compact ? "sr-only" : "min-w-0"}>{label}</span>

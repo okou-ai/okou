@@ -38,7 +38,10 @@ const card = Object.freeze({
 test("workflow-recap-001 renders the saved message with independent links and read-only outputs", async () => {
   await setupPage({
     context,
-    path: completedMarkdownReply(context, formatWorkflowRecap(card)),
+    host: "pr-431-app.omby.ai",
+    path:
+      completedMarkdownReply(context, formatWorkflowRecap(card)) +
+      "?x-vercel-protection-bypass=preview-fixture",
   });
   const title = (await screen.findByText("Review requests")).closest("a");
   expect(title).toHaveAttribute(
@@ -51,6 +54,10 @@ test("workflow-recap-001 renders the saved message with independent links and re
   });
   expect(gmail).toHaveLength(3);
   expect(gmail[0]).toHaveAttribute("href", "/connectors?keywords=gmail");
+  expect(gmail[0]?.querySelector("img")).toHaveAttribute(
+    "src",
+    "https://pr-431-api.vm6.ai/api/connector-catalog/gmail/icon?x-vercel-protection-bypass=preview-fixture",
+  );
   expect(screen.getByText("Ask for approval")).toBeVisible();
   expect(screen.getByText("Draft replies").closest("button,a")).toBeNull();
 });
