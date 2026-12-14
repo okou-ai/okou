@@ -246,13 +246,22 @@ class ModelProviderIconsTest {
         }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            var previousBottom = Float.NEGATIVE_INFINITY
+            val boundsByLabel =
+                labels.map { label ->
+                    val node = compose.onNode(hasText(label) and isSelectable())
+                    label to node.getUnclippedBoundsInRoot()
+                }
+            for (index in 1 until boundsByLabel.size) {
+                val (label, bounds) = boundsByLabel[index]
+                val previousBottom = boundsByLabel[index - 1].second.bottom
+                assertTrue(
+                    "$label overlapped prior row",
+                    bounds.top.value >= previousBottom.value - 0.5f,
+                )
+            }
             for (label in labels) {
-                val row = compose.onNode(hasText(label) and isSelectable()).performScrollTo()
-                row.assertIsDisplayed()
-                val bounds = row.getUnclippedBoundsInRoot()
-                assertTrue("$label overlapped prior row", bounds.top.value >= previousBottom - 0.5f)
-                previousBottom = bounds.bottom.value
+                val node = compose.onNode(hasText(label) and isSelectable())
+                node.performScrollTo().assertIsDisplayed()
             }
         }
     }
@@ -274,10 +283,14 @@ class ModelProviderIconsTest {
             )
         for ((id, title) in sampleByVendor) {
             list.performScrollToKey(id)
-            val row = compose.onNode(hasText(title) and isSelectable()).assertIsDisplayed()
+            val row =
+                compose.onNode(hasText(title) and isSelectable() and hasAnyAncestor(isDialog()))
+            row.assertIsDisplayed()
             val rowBounds = row.getUnclippedBoundsInRoot()
+            val textMatcher =
+                hasText(title) and hasAnyAncestor(isSelectable() and hasAnyAncestor(isDialog()))
             val textBounds =
-                compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                compose.onNode(textMatcher, useUnmergedTree = true).getUnclippedBoundsInRoot()
             // 16dp start padding + 20dp SettingsIcon + 12dp row gap = 48dp.
             assertEquals(title, 48f, (textBounds.left - rowBounds.left).value, 1f)
             assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
@@ -289,23 +302,24 @@ class ModelProviderIconsTest {
         renderBuiltInTools(currentImage = "gpt-image-2", paidModels = false)
         compose.onNodeWithText("Image generation model").assertIsEnabled().performClick()
         val enabledRow =
-            compose.onNode(hasText("GPT Image 2") and isSelectable()).assertIsSelected()
-        val disabledRow =
-            compose
-                .onNode(
-                    hasText("GPT Image 2.5 Flare") and
-                        isSelectable() and
-                        SemanticsMatcher.expectValue(
-                            SemanticsProperties.StateDescription,
-                            "Requires a paid plan",
-                        ),
+            compose.onNode(hasText("GPT Image 2") and isSelectable() and hasAnyAncestor(isDialog()))
+        enabledRow.assertIsSelected()
+        val disabledMatcher =
+            hasText("GPT Image 2.5 Flare") and
+                isSelectable() and
+                hasAnyAncestor(isDialog()) and
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Requires a paid plan",
                 )
-                .assertIsNotEnabled()
+        val disabledRow = compose.onNode(disabledMatcher).assertIsNotEnabled()
         val rows = listOf("GPT Image 2" to enabledRow, "GPT Image 2.5 Flare" to disabledRow)
         for ((title, row) in rows) {
             val rowBounds = row.getUnclippedBoundsInRoot()
+            val textMatcher =
+                hasText(title) and hasAnyAncestor(isSelectable() and hasAnyAncestor(isDialog()))
             val textBounds =
-                compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                compose.onNode(textMatcher, useUnmergedTree = true).getUnclippedBoundsInRoot()
             assertEquals(title, 48f, (textBounds.left - rowBounds.left).value, 1f)
         }
     }
@@ -384,20 +398,29 @@ class ModelProviderIconsTest {
         }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            var previousBottom = Float.NEGATIVE_INFINITY
+            val boundsByTitle =
+                allProviders.map { title ->
+                    val node = compose.onNode(isHeading() and hasText(title))
+                    title to node.getUnclippedBoundsInRoot()
+                }
+            for (index in 1 until boundsByTitle.size) {
+                val (title, bounds) = boundsByTitle[index]
+                val previousBottom = boundsByTitle[index - 1].second.bottom
+                assertTrue(
+                    "$title overlapped prior section",
+                    bounds.top.value >= previousBottom.value,
+                )
+            }
             for (title in allProviders) {
-                val heading = compose.onNode(isHeading() and hasText(title)).performScrollTo()
-                heading.assertIsDisplayed().assertTextEquals(title)
-                val bounds = heading.getUnclippedBoundsInRoot()
-                assertTrue("$title overlapped prior section", bounds.top.value >= previousBottom)
-                previousBottom = bounds.bottom.value
+                val heading = compose.onNode(isHeading() and hasText(title))
+                heading.performScrollTo().assertIsDisplayed().assertTextEquals(title)
             }
         }
     }
 
     private fun assertMergedIconHeading(title: String) {
-        val heading = compose.onNode(isHeading() and hasText(title)).assertIsDisplayed()
-        heading.assertTextEquals(title)
+        val heading = compose.onNode(isHeading() and hasText(title))
+        heading.performScrollTo().assertIsDisplayed().assertTextEquals(title)
         assertFalse(SemanticsProperties.ContentDescription in heading.fetchSemanticsNode().config)
         val headingBounds = heading.getUnclippedBoundsInRoot()
         val textBounds =
