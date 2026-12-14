@@ -46,5 +46,4 @@ export enum FeatureSwitchKey {
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   WebTerminal = "webTerminal",
-  NodeWebRtc = "nodeWebRtc",
 }

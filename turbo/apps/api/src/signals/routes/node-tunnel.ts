@@ -1,8 +1,5 @@
 import { registerRemotePipe$ } from "../services/remote-pipes";
-import {
-  nodeWebRtcEnabled$,
-  webTerminalEnabled$,
-} from "../services/remote-service-feature";
+import { webTerminalEnabled$ } from "../services/remote-service-feature";
 import type { RemoteService } from "@okouai/api-contracts/validators/remote-device-approval";
 import { randomBytes, randomUUID } from "node:crypto";
 import { sandboxNodeRoutes } from "./sandbox-node";
@@ -437,10 +434,6 @@ const delegateInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  if (!(await get(nodeWebRtcEnabled$))) {
-    return notFound("Node delegation unavailable");
-  }
-  signal.throwIfAborted();
   const { connectionId, services } = body.data;
   const access = await set(
     resolveNodeAccess$,
@@ -549,9 +542,7 @@ const wakePipe$ = command(
         return deviceAccessRequired;
       }
     }
-    const useWebRtc = access.webRtc && (await get(nodeWebRtcEnabled$));
-    signal.throwIfAborted();
-    const rtc = useWebRtc
+    const rtc = access.webRtc
       ? await createNodeWebRtcTokens(grant.pipeId, grant.exp)
       : undefined;
     signal.throwIfAborted();
