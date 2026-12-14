@@ -50,6 +50,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.PresentationDeliveryActions,
     FeatureSwitchKey.ToolsSettingsCards,
+    FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
