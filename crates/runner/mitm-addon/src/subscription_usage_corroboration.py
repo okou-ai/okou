@@ -57,6 +57,7 @@ class _FlowState:
     auth_injected: bool = False
     stream_started: bool = False
     stream_finished: bool = False
+    zstd_buffered: bool = False
     body_invalid: bool = False
     decoder: body_decoding.StreamDecodeSession | None = None
     buf: bytearray = field(default_factory=bytearray)
@@ -216,9 +217,7 @@ def confirm_auth_injected(flow: http.HTTPFlow) -> None:
     state.auth_injected = True
 
 
-def _create_body_decoder(state: _FlowState, headers: http.Headers) -> bool:
-    encoding = content_encoding.read_folded(headers)
-
+def _create_body_decoder(state: _FlowState, encoding: str | None) -> bool:
     def feed_decoded(decoded: bytes) -> None:
         if state.body_invalid:
             return
@@ -247,6 +246,19 @@ def _finish_decoder(state: _FlowState) -> None:
         state.invalidate_body()
 
 
+def _decode_buffered_zstd(raw_bytes: bytes, headers: http.Headers) -> bytes | None:
+    if len(raw_bytes) > MAX_DECODED_BYTES:
+        return None
+    decoded, error = body_decoding.decompress_json_usage_body(
+        raw_bytes,
+        headers,
+        max_output=MAX_DECODED_BYTES,
+    )
+    if error is not None:
+        return None
+    return decoded
+
+
 def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
     """Return a bounded stream observer for eligible HTTP 200 Codex usage responses."""
     state = flow.metadata.get(_FLOW_STATE)
@@ -257,7 +269,25 @@ def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | N
         return None
     if flow.response.status_code != _HTTP_STATUS_OK:
         return None
-    if not _create_body_decoder(state, flow.response.headers) or state.decoder is None:
+    encoding = content_encoding.read_folded(flow.response.headers)
+    if encoding == "zstd":
+        state.zstd_buffered = True
+
+        def observe_zstd(chunk: bytes) -> None:
+            state.stream_started = True
+            if not chunk:
+                state.stream_finished = True
+                return
+            if state.body_invalid:
+                return
+            if len(state.buf) + len(chunk) > MAX_DECODED_BYTES:
+                state.invalidate_body()
+                return
+            state.buf.extend(chunk)
+
+        return observe_zstd
+
+    if not _create_body_decoder(state, encoding) or state.decoder is None:
         return None
 
     decoder = state.decoder
@@ -421,19 +451,32 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         status_code = flow.response.status_code
         extracted_body: dict[str, object] | None = None
         if status_code == _HTTP_STATUS_OK:
+            decoded_bytes: bytes | None = None
             if not state.stream_started and not state.body_invalid:
                 raw_content = flow.response.raw_content
+                encoding = content_encoding.read_folded(flow.response.headers)
                 if raw_content is None:
                     state.invalidate_body()
-                elif _create_body_decoder(state, flow.response.headers) and state.decoder:
+                elif encoding == "zstd":
+                    decoded_bytes = _decode_buffered_zstd(raw_content, flow.response.headers)
+                    if decoded_bytes is None:
+                        state.invalidate_body()
+                elif _create_body_decoder(state, encoding) and state.decoder:
                     state.decoder.feed(raw_content)
                     _finish_decoder(state)
-            elif state.stream_started and not state.stream_finished:
-                _finish_decoder(state)
+                    decoded_bytes = bytes(state.buf)
+            elif state.zstd_buffered and not state.body_invalid:
+                decoded_bytes = _decode_buffered_zstd(bytes(state.buf), flow.response.headers)
+                if decoded_bytes is None:
+                    state.invalidate_body()
+            elif not state.body_invalid:
+                if state.stream_started and not state.stream_finished:
+                    _finish_decoder(state)
+                decoded_bytes = bytes(state.buf)
 
-            if state.body_invalid:
+            if state.body_invalid or decoded_bytes is None:
                 return
-            extracted_body = _extract_body(bytes(state.buf))
+            extracted_body = _extract_body(decoded_bytes)
             if extracted_body is None:
                 return
         elif status_code != _HTTP_STATUS_UNAUTHORIZED:

@@ -27,7 +27,7 @@ use runner_types::{
     types::{ExecutionContext, SecretConnectorMetadata},
 };
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -64,6 +64,7 @@ struct EligibleRunEntry {
 struct EligibleRuns {
     runs: Mutex<HashMap<RunId, EligibleRunEntry>>,
     next_token: AtomicU64,
+    ended_notify: Notify,
 }
 
 impl EligibleRuns {
@@ -90,12 +91,24 @@ impl EligibleRuns {
     }
 
     fn mark_ended(&self, run_id: RunId, token: u64) {
-        let mut runs = self.runs.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(entry) = runs.get_mut(&run_id)
-            && entry.token == token
-        {
-            entry.ended_at = Some(Instant::now());
+        let marked = {
+            let mut runs = self.runs.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some(entry) = runs.get_mut(&run_id)
+                && entry.token == token
+            {
+                entry.ended_at = Some(Instant::now());
+                true
+            } else {
+                false
+            }
+        };
+        if marked {
+            self.ended_notify.notify_one();
         }
+    }
+
+    fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+        self.ended_notify.notified()
     }
 
     fn eligibility(&self, run_id: RunId, account_id: Uuid, now: Instant) -> Option<bool> {
@@ -607,6 +620,7 @@ async fn run_observation_forwarder(
                     state.record_completion(key, observed_at_ms, succeeded, cooldown);
                 }
             }
+            () = eligible_runs.notified(), if !state.pending.is_empty() => {}
             () = sleep_wakeup => {}
             maybe_obs = rx.recv(), if !rx_closed => {
                 match maybe_obs {
@@ -1133,5 +1147,115 @@ mod tests {
 
         task.await.unwrap();
         failing_mock.assert_calls_async(2).await;
+    }
+
+    #[tokio::test]
+    async fn observation_forwarder_flushes_pending_observation_immediately_when_run_ends() {
+        let server = MockServer::start_async().await;
+        let run_id = RunId::new_v4();
+        let account_id = Uuid::new_v4();
+        let publish_path = format!("/api/runners/runs/{run_id}/subscription-usage");
+
+        let first_mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(&publish_path)
+                    .json_body(serde_json::json!({
+                        "accountId": account_id,
+                        "observedAtMs": 1_800_000_000_000_u64,
+                        "httpStatus": 200,
+                        "body": {
+                            "planType": "pro",
+                            "primaryWindow": { "usedPercent": 98.0, "limitWindowSeconds": 18000 },
+                            "credits": { "unlimited": false, "balance": 10.0 },
+                            "resetCreditsAvailableCount": 1
+                        }
+                    }));
+                then.status(200).json_body(serde_json::json!({
+                    "status": "published",
+                    "nextCheckAtMs": 1_800_000_300_000_u64
+                }));
+            })
+            .await;
+
+        let final_mock = server
+            .mock_async(|when, then| {
+                when.method(POST)
+                    .path(&publish_path)
+                    .json_body(serde_json::json!({
+                        "accountId": account_id,
+                        "observedAtMs": 1_800_000_001_000_u64,
+                        "httpStatus": 200,
+                        "body": {
+                            "planType": "pro",
+                            "primaryWindow": { "usedPercent": 100.0, "limitWindowSeconds": 18000 },
+                            "credits": { "unlimited": false, "balance": 10.0 },
+                            "resetCreditsAvailableCount": 1
+                        }
+                    }));
+                then.status(200).json_body(serde_json::json!({
+                    "status": "published",
+                    "nextCheckAtMs": 1_800_000_301_000_u64
+                }));
+            })
+            .await;
+
+        let runtime = Runtime::new(test_api_handle(&server));
+        let active_run = runtime
+            .for_context(&eligible_context(run_id, account_id))
+            .unwrap();
+
+        let (tx, rx) = mpsc::channel(8);
+        let cancel = CancellationToken::new();
+        // Use a long cooldown so this test would time out unless dropping `active_run`
+        // wakes the forwarder immediately.
+        let task =
+            runtime.spawn_observation_forwarder_with_cooldown(rx, cancel, Duration::from_secs(30));
+
+        tx.send(sample_200_observation(
+            run_id,
+            account_id,
+            1_800_000_000_000,
+            98.0,
+        ))
+        .await
+        .unwrap();
+        // Wait for the initial publish to finish and arm the 30s cooldown.
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while first_mock.calls_async().await < 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("initial observation should publish promptly");
+
+        tx.send(sample_200_observation(
+            run_id,
+            account_id,
+            1_800_000_001_000,
+            100.0,
+        ))
+        .await
+        .unwrap();
+        // Yield briefly so the forwarder receives and parks the 100% observation on the 30s timer.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(final_mock.calls_async().await, 0);
+
+        drop(active_run);
+
+        // Keep `tx` open (just like a live mitmdump pipe) to prove `drop(active_run)`
+        // alone wakes the forwarder without waiting out the 30s cooldown.
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while final_mock.calls_async().await < 1 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("dropping active_run should wake forwarder immediately instead of waiting 30s");
+
+        drop(tx);
+        task.await.unwrap();
+        first_mock.assert_calls_async(1).await;
+        final_mock.assert_calls_async(1).await;
     }
 }

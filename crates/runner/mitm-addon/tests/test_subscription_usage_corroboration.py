@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from compression import zstd
 from unittest.mock import patch
 
 import pytest
@@ -224,6 +225,32 @@ def test_streams_gzip_chunks_and_discards_overflow_and_unsupported_encoding() ->
         headers={"content-encoding": "unsupported-codec"},
     )
     assert _run_and_capture(flow_bad_enc, stream_chunks=[DEFAULT_VALID_BODY, b""]) == []
+
+
+def test_decodes_streamed_and_buffered_zstd_and_rejects_truncated_or_bomb() -> None:
+    compressed = zstd.compress(json.dumps({"plan_type": "team"}).encode("utf-8"))
+    streamed = _make_flow(content=b"", headers={"content-encoding": "zstd"})
+    records = _run_and_capture(
+        streamed,
+        stream_chunks=[compressed[:8], compressed[8:], b""],
+    )
+    assert len(records) == 1
+    assert records[0]["body"] == {"planType": "team"}
+
+    buffered = _make_flow(content=compressed, headers={"content-encoding": "zstd"})
+    buffered_records = _run_and_capture(buffered)
+    assert len(buffered_records) == 1
+    assert buffered_records[0]["body"] == {"planType": "team"}
+
+    truncated = _make_flow(content=b"", headers={"content-encoding": "zstd"})
+    assert _run_and_capture(truncated, stream_chunks=[compressed[:-3], b""]) == []
+
+    # Small compressed payload expanding beyond MAX_DECODED_BYTES must be rejected.
+    bomb_plain = b'{"plan_type":"' + b"a" * (corroboration.MAX_DECODED_BYTES + 256) + b'"}'
+    bomb = zstd.compress(bomb_plain)
+    assert len(bomb) < corroboration.MAX_DECODED_BYTES
+    flow_bomb = _make_flow(content=b"", headers={"content-encoding": "zstd"})
+    assert _run_and_capture(flow_bomb, stream_chunks=[bomb, b""]) == []
 
 
 def test_malformed_credits_does_not_discard_valid_windows() -> None:
