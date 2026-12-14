@@ -4,6 +4,7 @@ import {
   ephemeralEgressRuleSchema,
   ephemeralTaskRequestSchema,
   ephemeralTaskResponseSchema,
+  RUNNER_EPHEMERAL_TASK_HEADER_VALUE_MAX_BYTES,
 } from "@okouai/api-contracts/contracts/runner-ephemeral-task";
 import { runnerState } from "@okouai/db/runtime/runner-state";
 import { command } from "ccstate";
@@ -66,7 +67,10 @@ const MIN_TIMEOUT_MS = 1000;
 const CAPTURE_STDOUT_MAX_BYTES = 64 * 1024;
 const CAPTURE_STDERR_MAX_BYTES = 4 * 1024;
 const MAX_ACCOUNT_ID_BYTES = 256;
-const MAX_ACCESS_TOKEN_BYTES = 8192;
+const BEARER_HEADER_PREFIX = "Bearer ";
+const MAX_ACCESS_TOKEN_BYTES =
+  RUNNER_EPHEMERAL_TASK_HEADER_VALUE_MAX_BYTES -
+  Buffer.byteLength(BEARER_HEADER_PREFIX, "utf8");
 
 function isRetryablePreAdmissionStatus(status: number): boolean {
   return status === 409 || status === 429 || status === 503;
@@ -259,7 +263,7 @@ function buildEphemeralTaskRequest(args: {
   readonly guestTimeoutMs: number;
 }): EphemeralTaskRequest {
   const injectHeaders = {
-    authorization: `Bearer ${args.accessToken}`,
+    authorization: `${BEARER_HEADER_PREFIX}${args.accessToken}`,
     "chatgpt-account-id": args.accountId,
   };
   const baseRule = (exactPath: string): EphemeralEgressRule => {
@@ -536,16 +540,11 @@ function hasValidExitEnvelope(
   );
 }
 
+// Trust only the Runner host proxy observation for upstream HTTP status so
+// untrusted guest stdout cannot spoof 401 token invalidation or backoff.
 function resolveErrorUpstreamStatus(
-  guest: zInfer<typeof guestUsageResultSchema>,
   usageObservation: EphemeralEgressObservation | null,
 ): number | null {
-  if (
-    guest.failure?.upstreamStatus !== null &&
-    guest.failure?.upstreamStatus !== undefined
-  ) {
-    return guest.failure.upstreamStatus;
-  }
   if (
     usageObservation?.status !== null &&
     usageObservation?.status !== undefined &&
@@ -599,7 +598,7 @@ function decodeGuestUsageSnapshot(args: {
 
   if (guest.status === "error") {
     recordDetailsFailure();
-    const upstreamStatus = resolveErrorUpstreamStatus(guest, usageObservation);
+    const upstreamStatus = resolveErrorUpstreamStatus(usageObservation);
     if (upstreamStatus !== null) {
       throw createCodexUsageRequestError(upstreamStatus);
     }

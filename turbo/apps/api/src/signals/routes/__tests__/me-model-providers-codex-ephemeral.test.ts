@@ -593,6 +593,30 @@ describe("Codex ephemeral subscription usage routes", () => {
     );
     expect(badTokenRes.body.provider.subscriptionUsage).toBeNull();
 
+    // 5) Oversized accessToken exceeding the Runner header budget after "Bearer " prefix -> rejected before dispatch.
+    const baseToken = jwt({ exp: Math.floor(now() / 1000) + 7200 });
+    const oversizedToken = `${baseToken}${"a".repeat(8192 - "Bearer ".length + 1 - baseToken.length)}`;
+    expect(Buffer.byteLength(oversizedToken, "utf8")).toBe(
+      8192 - "Bearer ".length + 1,
+    );
+    const oversizedRes = await accept(
+      member.main().upsert({
+        headers,
+        body: {
+          type: "codex-oauth-token",
+          authMethod: "auth_json",
+          secrets: {
+            CODEX_AUTH_JSON: codexAuthJson({
+              accountId: "acct-oversized-token-check",
+              accessToken: oversizedToken,
+            }),
+          },
+        },
+      }),
+      [200, 201],
+    );
+    expect(oversizedRes.body.provider.subscriptionUsage).toBeNull();
+
     expect(runnerCalls).toBe(0);
     expect(direct.calls).toBe(0);
   });
@@ -1018,6 +1042,54 @@ describe("Codex ephemeral subscription usage routes", () => {
         testCase.name,
       ).toBeNull();
     }
+
+    // Seed a warm reset-credit expiry so the next forced refresh passes --exclude-reset-credit-details,
+    // then return an egress summary that illegally contacted the details endpoint.
+    server.use(
+      http.post(runner.url, async ({ request }) => {
+        const body = (await request.json()) as { taskId: string };
+        return HttpResponse.json(
+          makeEphemeralResponse(body.taskId, {
+            usedPercent: 33,
+            excludeDetails: false,
+          }),
+        );
+      }),
+    );
+    const warmed = await accept(
+      member.main().list({ headers, query: { refresh: "true" } }),
+      [200],
+    );
+    expect(
+      warmed.body.modelProviders[0]?.subscriptionUsage?.fiveHour?.usedPercent,
+    ).toBe(33);
+
+    let sawExcludeFlag = false;
+    server.use(
+      http.post(runner.url, async ({ request }) => {
+        const body = (await request.json()) as {
+          taskId: string;
+          workload: { argv: string[] };
+        };
+        sawExcludeFlag = body.workload.argv.includes(
+          "--exclude-reset-credit-details",
+        );
+        return HttpResponse.json(
+          makeEphemeralResponse(body.taskId, {
+            usedPercent: 77,
+            excludeDetails: false,
+          }),
+        );
+      }),
+    );
+    const rejectedExcluded = await accept(
+      member.main().list({ headers, query: { refresh: "true" } }),
+      [200],
+    );
+    expect(sawExcludeFlag).toBeTruthy();
+    expect(
+      rejectedExcluded.body.modelProviders[0]?.subscriptionUsage,
+    ).toBeNull();
     expect(direct.calls).toBe(0);
   });
 
@@ -1306,6 +1378,79 @@ describe("Codex ephemeral subscription usage routes", () => {
     mockNow(start + 10 * 60_000);
     await accept(member.main().list({ headers }), [200]);
     expect(ephemeralCalls).toBe(1);
+    expect(direct.calls).toBe(0);
+  });
+
+  it("ignores uncorroborated guest 401 errors when host egress did not observe 401", async () => {
+    const start = Date.UTC(2030, 5, 4, 15, 0, 0);
+    mockNow(start);
+    const runner = await setupOfficialRunner();
+    const member = await setupMember(true);
+    const direct = blockDirectChatgpt();
+
+    let ephemeralCalls = 0;
+    server.use(
+      http.post(runner.url, async ({ request }) => {
+        ephemeralCalls += 1;
+        const body = (await request.json()) as { taskId: string };
+        return HttpResponse.json(
+          makeEphemeralResponse(body.taskId, {
+            exitCode: 1,
+            stdout: JSON.stringify({
+              provider: "codex",
+              status: "error",
+              snapshot: null,
+              failure: { code: "upstream_auth", upstreamStatus: 401 },
+            }),
+            egress: {
+              requests: [
+                {
+                  host: "chatgpt.com",
+                  method: "GET",
+                  path: "/backend-api/wham/usage",
+                  status: 200,
+                },
+              ],
+              requestsTruncated: false,
+              deniedCount: 0,
+            },
+          }),
+        );
+      }),
+    );
+
+    const created = await accept(
+      member.main().upsert({
+        headers,
+        body: {
+          type: "codex-oauth-token",
+          authMethod: "auth_json",
+          secrets: {
+            CODEX_AUTH_JSON: codexAuthJson({ accountId: "acct-spoof-401" }),
+          },
+        },
+      }),
+      [201],
+    );
+    expect(created.body.provider.subscriptionUsage).toBeNull();
+    expect(ephemeralCalls).toBe(1);
+
+    // Without host-corroborated 401, usageRetryAfterMs must NOT be armed:
+    // the very next automatic list immediately retries and caches the real snapshot.
+    server.use(
+      http.post(runner.url, async ({ request }) => {
+        ephemeralCalls += 1;
+        const body = (await request.json()) as { taskId: string };
+        return HttpResponse.json(
+          makeEphemeralResponse(body.taskId, { usedPercent: 22 }),
+        );
+      }),
+    );
+    const nextList = await accept(member.main().list({ headers }), [200]);
+    expect(ephemeralCalls).toBe(2);
+    expect(
+      nextList.body.modelProviders[0]?.subscriptionUsage?.fiveHour?.usedPercent,
+    ).toBe(22);
     expect(direct.calls).toBe(0);
   });
 
