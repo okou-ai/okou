@@ -237,7 +237,7 @@ mod tests {
     use super::*;
     use httpmock::prelude::{MockServer, POST};
     use serde_json::json;
-    use std::future::Future;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
@@ -304,6 +304,8 @@ mod tests {
         }
     }
 
+    // Pause and advance the Tokio timer inline before resuming so awakened
+    // reqwest I/O runs on the live clock.
     async fn advance_timer_phase(duration: Duration) {
         tokio::time::pause();
         let before = Instant::now();
@@ -321,7 +323,7 @@ mod tests {
         }
     }
 
-    async fn read_one_post(listener: &TcpListener) -> String {
+    async fn read_one_post(listener: &TcpListener, expected_ingested: usize) -> String {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut raw = Vec::new();
         let mut buf = [0u8; 4096];
@@ -339,13 +341,13 @@ mod tests {
                             .then(|| value.trim().parse::<usize>().ok())
                             .flatten()
                     })
-                    .unwrap_or(0);
+                    .expect("HTTP POST should include Content-Length");
                 if raw.len() >= header_end + 4 + content_len {
                     let body = String::from_utf8(
                         raw[header_end + 4..header_end + 4 + content_len].to_vec(),
                     )
                     .unwrap();
-                    let receipt = r#"{"ingested":2,"failed":0}"#;
+                    let receipt = format!(r#"{{"ingested":{expected_ingested},"failed":0}}"#);
                     let response = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{receipt}",
                         receipt.len(),
@@ -359,6 +361,13 @@ mod tests {
 
     #[tokio::test]
     async fn spawn_defers_first_interval_tick_and_flushes_at_interval() {
+        static FAILURES: AtomicUsize = AtomicUsize::new(0);
+        fn record_failure(failure: IngestFailure) {
+            FAILURES.fetch_add(1, Ordering::SeqCst);
+            panic!("unexpected ingest failure: {failure:?}");
+        }
+
+        FAILURES.store(0, Ordering::SeqCst);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let ingest = AxiomIngest::new(
@@ -366,9 +375,7 @@ mod tests {
             "test-token".into(),
             64,
             10,
-            |failure| {
-                panic!("unexpected ingest failure: {failure:?}");
-            },
+            record_failure,
         )
         .unwrap();
         let flush_interval = Duration::from_secs(60);
@@ -396,11 +403,12 @@ mod tests {
 
         advance_timer_phase(flush_interval).await;
 
-        let body = timeout(Duration::from_secs(5), read_one_post(&listener))
+        let body = timeout(Duration::from_secs(5), read_one_post(&listener, 2))
             .await
             .expect("periodic interval tick should flush buffered items");
         assert_eq!(body, "[1,2]");
 
         guard.shutdown().await;
+        assert_eq!(FAILURES.load(Ordering::SeqCst), 0);
     }
 }
