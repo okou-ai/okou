@@ -28,12 +28,10 @@ struct MessageHTMLPreview: View {
     } else {
       ZStack {
         if width > 0 {
-          StaticMessageDocument(code: code, artifacts: artifacts) { measured in
-            if let measured { height = measured } else { failed = true }
-          }
-          .id(width)
-          .frame(height: height ?? 96)
-          .allowsHitTesting(false)
+          StaticMessageDocument(code: code, artifacts: artifacts, complete: didMeasure)
+            .id(width)
+            .frame(height: height ?? 96)
+            .allowsHitTesting(false)
         }
         if height == nil { MessageHTMLPlaceholder() }
       }
@@ -44,6 +42,10 @@ struct MessageHTMLPreview: View {
         width = $0
       }
     }
+  }
+
+  private func didMeasure(_ measured: CGFloat?) {
+    if let measured { height = measured } else { failed = true }
   }
 }
 

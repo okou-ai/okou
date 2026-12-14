@@ -156,8 +156,8 @@ struct MessageRenderPlan: Sendable {
   private static func visualUnits(
     _ content: AttributedString, source: String, action: MessageActionContext?
   ) -> Unit {
-    let units = MessageVisualBody.blocks(content, source: source, action: action).map {
-      block -> Unit in
+    let blocks = MessageVisualBody.blocks(content, source: source, action: action)
+    let units = blocks.map { block -> Unit in
       switch block {
       case .markdown(let fragment): tableUnits(fragment)
       case .htmlPreview(let code, let original): .htmlPreview(code: code, original: original)

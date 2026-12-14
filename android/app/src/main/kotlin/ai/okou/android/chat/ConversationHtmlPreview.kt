@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.inlineImageSource
 import android.graphics.Bitmap
 import android.util.Base64
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -36,6 +37,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
+
+private const val MaxPreviewHeight = 16_000
 
 @Composable
 internal fun ConversationHtmlPreview(
@@ -111,10 +114,15 @@ private fun StaticChatDocument(
         AndroidView(
             modifier =
                 Modifier.fillMaxWidth()
-                    .heightIn(max = 16000.dp)
+                    .heightIn(max = MaxPreviewHeight.dp)
                     .testTag("conversation_html_preview"),
             factory = { context ->
-                WebView(context).apply {
+                val preview =
+                    object : WebView(context) {
+                        // A drag starting on a static card belongs to the conversation.
+                        override fun dispatchTouchEvent(event: MotionEvent) = false
+                    }
+                preview.apply {
                     layoutParams =
                         ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -153,7 +161,8 @@ private fun StaticChatDocument(
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 beforeResize()
-                                ready = true
+                                if (view.contentHeight > MaxPreviewHeight) onFailure()
+                                else ready = true
                             }
                         }
                     loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
