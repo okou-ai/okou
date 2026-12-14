@@ -102,6 +102,40 @@ fn wide_read_ahead_samples_a_prefix_of_small_regular_files() {
 }
 
 #[test]
+fn medium_inline_artifact_overlaps_only_when_alone_and_validates_the_trailer() {
+    // Stored gzip blocks keep the fixture inside both byte ranges without
+    // relying on a particular compression ratio. The tail spans recycled blocks.
+    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::none()));
+    let tail = vec![b'x'; 8 * BLOCK_BYTES];
+    for i in 0..=32 {
+        let mut header = tar::Header::new_gnu();
+        let data = if i == 32 { &tail[..] } else { &tail[..1024] };
+        header.set_mode(0o640);
+        header.set_mtime(1_730_000_000);
+        header.set_size(data.len() as u64);
+        builder
+            .append_data(&mut header, format!("notes/{i}"), data)
+            .unwrap();
+    }
+    let mut bytes = builder.into_inner().unwrap().finish().unwrap();
+    assert_eq!(single_inline_read_ahead(&bytes, 1), has_parallelism());
+    assert!(!single_inline_read_ahead(&bytes, 2));
+
+    let dir = tempfile::tempdir().unwrap();
+    extract_inline(&bytes, dir.path(), None, 1, InflateLoad::Light).unwrap();
+    let path = dir.path().join("notes/32");
+    let metadata = fs::metadata(&path).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o640);
+    assert_eq!(metadata.mtime(), 1_730_000_000);
+    assert_eq!(fs::read(path).unwrap(), tail);
+
+    let crc = bytes.len() - 8;
+    bytes[crc] ^= 1;
+    let corrupt = tempfile::tempdir().unwrap();
+    assert!(extract_inline(&bytes, corrupt.path(), None, 1, InflateLoad::Light).is_err());
+}
+
+#[test]
 fn extracts_across_recycled_blocks_with_tar_metadata() {
     let line = b"bounded archive extraction\n";
     let content = line.repeat((3 * BLOCK_BYTES).div_ceil(line.len()));

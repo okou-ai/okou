@@ -52,13 +52,17 @@ impl InflateLoad {
         else {
             return false;
         };
-        // Affinity can expose two CPUs even when the Guest workload's
-        // fractional CPU quota rounds down in available_parallelism.
         has_expanded_work(&read_exact_at, compressed_bytes, min_expanded_bytes)
-            && rustix::thread::sched_getaffinity(None).is_ok_and(|cpus| cpus.count() >= 2)
+            && has_parallelism()
             && (matches!(self, Self::Light)
                 || has_small_file_prefix(read_exact_at, 16, 8 * 1024, None))
     }
+}
+
+fn has_parallelism() -> bool {
+    // Affinity can expose two CPUs even when the Guest workload's
+    // fractional CPU quota rounds down in available_parallelism.
+    rustix::thread::sched_getaffinity(None).is_ok_and(|cpus| cpus.count() >= 2)
 }
 
 struct InflateReader {
@@ -121,12 +125,12 @@ pub(crate) fn extract_inline(
     concurrency: usize,
     load: InflateLoad,
 ) -> Result<(), DownloadError> {
-    let concurrency = load.writer_concurrency(concurrency);
-    let compressed_bytes = Some(bytes.len() as u64);
-    if load.can_read_ahead(compressed_bytes, |output, offset| {
+    let read_ahead = load.can_read_ahead(Some(bytes.len() as u64), |output, offset| {
         read_inline_at(bytes, output, offset)
-    }) && let Some(result) = try_extract(bytes, target, concurrency, metrics)
-    {
+    }) || (matches!(load, InflateLoad::Light)
+        && single_inline_read_ahead(bytes, concurrency));
+    let concurrency = load.writer_concurrency(concurrency);
+    if read_ahead && let Some(result) = try_extract(bytes, target, concurrency, metrics) {
         return result;
     }
     super::extract_tar_gz(
@@ -134,6 +138,16 @@ pub(crate) fn extract_inline(
         target,
         concurrency,
     )
+}
+
+// Medium archives benefit from overlap when many small writes keep the
+// consumer busy. Check the original worker count: Light also covers a
+// paired Artifact and reduces its descriptor accounting to one writer.
+fn single_inline_read_ahead(archive: &[u8], concurrency: usize) -> bool {
+    concurrency == 1
+        && inline_artifact_in_range(archive, 2 * 1024 * 1024..8 * 1024 * 1024)
+        && has_parallelism()
+        && has_small_inline_file_prefix(archive)
 }
 
 fn read_inline_at(bytes: &[u8], output: &mut [u8], offset: u64) -> io::Result<()> {
@@ -166,13 +180,18 @@ pub(crate) fn has_small_inline_file_prefix(archive: &[u8]) -> bool {
     )
 }
 
-pub(crate) fn inline_artifact_size_is_eligible(archive: &[u8]) -> bool {
-    // Use the gzip length hint to stay within the measured Memory size range.
+fn inline_artifact_in_range(archive: &[u8], expanded: std::ops::Range<u32>) -> bool {
+    // Only a scheduling hint in the measured Memory size range.
     // Full extraction still owns gzip validation.
     (1024 * 1024..4 * 1024 * 1024).contains(&archive.len())
-        && inline_expanded_bytes(archive).is_some_and(|size| {
-            (MIN_TWO_WORKER_ARTIFACT_EXPANDED_BYTES..16 * 1024 * 1024).contains(&size)
-        })
+        && inline_expanded_bytes(archive).is_some_and(|size| expanded.contains(&size))
+}
+
+pub(crate) fn inline_artifact_size_is_eligible(archive: &[u8]) -> bool {
+    inline_artifact_in_range(
+        archive,
+        MIN_TWO_WORKER_ARTIFACT_EXPANDED_BYTES..16 * 1024 * 1024,
+    )
 }
 
 pub(crate) fn small_companion_expanded_bytes(archive: &[u8]) -> Option<u32> {
