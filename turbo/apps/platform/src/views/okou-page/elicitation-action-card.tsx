@@ -456,7 +456,8 @@ function ElicitationCardContent({
                   fieldKey={key}
                   field={field}
                   required={requiredSet.has(key)}
-                  value={isAnswered ? undefined : draft[key]}
+                  value={draft[key]}
+                  answered={isAnswered}
                   numericText={
                     !isAnswered && Object.hasOwn(numericText, key)
                       ? numericText[key]!
@@ -548,17 +549,12 @@ function ElicitationBooleanField({
   );
 }
 
-function isChoiceElicitationField(
-  field: Exclude<McpElicitationField, { type: "boolean" }>,
-): boolean {
-  return field.type === "array" || isSingleSelectEnumField(field);
-}
-
 function ElicitationFormField({
   fieldKey,
   field,
   required,
-  value,
+  value: draftValue,
+  answered,
   numericText,
   issue,
   disabled,
@@ -570,6 +566,7 @@ function ElicitationFormField({
   readonly field: McpElicitationField;
   readonly required: boolean;
   readonly value: McpElicitationContentValue | undefined;
+  readonly answered: boolean;
   readonly numericText: string;
   readonly issue?: McpElicitationFieldIssue;
   readonly disabled: boolean;
@@ -580,6 +577,7 @@ function ElicitationFormField({
   readonly onToggleMultiOption: (optionValue: string, checked: boolean) => void;
 }) {
   const label = field.title ?? fieldKey;
+  const value = answered ? undefined : draftValue;
 
   if (field.type === "boolean") {
     return (
@@ -615,7 +613,19 @@ function ElicitationFormField({
     </span>
   );
 
-  const control = (
+  const singleSelect = isSingleSelectEnumField(field);
+  const control = singleSelect ? (
+    <ElicitationSingleSelectControl
+      label={label}
+      description={field.description}
+      field={field}
+      value={draftValue}
+      answered={answered}
+      hasError={issue !== undefined}
+      disabled={disabled}
+      onValueChange={onValueChange}
+    />
+  ) : (
     <ElicitationFieldControl
       label={label}
       description={field.description}
@@ -632,7 +642,7 @@ function ElicitationFormField({
 
   return (
     <div className="space-y-1.5">
-      {isChoiceElicitationField(field) ? (
+      {singleSelect || field.type === "array" ? (
         <>
           {header}
           {control}
@@ -704,6 +714,7 @@ function ElicitationSingleSelectControl({
   description,
   field,
   value,
+  answered,
   hasError,
   disabled,
   onValueChange,
@@ -712,6 +723,7 @@ function ElicitationSingleSelectControl({
   readonly description?: string;
   readonly field: McpElicitationField;
   readonly value: McpElicitationContentValue | undefined;
+  readonly answered: boolean;
   readonly hasError: boolean;
   readonly disabled: boolean;
   readonly onValueChange: (
@@ -720,11 +732,11 @@ function ElicitationSingleSelectControl({
 }) {
   const { t } = useTranslation();
   const options = mcpElicitationFieldOptions(field) ?? [];
-  const currentValue = typeof value === "string" ? value : "";
+  const currentValue = !answered && typeof value === "string" ? value : null;
   if (options.length <= COMPACT_RADIO_OPTION_LIMIT) {
     return (
       <RadioGroup
-        value={currentValue}
+        value={currentValue ?? ""}
         disabled={disabled}
         aria-label={label}
         aria-description={description}
@@ -762,24 +774,42 @@ function ElicitationSingleSelectControl({
   return (
     <Select
       items={options}
-      value={typeof value === "string" ? value : null}
+      value={currentValue}
       disabled={disabled}
       onValueChange={(nextValue) => {
         onValueChange(nextValue ?? undefined);
       }}
     >
       <SelectTrigger
+        className="grid h-auto min-h-9 grid-cols-[minmax(0,1fr)_auto] py-1.5"
         aria-label={label}
         aria-description={description}
         aria-invalid={hasError || undefined}
       >
         <SelectValue
+          className={cn(
+            "col-start-1 row-start-1",
+            currentValue !== null && "line-clamp-none",
+          )}
           placeholder={t(($) => {
             return $.chat.elicitation.selectPlaceholder;
           })}
         />
+        {/* Keep the height of the local draft even if another client answered. */}
+        {answered && value !== undefined && (
+          <span
+            aria-hidden="true"
+            className="invisible col-start-1 row-start-1"
+          >
+            {
+              options.find((option) => {
+                return option.value === value;
+              })?.label
+            }
+          </span>
+        )}
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className="min-w-(--anchor-width) max-w-(--available-width) wrap-anywhere">
         {options.map((option) => {
           return (
             <SelectItem key={option.value} value={option.value}>
@@ -898,20 +928,6 @@ function ElicitationFieldControl({
         onChange={(event) => {
           onNumericTextChange(event.target.value);
         }}
-      />
-    );
-  }
-
-  if (isSingleSelectEnumField(field)) {
-    return (
-      <ElicitationSingleSelectControl
-        label={label}
-        description={description}
-        field={field}
-        value={value}
-        hasError={hasError}
-        disabled={disabled}
-        onValueChange={onValueChange}
       />
     );
   }

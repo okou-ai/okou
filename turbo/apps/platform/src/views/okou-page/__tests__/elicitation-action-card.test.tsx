@@ -751,7 +751,11 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(secondView.getByText("Select an option")).toBeInTheDocument();
   click(secondView.getByLabelText("Region"));
   click(await screen.findByText("Asia Pacific (Tokyo)"));
+  expect(secondView.getByLabelText("Region")).toHaveTextContent(
+    "Asia Pacific (Tokyo)",
+  );
   click(secondView.getByText("Canary 10%"));
+  expect(sent.settled()).toBeFalsy();
   click(await findEnabledButton("Submit", secondCard));
 
   const receipt = await sent.promise;
@@ -760,6 +764,9 @@ test("inline elicitation card renders select dropdown for more than five options
   expect(receipt.prompt).toContain('"mode":"canary"');
   await expectSubmitted(within(cards[0]!));
   await expectSubmitted(secondView);
+  expect(secondView.getByLabelText("Region")).toHaveTextContent(
+    "Select an option",
+  );
 });
 
 test("inline elicitation card recovers from initial receipt load failure, ignores IME Enter keyCode 229, and keeps fields mounted when answered", async () => {
