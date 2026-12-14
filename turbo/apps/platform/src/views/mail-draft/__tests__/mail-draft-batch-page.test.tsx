@@ -262,6 +262,84 @@ test("The first twenty drafts stay available while a later draft is still loadin
   ).resolves.toBeEnabled();
 });
 
+test.each([
+  { action: "keep all", selected: [1, 2, 3], send: "Send 3 emails" },
+  { action: "uncheck one", selected: [2, 3], send: "Send 2 emails" },
+  { action: "clear all", selected: [], send: "Send" },
+])(
+  "Select all while drafts load, then $action",
+  async ({ action, selected, send }) => {
+    const ids = [1, 2, 3, 4].map(batchMailId);
+    const mailbox = installBatchMailApi(context, [
+      [ids[0]!, batchGmailDraft(1)],
+      [ids[1]!, batchOutlookDraft(2)],
+      [ids[2]!, batchGmailDraft(3)],
+      [ids[3]!, batchGmailDraft(4, { to: [] })],
+    ]);
+    const second = context.mocks.deferred<void>();
+    const rest = context.mocks.deferred<void>();
+    context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
+      const id = params.mailDraftId;
+      if (id === ids[1]) {
+        await second.promise;
+      } else if (id !== ids[0]) {
+        await rest.promise;
+      }
+      return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
+    });
+    const page = await startPage({
+      context,
+      path: batchMailPath(context, ids),
+      host: "app.okou.ai",
+      ...batchMailPageFixture(),
+    });
+    await page.content;
+    const panel = await screen.findByTestId("mail-draft-batch-panel");
+    const selection = (number: number) => {
+      return within(panel).getByRole("checkbox", {
+        name: `Select Proposal ${String(number)}`,
+      });
+    };
+    try {
+      await within(panel).findByText("Proposal 1");
+      const all = within(panel).getByRole("checkbox", {
+        name: "Select all ready emails",
+      });
+      click(all);
+      await waitFor(() => {
+        expect(selection(1)).toBeChecked();
+      });
+      if (action !== "keep all") {
+        click(action === "clear all" ? all : selection(1));
+        await within(panel).findByRole("checkbox", {
+          name: "Select Proposal 1",
+          checked: false,
+        });
+      }
+      second.resolve();
+      await within(panel).findByRole("checkbox", {
+        name: "Select Proposal 2",
+        checked: selected.includes(2),
+      });
+    } finally {
+      if (!second.settled()) {
+        second.resolve();
+      }
+      rest.resolve();
+    }
+    await page.ready;
+    await findBatchSendButton(panel, send);
+    expect(
+      within(panel).queryAllByRole("checkbox", {
+        name: /^Select Proposal /,
+        checked: true,
+      }),
+    ).toStrictEqual(selected.map(selection));
+    expectSelectionBlocked(batchRow(panel, ids[3]!), "Proposal 4");
+    expect(mailbox.sends).toStrictEqual([]);
+  },
+);
+
 test("Leaving a loading batch retires its mailbox reads and Back restores the full review", async () => {
   const ids = Array.from({ length: 90 }, (_, index) => {
     return batchMailId(index + 1);
