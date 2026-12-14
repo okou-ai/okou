@@ -189,6 +189,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "executor-construct-split",
         "executor-overloaded",
         "executor-stream-error",
+        "executor-not-found",
         "missing",
         "malformed",
         "malformed-disk-stderr",
@@ -252,6 +253,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 | "executor-construct-split"
                 | "executor-overloaded"
                 | "executor-stream-error"
+                | "executor-not-found"
         ) {
             assert!(dir.join("checkpointed-session").exists(), "{mode}");
         }
@@ -583,6 +585,44 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                             .iter()
                             .all(|request| !request.body.contains("provider-private-marker"))
                     );
+                }
+                "executor-not-found" => {
+                    assert!(!result.disk_full_signal);
+                    assert_eq!(result.exit_code, 1);
+                    assert_eq!(
+                        result.jsonl_result.unwrap().status,
+                        JsonlResultStatus::Error
+                    );
+                    let diagnostic = result.failure_diagnostic.unwrap();
+                    assert_eq!(
+                        diagnostic.failure_reason,
+                        Some(FailureReason::ProviderBadRequest)
+                    );
+                    assert_eq!(
+                        diagnostic.source,
+                        guest_contracts::diagnostics::FailureDetailSource::AntigravityResult
+                    );
+                    assert_eq!(
+                        diagnostic.message,
+                        "Antigravity's model provider rejected the request"
+                    );
+                    let terminal: Value = serde_json::from_slice(debug_payloads.last().unwrap())?;
+                    assert_eq!(terminal["type"], "result");
+                    assert_eq!(terminal["subtype"], "error");
+                    assert_eq!(terminal["failureReason"], "provider_bad_request");
+                    assert_eq!(terminal["result"], diagnostic.message);
+                    assert!(debug_payloads.iter().any(|payload| {
+                        String::from_utf8_lossy(payload).contains("Partial answer.")
+                    }));
+                    assert!(debug_payloads.iter().all(|payload| {
+                        let text = String::from_utf8_lossy(payload);
+                        !text.contains("provider-private-marker")
+                            && !text.contains("Requested entity was not found")
+                    }));
+                    assert!(server.requests()?.iter().all(|request| {
+                        !request.body.contains("provider-private-marker")
+                            && !request.body.contains("Requested entity was not found")
+                    }));
                 }
                 "web-search-enabled" | "empty-append" | "close-eof" | "recovery" | "resume"
                 | "resume-missing" => {

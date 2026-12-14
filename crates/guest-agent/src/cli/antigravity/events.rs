@@ -36,6 +36,7 @@ const EXECUTION_ERROR_MESSAGE: &str = "Antigravity reported an execution error";
 const AUTHENTICATION_ERROR_MESSAGE: &str = "Antigravity requires a signed-in Google account";
 const AUTH_EXPIRED_PREFIX_LOWER: &str = "authentication expired";
 const OVERLOADED_ERROR_MESSAGE: &str = "Antigravity's model provider is overloaded";
+const BAD_REQUEST_ERROR_MESSAGE: &str = "Antigravity's model provider rejected the request";
 const PRE_INVOCATION_HOOK_STOP_PREFIX: &str = "A pre-invocation hook stopped the run:";
 const OUTPUT_RETRIES_EXHAUSTED_PREFIX: &str = "Output retries exhausted after ";
 const GENERATION_ERROR_NOTICE_PREFIX: &str =
@@ -1300,11 +1301,17 @@ fn is_genai_status_details_trailer(line: &str) -> bool {
     !status_name.trim().is_empty() && !details.trim().is_empty()
 }
 
-fn parse_genai_http_error(detail: &str) -> Option<(u16, &str)> {
+struct ParsedHttpError<'a> {
+    status: u16,
+    status_name: Option<&'a str>,
+    message: &'a str,
+}
+
+fn parse_genai_http_error(detail: &str) -> Option<ParsedHttpError<'_>> {
     let (status_str, message) = detail
         .strip_prefix("Error ")
         .and_then(|http| http.split_once(", Message: "))?;
-    let code = parse_http_error_status_code(status_str)?;
+    let status = parse_http_error_status_code(status_str)?;
     if message.trim().is_empty() || contains_markdown_code_fence(message) {
         return None;
     }
@@ -1316,7 +1323,11 @@ fn parse_genai_http_error(detail: &str) -> Option<(u16, &str)> {
     {
         return None;
     }
-    Some((code, message))
+    Some(ParsedHttpError {
+        status,
+        status_name: None,
+        message,
+    })
 }
 
 fn is_genai_http_error_detail_prefix(after_start: &str) -> bool {
@@ -1357,15 +1368,20 @@ fn is_genai_http_error_detail_prefix(after_start: &str) -> bool {
     parse_http_error_status_code(status).is_some() && ", Message: ".starts_with(rest)
 }
 
-fn parse_codeassist_grpc_http_error(detail: &str) -> Option<(u16, &str)> {
+fn parse_codeassist_grpc_http_error(detail: &str) -> Option<ParsedHttpError<'_>> {
     let (status_name, rest) = detail.split_once(" (code ")?;
     if !GRPC_HTTP_STATUS_NAMES.contains(&status_name) {
         return None;
     }
     let (code_str, message) = rest.split_once("): ")?;
-    let code = parse_http_error_status_code(code_str)?;
-    (!message.trim().is_empty() && !contains_markdown_code_fence(message))
-        .then_some((code, message))
+    let status = parse_http_error_status_code(code_str)?;
+    (!message.trim().is_empty() && !contains_markdown_code_fence(message)).then_some(
+        ParsedHttpError {
+            status,
+            status_name: Some(status_name),
+            message,
+        },
+    )
 }
 
 fn is_codeassist_grpc_http_error_prefix(after_start: &str) -> bool {
@@ -1383,12 +1399,17 @@ fn is_codeassist_grpc_http_error_prefix(after_start: &str) -> bool {
     })
 }
 
-fn parse_request_failed_http_error(detail: &str) -> Option<(u16, &str)> {
+fn parse_request_failed_http_error(detail: &str) -> Option<ParsedHttpError<'_>> {
     let rest = detail.strip_prefix(REQUEST_FAILED_CODE_PREFIX)?;
     let (code_str, message) = rest.split_once("): ")?;
-    let code = parse_http_error_status_code(code_str)?;
-    (!message.trim().is_empty() && !contains_markdown_code_fence(message))
-        .then_some((code, message))
+    let status = parse_http_error_status_code(code_str)?;
+    (!message.trim().is_empty() && !contains_markdown_code_fence(message)).then_some(
+        ParsedHttpError {
+            status,
+            status_name: None,
+            message,
+        },
+    )
 }
 
 fn is_request_failed_http_error_prefix(after_start: &str) -> bool {
@@ -1438,7 +1459,7 @@ fn is_high_traffic_error_prefix(after_start: &str) -> bool {
         || is_genai_http_error_detail_prefix(after_open)
 }
 
-fn extract_http_error(detail: &str) -> Option<(u16, &str)> {
+fn extract_http_error(detail: &str) -> Option<ParsedHttpError<'_>> {
     parse_genai_http_error(detail)
         .or_else(|| parse_codeassist_grpc_http_error(detail))
         .or_else(|| parse_request_failed_http_error(detail))
@@ -1488,7 +1509,33 @@ fn contains_ascii_word(haystack: &str, word: &str) -> bool {
     })
 }
 
-fn classify_http_error(status: u16, message: &str) -> (Option<FailureReason>, &'static str) {
+fn strip_genai_status_trailer(message: &str) -> (&str, Option<&str>) {
+    message
+        .rsplit_once(", Status: ")
+        .and_then(|(head, tail)| {
+            let (status_name, _details) = tail.split_once(", Details: ")?;
+            Some((head, Some(status_name.trim())))
+        })
+        .unwrap_or((message, None))
+}
+
+fn is_opaque_not_found_message(status_name: Option<&str>, message: &str) -> bool {
+    let (body, genai_status) = strip_genai_status_trailer(message);
+    if status_name.or(genai_status).is_some_and(|status| {
+        !status.eq_ignore_ascii_case("NOT_FOUND") && !status.eq_ignore_ascii_case("404 Not Found")
+    }) {
+        return false;
+    }
+    let normalized = body.trim();
+    let normalized = normalized.strip_suffix('.').unwrap_or(normalized);
+    normalized.eq_ignore_ascii_case("Requested entity was not found")
+}
+
+fn classify_http_error(
+    status: u16,
+    status_name: Option<&str>,
+    message: &str,
+) -> (Option<FailureReason>, &'static str) {
     match status {
         400 if message.starts_with("The input token count ")
             && message.contains("exceeds the maximum number of tokens allowed") =>
@@ -1506,11 +1553,12 @@ fn classify_http_error(status: u16, message: &str) -> (Option<FailureReason>, &'
             Some(FailureReason::InvalidCredentials),
             AUTHENTICATION_ERROR_MESSAGE,
         ),
+        404 if is_opaque_not_found_message(status_name, message) => (
+            Some(FailureReason::ProviderBadRequest),
+            BAD_REQUEST_ERROR_MESSAGE,
+        ),
         429 => {
-            let quota_candidate = message
-                .rsplit_once(", Status: ")
-                .filter(|(_, tail)| tail.contains(", Details: "))
-                .map_or(message, |(head, _)| head);
+            let (quota_candidate, _) = strip_genai_status_trailer(message);
             if let Some(classified) = classify_quota_or_credit_detail(quota_candidate) {
                 return classified;
             }
@@ -1558,16 +1606,25 @@ fn classify_executor_error(detail: &str) -> PromptFailure {
         .map_or(cause, |(_, rest)| rest);
 
     if let Some(inner) = parse_high_traffic_error(cause) {
-        if let Some((429, message)) = inner.and_then(extract_http_error) {
-            return PromptFailure::from_pair(classify_http_error(429, message));
+        if let Some(ParsedHttpError {
+            status: 429,
+            status_name,
+            message,
+        }) = inner.and_then(extract_http_error)
+        {
+            return PromptFailure::from_pair(classify_http_error(429, status_name, message));
         }
         return PromptFailure::Reported(
             Some(FailureReason::ProviderOverloaded),
             OVERLOADED_ERROR_MESSAGE,
         );
     }
-    if let Some((status, message)) = extract_http_error(cause) {
-        return PromptFailure::from_pair(classify_http_error(status, message));
+    if let Some(http) = extract_http_error(cause) {
+        return PromptFailure::from_pair(classify_http_error(
+            http.status,
+            http.status_name,
+            http.message,
+        ));
     }
     if let Some(classified) = classify_quota_or_credit_detail(cause) {
         return PromptFailure::from_pair(classified);
@@ -1626,7 +1683,7 @@ fn classify_rpc_error(error: &JsonRpcError) -> PromptFailure {
             .strip_prefix("(code 429)")
             .unwrap_or(rest)
             .trim_start_matches(|c: char| c == ':' || c.is_ascii_whitespace());
-        PromptFailure::from_pair(classify_http_error(429, tail))
+        PromptFailure::from_pair(classify_http_error(429, None, tail))
     } else if let Some(classified) = classify_quota_or_credit_detail(&error.message) {
         PromptFailure::from_pair(classified)
     } else if error.is_request_rejection() || extract_http_error(&error.message).is_some() {
