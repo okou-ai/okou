@@ -28,12 +28,13 @@ const COMBINING_OR_MODIFIER = /^[\p{M}\p{Sk}]$/u;
 const TRAILING_EMOJI_SEQUENCE =
   /(?:[#*0-9]\uFE0F?\u20E3|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F})$/u;
 const EXCLUDED_BODY_DELIMITERS: ReadonlySet<string> = new Set(
-  "<>\"'`\\【】《》「」『』〈〉〔〕“”‘’。、…—",
+  "<>\"'`\\。、…—•",
 );
-// Exclude Unicode symbols/emoji, arrows, zero-width separators, and fullwidth
-// or halfwidth CJK punctuation (including `（）［］｛｝，；：！？～`).
+// Exclude non-ASCII brackets/quotes (`【】《》「」『』〈〉〔〕（）［］｛｝“”‘’«»‹›„`),
+// Unicode symbols/emoji, arrows, zero-width separators, and fullwidth/halfwidth
+// CJK punctuation (including `，；：！？～`).
 const EXCLUDED_BODY_SYMBOL =
-  /[\p{So}\u200B\u2060\u2190-\u21FF\uFEFF\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF64]/u;
+  /[\p{Pe}\p{Pf}\p{Pi}\p{Ps}\p{So}\u200B\u2060\u2190-\u21FF\uFEFF\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF64]/u;
 const MAX_HTML_ENTITY_LENGTH = 64;
 const TRAILING_HTML_ENTITY =
   /&(?:#(?:\d{1,7}|[xX][0-9a-fA-F]{1,6})|[A-Za-z0-9]{1,62});$/u;
@@ -81,7 +82,12 @@ function precedingGraphemeBase(prefix: string): string {
     : prefix.slice(0, (prefix.codePointAt(0) ?? 0) > 0xff_ff ? 2 : 1);
 }
 
-function hasBareUrlLeadingBoundary(prefix: string): boolean {
+/**
+ * Checks whether the text immediately before a bare URL forms a valid leading
+ * boundary (span start, whitespace, CJK letter, emoji sequence, or non-embedding
+ * typographic delimiter).
+ */
+export function hasBareUrlLeadingBoundary(prefix: string): boolean {
   if (prefix === "" || hasTrailingEmojiSequence(prefix)) {
     return true;
   }

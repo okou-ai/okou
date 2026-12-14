@@ -418,7 +418,7 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
       "",
       String.raw`https://example.com/formula\(x+1\) and https://example.com/escaped\*literal\*`,
       "",
-      "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity&#39;说明",
+      "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity&#39;说明 and «https://example.com/guillemet» and ‹https://example.com/single-guillemet› and https://example.com/bullet•说明",
       "",
       "https://example.com:说明 and https://example.com:8080:说明 and https://example.com--说明 and https://example.com_说明 and www.example.com:官网 and https://[2001:db8::1]:说明 and https://中文-测试.example.com/路径（IDN） and https://中文.example.com:说明 and https://中文.example.com-说明 and https://www.中文.com/path and https://example.com.说明 and 前**https://例子.测试**后 and https://example.com/c++",
     ].join("\n"),
@@ -454,6 +454,12 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
     ["https://example.com/pr/2", "https://example.com/pr/2"],
     ["https://example.com/page", "https://example.com/page"],
     ["https://example.com/entity", "https://example.com/entity"],
+    ["https://example.com/guillemet", "https://example.com/guillemet"],
+    [
+      "https://example.com/single-guillemet",
+      "https://example.com/single-guillemet",
+    ],
+    ["https://example.com/bullet", "https://example.com/bullet"],
     ["https://example.com:8080", "https://example.com:8080"],
     ["https://[2001:db8::1]", "https://[2001:db8::1]"],
     [
@@ -506,7 +512,7 @@ test("bare URLs roll back unclosed brackets and stop before backslashes, emojis,
 
   const symbolLink = await findAction("link", "https://example.com/pr/1");
   expect(symbolLink.closest("p")?.textContent).toBe(
-    "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity'说明",
+    "https://example.com/pr/1🎉已合并 and https://example.com/pr/2→查看 and https://example.com/page～欢迎 and https://example.com/entity'说明 and «https://example.com/guillemet» and ‹https://example.com/single-guillemet› and https://example.com/bullet•说明",
   );
 
   const portLink = await findAction("link", "https://example.com:8080");

@@ -1,6 +1,9 @@
 import { classifyMessageArtifact as classifyChatAttachment } from "@okouai/api-contracts/validators/message-artifact";
 import { Lexer, Marked, type Token, type Tokens } from "marked";
-import { createBareUrlExtension } from "../../lib/markdown/bare-url.ts";
+import {
+  createBareUrlExtension,
+  hasBareUrlLeadingBoundary,
+} from "../../lib/markdown/bare-url.ts";
 import { createCjkEmphasisExtension } from "../../lib/markdown/cjk-emphasis.ts";
 import { authenticatedWebFile, tryParseUrl } from "../../lib/message-url.ts";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
@@ -191,13 +194,6 @@ const PLATFORM_FILE_CDN_HOSTS = [
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
 const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
-const URL_TOKEN_TYPOGRAPHIC_DELIMITER_PATTERN =
-  /^[\p{Pd}\p{Pe}\p{Pf}\p{Pi}\p{Po}\p{Ps}\p{Sm}\p{So}]$/u;
-const URL_TOKEN_EMBEDDING_DELIMITER_PATTERN = /^[-./\\_*;~=&%+@#?]$/u;
-const URL_TOKEN_PRECEDING_GRAPHEME_BASE_PATTERN = /([\s\S])[\p{M}\p{Sk}]*$/u;
-const URL_TOKEN_TRAILING_EMOJI_SEQUENCE_PATTERN =
-  /(?:[#*0-9]\uFE0F?\u20E3|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F})$/u;
-const MARKDOWN_LINK_TOKEN_PREFIX_PATTERN = /\[[^\]\n]+\]\($/u;
 
 // ---------------------------------------------------------------------------
 // classifyChatAttachment helpers
@@ -518,36 +514,7 @@ function trimPreviewUrl(value: string): string {
 }
 
 function hasUrlTokenBoundary(value: string, index: number): boolean {
-  const prefix = value.slice(0, index);
-  if (MARKDOWN_LINK_TOKEN_PREFIX_PATTERN.test(prefix)) {
-    return true;
-  }
-
-  // Keycaps and subdivision flags end in enclosing or tag characters whose
-  // bases are deliberately not general delimiters. Accept only their complete
-  // standard sequences instead of treating arbitrary digits or controls as a
-  // boundary.
-  if (URL_TOKEN_TRAILING_EMOJI_SEQUENCE_PATTERN.test(prefix)) {
-    return true;
-  }
-
-  // Presentation selectors, combining marks, and skin-tone modifiers belong
-  // to the preceding grapheme. Classifying its base keeps composite emoji as
-  // delimiters without treating a decomposed letter as punctuation.
-  const previousCodePoint =
-    URL_TOKEN_PRECEDING_GRAPHEME_BASE_PATTERN.exec(prefix)?.[1] ?? "";
-  if (!previousCodePoint || /\s/u.test(previousCodePoint)) {
-    return true;
-  }
-
-  // Marked splits both `label：https://...` and `prefixhttps://...` into a
-  // text token followed by a link token. Accept language-independent
-  // typographic delimiters, but keep identifier, path, glob, assignment,
-  // query and address connectors embedded in their original content.
-  return (
-    URL_TOKEN_TYPOGRAPHIC_DELIMITER_PATTERN.test(previousCodePoint) &&
-    !URL_TOKEN_EMBEDDING_DELIMITER_PATTERN.test(previousCodePoint)
-  );
+  return hasBareUrlLeadingBoundary(value.slice(0, index));
 }
 
 function createWalletActionBlock(url: string): CardDescriptorBlock | null {
@@ -886,19 +853,15 @@ function terminatedActionLinkUrl(
   offset: number,
   options: ActionLinkOptions,
 ): string | null {
-  const isBareLink = !token.raw.startsWith("[") && !token.raw.startsWith("<");
-  // GFM autolinks can include adjacent Chinese punctuation and prose.
-  // Keep the established URL boundary when extracting a bare action.
-  const candidate = isBareLink
-    ? new RegExp(`^${URL_TOKEN_PATTERN}`).exec(token.raw)?.[0]
-    : token.href;
   if (
-    candidate === undefined ||
     !isTerminatedActionLink(token, source, offset, options.requireUrlTerminator)
   ) {
     return null;
   }
-  return trimPreviewUrl(candidate);
+  const isBareLink = !token.raw.startsWith("[") && !token.raw.startsWith("<");
+  // `lexActionInline` uses `createBareUrlExtension` (including wallet trailing
+  // underscore preservation), so bare tokens already end at their URL boundary.
+  return isBareLink ? token.raw : trimPreviewUrl(token.href);
 }
 
 function actionLinkFromToken(
