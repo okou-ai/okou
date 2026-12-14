@@ -76,6 +76,14 @@ class PaletteColorsTest {
                             check("row status", layer.compositeOver(colors.primary), displayed, 3f)
                         }
                     }
+                    // A pressed primary action row composites a primary ripple over surface.
+                    val primaryRipple = colors.primary.copy(alpha = 0.10f)
+                    check(
+                        "primary action row",
+                        colors.primary,
+                        primaryRipple.compositeOver(colors.surface),
+                        4.5f,
+                    )
                     assertEquals(dark, colors.surface.luminance() < 0.5f)
                     colors.primary
                 }
