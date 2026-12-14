@@ -28,7 +28,9 @@ struct PipelineRecordingSandbox {
     inner: MockSandbox,
     single_calls: Mutex<Vec<usize>>,
     pipeline_calls: Mutex<Vec<usize>>,
+    pipeline_concurrency_flags: Mutex<Vec<Vec<bool>>>,
     gated_pipeline_calls: Mutex<Vec<(usize, Option<usize>)>>,
+    gated_pipeline_concurrency_flags: Mutex<Vec<Vec<bool>>>,
 }
 
 impl PipelineRecordingSandbox {
@@ -37,7 +39,9 @@ impl PipelineRecordingSandbox {
             inner,
             single_calls: Mutex::new(Vec::new()),
             pipeline_calls: Mutex::new(Vec::new()),
+            pipeline_concurrency_flags: Mutex::new(Vec::new()),
             gated_pipeline_calls: Mutex::new(Vec::new()),
+            gated_pipeline_concurrency_flags: Mutex::new(Vec::new()),
         }
     }
 
@@ -49,8 +53,19 @@ impl PipelineRecordingSandbox {
         self.pipeline_calls.lock().unwrap().clone()
     }
 
+    fn pipeline_concurrency_flags(&self) -> Vec<Vec<bool>> {
+        self.pipeline_concurrency_flags.lock().unwrap().clone()
+    }
+
     fn gated_pipeline_calls(&self) -> Vec<(usize, Option<usize>)> {
         self.gated_pipeline_calls.lock().unwrap().clone()
+    }
+
+    fn gated_pipeline_concurrency_flags(&self) -> Vec<Vec<bool>> {
+        self.gated_pipeline_concurrency_flags
+            .lock()
+            .unwrap()
+            .clone()
     }
 }
 
@@ -105,6 +120,12 @@ impl Sandbox for PipelineRecordingSandbox {
         timings: &mut [StorageManifestTiming],
     ) -> Vec<StorageManifestPipelineOutcome> {
         self.pipeline_calls.lock().unwrap().push(requests.len());
+        self.pipeline_concurrency_flags.lock().unwrap().push(
+            requests
+                .iter()
+                .map(|req| req.allow_concurrent_with_predecessor)
+                .collect(),
+        );
         let mut outcomes = Vec::with_capacity(requests.len());
         for (idx, request) in requests.iter().enumerate() {
             if let Some(timing) = timings.get_mut(idx) {
@@ -146,6 +167,12 @@ impl Sandbox for PipelineRecordingSandbox {
             .lock()
             .unwrap()
             .push((requests.len(), gate.as_ref().map(|g| g.batch_index)));
+        self.gated_pipeline_concurrency_flags.lock().unwrap().push(
+            requests
+                .iter()
+                .map(|req| req.allow_concurrent_with_predecessor)
+                .collect(),
+        );
         self.inner
             .apply_storage_manifest_gated_pipeline_with_timing(requests, gate, timings)
             .await
@@ -1096,6 +1123,120 @@ async fn prepared_storage_pipelines_early_split_late_handoff_and_respects_cleanu
         assert!(
             !ops.iter()
                 .any(|(action, _, _)| action == "storage_cache_warm_archives_inlined")
+        );
+        fixture.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn executor_concurrency_opt_in_gates_on_cleanup_readiness_and_batch_position() {
+    // 1. Ordinary (no cleanup, no readiness) + 2 decoded batches -> [false, true, false].
+    {
+        let fixture = DeliveryFixture::new(3, 2, 604).await;
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("conc-opt-in-clean"));
+        let (mut manifest, files) = fixture.prepare(&sandbox.inner).await;
+        for entry in &mut manifest.storages {
+            if files.iter().any(|(mount, _)| mount == &entry.mount_path) {
+                entry.vas_version_id = Some("v".repeat(35_000));
+            }
+        }
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        download_storages_with_files(&sandbox, &context, manifest, &files, &mut telemetry)
+            .await
+            .unwrap();
+        assert_eq!(sandbox.pipeline_calls(), vec![3]);
+        assert_eq!(
+            sandbox.pipeline_concurrency_flags(),
+            vec![vec![false, true, false]]
+        );
+        fixture.shutdown().await;
+    }
+
+    // 2. Ordinary WITH cleanup_paths + 2 decoded batches -> [false, false, false].
+    {
+        let fixture = DeliveryFixture::new(3, 2, 604).await;
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("conc-opt-in-cleanup"));
+        let (mut manifest, files) = fixture.prepare(&sandbox.inner).await;
+        for entry in &mut manifest.storages {
+            if files.iter().any(|(mount, _)| mount == &entry.mount_path) {
+                entry.vas_version_id = Some("v".repeat(35_000));
+            }
+        }
+        manifest.cleanup_paths.push(
+            fixture
+                .root
+                .path()
+                .join("guest/stale")
+                .to_str()
+                .unwrap()
+                .into(),
+        );
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        download_storages_with_files(&sandbox, &context, manifest, &files, &mut telemetry)
+            .await
+            .unwrap();
+        assert_eq!(sandbox.pipeline_calls(), vec![3]);
+        assert_eq!(
+            sandbox.pipeline_concurrency_flags(),
+            vec![vec![false, false, false]]
+        );
+        fixture.shutdown().await;
+    }
+
+    // 3. Ordinary WITH archive_readiness + 2 decoded batches -> [false, false, false].
+    {
+        let fixture = DeliveryFixture::new(3, 2, 604).await;
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("conc-opt-in-readiness"));
+        let (mut manifest, files) = fixture.prepare(&sandbox.inner).await;
+        for entry in &mut manifest.storages {
+            if files.iter().any(|(mount, _)| mount == &entry.mount_path) {
+                entry.vas_version_id = Some("v".repeat(35_000));
+            }
+        }
+        manifest.archive_readiness = Some(guest_contracts::storage_manifest::ArchiveReadiness {
+            id: uuid::Uuid::new_v4(),
+            sources: vec!["file:///tmp/vm0-storage-cache/pending.tar.gz".into()],
+            wait_timeout_ms: Some(5_000),
+            check_only: false,
+        });
+        let input = GuestStorageInput {
+            initial: GuestStorageBatch { manifest, files },
+            decoded_tail: None,
+            pending_archives: PendingGuestArchives::default(),
+        };
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let (pop_tx, pop_rx) = tokio::sync::oneshot::channel();
+        pop_tx.send(true).unwrap();
+        download_prepared_storage(&sandbox, &context, input, &mut telemetry, &cancel, pop_rx)
+            .await
+            .unwrap();
+        assert_eq!(sandbox.gated_pipeline_calls(), vec![(3, Some(1))]);
+        assert_eq!(
+            sandbox.gated_pipeline_concurrency_flags(),
+            vec![vec![false, false, false]]
+        );
+        fixture.shutdown().await;
+    }
+
+    // 4. Decoded-only batches (no ordinary predecessor) -> [false, false].
+    {
+        let fixture = DeliveryFixture::new(2, 2, 604).await;
+        let sandbox = PipelineRecordingSandbox::new(MockSandbox::new("conc-opt-in-decoded-only"));
+        let (mut manifest, files) = fixture.prepare(&sandbox.inner).await;
+        pad_versions_for_split(&mut manifest);
+        let context = minimal_context();
+        let mut telemetry = test_telemetry(&fixture.config, &context);
+        download_storages_with_files(&sandbox, &context, manifest, &files, &mut telemetry)
+            .await
+            .unwrap();
+        assert_eq!(sandbox.pipeline_calls(), vec![2]);
+        assert_eq!(
+            sandbox.pipeline_concurrency_flags(),
+            vec![vec![false, false]]
         );
         fixture.shutdown().await;
     }

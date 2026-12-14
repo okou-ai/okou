@@ -334,6 +334,7 @@ impl GuestApplication {
                     RunnerError::Internal("invalid Guest publication runtime".into())
                 })?,
                 timeout: Duration::from_millis(u64::from(self.wait_timeout_ms)),
+                allow_concurrent_with_predecessor: false,
             })
             .await?;
         if checked.stdout_truncated

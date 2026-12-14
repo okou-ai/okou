@@ -2800,6 +2800,7 @@ async fn apply_storage_manifest_preserves_terminal_metadata() {
         run_id: "run-1",
         runtime_dir: "/run/vm0/runs/run-1",
         timeout: Duration::from_secs(5),
+        allow_concurrent_with_predecessor: false,
     };
 
     let mut timing = sandbox::StorageManifestTiming::default();
@@ -2918,12 +2919,14 @@ async fn apply_storage_manifest_pipeline_uses_single_admission_and_overlaps_next
             run_id: "run-pipe",
             runtime_dir: "/run/vm0/runs/run-pipe",
             timeout: Duration::from_secs(5),
+            allow_concurrent_with_predecessor: false,
         },
         StorageManifestRequest {
             payload: sandbox::StorageManifestPayload::Json(b"{\"b\":1}"),
             run_id: "run-pipe",
             runtime_dir: "/run/vm0/runs/run-pipe",
             timeout: Duration::from_secs(5),
+            allow_concurrent_with_predecessor: false,
         },
     ];
     let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3016,6 +3019,80 @@ async fn apply_storage_manifest_pipeline_uses_single_admission_and_overlaps_next
 }
 
 #[tokio::test]
+async fn apply_storage_manifest_pipeline_forwards_allow_concurrent_to_0x2b() {
+    let sandbox = test_sandbox_with_state(SandboxState::Running);
+    let mut guest = attach_mock_shutdown_guest(&sandbox).await;
+
+    let requests = [
+        StorageManifestRequest {
+            payload: sandbox::StorageManifestPayload::Json(b"{\"b\":0}"),
+            run_id: "run-conc",
+            runtime_dir: "/run/vm0/runs/run-conc",
+            timeout: Duration::from_secs(5),
+            allow_concurrent_with_predecessor: false,
+        },
+        StorageManifestRequest {
+            payload: sandbox::StorageManifestPayload::Json(b"{\"b\":1}"),
+            run_id: "run-conc",
+            runtime_dir: "/run/vm0/runs/run-conc",
+            timeout: Duration::from_secs(5),
+            allow_concurrent_with_predecessor: true,
+        },
+    ];
+    let mut timings = [sandbox::StorageManifestTiming::default(); 2];
+    let apply = sandbox.apply_storage_manifest_pipeline_with_timing(&requests, &mut timings);
+    let respond = async {
+        let req0 = read_vsock_message(&mut guest).await;
+        assert_eq!(
+            req0.msg_type,
+            guest_control_proto::MSG_GUEST_STORAGE_MANIFEST
+        );
+        let req1 = read_vsock_message(&mut guest).await;
+        assert_eq!(
+            req1.msg_type,
+            guest_control_proto::MSG_GUEST_STORAGE_MANIFEST_CONCURRENT
+        );
+        let decoded1 =
+            guest_control_proto::decode_guest_storage_manifest_concurrent_request(&req1.payload)
+                .unwrap();
+        assert_eq!(decoded1.after_seq, req0.seq);
+
+        // Reply to batch 1 before batch 0 to verify out-of-order concurrent settlement.
+        for (seq, out) in [(req1.seq, b"conc-1"), (req0.seq, b"prim-0")] {
+            let payload = guest_control_proto::encode_guest_storage_manifest_result(
+                guest_control_proto::DecodedExecResult {
+                    termination: guest_control_proto::ExecTermination::Exited { exit_code: 0 },
+                    duration_ms: 1,
+                    stdout: guest_control_proto::ExecCapturedOutput::Captured {
+                        bytes: out,
+                        truncated: false,
+                    },
+                    stderr: guest_control_proto::ExecCapturedOutput::Captured {
+                        bytes: b"",
+                        truncated: false,
+                    },
+                    diagnostic: "",
+                },
+                b"",
+            )
+            .unwrap();
+            let response = guest_control_proto::encode(
+                guest_control_proto::MSG_GUEST_STORAGE_MANIFEST_RESULT,
+                seq,
+                &payload,
+            )
+            .unwrap();
+            guest.write_all(&response).await.unwrap();
+        }
+    };
+    let (outcomes, ()) = tokio::join!(apply, respond);
+
+    assert_eq!(outcomes.len(), 2);
+    assert_eq!(outcomes[0].result.as_ref().unwrap().stdout, b"prim-0");
+    assert_eq!(outcomes[1].result.as_ref().unwrap().stdout, b"conc-1");
+}
+
+#[tokio::test]
 async fn apply_storage_manifest_pipeline_validates_all_timeouts_and_classifies_backend_crash() {
     // 1. Zero timeout on batch 1 fails validation before sending batch 0.
     {
@@ -3027,12 +3104,14 @@ async fn apply_storage_manifest_pipeline_validates_all_timeouts_and_classifies_b
                 run_id: "run-val",
                 runtime_dir: "/run/vm0/runs/run-val",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{}"),
                 run_id: "run-val",
                 runtime_dir: "/run/vm0/runs/run-val",
                 timeout: Duration::ZERO,
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3055,12 +3134,14 @@ async fn apply_storage_manifest_pipeline_validates_all_timeouts_and_classifies_b
                 run_id: "run-crash",
                 runtime_dir: "/run/vm0/runs/run-crash",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{}"),
                 run_id: "run-crash",
                 runtime_dir: "/run/vm0/runs/run-crash",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3099,12 +3180,14 @@ async fn apply_storage_manifest_pipeline_gated_overlaps_0x2a_validates_and_fence
                 run_id: "run-gated",
                 runtime_dir: "/run/vm0/runs/run-gated",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{\"b\":1}"),
                 run_id: "run-gated",
                 runtime_dir: "/run/vm0/runs/run-gated",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3190,12 +3273,14 @@ async fn apply_storage_manifest_pipeline_gated_overlaps_0x2a_validates_and_fence
                 run_id: "run-val",
                 runtime_dir: "/run/vm0/runs/run-val",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{}"),
                 run_id: "run-val",
                 runtime_dir: "/run/vm0/runs/run-val",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
@@ -3226,12 +3311,14 @@ async fn apply_storage_manifest_pipeline_gated_overlaps_0x2a_validates_and_fence
                 run_id: "run-crash",
                 runtime_dir: "/run/vm0/runs/run-crash",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
             StorageManifestRequest {
                 payload: sandbox::StorageManifestPayload::Json(b"{}"),
                 run_id: "run-crash",
                 runtime_dir: "/run/vm0/runs/run-crash",
                 timeout: Duration::from_secs(5),
+                allow_concurrent_with_predecessor: false,
             },
         ];
         let mut timings = [sandbox::StorageManifestTiming::default(); 2];
