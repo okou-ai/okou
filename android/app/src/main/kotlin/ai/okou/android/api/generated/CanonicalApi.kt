@@ -726,13 +726,6 @@ internal interface CanonicalApi {
         @Header("Authorization") token: String,
     ): Response<RemoteDeviceDirectory>
 
-    @POST("/api/chat-threads/{threadId}/remote-device-approval")
-    suspend fun `approveRemoteDevice`(
-        @Header("Authorization") token: String,
-        @Path("threadId") `pathThreadId`: String,
-        @Body body: ApproveRemoteDeviceRequest,
-    ): Response<RemoteDevice>
-
     @POST("/api/chat-threads/{threadId}/remote-connection-approval")
     suspend fun `approveRemoteConnection`(
         @Header("Authorization") token: String,
