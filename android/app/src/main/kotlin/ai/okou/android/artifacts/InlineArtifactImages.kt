@@ -123,13 +123,13 @@ internal class InlineArtifactImages(
         val job =
             scope.launch(start = CoroutineStart.LAZY) {
                 val current = currentCoroutineContext()[Job]
-                var visible = cached
-                var visibleKey = cachedKey
-                var grant = visible?.grant
+                var fallback = cached
+                var fallbackKey = cachedKey
+                var grant = fallback?.grant
                 var key: MemoryCache.Key? = null
                 try {
                     if (
-                        visible?.bitmap == null &&
+                        fallback?.bitmap == null &&
                             request.source !in denied.value &&
                             request.source !in revokedSources
                     ) {
@@ -143,11 +143,11 @@ internal class InlineArtifactImages(
                             val localState =
                                 InlineImageState(
                                     InlineImageStatus.Loading,
-                                    grant = visible?.grant,
+                                    grant = fallback?.grant,
                                     bitmap = localBitmap,
                                 )
-                            visible = localState
-                            visibleKey = localKey
+                            fallback = localState
+                            fallbackKey = localKey
                             put(request, Entry(localState.copy(bitmap = null), localKey))
                         }
                     }
@@ -162,29 +162,31 @@ internal class InlineArtifactImages(
                                         grant = authorized
                                         revokedSources.remove(request.source)
                                         reconcileGrant(request, authorized)
-                                        val previousGrant = visible?.grant
+                                        val previousGrant = fallback?.grant
                                         val versionChanged =
                                             previousGrant != null &&
                                                 previousGrant.version != authorized.version
-                                        if (visible?.bitmap == null || versionChanged) {
-                                            val loading =
-                                                InlineImageState(
-                                                    InlineImageStatus.Loading,
-                                                    authorized,
-                                                )
-                                            visible = loading
-                                            visibleKey = null
-                                            put(request, Entry(loading, null))
+                                        if (fallback?.bitmap == null || versionChanged) {
+                                            put(
+                                                request,
+                                                Entry(
+                                                    InlineImageState(
+                                                        InlineImageStatus.Loading,
+                                                        authorized,
+                                                    ),
+                                                    null,
+                                                ),
+                                            )
                                         } else {
                                             val updated =
-                                                visible!!.copy(
+                                                fallback!!.copy(
                                                     grant = authorized,
                                                     newlyLoaded = false,
                                                 )
-                                            visible = updated
+                                            fallback = updated
                                             put(
                                                 request,
-                                                Entry(updated.copy(bitmap = null), visibleKey),
+                                                Entry(updated.copy(bitmap = null), fallbackKey),
                                             )
                                         }
                                     },
@@ -195,7 +197,7 @@ internal class InlineArtifactImages(
                                 else InlineImageStatus.Ready,
                                 grant,
                                 bitmap,
-                                newlyLoaded = bitmap != null && bitmap !== visible?.bitmap,
+                                newlyLoaded = bitmap != null && bitmap !== fallback?.bitmap,
                             )
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -206,15 +208,15 @@ internal class InlineArtifactImages(
                                 originalOnly = true,
                             )
                             if (
-                                visible != null &&
-                                    visible.bitmap != null &&
-                                    (visible.grant == null ||
-                                        visible.grant?.originalVersion ==
+                                fallback != null &&
+                                    fallback.bitmap != null &&
+                                    (fallback.grant == null ||
+                                        fallback.grant?.originalVersion ==
                                             unavailable.originalGrant.originalVersion)
                             )
-                                visible.copy(
+                                fallback.copy(
                                     grant =
-                                        visible.grant?.copy(
+                                        fallback.grant?.copy(
                                             filename = unavailable.originalGrant.filename,
                                         ) ?: unavailable.originalGrant,
                                 )
@@ -229,7 +231,7 @@ internal class InlineArtifactImages(
                                 ArtifactProblem.Missing ->
                                     InlineImageState(InlineImageStatus.Unavailable)
                                 ArtifactProblem.Temporary ->
-                                    visible?.takeIf {
+                                    fallback?.takeIf {
                                         it.bitmap != null &&
                                             (it.grant == null ||
                                                 it.grant.originalVersion == grant?.originalVersion)
@@ -249,8 +251,8 @@ internal class InlineArtifactImages(
                     currentCoroutineContext().ensureActive()
                     val retainedKey =
                         key
-                            ?: visibleKey.takeIf {
-                                result.bitmap != null && result.bitmap === visible?.bitmap
+                            ?: fallbackKey.takeIf {
+                                result.bitmap != null && result.bitmap === fallback?.bitmap
                             }
                     put(request, Entry(result.copy(bitmap = null), retainedKey))
                     if (result.status == InlineImageStatus.Unavailable) revoke(request.source)
@@ -363,10 +365,14 @@ internal class InlineArtifactImages(
             }
             .toMap()
 
-    fun revoke(source: String) {
+    private fun rememberRevoked(source: String) {
         revokedSources.remove(source)
         revokedSources.add(source)
         if (revokedSources.size > MaxRecentImages) revokedSources.remove(revokedSources.first())
+    }
+
+    fun revoke(source: String) {
+        rememberRevoked(source)
         service.clearUploadedPreviewMemory(source)
         val next = (denied.value - source) + source
         denied.value = if (next.size <= MaxRecentImages) next else next - next.first()
@@ -380,7 +386,14 @@ internal class InlineArtifactImages(
             (entries.keys + reads.keys).filter {
                 threadIds == null || it.threadId in threadIds
             }
-        denied.value -= removed.map { it.source }.toSet()
+        val sources = removed.mapTo(mutableSetOf()) { it.source }
+        if (discardActive) {
+            sources.forEach { source ->
+                rememberRevoked(source)
+                service.clearUploadedPreviewMemory(source)
+            }
+        }
+        denied.value -= sources
         refresh(removed, discard = discardActive, discardInactive = true)
     }
 

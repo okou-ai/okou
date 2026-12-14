@@ -471,6 +471,37 @@ class ArtifactImageFilesTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun oversizedUploadedImageWarmsMemoryPreviewWithoutRetainingDiskBytes() = runBlocking {
+        val png =
+            ByteArrayOutputStream()
+                .apply {
+                    val source = Bitmap.createBitmap(4, 2, Bitmap.Config.ARGB_8888)
+                    source.eraseColor(Color.BLUE)
+                    assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, this))
+                }
+                .toByteArray()
+        val local = temporary.newFile("oversized.png").apply { writeBytes(png) }
+        val uploadedKey = uploadedAttachmentImageKey("file-oversized-1")
+        SignedTransferClient().use { transfers ->
+            ArtifactImageFiles(::testImageContext, transfers).use { files ->
+                assertFalse(
+                    files.retainLocalFile(
+                        uploadedKey,
+                        local,
+                        maxDiskBytes = (png.size - 1).toLong(),
+                    ),
+                )
+                assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
+                assertNull(
+                    checkNotNull(testImageContext().imageLoader.diskCache)
+                        .openSnapshot(uploadedKey),
+                )
+            }
+        }
+    }
+
+    @Test
     fun invalidLocalVideoPosterExtractionFailsGracefullyWithoutThrowing() = runBlocking {
         val invalidVideo = temporary.newFile("invalid.mp4").apply { writeText("not a video") }
         SignedTransferClient().use { transfers ->

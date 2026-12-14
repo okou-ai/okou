@@ -358,6 +358,36 @@ class InlineArtifactImagesTest {
                     val restored = observed.first { it?.status == InlineImageStatus.Ready }
                     assertNotNull(restored?.bitmap)
                     assertEquals(0, downloadCount.get())
+
+                    // Hard invalidation (e.g. unavailable chat / denied workspace) clears memory
+                    // previews and blocks local bytes until fresh server authorization completes.
+                    val hardStarted = CompletableDeferred<Unit>()
+                    val releaseHard = CountDownLatch(1)
+                    val previousBeforeHard = api.commandResponse
+                    api.commandResponse = { req ->
+                        val url = checkNotNull(req.requestUrl)
+                        if (
+                            url.encodedPath == "/api/web/file-url" &&
+                                url.queryParameter("file_id") == attachment.id
+                        ) {
+                            if (hardStarted.complete(Unit)) {
+                                check(releaseHard.await(10, TimeUnit.SECONDS))
+                            }
+                        }
+                        previousBeforeHard(req)
+                    }
+                    try {
+                        images.invalidate(setOf(CHAT_PERSONAL), discardActive = true)
+                        testScheduler.runCurrent()
+                        hardStarted.await()
+                        assertNull(images.get(request)?.bitmap)
+                        assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
+                    } finally {
+                        releaseHard.countDown()
+                    }
+                    val reauthorized = observed.first { it?.status == InlineImageStatus.Ready }
+                    assertNotNull(reauthorized?.bitmap)
+                    assertEquals(0, downloadCount.get())
                     collector.cancel()
                 }
             } finally {

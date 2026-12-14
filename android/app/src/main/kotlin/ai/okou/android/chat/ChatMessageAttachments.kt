@@ -264,6 +264,7 @@ internal fun ChatAttachmentImage(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val hasLocal = localFile != null && !localFailed
         val remoteState =
             if (images == null) null
             else {
@@ -273,11 +274,11 @@ internal fun ChatAttachmentImage(
                     remember(threadId, source, width) {
                         InlineImageRequest(threadId, source, width)
                     }
-                images.visibleImageState(request)
+                images.visibleImageState(request, fetch = !hasLocal)
             }
         val unavailable = remoteState?.status == InlineImageStatus.Unavailable
         val image = remoteState?.bitmap?.takeUnless { unavailable }
-        val showLocal = !unavailable && image == null && localFile != null && !localFailed
+        val showLocal = !unavailable && image == null && hasLocal
         if (image != null) {
             Image(
                 remember(image) { image.asImageBitmap() },

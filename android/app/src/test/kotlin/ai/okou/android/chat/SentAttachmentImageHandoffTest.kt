@@ -134,7 +134,8 @@ internal class SentAttachmentImageHandoffTest {
                     }
                 }
 
-                // Frame 0 while sending: image renders immediately with zero placeholder.
+                // Frame 0 while sending: image renders immediately with zero placeholder and
+                // without hitting /api/web/file-url before settle.
                 compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
                 assertEquals(
                     0,
@@ -143,10 +144,10 @@ internal class SentAttachmentImageHandoffTest {
                         .fetchSemanticsNodes()
                         .size,
                 )
-                runBlocking { resolveStarted.await() }
+                assertEquals(0, resolveCalls.get())
 
                 // Settle clears localFile, deletes staged file, remounts route (NewChat -> Chat),
-                // and calls revisit() while resolveChatUpload is still in flight.
+                // and calls revisit(); image stays displayed while resolveChatUpload is in flight.
                 assertTrue(staged.delete())
                 compose.runOnUiThread {
                     localFile = null
@@ -154,6 +155,7 @@ internal class SentAttachmentImageHandoffTest {
                     images.revisit(CHAT_PERSONAL)
                 }
                 compose.waitForIdle()
+                runBlocking { resolveStarted.await() }
                 compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
                 assertEquals(
                     0,

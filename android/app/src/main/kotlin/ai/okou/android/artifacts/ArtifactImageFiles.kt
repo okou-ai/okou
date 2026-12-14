@@ -81,10 +81,20 @@ internal class ArtifactImageFiles(
         context().imageLoader.memoryCache?.remove(uploadedPreviewKey(cacheKey))
     }
 
-    suspend fun retainLocalFile(cacheKey: String, file: File): Boolean =
+    suspend fun retainLocalFile(
+        cacheKey: String,
+        file: File,
+        maxDiskBytes: Long = MAX_IMAGE_BYTES,
+    ): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                if (!file.isFile || file.length() !in 1..MAX_IMAGE_BYTES) return@withContext false
+                if (!file.isFile) return@withContext false
+                val length = file.length()
+                if (length <= 0L) return@withContext false
+                if (length > maxDiskBytes) {
+                    warmUploadedPreview(cacheKey, file)
+                    return@withContext false
+                }
                 val cache = disk
                 val snapshot = cache.openSnapshot(cacheKey) ?: retain(cache, cacheKey, file)
                 if (snapshot != null) {
