@@ -189,24 +189,29 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(received.values, [#"{"type":"ready"}"#, "second"])
   }
 
-  func testNativeScreenRequiresConsentForThisHostAndBothSystemPermissions() async throws {
+  func testNativeScreenTracksHostAndSystemPermissions() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)
-    let hostId = UUID().uuidString
-    let key = NodeProcessManager.nativeScreenKey(hostId)
-    defer { UserDefaults.standard.removeObject(forKey: key) }
+    let executor = CommandExecutor(node: manager)
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
-    await manager.setHostId(hostId)
-    UserDefaults.standard.set(true, forKey: key)
-    await manager.refreshNativeScreen()
-    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
     await manager.updatePermissions(.object([
       "screenRecording": .bool(true), "accessibility": .bool(true),
     ]))
-    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, true)
-    await manager.setHostId(UUID().uuidString)
     XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
+    await manager.setHostId(UUID().uuidString)
+    XCTAssertEqual(node.messages.last?["nativeScreen"].bool, true)
+    let advertised = await executor.supportedCapabilities()
+    XCTAssertTrue(advertised.contains("node.screen.v1"))
+
+    for recording in [true, false] {
+      await manager.updatePermissions(.object([
+        "screenRecording": .bool(recording), "accessibility": .bool(!recording),
+      ]))
+      XCTAssertEqual(node.messages.last?["nativeScreen"].bool, false)
+      let capabilities = await executor.supportedCapabilities()
+      XCTAssertFalse(capabilities.contains("node.screen.v1"))
+    }
     await manager.stop()
   }
 

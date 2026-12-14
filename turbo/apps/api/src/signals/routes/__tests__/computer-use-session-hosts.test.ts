@@ -1277,9 +1277,9 @@ describe("Native Computer Use session authentication", () => {
     };
     const desktop = () => {
       return node.openDesktop({
+        query: { screen: "native" },
         headers,
         body: { connectionId },
-        query: { screen: "native" },
       });
     };
     await accept(terminal(), [404]);
@@ -1367,6 +1367,7 @@ describe("Native Computer Use session authentication", () => {
       [404],
     );
     const screen = (await accept(desktop(), [200])).body;
+    expect(screen.screen).toBe("native");
     expect(screen.grant.sub).toBe(owner.orgId + ":" + recipient.userId);
     const desktopClaims: unknown = JSON.parse(
       Buffer.from(
@@ -1377,11 +1378,15 @@ describe("Native Computer Use session authentication", () => {
     expect(desktopClaims).toMatchObject({
       owner: true,
       aud: connectionId,
-      scope: ["svc:vnc"],
+      scope: ["svc:screen"],
       link: `relay:${screen.grant.sub}:${screen.grant.port}`,
     });
     await accept(
-      node.openDesktop({ headers: agentHeaders, body: { connectionId } }),
+      node.openDesktop({
+        query: { screen: "native" },
+        headers: agentHeaders,
+        body: { connectionId },
+      }),
       [403],
     );
     const browserPipe = await accept(
@@ -1800,6 +1805,7 @@ describe("Native Computer Use session authentication", () => {
     );
     const unsupported = await accept(
       tunnel.openDesktop({
+        query: { screen: "native" },
         headers: sessionHeaders,
         body: { connectionId: registeredB.body.hostId },
       }),
@@ -1818,7 +1824,14 @@ describe("Native Computer Use session authentication", () => {
     const upgraded = await accept(
       sessionHosts().register({
         headers: hostBHeaders,
-        body: { ...registerBodyB, appVersion: "1.11.0" },
+        body: {
+          ...registerBodyB,
+          appVersion: "1.18.0",
+          supportedCapabilities: [
+            ...registerBodyB.supportedCapabilities,
+            "node.screen.v1",
+          ],
+        },
       }),
       [200],
     );
@@ -1838,6 +1851,7 @@ describe("Native Computer Use session authentication", () => {
     );
     const desktop = await accept(
       tunnel.openDesktop({
+        query: { screen: "native" },
         headers: sessionHeaders,
         body: { connectionId: registeredB.body.hostId },
       }),
@@ -1853,6 +1867,7 @@ describe("Native Computer Use session authentication", () => {
     await accept(remoteDevices.setServiceAccess(desktopPolicy), [204]);
     await accept(
       tunnel.openDesktop({
+        query: { screen: "native" },
         headers: sessionHeaders,
         body: { connectionId: registeredB.body.hostId },
       }),

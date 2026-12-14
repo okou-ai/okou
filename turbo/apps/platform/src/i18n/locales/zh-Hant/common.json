@@ -4903,7 +4903,6 @@
     "resourceUnavailable": "此設定無法使用，或你已失去存取權限。"
   },
   "remoteDesktop": {
-    "connect": "連線",
     "connecting": "正在連線至遠端桌面…",
     "connectionFailed": "無法連線至遠端桌面，請重試。",
     "control": "接管",
@@ -4913,7 +4912,6 @@
     "disconnected": "已中斷連線。請檢查裝置授權後重新連線。",
     "download": "下載速率",
     "expired": "工作階段已過期。請檢查裝置授權後重新連線。",
-    "failed": "登入失敗。請檢查使用者名稱和密碼。",
     "frames": "畫面更新",
     "fullscreen": "切換全螢幕",
     "history": "下載速率 · 60 秒",
@@ -4922,21 +4920,15 @@
     "latency": "往返延遲",
     "nativeUnavailable": "無法共享螢幕。請確認遠端電腦已登入圖形桌面並允許螢幕控制。",
     "offline": "裝置無法使用。請確認裝置在線上。",
-    "password": "密碼",
     "popout": "在新分頁開啟",
-    "privacy": "使用電腦的登入資訊。Okou 不會儲存你的密碼。",
     "received": "已接收",
     "release": "停止控制",
     "retry": "重新連線",
     "sent": "已傳送",
-    "setupGuide": "如何在 macOS 或 Linux 上啟用 VNC",
-    "signInTo": "登入 {{name}}",
     "stats": "連線統計",
     "title": "桌面",
-    "unavailable": "無法連線至桌面。請確認已開啟螢幕共享。",
     "unsupported": "請更新 Okou Desktop 後再使用遠端桌面。",
     "upload": "上傳速率",
-    "username": "使用者名稱",
     "watching": "唯讀"
   },
   "remoteDevices": {

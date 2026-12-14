@@ -3,7 +3,6 @@
 
 use crate::node::ticket::{
     SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES, SCOPE_SCREEN, SCOPE_TCP, SCOPE_TERMINAL,
-    SCOPE_VNC,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,10 +35,6 @@ const CATALOG: &[Registration] = &[
     },
     Registration {
         scope: SCOPE_SCREEN,
-        browser: true,
-    },
-    Registration {
-        scope: SCOPE_VNC,
         browser: true,
     },
     Registration {
@@ -135,6 +130,5 @@ mod tests {
         ] {
             assert_eq!(parse_target(&format!("tcp://{address}")), None, "{address}");
         }
-        assert_eq!(parse_target("svc:vnc"), Some(Target::Service(SCOPE_VNC)));
     }
 }

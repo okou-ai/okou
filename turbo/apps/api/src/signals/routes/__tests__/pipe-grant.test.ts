@@ -355,6 +355,7 @@ describe("Node tunnel grants", () => {
     ]) {
       const denied = await accept(
         tunnel.openDesktop({
+          query: { screen: "native" },
           headers: { authorization: `Bearer ${token}` },
           body: tunnelPipeBody,
         }),

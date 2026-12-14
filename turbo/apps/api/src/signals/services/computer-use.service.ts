@@ -180,17 +180,6 @@ function normalizeHostPermissions(
   };
 }
 
-// Standalone hosts advertised tunnel v2 before adding paired VNC in 1.9.0.
-export function supportsScreenSharing(
-  sessionId: string,
-  appVersion: string,
-): boolean {
-  return (
-    !isNodeHostSessionId(sessionId) ||
-    desktopVersionIsSupported(appVersion, "1.9.0")
-  );
-}
-
 function hostMinimumSupportedVersion(sessionId: string | null): string | null {
   return sessionId !== null && isNodeHostSessionId(sessionId)
     ? nodeMinimumSupportedVersion()
@@ -1067,20 +1056,11 @@ export const resolveGrantedNodeAccess$ = command(
 
 function supportsBrowserService(
   host: ComputerUseHostRow,
-  params: {
-    remoteDesktop?: boolean;
-    terminal?: boolean;
-    requiredCapability: string;
-    services: readonly RemoteService[];
-  },
+  params: NodeAccessParams,
 ) {
   if (
-    params.remoteDesktop &&
-    (!host.sessionId || !supportsScreenSharing(host.sessionId, host.appVersion))
-  ) {
-    return false;
-  }
-  if (
+    (params.services.includes("desktop") &&
+      !host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY)) ||
     !host.supportedCapabilities.includes(params.requiredCapability) ||
     (params.terminal &&
       !host.supportedCapabilities.includes(NODE_TERMINAL_CAPABILITY)) ||
@@ -1095,9 +1075,7 @@ function supportsBrowserService(
 export const resolveBrowserNodeAccess$ = command(
   async (
     { get, set },
-    params: NodeAccessParams & {
-      readonly remoteDesktop?: boolean;
-    },
+    params: NodeAccessParams,
     signal: AbortSignal,
   ): Promise<
     | {
@@ -1107,7 +1085,6 @@ export const resolveBrowserNodeAccess$ = command(
         readonly ownerId: string;
         readonly managed: boolean;
         readonly ownerSession: boolean;
-        readonly nativeDesktop: boolean;
         readonly webRtc: boolean;
       }
     | { readonly status: "not_found" }
@@ -1170,16 +1147,14 @@ export const resolveBrowserNodeAccess$ = command(
     const ownerSession =
       !transport.managed ||
       host.supportedCapabilities.includes(NODE_RESOURCES_CAPABILITY) ||
-      params.terminal === true;
+      params.terminal === true ||
+      params.services.includes("desktop");
     return {
       status: "allowed",
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
       ...transport,
       ownerSession,
-      nativeDesktop:
-        host.userId === params.userId &&
-        host.supportedCapabilities.includes(NODE_SCREEN_CAPABILITY),
     };
   },
 );

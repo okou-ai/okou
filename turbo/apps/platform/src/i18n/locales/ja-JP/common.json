@@ -4903,7 +4903,6 @@
     "resourceUnavailable": "この設定は利用できないか、アクセス権がありません。"
   },
   "remoteDesktop": {
-    "connect": "接続",
     "connecting": "デスクトップに接続しています…",
     "connectionFailed": "デスクトップに接続できませんでした。もう一度お試しください。",
     "control": "操作する",
@@ -4913,7 +4912,6 @@
     "disconnected": "切断されました。デバイスのアクセス権を確認して再接続してください。",
     "download": "ダウンロード",
     "expired": "セッションが期限切れです。アクセス権を確認して再接続してください。",
-    "failed": "サインインできませんでした。ユーザー名とパスワードを確認してください。",
     "frames": "画面更新",
     "fullscreen": "全画面表示の切り替え",
     "history": "ダウンロード · 60 秒",
@@ -4922,21 +4920,15 @@
     "latency": "往復遅延",
     "nativeUnavailable": "画面を共有できません。接続先のデスクトップセッションと画面操作の権限を確認してください。",
     "offline": "デバイスがオンラインか確認してください。",
-    "password": "パスワード",
     "popout": "新しいタブで開く",
-    "privacy": "コンピューターのログイン情報を入力してください。Okou はパスワードを保存しません。",
     "received": "受信済み",
     "release": "操作を終了",
     "retry": "再接続",
     "sent": "送信済み",
-    "setupGuide": "macOS または Linux で VNC を設定する",
-    "signInTo": "{{name}} にサインイン",
     "stats": "接続統計",
     "title": "デスクトップ",
-    "unavailable": "画面共有が有効か確認してください。",
     "unsupported": "Okou Desktop を更新してください。",
     "upload": "アップロード",
-    "username": "ユーザー名",
     "watching": "表示のみ"
   },
   "remoteDevices": {

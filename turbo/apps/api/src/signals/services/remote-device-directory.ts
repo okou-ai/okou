@@ -22,9 +22,9 @@ import { settle } from "../utils";
 import {
   computerUseHostAvailability$,
   hostAvailabilityFields,
-  supportsScreenSharing,
 } from "./computer-use.service";
 import {
+  NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
@@ -108,8 +108,6 @@ const sharedDevices$ = command(
         displayName: computerUseHosts.displayName,
         lastSeenAt: computerUseHosts.lastSeenAt,
         capabilities: computerUseHosts.supportedCapabilities,
-        sessionId: computerUseHosts.sessionId,
-        appVersion: computerUseHosts.appVersion,
         grant: remoteMemberGrants,
       })
       .from(computerUseHosts)
@@ -162,7 +160,7 @@ const sharedDevices$ = command(
               supportsRemoteDesktop:
                 !runActive &&
                 host.capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
-                screenSharing(host.sessionId, host.appVersion),
+                host.capabilities.includes(NODE_SCREEN_CAPABILITY),
               ...terminalFeatures(host.capabilities, runActive),
               sshDependencyIds: [],
             },
@@ -173,12 +171,6 @@ const sharedDevices$ = command(
     return devices;
   },
 );
-
-function screenSharing(sessionId?: string | null, appVersion?: string | null) {
-  return Boolean(
-    sessionId && appVersion && supportsScreenSharing(sessionId, appVersion),
-  );
-}
 
 function terminalFeatures(
   capabilities: readonly string[] | undefined,
@@ -240,7 +232,6 @@ function directoryDevice(
     "id" | "displayName" | "accessAllowed" | "accessExpiresAt"
   > & {
     sessionId?: string | null;
-    appVersion?: string | null;
     capabilities?: readonly string[];
   },
   lastSeenAt: Date,
@@ -259,7 +250,8 @@ function directoryDevice(
 ): RemoteDeviceDirectoryItem {
   const supported = row.capabilities?.includes(NODE_TUNNEL_CAPABILITY);
   const supportsRemoteDesktop =
-    supported === true && screenSharing(row.sessionId, row.appVersion);
+    supported === true &&
+    row.capabilities?.includes(NODE_SCREEN_CAPABILITY) === true;
   const node = row.sessionId && isNodeHostSessionId(row.sessionId);
   const managed = node && row.capabilities?.includes(REMOTE_SHARE_CAPABILITY);
   const features = browserFeatures(row.capabilities);
@@ -331,7 +323,6 @@ function directoryFields(table: Connection, includeStatus: boolean) {
     ...(table === computerUseHosts
       ? {
           sessionId: table.sessionId,
-          appVersion: table.appVersion,
           capabilities: table.supportedCapabilities,
           ...(includeStatus ? { host: hostAvailabilityFields } : {}),
         }

@@ -4903,7 +4903,6 @@
     "resourceUnavailable": "Konfigurasi ini tidak tersedia atau Anda tidak lagi memiliki akses."
   },
   "remoteDesktop": {
-    "connect": "Hubungkan",
     "connecting": "Menghubungkan ke desktop…",
     "connectionFailed": "Tidak dapat terhubung ke desktop. Coba lagi.",
     "control": "Ambil alih",
@@ -4913,7 +4912,6 @@
     "disconnected": "Koneksi terputus. Periksa akses sebelum menghubungkan kembali.",
     "download": "Unduh",
     "expired": "Sesi berakhir. Periksa akses dan hubungkan kembali.",
-    "failed": "Gagal masuk. Periksa nama pengguna dan kata sandi.",
     "frames": "Pembaruan layar",
     "fullscreen": "Alihkan layar penuh",
     "history": "Unduh · 60 dtk",
@@ -4922,21 +4920,15 @@
     "latency": "Waktu bolak-balik",
     "nativeUnavailable": "Layar tidak dapat dibagikan. Periksa sesi desktop dan izin kontrol layar di komputer.",
     "offline": "Pastikan perangkat online.",
-    "password": "Kata sandi",
     "popout": "Buka di tab baru",
-    "privacy": "Gunakan akun komputer Anda. Okou tidak menyimpan kata sandi Anda.",
     "received": "Diterima",
     "release": "Lepas kontrol",
     "retry": "Hubungkan lagi",
     "sent": "Dikirim",
-    "setupGuide": "Menyiapkan VNC di macOS atau Linux",
-    "signInTo": "Masuk ke {{name}}",
     "stats": "Statistik koneksi",
     "title": "Desktop",
-    "unavailable": "Pastikan berbagi layar diaktifkan.",
     "unsupported": "Perbarui Okou Desktop untuk menggunakan desktop jarak jauh.",
     "upload": "Unggah",
-    "username": "Nama pengguna",
     "watching": "Hanya lihat"
   },
   "remoteDevices": {

@@ -786,8 +786,9 @@ describe("Rust node ↔ TypeScript client", () => {
       signal: AbortSignal.timeout(10_000),
     });
     return {
-      pair: () => {
-        return secureDesktopStream(stream, pairingKey, "okou-screen-v1");
+      session,
+      pair: (key = pairingKey) => {
+        return secureDesktopStream(stream, key, "okou-screen-v1");
       },
       close() {
         session.close();
@@ -828,52 +829,19 @@ describe("Rust node ↔ TypeScript client", () => {
     }
   });
 
-  it("restricts browser desktop tickets to paired screen sharing streams", async () => {
-    const relay = new TestRelay();
-    await new Promise<void>((resolve) => {
-      return relay.server.once("listening", resolve);
-    });
-    const ticketId = randomUUID();
-    const pipe = {
-      pipeId: pipeToken(),
-      sub: "org_1:user_1",
-      port: 1,
-      exp: Math.floor(Date.now() / 1000) + 300,
-      relayUrl: relay.url,
-    };
-    const authorization = {
-      ticket: ticket({ scope: ["svc:vnc"], jti: ticketId }),
-      nodeId: NODE_ID,
-    };
-    node.control({
-      type: "pipeWake",
-      payload: {
-        ...pipe,
-        mode: "tunnel",
-        hostSig: pipeToken(),
-        desktop: { ticketId, pairingKey: pipeToken() },
-      },
-    });
-    const { session, stream } = await openBrowserService({
-      authorization,
-      grant: { ...pipe, clientSig: pipeToken() },
-      version: "test",
-      target: "svc:vnc",
-      signal: AbortSignal.timeout(10_000),
-    });
+  it("restricts desktop tickets to the paired screen stream", async () => {
+    configureScreen(true);
+    const screen = await openNativeScreen();
     try {
-      expect(session.welcome.services).toStrictEqual(["svc:vnc"]);
-      await expect(
-        session.openStream("tcp://127.0.0.1:5900"),
-      ).rejects.toMatchObject({ code: "policy_denied" });
-      await expect(session.openStream("svc:fs")).rejects.toMatchObject({
+      expect(screen.session.welcome.services).toStrictEqual(["svc:screen"]);
+      await expect(screen.session.openStream("svc:fs")).rejects.toMatchObject({
         code: "policy_denied",
       });
-      // A relay observer has the signed ticket, but lacks the private wake key.
-      await expect(secureDesktopStream(stream, pipeToken())).rejects.toThrow();
+      // The relay sees the signed ticket but lacks the private wake key.
+      await expect(screen.pair(pipeToken())).rejects.toThrow();
     } finally {
-      session.close();
-      relay.close();
+      screen.close();
+      configureScreen(false);
     }
   });
 
