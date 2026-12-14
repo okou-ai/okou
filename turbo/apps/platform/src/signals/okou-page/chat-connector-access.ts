@@ -102,10 +102,8 @@ function createConnectionsPanel(
 ) {
   const search$ = state("");
   const deviceId$ = state<string | null>(null);
-  const showAll$ = state(false);
   const searchConnections$ = command(({ set }, value: string) => {
     set(deviceId$, null);
-    set(showAll$, false);
     set(search$, value);
   });
   return {
@@ -116,18 +114,16 @@ function createConnectionsPanel(
       return get(deviceId$);
     }),
     searchConnections$,
-    showAll$: computed((get) => {
-      return get(showAll$);
-    }),
-    expandDevices$: command(({ set }) => {
-      set(showAll$, true);
-    }),
     toggleDevice$: command(({ get, set }, id: string) => {
       set(deviceId$, get(deviceId$) === id ? null : id);
     }),
-    mount$: onRef(
+    connectorsRef$: onRef(
       command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
         set(cache.open$, signal);
+      }),
+    ),
+    mount$: onRef(
+      command(({ set }, _element: HTMLElement, signal: AbortSignal) => {
         signal.addEventListener("abort", () => {
           set(searchConnections$, "");
         });

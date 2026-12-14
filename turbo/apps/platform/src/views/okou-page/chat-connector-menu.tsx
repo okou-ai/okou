@@ -1,3 +1,8 @@
+import { ConnectorsConnectedPanel } from "./connected-connectors-panel.tsx";
+import {
+  ConnectorCardAction,
+  ConnectorEntryCard,
+} from "./components/settings/connector-entry-card.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import type { MemberConnectorOverviewEntry } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -170,20 +175,15 @@ function ChatAccountChoices({
   );
 }
 
-function ConnectorLabel({ entry }: Pick<ConnectorEntryProps, "entry">) {
-  return (
-    <>
-      {entry.target.kind === "builtin" ? (
-        <ConnectorIcon icon={entry.icon ?? undefined} size={20} />
-      ) : (
-        <CustomConnectorIcon
-          id={entry.target.customConnectorId}
-          displayName={entry.label}
-          size={20}
-        />
-      )}
-      <span className="min-w-0 flex-1 truncate text-sm">{entry.label}</span>
-    </>
+function OverviewIcon({ entry }: Pick<ConnectorEntryProps, "entry">) {
+  return entry.target.kind === "builtin" ? (
+    <ConnectorIcon icon={entry.icon ?? undefined} size={20} />
+  ) : (
+    <CustomConnectorIcon
+      id={entry.target.customConnectorId}
+      displayName={entry.label}
+      size={20}
+    />
   );
 }
 
@@ -214,7 +214,8 @@ function ConnectorOverviewRow({ signals, entry }: ConnectorEntryProps) {
         ref={open ? openRowRef : undefined}
         className="flex w-full items-center gap-2.5 rounded-md px-2 py-2 text-left hover:bg-state-hover data-popup-open:bg-gray-50"
       >
-        <ConnectorLabel entry={entry} />
+        <OverviewIcon entry={entry} />
+        <span className="min-w-0 flex-1 truncate text-sm">{entry.label}</span>
         {entry.accounts.length > 1 && (
           <span className="shrink-0 text-xs text-muted-foreground">
             {t(
@@ -245,9 +246,7 @@ function ConnectorOverviewRow({ signals, entry }: ConnectorEntryProps) {
 function ChatConnectorOverviewList({
   signals,
   entries,
-  inline,
 }: {
-  readonly inline?: boolean;
   readonly signals: ComposerSignals;
   readonly entries: readonly MemberConnectorOverviewEntry[];
 }) {
@@ -256,14 +255,7 @@ function ChatConnectorOverviewList({
       {entries.map((entry) => {
         return (
           <div role="listitem" key={connectorAccountTargetKey(entry.target)}>
-            {inline ? (
-              <div className="@container grid grid-cols-[minmax(0,1fr)_auto] items-center">
-                <ManageAccountsButton inline signals={signals} entry={entry} />
-                <PermissionsButton inline signals={signals} entry={entry} />
-              </div>
-            ) : (
-              <ConnectorOverviewRow signals={signals} entry={entry} />
-            )}
+            <ConnectorOverviewRow signals={signals} entry={entry} />
           </div>
         );
       })}
@@ -349,62 +341,69 @@ function PermissionsButton({ signals, entry, inline }: ConnectorEntryProps) {
 
 function ManageAccountsButton({ signals, entry, inline }: ConnectorEntryProps) {
   const { t } = useTranslation();
-  const [openingAccountManager, openAccountManager] = useLoadableSet(
-    signals.connector.openAccountManager$,
-  );
+  const [opening, open] = useLoadableSet(signals.connector.openAccountManager$);
   const signal = useGet(pageSignal$);
+  const pending = opening.state === "loading";
+  function manage(trigger?: HTMLElement) {
+    detach(open(entry.target, trigger, signal), Reason.DomCallback);
+  }
+  if (!inline) {
+    return (
+      <Button
+        variant="quiet"
+        className="w-full justify-start px-2 font-normal text-foreground"
+        pending={pending}
+        onClick={() => {
+          manage();
+        }}
+      >
+        <Users aria-hidden className="text-muted-foreground" />
+        <span className="truncate">
+          {t(($) => {
+            return $.connectorChatAccess.manageAccounts;
+          })}
+        </span>
+      </Button>
+    );
+  }
   const count = entry.accounts.length;
+  const accounts = count
+    ? t(
+        ($) => {
+          return $.connectorChatAccess.sidebarAccounts;
+        },
+        { count },
+      )
+    : t(($) => {
+        return $.chat.connectors.directory.detailAccounts;
+      });
   return (
-    <Button
-      variant="quiet"
-      size={inline ? "lg" : "default"}
-      className={cn(
-        "justify-start px-2 font-normal text-foreground",
-        inline ? "min-w-0 gap-2 text-left" : "w-full",
-      )}
-      pending={openingAccountManager.state === "loading"}
-      onClick={(event) => {
-        detach(
-          openAccountManager(
-            entry.target,
-            inline ? event.currentTarget : undefined,
-            signal,
-          ),
-          Reason.DomCallback,
-        );
-      }}
-    >
-      {inline ? (
-        <>
-          <ConnectorLabel entry={entry} />
-          <span className="flex shrink-0 items-center gap-1.5 text-xs">
-            <Users
-              aria-hidden
-              className="hidden text-muted-foreground @[340px]:block"
-            />
-            {count
-              ? t(
-                  ($) => {
-                    return $.connectorChatAccess.sidebarAccounts;
-                  },
-                  { count },
-                )
-              : t(($) => {
-                  return $.chat.connectors.directory.detailAccounts;
-                })}
-          </span>
-        </>
-      ) : (
-        <>
-          <Users aria-hidden className="text-muted-foreground" />
-          <span className="truncate">
-            {t(($) => {
-              return $.connectorChatAccess.manageAccounts;
-            })}
-          </span>
-        </>
-      )}
-    </Button>
+    <ConnectorEntryCard
+      label={entry.label}
+      icon={<OverviewIcon entry={entry} />}
+      description={null}
+      showDescription={false}
+      interactive={!pending}
+      action={
+        <ConnectorCardAction
+          aria-label={`${entry.label} ${accounts}`}
+          disabled={pending}
+          onClick={(event) => {
+            manage(event.currentTarget);
+          }}
+        />
+      }
+      status={
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          {accounts}
+        </span>
+      }
+      trailingAction={
+        <div className="relative z-20">
+          <PermissionsButton inline signals={signals} entry={entry} />
+        </div>
+      }
+    />
   );
 }
 
@@ -506,42 +505,24 @@ export function SidebarConnectors({
           {error}
         </p>
       )}
-      {loading ? (
-        <LoadingSkeleton
-          label={t(($) => {
-            return $.connectors.accounts.loading;
-          })}
-          count={2}
-        />
-      ) : (
-        <div
-          role="list"
-          aria-label={t(($) => {
-            return $.chat.connectors.title;
-          })}
-        >
-          <ChatConnectorOverviewRetry signals={signals} failed={failed} />
-          <ChatConnectorOverviewList
-            inline
-            signals={signals}
-            entries={filtered}
-          />
-        </div>
-      )}
-      {!loading && !failed && filtered.length === 0 && (
-        <p className="break-words px-2 py-3 text-sm text-muted-foreground">
-          {term
-            ? t(
-                ($) => {
-                  return $.connectors.catalog.empty.search;
-                },
-                { search },
-              )
-            : t(($) => {
-                return $.connectors.catalog.empty.connected;
-              })}
-        </p>
-      )}
+      <ConnectorsConnectedPanel
+        singleColumn
+        ready={!loading}
+        empty={!failed && !filtered.length}
+        search={search.trim()}
+      >
+        <ChatConnectorOverviewRetry signals={signals} failed={failed} />
+        {filtered.map((entry) => {
+          return (
+            <ManageAccountsButton
+              key={connectorAccountTargetKey(entry.target)}
+              inline
+              signals={signals}
+              entry={entry}
+            />
+          );
+        })}
+      </ConnectorsConnectedPanel>
     </>
   );
 }

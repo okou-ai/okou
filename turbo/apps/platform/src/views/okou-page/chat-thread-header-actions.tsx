@@ -10,6 +10,7 @@ import {
   Ellipsis,
   Globe,
   Mail,
+  Monitor,
   Pencil,
   Pin,
   PinOff,
@@ -131,7 +132,7 @@ function MobileBrowserMenuItem({
   );
 }
 
-function ConnectionsMenuItem({
+function ConnectionsMenuItems({
   thread,
   mobile = false,
 }: {
@@ -145,36 +146,54 @@ function ConnectionsMenuItem({
   if (!enabled) {
     return null;
   }
-  const content = (
-    <>
-      <Plug size={16} />
-      {t(($) => {
+  const items = [
+    {
+      type: "connectors",
+      icon: Plug,
+      label: t(($) => {
         return $.chat.connectors.title;
-      })}
-    </>
-  );
-  function select() {
-    open(thread);
-  }
-  return mobile ? (
-    <DropdownMenuItem
-      className="min-h-11"
-      disabled={transitioning}
-      onClick={select}
-    >
-      {content}
-    </DropdownMenuItem>
-  ) : (
-    <DropdownMenuRadioItem
-      value="connections"
-      closeOnClick
-      disabled={transitioning}
-      onClick={select}
-    >
-      {content}
-      <DropdownMenuRadioItemIndicator />
-    </DropdownMenuRadioItem>
-  );
+      }),
+    },
+    {
+      type: "remote-access",
+      icon: Monitor,
+      label: t(($) => {
+        return $.connectors.catalog.remoteAccess;
+      }),
+    },
+  ] as const;
+  return items.map(({ type, icon: Icon, label }) => {
+    const content = (
+      <>
+        <Icon size={16} />
+        {label}
+      </>
+    );
+    function select() {
+      open(thread, type);
+    }
+    return mobile ? (
+      <DropdownMenuItem
+        key={type}
+        className="min-h-11"
+        disabled={transitioning}
+        onClick={select}
+      >
+        {content}
+      </DropdownMenuItem>
+    ) : (
+      <DropdownMenuRadioItem
+        key={type}
+        value={type}
+        closeOnClick
+        disabled={transitioning}
+        onClick={select}
+      >
+        {content}
+        <DropdownMenuRadioItemIndicator />
+      </DropdownMenuRadioItem>
+    );
+  });
 }
 
 export function MobileChatThreadMoreMenu({
@@ -278,7 +297,7 @@ export function MobileChatThreadMoreMenu({
           })}
         </DropdownMenuItem>
         <MobileBrowserMenuItem thread={thread} />
-        <ConnectionsMenuItem thread={thread} mobile />
+        <ConnectionsMenuItems thread={thread} mobile />
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -321,7 +340,8 @@ export function DesktopChatThreadMoreMenu({
             value={
               target?.type === "automations" ||
               target?.type === "browser" ||
-              target?.type === "connections"
+              target?.type === "connectors" ||
+              target?.type === "remote-access"
                 ? target.type
                 : null
             }
@@ -366,7 +386,7 @@ export function DesktopChatThreadMoreMenu({
               })}
               <DropdownMenuRadioItemIndicator />
             </DropdownMenuRadioItem>
-            <ConnectionsMenuItem thread={thread} />
+            <ConnectionsMenuItems thread={thread} />
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
