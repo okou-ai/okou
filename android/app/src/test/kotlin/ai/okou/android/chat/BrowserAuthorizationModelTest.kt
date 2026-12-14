@@ -61,25 +61,32 @@ internal class BrowserAuthorizationModelTest {
         }
 
         val uncertain = ConversationWorkspaceRequest.Browser("uncertain", thread, "Continue")
+        val resynced = ConversationWorkspaceRequest.Browser("resynced", thread, "Continue")
+        val resyncedId = "22222222-2222-4222-8222-222222222222"
         var reads = 0
         var allowWrites = 0
-        var authorized = false
+        val written = mutableSetOf<String>()
+        val authorized = mutableSetOf<String>()
         val sent = mutableListOf<String?>()
         val service =
             fakeService(
-                read = {
+                read = { token ->
                     reads++
-                    if (allowWrites > 0 && !authorized) throw ApiFailure.Http(400, null, null, null)
+                    if (token in written && token !in authorized) {
+                        throw ApiFailure.Http(400, null, null, null)
+                    }
+                    val enabled = token in authorized
                     BrowserAuthorizationRequest(
-                        id = browserId,
+                        id = if (token == resynced.token) resyncedId else browserId,
                         chatThreadId = thread,
                         expiresAt = "2026-12-08T01:00:00Z",
-                        completedAt = if (authorized) "2026-12-08T00:00:00Z" else null,
-                        cloudBrowserEnabled = authorized,
+                        completedAt = if (enabled) "2026-12-08T00:00:00Z" else null,
+                        cloudBrowserEnabled = enabled,
                     )
                 },
-                allow = {
+                allow = { token ->
                     allowWrites++
+                    written += token
                     throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
                 },
             )
@@ -115,7 +122,7 @@ internal class BrowserAuthorizationModelTest {
             assertEquals(ApprovalState.RetryApply, model.state.value[uncertain]?.approval)
             assertEquals(1, allowWrites)
 
-            authorized = true
+            authorized += uncertain.token
             model.allow(uncertain)
             advanceUntilIdle()
             assertEquals(1, allowWrites)
@@ -123,6 +130,21 @@ internal class BrowserAuthorizationModelTest {
             assertEquals(FollowupState.Sent, model.state.value[uncertain]?.followup)
             assertEquals(listOf(browserId), sent)
             assertEquals(7, reads)
+
+            // Realtime resync confirming RetryApply offers Continue without auto-sending.
+            model.activate(resynced)
+            runCurrent()
+            model.allow(resynced)
+            advanceUntilIdle()
+            assertEquals(ApprovalState.RetryApply, model.state.value[resynced]?.approval)
+
+            authorized += resynced.token
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            advanceUntilIdle()
+            assertEquals(2, allowWrites)
+            assertEquals(ApprovalState.Authorized, model.state.value[resynced]?.approval)
+            assertEquals(FollowupState.Ready, model.state.value[resynced]?.followup)
+            assertEquals(listOf(browserId), sent)
         }
     }
 

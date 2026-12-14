@@ -453,7 +453,6 @@ internal constructor(
     }
 
     internal fun saveGrant(
-        key: BankingCardKey,
         request: BankingAccessRequest,
         selection: Set<BankingAccountChoice>,
         duration: SaveBankingGrantRequestDuration,
@@ -492,7 +491,7 @@ internal constructor(
         return mutable.value.activeGrant == displayed
     }
 
-    internal fun revokeGrant(key: BankingCardKey, confirmedGrant: BankingWorkspaceStatusGrant) {
+    internal fun revokeGrant(confirmedGrant: BankingWorkspaceStatusGrant) {
         if (!recheckGrant(confirmedGrant) || !begin()) return
         viewModelScope.launch {
             try {

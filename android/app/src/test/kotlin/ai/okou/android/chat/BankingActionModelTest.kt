@@ -123,7 +123,6 @@ class BankingActionModelTest {
                 for (status in listOf(400, 409)) {
                     api.mutationStatus = status
                     model.saveGrant(
-                        key,
                         bankingRequest,
                         setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                         SaveBankingGrantRequestDuration.VALUE_7D,
@@ -133,7 +132,6 @@ class BankingActionModelTest {
                 }
                 api.mutationStatus = 200
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -171,7 +169,6 @@ class BankingActionModelTest {
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -201,7 +198,7 @@ class BankingActionModelTest {
                 recreated.continueRequest(key, bankingRequest)
                 assertEquals(1, api.composer.inputs.size)
                 assertEquals(1, accepted.get())
-                recreated.revokeGrant(key, checkNotNull(recreated.state.value.activeGrant))
+                recreated.revokeGrant(checkNotNull(recreated.state.value.activeGrant))
                 recreated.state.first { !it.busy && it.activeGrant == null }
                 assertFalse(recreated.state.value.writeFailed)
                 store.clear()
@@ -233,7 +230,6 @@ class BankingActionModelTest {
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_24H,
@@ -296,7 +292,6 @@ class BankingActionModelTest {
                         model.state.value.choices.getValue(BANK_REPAIR_ACCOUNT),
                     )
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     selection,
                     SaveBankingGrantRequestDuration.VALUE_1H,
@@ -309,7 +304,6 @@ class BankingActionModelTest {
 
                 api.readStatus = 400
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     selection,
                     SaveBankingGrantRequestDuration.VALUE_1H,
@@ -321,7 +315,6 @@ class BankingActionModelTest {
                 api.readStatus = 200
                 api.mutationStatus = 200
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     selection,
                     SaveBankingGrantRequestDuration.VALUE_1H,
@@ -361,14 +354,13 @@ class BankingActionModelTest {
                 val before = model.state.first { !it.reading }
                 val previous = before.choices.getValue(BANK_ACCOUNT)
                 val grant = checkNotNull(before.activeGrant)
-                model.revokeGrant(key, grant)
+                model.revokeGrant(grant)
                 model.state.first { !it.busy }
                 assertNull(model.state.value.activeGrant)
                 assertFalse(model.state.value.writeFailed)
                 assertEquals(1, api.requests.count { it.method == "POST" })
                 // A delayed confirmation from the previous editor cannot regrant access.
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(previous),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -403,14 +395,14 @@ class BankingActionModelTest {
                 track(store, model)
                 model.activate(key, bankingRequest)
                 val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
-                model.revokeGrant(key, grant)
+                model.revokeGrant(grant)
                 model.state.first { !it.busy }
                 assertTrue(model.state.value.writeFailed)
                 assertEquals(api.status.grant, model.state.value.activeGrant)
                 assertEquals(1, api.requests.count { it.method == "POST" })
 
                 api.mutationStatus = 200
-                model.revokeGrant(key, checkNotNull(model.state.value.activeGrant))
+                model.revokeGrant(checkNotNull(model.state.value.activeGrant))
                 model.state.first { !it.busy }
                 assertNull(model.state.value.activeGrant)
                 assertFalse(model.state.value.writeFailed)
@@ -490,7 +482,6 @@ class BankingActionModelTest {
                 model.refresh()
                 model.state.first { !it.reading && it.status == broken }
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(reviewed),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -612,7 +603,6 @@ class BankingActionModelTest {
 
                 api.mutationStatus = 429
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -623,7 +613,6 @@ class BankingActionModelTest {
                 api.mutationStatus = 403
                 val readsBefore403 = api.requests.count { it.method == "GET" }
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -639,7 +628,6 @@ class BankingActionModelTest {
                 api.mutationStatus = 401
                 val readsBefore401 = api.requests.count { it.method == "GET" }
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -729,7 +717,6 @@ class BankingActionModelTest {
                 val readsAfterInit = api.requests.count { it.method == "GET" }
 
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -739,7 +726,6 @@ class BankingActionModelTest {
 
                 api.mutationStatus = 400
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                     SaveBankingGrantRequestDuration.VALUE_7D,

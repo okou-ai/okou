@@ -193,9 +193,6 @@ internal constructor(
                         readBrowserEntry(request, previous)
                     }
                 put(request, entry ?: Entry(ApprovalState.Unavailable))
-                if (request in visible.keys && entry?.followup == FollowupState.Unconfirmed) {
-                    resumeFollowup(request, entry)
-                }
             } catch (error: ApiFailure) {
                 fail(
                     request,

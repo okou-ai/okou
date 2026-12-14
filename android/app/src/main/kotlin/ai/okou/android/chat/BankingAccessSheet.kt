@@ -81,8 +81,7 @@ internal fun BankingAccessSheet(
                     confirm = {
                         when {
                             needsCheck -> model.refresh()
-                            showEditor ->
-                                model.saveGrant(key, request, selectedAccounts(), duration)
+                            showEditor -> model.saveGrant(request, selectedAccounts(), duration)
                             else -> model.continueRequest(key, request)
                         }
                     },
@@ -216,7 +215,7 @@ internal fun BankingAccessSheet(
             onDismiss = { confirmingRevoke = false },
             onConfirm = {
                 confirmingRevoke = false
-                model.revokeGrant(key, activeGrant)
+                model.revokeGrant(activeGrant)
             },
             confirmEnabled = enabled,
             destructive = true,

@@ -1338,7 +1338,7 @@ Keep the confirmed access state and ignore optimistic messages.
 A recorded outcome also settles an uncertain send, even if the status check
 is temporarily unavailable. Replace the pending message and remove follow-up
 controls on the card and in any open sheet. Keep separate access management
-and unconfirmed grant checks available. If the receipt arrives while checking
+available. If the receipt arrives while checking
 the device list, skip both the access grant and the follow-up.
 If the receipt arrives while a permission batch is being applied, keep the
 acknowledged changes and skip any remaining writes for that request.
