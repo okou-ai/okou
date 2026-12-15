@@ -7,7 +7,6 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatReadPhase
 import android.os.Looper
-import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -853,42 +852,15 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         }
         val api = app.fixture
         val events = api.events
-        val servedSource = AtomicBoolean()
-        val probe = System.getenv("GALLERY_STARTUP_PROBE")
-        val failures = if (probe == null || probe == "normal") 0 else 4
-        val requests = AtomicInteger()
+        val initialResponses = AtomicInteger()
         api.events = { request ->
-            if (requests.incrementAndGet() <= failures) {
-                MockResponse().setResponseCode(503)
-            } else {
-                events(request).also {
-                    if (request.requestUrl?.queryParameter("sinceSeqId") == null)
-                        servedSource.set(true)
-                }
-            }
-        }
-        fun status(): String {
-            val state = session.value
-            val list = state.ready?.chats?.uiState?.value
-            val published = list?.threads?.any { it.title == fixture.sourceTitle }
-            return "workspace=${state.stage}, initialEventsServed=${servedSource.get()}, " +
-                "list=${list?.listPhase}, failure=${list?.listReadFailure}, sourcePublished=$published"
-        }
-        app.responseGate.countDown()
-        val start = SystemClock.uptimeMillis()
-        if (probe == "control") {
-            try {
-                awaitText(fixture.sourceTitle)
-                println(
-                    "gallery-probe control rendered after ${SystemClock.uptimeMillis() - start} virtual ms, reads=${requests.get()}, ${status()}",
-                )
-            } catch (error: ComposeTimeoutException) {
-                println(
-                    "gallery-probe control $error after ${SystemClock.uptimeMillis() - start} virtual ms, reads=${requests.get()}, ${status()}",
-                )
+            events(request).also {
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null)
+                    initialResponses.incrementAndGet()
             }
         }
         try {
+            app.responseGate.countDown()
             compose.waitUntil(10_000) {
                 // Drive backoff only while a retry is pending, independently of Compose frames.
                 val list = session.value.ready?.chats?.uiState?.value
@@ -900,14 +872,16 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 }
                 compose.onAllNodesWithText(fixture.sourceTitle).fetchSemanticsNodes().isNotEmpty()
             }
-            if (probe != null) {
-                println(
-                    "gallery-probe $probe recovered after ${SystemClock.uptimeMillis() - start} virtual ms, reads=${requests.get()}, ${status()}",
-                )
-                assertTrue(requests.get() > failures)
-            }
         } catch (error: ComposeTimeoutException) {
-            throw AssertionError("Gallery source title did not appear. ${status()}", error)
+            val state = session.value
+            val list = state.ready?.chats?.uiState?.value
+            val published = list?.threads?.any { it.title == fixture.sourceTitle }
+            throw AssertionError(
+                "Gallery source title did not appear. Workspace=${state.stage}, " +
+                    "initial events responses prepared=${initialResponses.get()}, " +
+                    "list=${list?.listPhase}, failure=${list?.listReadFailure}, source published=$published",
+                error,
+            )
         } finally {
             api.events = events
         }
