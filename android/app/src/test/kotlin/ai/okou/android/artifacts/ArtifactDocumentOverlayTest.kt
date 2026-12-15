@@ -1176,7 +1176,7 @@ class ArtifactDocumentOverlayTest {
                     "/artifact-bytes/summary" -> MockResponse().setBody(summaryMarkdown.get())
                     "/api/artifacts/catalog/${fixture.summary.id}" -> {
                         val response = previous(request)
-                        if (replaceResource.get()) {
+                        if (replaceResource.get() && response != null) {
                             val original = checkNotNull(response.getBody()).readUtf8()
                             val updated =
                                 original.replace(
