@@ -47,6 +47,7 @@ const COMMAND_CAPABILITY_MAP: Record<
   workflow: null,
   connector: ["connector:read", "connector:write"],
   remote: [
+    "chat-event:write",
     "connector:read",
     "computer-use:shell:write",
     "sandbox-node:publish",

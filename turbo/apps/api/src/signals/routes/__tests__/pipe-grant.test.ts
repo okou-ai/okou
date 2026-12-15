@@ -62,24 +62,38 @@ describe("Node tunnel grants", () => {
     runs.acceptTelemetryIngest();
     chatFixture.chatCallbacks.disableVapid();
     mockOptionalEnv("OPENROUTER_API_KEY", "bdd-pipe-grant-key");
-    await runs.configureRunnerGroup({ maxConcurrent: 4 });
+    const group = await runs.configureRunnerGroup({ maxConcurrent: 4 });
     await runs.grantProEntitlement(member);
     mocks.clerk.session(identity.userId, identity.orgId);
     const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
-    const launch = async (actor = member) => {
-      const { runId } = await chatFixture.sendChatRun(actor, {
-        prompt: "Peer pipe",
-        model: null,
-        computerUseHostId: null,
-      });
-      const execution = await runs.executionInput(runId);
+    const launch = async (actor = member, sourceToken?: string) => {
+      if (sourceToken) {
+        await chatFixture.requestSendEventWithBearer(
+          sourceToken,
+          { clientEventId: randomUUID(), prompt: "Delegate peer pipe" },
+          [201],
+        );
+      } else {
+        await chatFixture.sendChatRun(actor, {
+          prompt: "Peer pipe",
+          model: null,
+          computerUseHostId: null,
+        });
+      }
+      const execution = await runs.nextReceivedExecution(group);
+      const { runId } = execution;
+      const token = execution.platformEnvironment.OKOU_TOKEN;
+      if (!token) {
+        throw new Error("Expected an Okou Run token");
+      }
       const headers = {
-        authorization: `Bearer ${execution.platformEnvironment.OKOU_TOKEN}`,
+        authorization: `Bearer ${token}`,
       };
       return {
         runId,
+        token,
         headers,
         finish: async () => {
           await runs.requestCancelRun(actor, runId, [200]);
@@ -114,6 +128,12 @@ describe("Node tunnel grants", () => {
         body: { runId: host.runId, port: destination },
       });
     };
+    const agent = (peer: typeof a, host: typeof a) => {
+      return tunnel.openAgentContext({
+        headers: peer.headers,
+        body: { runId: host.runId },
+      });
+    };
     const target = `tcp://127.0.0.1:${port}`;
     const contextOffer = await accept(publish(a, "svc:agent:context"), [200]);
     const first = await accept(publish(a, target), [200]);
@@ -137,16 +157,18 @@ describe("Node tunnel grants", () => {
       });
       const outsider = await launch(other);
       await accept(publish(outsider, target), [200]);
+      await accept(agent(outsider, a), [404]);
       await accept(claim(outsider, a), [404]);
       await accept(claim(a, outsider), [404]);
       await outsider.finish();
     }
     mocks.clerk.session(identity.userId, identity.orgId);
-    const b = await launch();
+    const b = await launch(member, a.token);
     await accept(publish(b, target), [200]);
     await updateFeatureSwitchesForUser(context, identity, {
       [FeatureSwitchKey.SandboxPeerPipes]: false,
     });
+    await accept(agent(b, a), [404]);
     await accept(claim(a, b), [404]);
     await updateFeatureSwitchesForUser(context, identity, {
       [FeatureSwitchKey.SandboxPeerPipes]: true,
@@ -154,6 +176,7 @@ describe("Node tunnel grants", () => {
     await accept(claim(a, a), [404]);
     const uppercaseA = { ...a, runId: a.runId.toUpperCase() };
     await accept(claim(a, uppercaseA), [404]);
+    await accept(agent(a, uppercaseA), [404]);
     await accept(claim(b, a, port + 1), [404]);
     await accept(
       tunnel.openSandboxPort({
@@ -202,8 +225,55 @@ describe("Node tunnel grants", () => {
       [200],
     );
     expect(ctx.body.grant.pipeId).toBe(contextOffer.body.grant.pipeId);
+    const next = await accept(
+      publish(
+        a,
+        "svc:agent:context",
+        contextOffer.body.nodeId,
+        contextOffer.body.grant.pipeId,
+      ),
+      [200],
+    );
+    const peerContext = await accept(agent(b, uppercaseA), [200]);
+    expect(peerContext.body.authorization.nodeId).toBe(
+      `context:${a.runId}:${next.body.nodeId}:${next.body.grant.pipeId}`,
+    );
+    expect(peerContext.body.grant.pipeId).toBe(next.body.grant.pipeId);
+    await accept(agent(b, a), [404]);
+    const manual = await accept(publish(b, "svc:agent"), [200]);
+    await accept(
+      tunnel.openAgentContext({
+        headers: { authorization: "Bearer clerk-session" },
+        body: { runId: b.runId },
+      }),
+      [404],
+    );
+    const service = await accept(agent(a, b), [200]);
+    expect(service.body.grant.pipeId).toBe(manual.body.grant.pipeId);
+    expect(service.body.authorization.nodeId).toBe(
+      `sandbox:${b.runId}:${manual.body.nodeId}`,
+    );
+    const agentClaims: unknown = JSON.parse(
+      Buffer.from(
+        service.body.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(agentClaims).toMatchObject({
+      scope: ["svc:agent"],
+      aud: service.body.authorization.nodeId,
+    });
+    expect(service.body.authorization.ticketExp).toBeLessThanOrEqual(
+      service.body.grant.exp,
+    );
+    await accept(agent(a, b), [404]);
+    await accept(
+      publish(b, "svc:agent", manual.body.nodeId, manual.body.grant.pipeId),
+      [200],
+    );
     await accept(publish(a, "tcp://127.0.0.1:8080"), [200]);
     await a.finish();
+    await accept(agent(a, b), [404]);
     await accept(claim(b, a, 8080), [404]);
     await b.finish();
   });
@@ -389,7 +459,7 @@ describe("Node tunnel grants", () => {
       }),
       [200],
     );
-    await accept(openContext(publisherHeaders), [403]);
+    await accept(openContext(publisherHeaders), [404]);
     await accept(
       openContext({ authorization: "Bearer " + cliToken.token }),
       [403],

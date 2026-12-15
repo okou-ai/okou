@@ -57,7 +57,7 @@ export function bridge(
 
 /**
  * Listens on 127.0.0.1:<localPort>; each accepted connection opens a
- * `tcp://<host>:<port>` stream on the node tunnel.
+ * stream to the selected TCP address or the peer Sandbox agent.
  */
 export async function serveTunnelForward(
   tunnel: CliTunnel,
@@ -66,7 +66,7 @@ export async function serveTunnelForward(
   log: (message: string) => void,
   reason: string,
 ): Promise<Server> {
-  const target = `tcp://${address}`;
+  const target = address === "svc:agent" ? address : `tcp://${address}`;
   // Half-close is forwarded as FIN, so keep each direction open until its
   // own side ends.
   const server = createServer({ allowHalfOpen: true }, (socket) => {

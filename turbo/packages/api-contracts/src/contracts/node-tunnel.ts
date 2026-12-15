@@ -129,7 +129,8 @@ export const nodeTunnelContract = initContract().router({
       }),
       ...sandboxErrors,
     },
-    summary: "Claim a one-use agent context stream for your running Sandbox",
+    summary:
+      "Claim read-only context as a browser session or the agent service as a peer Run",
   },
   offerSandbox: {
     method: "POST",

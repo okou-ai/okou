@@ -452,16 +452,18 @@ describe("registerCommands", () => {
     expect(visibleCommandNames(prog)).toContain("whoami");
   });
 
-  it("should show chat when chat-event:write capability is present", () => {
+  it("should show chat and remote when chat-event:write capability is present", () => {
     const token = buildOkouToken({
       scope: "okou",
       capabilities: ["chat-event:write"],
     });
     vi.stubEnv("OKOU_TOKEN", token);
 
-    const prog = buildProgram();
+    const prog = new Command();
+    registerCommands(prog);
 
     expect(visibleCommandNames(prog)).toContain("chat");
+    expect(visibleCommandNames(prog)).toContain("remote");
     expect(visibleCommandNames(prog)).toContain("whoami");
   });
 

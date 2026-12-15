@@ -79,7 +79,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.SandboxPeerPipes]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Forward explicitly published TCP ports between your active Sandbox Runs.",
+      "Connect to published TCP ports and agent services between your active Sandbox Runs.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
