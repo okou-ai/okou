@@ -102,6 +102,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.SandboxPeerPipes]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Forward explicitly published TCP ports between your active Sandbox Runs.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.NodeTrickleIce]: {
     maintainer: "ethan@okou.ai",
     description:

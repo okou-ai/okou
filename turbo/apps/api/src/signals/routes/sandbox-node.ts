@@ -1,8 +1,13 @@
+import { sandboxPeerPipesEnabled$ } from "../services/remote-service-feature";
+import { sandboxNodeSources } from "../services/run-execution-defaults";
 import { command } from "ccstate";
-import { and, eq, exists, gt, lte } from "drizzle-orm";
+import { and, eq, exists, gt, lte, inArray, isNotNull } from "drizzle-orm";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
-import { sandboxNodes as nodes } from "@okouai/db/schema/sandbox-node";
+import {
+  sandboxNodes as nodes,
+  sandboxPorts as ports,
+} from "@okouai/db/schema/sandbox-node";
 import { notFound } from "../../lib/error";
 import { now } from "../../lib/time";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -13,7 +18,7 @@ import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import {
-  contextClientGrant,
+  sandboxClientGrant,
   createHostPipeGrant,
   pipeRelayUrl,
 } from "../services/pipe-grant";
@@ -30,7 +35,7 @@ const occupied = {
     error: {
       code: "SANDBOX_NODE_BUSY",
       message:
-        "This Sandbox already has a publisher or the previous lease expired.",
+        "This service already has a publisher or its previous lease expired.",
     },
   },
 } as const;
@@ -41,6 +46,10 @@ function ownedRun(auth: { orgId: string; userId: string }, runId: string) {
     eq(runs.orgId, auth.orgId),
     eq(runs.userId, auth.userId),
     eq(runs.status, "running"),
+    inArray(runs.triggerSource, [...sandboxNodeSources]),
+    isNotNull(runs.chatThreadId),
+    isNotNull(runs.runnerId),
+    isNotNull(runs.runnerHeartbeatGeneration),
   );
 }
 
@@ -71,11 +80,16 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!assignment?.runnerId || assignment.generation === null) {
     return unavailable();
   }
+  const tcpTarget =
+    targets.length === 1 && targets[0]?.startsWith("tcp://")
+      ? targets[0]
+      : undefined;
+  const tcpPort = tcpTarget ? Number(tcpTarget.split(":").at(-1)) : undefined;
   const contextOnly =
     targets.length === 1 && targets[0] === "svc:agent:context";
   const grant = createHostPipeGrant({
     // Bound existing streams as well as new opens. The relay closes at expiry.
-    ...(contextOnly ? { maxTtlSeconds: 300 } : {}),
+    ...(contextOnly || tcpPort !== undefined ? { maxTtlSeconds: 300 } : {}),
     orgId: auth.orgId,
     userId: auth.userId,
   });
@@ -85,37 +99,48 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
     nodeId,
     runnerId: assignment.runnerId,
     runnerGeneration: assignment.generation,
-    targets,
     pipeId,
     pipeExp: exp,
-    // Keep older API instances from handing this relay to a user during rollout.
-    claimed: true,
+    claimed: tcpPort === undefined,
     leaseUntil: new Date(instant + LEASE_SECONDS * 1000),
   };
+  // The original agent slot stays isolated from independently owned TCP leases.
+  const table = tcpPort === undefined ? nodes : ports;
   const result = previousPipeId
     ? await db
-        .update(nodes)
-        .set(values)
+        .update(table)
+        .set({ ...values, ...(tcpPort === undefined ? { targets } : {}) })
         .where(
           and(
-            eq(nodes.runId, runId),
-            eq(nodes.nodeId, nodeId),
-            eq(nodes.pipeId, previousPipeId),
-            eq(nodes.runnerId, assignment.runnerId),
-            eq(nodes.runnerGeneration, assignment.generation),
-            gt(nodes.leaseUntil, new Date(instant)),
+            eq(table.runId, runId),
+            tcpPort === undefined ? undefined : eq(ports.port, tcpPort),
+            eq(table.nodeId, nodeId),
+            eq(table.pipeId, previousPipeId),
+            eq(table.runnerId, assignment.runnerId),
+            eq(table.runnerGeneration, assignment.generation),
+            gt(table.leaseUntil, new Date(instant)),
           ),
         )
-        .returning({ id: nodes.nodeId })
-    : await db
-        .insert(nodes)
-        .values({ ...values, runId })
-        .onConflictDoUpdate({
-          target: nodes.runId,
-          set: values,
-          setWhere: lte(nodes.leaseUntil, new Date(instant)),
-        })
-        .returning({ id: nodes.nodeId });
+        .returning({ id: table.nodeId })
+    : tcpPort === undefined
+      ? await db
+          .insert(nodes)
+          .values({ ...values, runId, targets })
+          .onConflictDoUpdate({
+            target: nodes.runId,
+            set: { ...values, targets },
+            setWhere: lte(nodes.leaseUntil, new Date(instant)),
+          })
+          .returning({ id: nodes.nodeId })
+      : await db
+          .insert(ports)
+          .values({ ...values, runId, port: tcpPort })
+          .onConflictDoUpdate({
+            target: [ports.runId, ports.port],
+            set: values,
+            setWhere: lte(ports.leaseUntil, new Date(instant)),
+          })
+          .returning({ id: ports.nodeId });
   signal.throwIfAborted();
   if (!result.length) {
     return occupied;
@@ -150,13 +175,107 @@ const release$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (auth.tokenType !== "agent" || !auth.runId) {
     return unavailable();
   }
-  await set(writeDb$)
+  const db = set(writeDb$);
+  await db
+    .delete(ports)
+    .where(
+      and(eq(ports.runId, auth.runId), eq(ports.nodeId, body.data.nodeId)),
+    );
+  signal.throwIfAborted();
+  await db
     .delete(nodes)
     .where(
       and(eq(nodes.runId, auth.runId), eq(nodes.nodeId, body.data.nodeId)),
     );
   signal.throwIfAborted();
   return { status: 200 as const, body: { ok: true as const } };
+});
+
+const portBody$ = bodyResultOf(nodeTunnelContract.openSandboxPort);
+const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const auth = get(organizationAuthContext$);
+  const body = await get(portBody$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+  const { runId, port } = body.data;
+  if (
+    auth.tokenType !== "agent" ||
+    !auth.runId ||
+    auth.runId === runId ||
+    !(await get(sandboxPeerPipesEnabled$))
+  ) {
+    return unavailable();
+  }
+  signal.throwIfAborted();
+  const db = set(writeDb$);
+  const instant = now();
+  // One conditional write authorizes both live Runs and consumes the pending relay.
+  const [offer] = await db
+    .update(ports)
+    .set({ claimed: true })
+    .where(
+      and(
+        eq(ports.runId, runId),
+        eq(ports.port, port),
+        eq(ports.claimed, false),
+        gt(ports.leaseUntil, new Date(instant)),
+        gt(ports.pipeExp, Math.floor(instant / 1000)),
+        exists(
+          db
+            .select({ id: runs.runId })
+            .from(runs)
+            .where(ownedRun(auth, auth.runId)),
+        ),
+        exists(
+          db
+            .select({ id: runs.runId })
+            .from(runs)
+            .where(
+              and(
+                ownedRun(auth, runId),
+                eq(runs.runnerId, ports.runnerId),
+                eq(runs.runnerHeartbeatGeneration, ports.runnerGeneration),
+              ),
+            ),
+        ),
+      ),
+    )
+    .returning({
+      nodeId: ports.nodeId,
+      pipeId: ports.pipeId,
+      exp: ports.pipeExp,
+    });
+  signal.throwIfAborted();
+  const issuedAt = Math.floor(now() / 1000);
+  if (!offer || offer.exp <= issuedAt) {
+    return unavailable();
+  }
+  const nodeId = `sandbox:${runId}:${offer.nodeId}`;
+  const ticket = signNodeTicket(
+    {
+      nodeId,
+      orgId: auth.orgId,
+      userId: auth.userId,
+      maxTtlSeconds: offer.exp - issuedAt,
+      scope: [`tcp://127.0.0.1:${port}`],
+    },
+    issuedAt,
+  );
+  return {
+    status: 200 as const,
+    body: {
+      authorization: { ...ticket, nodeId, localPort: null },
+      grant: sandboxClientGrant(
+        auth.orgId,
+        auth.userId,
+        offer.pipeId,
+        offer.exp,
+      ),
+    },
+  };
 });
 
 const contextBody$ = bodyResultOf(nodeTunnelContract.openAgentContext);
@@ -220,7 +339,7 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 200 as const,
     body: {
       authorization: { ...ticket, nodeId, localPort: null },
-      grant: contextClientGrant(
+      grant: sandboxClientGrant(
         auth.orgId,
         auth.userId,
         offer.pipeId,
@@ -236,6 +355,10 @@ const hostAuth = {
   requiredCapability: "sandbox-node:publish",
 } as const;
 export const sandboxNodeRoutes: readonly RouteEntry[] = [
+  {
+    route: nodeTunnelContract.openSandboxPort,
+    handler: authRoute(hostAuth, openPort$),
+  },
   {
     route: nodeTunnelContract.openAgentContext,
     handler: authRoute(

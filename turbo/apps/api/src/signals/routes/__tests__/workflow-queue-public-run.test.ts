@@ -368,6 +368,9 @@ describe("workflow queue public run", () => {
         [firstExec, firstRaw, "first-event"],
         [secondExec, secondRaw, "second-event"],
       ] as const) {
+        expect(
+          exec.platformEnvironment.OKOU_LIVE_AGENT_CONTEXT,
+        ).toBeUndefined();
         expect(exec.prompt).toContain(`/${WORKFLOW_NAME}`);
         expect(exec.prompt).toContain("Type: webhook-received");
         expect(exec.prompt).toContain(

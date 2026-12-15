@@ -56,3 +56,10 @@ export async function createNodeTunnelPipe(body: {
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device tunnel relay");
 }
+
+export async function claimSandboxPort(runId: string, port: number) {
+  const client = await getNodeTunnelClient();
+  const result = await client.openSandboxPort({ body: { runId, port } });
+  if (result.status === 200) return result.body;
+  handleError(result, "Could not open the published Sandbox port");
+}

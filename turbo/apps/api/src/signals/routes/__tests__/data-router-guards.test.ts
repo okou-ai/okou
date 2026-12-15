@@ -19,6 +19,10 @@ import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
+import { chatEventsRoutes } from "../chat-events";
+import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { nodeTunnelRoutes } from "../node-tunnel";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { dataRouterHistoryRoutes } from "../data-router-history";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
@@ -253,6 +257,63 @@ test(
     if (!okouToken) {
       throw new Error("Expected OKOU_TOKEN on proactive execution");
     }
+    expect(
+      proactiveExecution.platformEnvironment.OKOU_LIVE_AGENT_CONTEXT,
+    ).toBeUndefined();
+    const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    await accept(
+      nodes.offerSandbox({
+        headers: bearer(okouToken),
+        body: { nodeId: randomUUID(), targets: ["svc:agent:context"] },
+      }),
+      [403],
+    );
+    await accept(
+      nodes.openSandboxPort({
+        headers: bearer(okouToken),
+        body: { runId: ordinaryExecution.runId, port: 38_657 },
+      }),
+      [403],
+    );
+    await accept(
+      nodes.openAgentContext({
+        headers: clerkHeaders,
+        body: { runId: proactiveExecution.runId },
+      }),
+      [404],
+    );
+    const send = setupApp({ context, routes: chatEventsRoutes })(
+      chatEventsContract,
+    );
+    const prompt = "Delegate from the morning brief";
+    await accept(
+      send.send({
+        headers: bearer(okouToken),
+        body: {
+          prompt,
+          clientEventId: randomUUID(),
+          model: null,
+          hasTextContent: true,
+          userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+        },
+      }),
+      [201],
+    );
+    const child = await runs.nextReceivedExecution(group);
+    expect(child.platformEnvironment.OKOU_LIVE_AGENT_CONTEXT).toBeUndefined();
+    const childToken = child.platformEnvironment.OKOU_TOKEN;
+    if (!childToken) {
+      throw new Error("Expected child Run token");
+    }
+    await accept(
+      nodes.offerSandbox({
+        headers: bearer(childToken),
+        body: { nodeId: randomUUID(), targets: ["tcp://127.0.0.1:8080"] },
+      }),
+      [403],
+    );
     await accept(history.list({ headers: bearer(okouToken) }), [403]);
 
     const firewallHeaders = bearer(proactiveExecution.firewallToken);

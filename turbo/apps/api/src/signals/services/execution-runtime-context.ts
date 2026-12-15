@@ -28,6 +28,7 @@ import {
 } from "./run-environment";
 import {
   DEFAULT_DISALLOWED_TOOLS,
+  sandboxNodeSources,
   runPlatformEnvironment,
 } from "./run-execution-defaults";
 import type { prepareExecutionNetworkPolicy$ } from "./run-execution-publication.service";
@@ -76,7 +77,11 @@ function executionPlatform({ run, facts }: ExecutionInput) {
   return {
     ...emptyEnvironment(),
     platformEnvironment: {
-      OKOU_LIVE_AGENT_CONTEXT: "1",
+      ...(facts.nodeAccess &&
+      run.triggerSource &&
+      sandboxNodeSources.includes(run.triggerSource)
+        ? { OKOU_LIVE_AGENT_CONTEXT: "1" }
+        : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
       ...runPlatformEnvironment(run),
       ...(provider.type === "antigravity"

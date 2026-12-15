@@ -54,6 +54,158 @@ describe("Node tunnel grants", () => {
   const authOrg = createAuthOrgBddApi(context);
   const hosts = createPublicComputerUseHosts(context);
 
+  it("pairs two live Runs in both directions while keeping publications independent", async () => {
+    const member = bdd.user();
+    const identity = orgActor(member);
+    bdd.acceptStorageWrites();
+    runs.acceptStorageDownloads();
+    runs.acceptTelemetryIngest();
+    chatFixture.chatCallbacks.disableVapid();
+    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-pipe-grant-key");
+    await runs.configureRunnerGroup({ maxConcurrent: 4 });
+    await runs.grantProEntitlement(member);
+    mocks.clerk.session(identity.userId, identity.orgId);
+    const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const launch = async (actor = member) => {
+      const { runId } = await chatFixture.sendChatRun(actor, {
+        prompt: "Peer pipe",
+        model: null,
+        computerUseHostId: null,
+      });
+      const execution = await runs.executionInput(runId);
+      const headers = {
+        authorization: `Bearer ${execution.platformEnvironment.OKOU_TOKEN}`,
+      };
+      return {
+        runId,
+        headers,
+        finish: async () => {
+          await runs.requestCancelRun(actor, runId, [200]);
+          await webhooks.requestAgentComplete(
+            { runId, exitCode: 1, error: "Run cancelled" },
+            { authorization: `Bearer ${execution.sandboxToken}` },
+            [200],
+          );
+        },
+      };
+    };
+    const a = await launch();
+    const port = 38_657;
+    const publish = (
+      peer: typeof a,
+      target: string,
+      nodeId: string = randomUUID(),
+      previousPipeId?: string,
+    ) => {
+      return tunnel.offerSandbox({
+        headers: peer.headers,
+        body: {
+          nodeId,
+          targets: [target],
+          ...(previousPipeId ? { previousPipeId } : {}),
+        },
+      });
+    };
+    const claim = (peer: typeof a, host: typeof a, destination = port) => {
+      return tunnel.openSandboxPort({
+        headers: peer.headers,
+        body: { runId: host.runId, port: destination },
+      });
+    };
+    const target = `tcp://127.0.0.1:${port}`;
+    const contextOffer = await accept(publish(a, "svc:agent:context"), [200]);
+    const first = await accept(publish(a, target), [200]);
+    await accept(publish(a, target), [409]);
+    await updateFeatureSwitchesForUser(context, identity, {
+      [FeatureSwitchKey.SandboxPeerPipes]: true,
+    });
+    for (const other of [
+      bdd.user({ orgId: identity.orgId, orgRole: "org:member" }),
+      bdd.user({ userId: identity.userId }),
+    ]) {
+      const otherIdentity = orgActor(other);
+      if (otherIdentity.orgId !== identity.orgId) {
+        await runs.grantProEntitlement(other);
+      } else {
+        await bdd.completeOnboarding(other);
+      }
+      mocks.clerk.session(otherIdentity.userId, otherIdentity.orgId);
+      await updateFeatureSwitchesForUser(context, otherIdentity, {
+        [FeatureSwitchKey.SandboxPeerPipes]: true,
+      });
+      const outsider = await launch(other);
+      await accept(publish(outsider, target), [200]);
+      await accept(claim(outsider, a), [404]);
+      await accept(claim(a, outsider), [404]);
+      await outsider.finish();
+    }
+    mocks.clerk.session(identity.userId, identity.orgId);
+    const b = await launch();
+    await accept(publish(b, target), [200]);
+    await updateFeatureSwitchesForUser(context, identity, {
+      [FeatureSwitchKey.SandboxPeerPipes]: false,
+    });
+    await accept(claim(a, b), [404]);
+    await updateFeatureSwitchesForUser(context, identity, {
+      [FeatureSwitchKey.SandboxPeerPipes]: true,
+    });
+    await accept(claim(a, a), [404]);
+    await accept(claim(b, a, port + 1), [404]);
+    await accept(
+      tunnel.openSandboxPort({
+        headers: { authorization: "Bearer clerk-session" },
+        body: { runId: a.runId, port },
+      }),
+      [403],
+    );
+    await accept(claim(a, b), [200]);
+    const opened = await accept(claim(b, a), [200]);
+    expect(opened.body.authorization.nodeId).toBe(
+      `sandbox:${a.runId}:${first.body.nodeId}`,
+    );
+    const claims: unknown = JSON.parse(
+      Buffer.from(
+        opened.body.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString(),
+    );
+    expect(claims).toMatchObject({
+      scope: [target],
+      aud: opened.body.authorization.nodeId,
+    });
+    expect(opened.body.grant.pipeId).toBe(first.body.grant.pipeId);
+    expect(opened.body.grant).not.toHaveProperty("hostSig");
+    await accept(claim(b, a), [404]);
+    await accept(
+      publish(a, target, first.body.nodeId, first.body.grant.pipeId),
+      [200],
+    );
+    const second = await accept(publish(a, "tcp://127.0.0.1:8080"), [200]);
+    await accept(
+      tunnel.releaseSandbox({
+        headers: a.headers,
+        body: { nodeId: second.body.nodeId },
+      }),
+      [200],
+    );
+    await accept(claim(b, a, 8080), [404]);
+    await accept(claim(b, a), [200]);
+    const ctx = await accept(
+      tunnel.openAgentContext({
+        headers: { authorization: "Bearer clerk-session" },
+        body: { runId: a.runId },
+      }),
+      [200],
+    );
+    expect(ctx.body.grant.pipeId).toBe(contextOffer.body.grant.pipeId);
+    await accept(publish(a, "tcp://127.0.0.1:8080"), [200]);
+    await a.finish();
+    await accept(claim(b, a, 8080), [404]);
+    await b.finish();
+  });
+
   it("isolates Sandbox registration from user credentials and Remote Device approval across run and lease lifetimes", async () => {
     const member = bdd.user();
     let restoreExternal = captureConnectorExternalState(context);

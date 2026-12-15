@@ -48,7 +48,7 @@ function workflowInputCtes(row: PreparedChatEventRow, additionalInput: SQL) {
   return sql`
     input AS MATERIALIZED (
       SELECT * FROM jsonb_to_recordset(${input}::jsonb) AS event(
-        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer,
+        id uuid, "chatThreadId" uuid, "userId" text, "orgId" text, "autonomyBudget" integer, "sourceNodeAccess" boolean,
         "runId" uuid, "revokesEventId" uuid,
         "eventType" text, payload jsonb, "modelSelection" jsonb, "failureReason" text,
         "requiredOfficialWorkflowIds" uuid[], "contextType" text, "contextId" uuid,
@@ -112,7 +112,7 @@ function pendingTickInputSql(
   currentTime: Date,
 ) {
   return sql`SELECT gen_random_uuid(), ${chatThreadId}::uuid,
-    ${userId ?? null}::text, ${orgId ?? null}::text, NULL::integer,
+    ${userId ?? null}::text, ${orgId ?? null}::text, NULL::integer, NULL::boolean,
     NULL::uuid, target.id, 'control.revoke', NULL::jsonb, NULL::jsonb,
     NULL::text, NULL::uuid[], target.context_type, target.context_id,
     NULL::integer, NULL::text,

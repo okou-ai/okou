@@ -559,10 +559,15 @@ and output. Local machine access is not a credential isolation boundary.
 
 ## Sandbox nodes
 
-The Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
+For interactive Runs, the Guest starts `okou-node sandbox <run-id>` before the Agent CLI and keeps
 its stdin and process handle. CLI exit or cancellation closes the pipe. The
 Guest waits for the child and kills it if it fails to exit. A fresh instance
-and socket are created for every Run, including reuse of a warm Guest.
+and socket are created for every eligible Run, including reuse of a warm Guest.
+Proactive Runs and scheduled or event-driven automations receive no node
+capabilities and start no Sandbox node. For an agent-initiated prompt, the API
+records the verified source Run's eligibility with the queue entry. A child
+without a positive record receives no node capabilities, including when an
+old queue entry predates this field.
 This ephemeral node never enters the personal device directory.
 
 CLI clients use a local Unix socket to register services or ask the node to
@@ -578,9 +583,8 @@ personal API tokens can connect to a registered loopback port, including
 
 ### Read-only agent context
 
-A turn-scoped
-publisher owns the single Sandbox lease for the Run. Manual publication
-cannot run concurrently. The exact offer marker `svc:agent:context` identifies
+A turn-scoped publisher owns the agent lease. Independent TCP publishers
+can run alongside it. An explicit `--agent-port` competes for the agent slot. The exact offer marker `svc:agent:context` identifies
 the built-in producer. It opens no port. A session-only
 `POST /api/node-tunnel/sandbox/context` claims that offer once after checking
 Run ownership, assignment, generation and lease. Its `svc:agent` ticket uses
@@ -606,23 +610,32 @@ sends no messages, tool payloads or session files and stops with the turn.
 Category percentages measure shares of visible text bytes, independently
 of the runtime's token usage. They exclude hidden reasoning and images.
 
-### Check registration inside a Sandbox
+### Connect two active Sandboxes
 
-1. Start an Agent on `127.0.0.1:9010` and an HTTP server on `127.0.0.1:3000`.
-2. Run `okou remote publish --agent-port 9010 --port 3000 --json` and keep
-   the process running. After the relay connects, check the Run ID and the
-   targets `svc:agent` and `tcp://127.0.0.1:3000`. The Agent port has no
-   separate TCP target unless explicitly specified with `--port`.
-3. Stop the publisher with Ctrl+C to disconnect and release the lease.
+With `sandboxPeerPipes` enabled, two active Runs of the same user in the
+same organization can connect directly by Run ID through the relay.
 
-Registration confirms the outbound connection. It does not test the local
-listeners or make them reachable from outside the Sandbox.
+1. In Run A, start a TCP service on `127.0.0.1:3000`. Keep
+   `okou remote publish --port 3000 --json` running. Its output identifies
+   the Run and its published targets. Registration confirms relay readiness
+   only. The local listener is contacted when a stream opens.
+2. In Run B, run
+   `okou remote pipe 4000 --run-id <A> --remote-port 3000 --reason "Preview A"`.
+   Connect to `127.0.0.1:4000` in B. Each connection opens a Yamux stream.
+3. To reverse the direction, publish in B and use B's Run ID in A.
+   Stopping a publisher closes its sessions and leaves other publishers running.
+
+`POST /api/node-tunnel/sandbox/port` atomically checks both Runs and claims
+one pending relay for the exact published loopback port. The API issues a
+ticket scoped to that canonical TCP target and publisher. The relay expires
+within five minutes. Reconnecting requires a new claim. The caller cannot
+choose a remote host, access the agent slot or fall back to a device.
 
 ### Assignment and lifecycle
 
 - `POST /api/node-tunnel/sandbox/offer` derives the Run and owner from the
-  agent token and checks that the Run is active and has a Runner. Only one
-  publisher can hold the lease. Role signatures stay out of storage.
+  agent token and checks that the Run is active and has a Runner. Each TCP port and the agent
+  slot have independent leases with one publisher each. Role signatures stay out of storage.
 - The publisher rotates idle offers after 40 seconds. Replacement requires
   the previous pipe ID, publisher instance and matching Runner assignment
   and generation. An unreachable publisher loses its lease after 60 seconds.

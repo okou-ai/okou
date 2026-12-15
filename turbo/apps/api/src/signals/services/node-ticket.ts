@@ -80,7 +80,8 @@ export function signNodeTicket(
       | readonly NodeTunnelService[]
       | readonly ["svc:screen"]
       | readonly ["svc:terminal"]
-      | readonly ["svc:agent"];
+      | readonly ["svc:agent"]
+      | readonly [`tcp://127.0.0.1:${number}`];
     readonly ticketId?: string;
     readonly ownerSession?: boolean;
     readonly maxTtlSeconds?: number;
