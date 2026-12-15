@@ -26,7 +26,6 @@ import {
 } from "@okouai/ui";
 import { hasPaidMemberUsagePack } from "@okouai/api-contracts/validators/billing";
 import type {
-  BillingStatusResponse,
   MemberUsagePack,
   UsagePackManagementResponse,
   UsagePackMigrationConfiguration,
@@ -62,7 +61,6 @@ import {
   previewUsagePackSubscriptionChange$,
   previewUsagePackMigration$,
   startUsagePackCheckout$,
-  apiTierToBillingTier,
   type BillingTier,
   memberUsagePackOptionsAsync$,
   usagePackCatalogResponse$,
@@ -3169,13 +3167,9 @@ export function UsagePackMigrationContent({
   );
 }
 
-function usePricingData(status: BillingStatusResponse | null) {
+function usePricingData(currentTier: BillingTier | undefined) {
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const managementLoadable = useLastLoadable(pricingManagement$);
-  if (!status) {
-    return null;
-  }
-  const currentTier = apiTierToBillingTier(status.tier);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
   const management =
@@ -3183,23 +3177,18 @@ function usePricingData(status: BillingStatusResponse | null) {
   const managementLoaded =
     (currentTier !== "pro" && currentTier !== "team") ||
     managementLoadable.state === "hasData";
-  return {
-    catalog,
-    management,
-    managementLoaded,
-    currentTier,
-    checkoutAllowed: !status.hasSubscription,
-    grantedPlanCheckoutAllowed:
-      status.subscriptionStatus === "atom_grant" ||
-      status.subscriptionStatus === "invoice_grant",
-  };
+  return { catalog, management, managementLoaded };
 }
 
 export function UsagePackPricingContent({
-  status,
+  eligibility,
   onReplaceCancellationWithPro,
 }: {
-  readonly status: BillingStatusResponse | null;
+  readonly eligibility: {
+    readonly currentTier: BillingTier;
+    readonly checkoutAllowed: boolean;
+    readonly grantedPlanCheckoutAllowed: boolean;
+  } | null;
   readonly onReplaceCancellationWithPro?: () => void;
 }) {
   const selectedPlanTier = useGet(selectedUsagePackPlan$);
@@ -3207,23 +3196,19 @@ export function UsagePackPricingContent({
   const setMemberUsageSelections = useSet(setMemberUsageSelections$);
   const changePreview = useGet(usagePackSubscriptionChangePreview$);
   const closePreview = useSet(closeUsagePackSubscriptionChangePreview$);
-  const pricing = usePricingData(status);
+  const { catalog, management, managementLoaded } = usePricingData(
+    eligibility?.currentTier,
+  );
   const plans = useUsagePackPlans();
-  if (!pricing) {
+  if (!eligibility) {
     return (
       <PricingStepContent flush step={1} total={null}>
         <PlanSelectionStep catalog={null} />
       </PricingStepContent>
     );
   }
-  const {
-    catalog,
-    management,
-    managementLoaded,
-    currentTier,
-    checkoutAllowed,
-    grantedPlanCheckoutAllowed,
-  } = pricing;
+  const { currentTier, checkoutAllowed, grantedPlanCheckoutAllowed } =
+    eligibility;
   const selectedPlan = plans.find((plan) => {
     return (
       plan.tier === selectedPlanTier &&

@@ -1844,7 +1844,7 @@ function UsagePackPricingFlowContent({
   const dismissPlans = useSet(dismissBillingPlans$);
   const modeLoadable = useLastLoadable(billingPricingMode$);
   if (modeLoadable.state === "loading") {
-    return <UsagePackPricingContent status={null} />;
+    return <UsagePackPricingContent eligibility={null} />;
   }
   if (modeLoadable.state !== "hasData") {
     return (
@@ -1890,7 +1890,13 @@ function UsagePackPricingFlowContent({
   }
   return (
     <UsagePackPricingContent
-      status={mode.status}
+      eligibility={{
+        currentTier: apiTierToBillingTier(mode.status.tier),
+        checkoutAllowed: !mode.status.hasSubscription,
+        grantedPlanCheckoutAllowed:
+          mode.status.subscriptionStatus === "atom_grant" ||
+          mode.status.subscriptionStatus === "invoice_grant",
+      }}
       onReplaceCancellationWithPro={onReplaceCancellationWithPro}
     />
   );
