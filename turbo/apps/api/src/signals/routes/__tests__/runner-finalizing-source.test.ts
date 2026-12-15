@@ -972,13 +972,16 @@ describe("Independent finalizing resource dispatch", () => {
   );
 
   it.each([
-    { delayMs: 0, expected: "Home" },
-    { delayMs: 2100, expected: "capacity" },
-  ])(
+    { sinceCompletionMs: 2500, delayMs: 0, expected: "Home" },
+    // The completion bridge expires 500 ms into these two offers.
+    { sinceCompletionMs: 1000, delayMs: 499, expected: "finalizing" },
+    { sinceCompletionMs: 1000, delayMs: 600, expected: "Home" },
+    { sinceCompletionMs: 2500, delayMs: 2100, expected: "capacity" },
+  ] as const)(
     "selects by $expected when the exact Sandbox rejects after $delayMs ms",
-    async ({ delayMs, expected }) => {
+    async ({ sinceCompletionMs, delayMs, expected }) => {
       const fixture = await setupTerminalPredecessor("completed", true);
-      const startedAt = fixture.clock + 2500;
+      const startedAt = fixture.clock + sinceCompletionMs;
       mockNow(startedAt);
       const held = {
         reuseKey: fixture.reuseKey,
@@ -1010,9 +1013,12 @@ describe("Independent finalizing resource dispatch", () => {
         prompt: "Continue after the exact holder declines",
       });
       expect(exact.dispatches).toHaveLength(1);
-      expect(next.dispatch.envelope.runnerId).toBe(
-        expected === "Home" ? home.runnerId : cold.runnerId,
-      );
+      const owners = {
+        finalizing: fixture.runnerA,
+        Home: home,
+        capacity: cold,
+      };
+      expect(next.dispatch.envelope.runnerId).toBe(owners[expected].runnerId);
       expect(next.dispatch.envelope.notAfter).toBe(
         exact.dispatches[0]?.envelope.notAfter,
       );

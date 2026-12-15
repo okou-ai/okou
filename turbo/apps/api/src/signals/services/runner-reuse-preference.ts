@@ -18,7 +18,6 @@ import {
   and,
   arrayContains,
   asc,
-  desc,
   eq,
   gt,
   gte,
@@ -400,15 +399,6 @@ function runnerReuseCandidatePlan(args: {
     WHEN ${locationHome} AND NOT (${homeCondition} OR ${reusableCondition}) THEN 'location'
     ELSE NULL
   END`;
-  const preferenceRank = sql`CASE
-    WHEN ${exactSandboxCondition} THEN 6
-    WHEN ${finalizingCondition} THEN 5
-    WHEN ${advertisedPredecessorHomeCondition} THEN 4
-    WHEN ${expectedHome} THEN 3
-    WHEN ${reusableCondition} THEN 2
-    WHEN ${homeCondition} THEN 1
-    ELSE 0
-  END`;
   return {
     fields: {
       hasAdvertisedPredecessorSandbox: exactSandboxCondition,
@@ -426,7 +416,6 @@ function runnerReuseCandidatePlan(args: {
       eq(predecessorMeta.lastRunId, predecessorRunId),
     ),
     where: dispatchableRunnerCondition(args),
-    orderBy: [desc(preferenceRank), asc(runnerState.runnerId)] as const,
   };
 }
 
@@ -563,7 +552,7 @@ export function directRunCandidateRowsSql(
         eq(predecessorRunnerState.runnerId, predecessorMeta.runnerId),
       )
       .where(plan.where)
-      .orderBy(...plan.orderBy),
+      .orderBy(asc(runnerState.runnerId)),
   );
 }
 
@@ -619,6 +608,18 @@ export type DirectRunCandidate = PositiveRunnerPreference["runnerIdentity"] & {
   readonly reuse: RunnerPreference;
 };
 
+// Rank the evidence still valid at selection time. A finalizing process can
+// become a location-only hint while another process is considering an offer.
+const reusePriority = {
+  exactSandbox: 7,
+  finalizingPredecessor: 6,
+  advertised: 5,
+  expected: 4,
+  reusableSandbox: 3,
+  homeCache: 2,
+  location: 1,
+} as const;
+
 export function selectDirectRunCandidate(
   { rows, tieBreak }: ReturnType<typeof observeDirectRunCandidates>,
   input: { readonly predecessorRunId: string | null; readonly createdAt: Date },
@@ -626,6 +627,7 @@ export function selectDirectRunCandidate(
   attempted?: ReadonlySet<string>,
 ): DirectRunCandidate | undefined {
   let best: DirectRunCandidate | undefined;
+  let bestPriority = 0;
   let bestScore = -1;
   let bestTieBreak = Infinity;
   for (const [index, row] of rows.entries()) {
@@ -651,10 +653,23 @@ export function selectDirectRunCandidate(
       admittedAt: input.createdAt,
       currentDate: evaluatedAt,
     });
-    // The snapshot is already in SQL preference order. Recheck time windows
-    // on each selection, keeping the original tie-break for cold candidates.
+    // SQL orders equal preferences by runner ID. Only cold candidates use
+    // capacity and the snapshot's random tie-break.
     if (reuse.kind === "preference") {
-      return { ...runnerIdentity, hostname: row.hostname, reuse };
+      const tier =
+        reuse.tier === "predecessorHome" ? reuse.home.evidence : reuse.tier;
+      const priority = reusePriority[tier];
+      if (priority > bestPriority) {
+        best = { ...runnerIdentity, hostname: row.hostname, reuse };
+        if (priority === reusePriority.exactSandbox) {
+          return best;
+        }
+        bestPriority = priority;
+      }
+      continue;
+    }
+    if (bestPriority > 0) {
+      continue;
     }
     const score = Math.max(
       0,
