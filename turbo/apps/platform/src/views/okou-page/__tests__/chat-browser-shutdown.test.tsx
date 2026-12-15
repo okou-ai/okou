@@ -449,3 +449,17 @@ test("chat-browser-shutdown-005 fullscreen keeps the live session and consumes E
   });
   click(close);
 });
+
+test("Escape cancels a local address edit without leaving browser fullscreen", async () => {
+  const { close } = await sidebar();
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findFastControl("button", "Enter fullscreen"));
+  const address = screen.getByLabelText("Address");
+  await user.click(address);
+  fireEvent.change(address, { target: { value: "unfinished.example" } });
+  expect(address).toHaveValue("unfinished.example");
+  await user.keyboard("{Escape}");
+  expect(address).toHaveValue("https://example.com");
+  await user.click(await findFastControl("button", "Exit fullscreen"));
+  click(close);
+});

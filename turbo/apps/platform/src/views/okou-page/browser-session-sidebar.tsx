@@ -102,6 +102,17 @@ export function BrowserSessionSidebar({
         ) {
           return;
         }
+        // Local editors and portaled menus own their own Escape handling.
+        const target = event.target;
+        if (
+          !(target instanceof Element) ||
+          !event.currentTarget.contains(target) ||
+          target.matches(
+            "input:not([data-browser-input]), textarea, [contenteditable=true]",
+          )
+        ) {
+          return;
+        }
         // Consume Escape before the live viewer forwards it to the remote page.
         event.preventDefault();
         event.stopPropagation();
