@@ -136,6 +136,7 @@
     {"method":"GET","path":"/api/model-catalog"},
     {"method":"GET","path":"/api/v2/models"},
     {"method":"GET","path":"/api/org"},
+    {"method":"GET","path":"/api/org/reverification"},
     {"method":"POST","path":"/api/me/model-provider-accounts/:id/activate","pathParams":235,"body":17},
     {"method":"DELETE","path":"/api/me/model-provider-accounts/:id","pathParams":235},
     {"method":"POST","path":"/api/me/model-provider-accounts/:id/subscription-reset","pathParams":235,"body":364},
