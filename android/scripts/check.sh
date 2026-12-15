@@ -12,13 +12,11 @@ python3 scripts/check-auth-manifest.test.py
 python3 scripts/screenshots.test.py
 python3 scripts/check-saved-state.test.py
 python3 scripts/check-compose-effects.test.py
-python3 scripts/check-test-waits.test.py
 python3 scripts/check-jvm-test-counts.test.py
 python3 scripts/generate-open-source-licenses.test.py
 python3 scripts/check-saved-state.py
 python3 scripts/check-compose-effects.py
-python3 scripts/check-test-waits.py
 python3 ../.github/scripts/checks/android_launcher.py ..
-bash scripts/gradle.sh spotlessCheck :core:api:test :core:auth:testDebugUnitTest \
+bash scripts/gradle.sh spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest \
   :app:testDebugUnitTest :core:auth:lintDebug :core:database:lintDebug :app:lintDebug \
   :app:assembleDebug "$@"
