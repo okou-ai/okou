@@ -63,7 +63,7 @@ class ConnectorConversationModel
 internal constructor(
     private val service: ConnectorService,
     composer: ChatComposerService,
-    private val overlayAuthorization: ConversationConnectorAuthorization,
+    internal val overlayAuthorization: ConversationConnectorAuthorization,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
@@ -620,7 +620,10 @@ internal constructor(
             return
         val panel = mutable.value.authorizing
         if (panel != null) {
-            if (panel.canReopen(id))
+            if (
+                panel.canReopen(id) &&
+                    overlayAuthorization.overlays.show(ConversationAuthorizationOwner.ConnectorCard)
+            )
                 mutable.update { it.copy(authorizing = panel.copy(presented = true)) }
             return
         }
@@ -714,7 +717,10 @@ internal constructor(
 
         val panel = mutable.value.authorizing
         if (panel != null) {
-            if (panel.canReopen(id))
+            if (
+                panel.canReopen(id) &&
+                    overlayAuthorization.overlays.show(ConversationAuthorizationOwner.ConnectorCard)
+            )
                 mutable.update { it.copy(authorizing = panel.copy(presented = true)) }
             return
         }
@@ -871,6 +877,7 @@ internal constructor(
             overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard) &&
                 !overlayAuthorization.canDismiss
         ) {
+            overlayAuthorization.overlays.close(ConversationAuthorizationOwner.ConnectorCard)
             if (panel.presented)
                 mutable.update { it.copy(authorizing = panel.copy(presented = false)) }
         } else {

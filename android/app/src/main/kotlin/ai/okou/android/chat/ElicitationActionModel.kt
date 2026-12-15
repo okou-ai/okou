@@ -65,7 +65,6 @@ internal data class ElicitationEntry(
 
 internal data class ElicitationEditor(
     val request: ElicitationActionRequest,
-    val source: String,
     val draft: Map<String, JsonElement>,
     val showValidation: Boolean = false,
 ) {
@@ -94,7 +93,6 @@ internal constructor(
     private val continuation = ChatActionContinuation(composer, history)
     private val mutable = MutableStateFlow(State())
     private val state = mutable.asStateFlow()
-    private val mounted = VisibleConversationCards<ElicitationReceiptKey>()
     private val cards = ConversationCardTracker<ElicitationReceiptKey>(scope)
     private val queuedReads = mutableMapOf<ElicitationReceiptKey, Boolean>()
     private val potentiallySent = mutableSetOf<ElicitationReceiptKey>()
@@ -139,33 +137,16 @@ internal constructor(
         }
     }
 
+    private fun State.card(request: ElicitationActionRequest) =
+        ElicitationCardState(
+            entries[request.receiptKey] ?: ElicitationEntry(),
+            editor?.takeIf { it.request.resourceKey == request.resourceKey },
+        )
+
+    internal fun currentCard(request: ElicitationActionRequest) = state.value.card(request)
+
     internal fun observe(request: ElicitationActionRequest): Flow<ElicitationCardState> =
-        state
-            .map {
-                ElicitationCardState(
-                    it.entries[request.receiptKey] ?: ElicitationEntry(),
-                    it.editor?.takeIf { editor ->
-                        editor.request.resourceKey == request.resourceKey
-                    },
-                )
-            }
-            .distinctUntilChanged()
-
-    internal fun mount(request: ElicitationActionRequest) {
-        if (retired) return
-        mounted.enter(request.receiptKey)
-    }
-
-    internal fun unmount(request: ElicitationActionRequest, source: String, recreating: Boolean) {
-        if (retired) return
-        val key = request.receiptKey
-        mounted.leave(key)
-        val editor = state.value.editor
-        if (!recreating && editor?.request?.receiptKey == key && editor.source == source) {
-            closeEditor(key)
-        }
-        prune(key)
-    }
+        state.map { it.card(request) }.distinctUntilChanged()
 
     internal fun activate(request: ElicitationActionRequest) {
         if (retired) return
@@ -176,63 +157,45 @@ internal constructor(
     internal fun deactivate(request: ElicitationActionRequest) {
         if (retired) return
         val key = request.receiptKey
-        if (cards.deactivate(key) && entry(key).operation == ElicitationOperation.Reading) {
+        if (!cards.deactivate(key)) return
+        if (entry(key).operation == ElicitationOperation.Reading) {
             cards.cancel(key)
             queuedReads.remove(key)
             update(key) { it.copy(operation = null) }
-            prune(key)
         }
+        prune(key)
     }
 
-    internal fun open(request: ElicitationActionRequest, source: String): Boolean {
-        if (retired) return false
-        val key = request.receiptKey
-        if (!entry(key).canRespond || request.payload.schema.fields.isEmpty()) return false
-        val editor = state.value.editor
-        if (editor != null && entry(editor.request.receiptKey).operation != null) return false
+    internal fun open(request: ElicitationActionRequest): Boolean {
+        if (retired || state.value.editor != null || !entry(request.receiptKey).canRespond)
+            return false
+        val schema = request.payload.schema
+        if (schema.fields.isEmpty() || schema.inlineChoice != null) return false
         mutable.update {
-            it.copy(
-                editor =
-                    ElicitationEditor(
-                        request,
-                        source,
-                        initialElicitationDraft(request.payload.schema),
-                    ),
-            )
+            it.copy(editor = ElicitationEditor(request, initialElicitationDraft(schema)))
         }
         return true
     }
 
-    internal fun dismiss(request: ElicitationActionRequest, source: String) {
-        if (retired) return
-        if (
-            state.value.editor.ownedBy(request, source) &&
-                entry(request.receiptKey).operation != ElicitationOperation.Responding
-        ) {
-            closeEditor(request.receiptKey)
+    internal fun dismiss(request: ElicitationActionRequest) {
+        if (entry(request.receiptKey).operation != ElicitationOperation.Responding) {
+            closeEditor(request)
         }
-    }
-
-    internal fun dismissEditorForNavigation() {
-        val editor = state.value.editor ?: return
-        closeEditor(editor.request.receiptKey)
     }
 
     internal fun edit(
         request: ElicitationActionRequest,
-        source: String,
         field: String,
         value: JsonElement?,
     ) {
         if (retired || field !in request.payload.schema.fields) return
-        updateEditorDraft(request, source) { draft ->
+        updateEditorDraft(request) { draft ->
             if (value == null) draft - field else draft + (field to value)
         }
     }
 
     internal fun toggleOption(
         request: ElicitationActionRequest,
-        source: String,
         field: String,
         optionValue: String,
         checked: Boolean,
@@ -241,7 +204,7 @@ internal constructor(
         val schemaField = request.payload.schema.fields[field] ?: return
         if (schemaField.kind !is ElicitationFieldKind.MultipleChoice) return
         val target = JsonPrimitive(optionValue)
-        updateEditorDraft(request, source) { draft ->
+        updateEditorDraft(request) { draft ->
             val existing = (draft[field] as? JsonArray).orEmpty()
             val next =
                 if (checked) {
@@ -255,7 +218,6 @@ internal constructor(
 
     internal fun submit(
         request: ElicitationActionRequest,
-        source: String,
         currentValues: Map<String, JsonElement> = emptyMap(),
     ) {
         if (retired) return
@@ -270,14 +232,13 @@ internal constructor(
         mutable.update { current ->
             val editor = current.editor
             val currentEntry = current.entries[key] ?: ElicitationEntry()
-            if (!currentEntry.canRespond || !editor.ownedBy(request, source)) {
+            if (!currentEntry.canRespond || editor?.request?.resourceKey != request.resourceKey) {
                 submittedDraft = null
                 current
             } else {
-                val owned = checkNotNull(editor)
-                val draft = owned.draft + currentValues.filterKeys { it in schema.fields }
+                val draft = editor.draft + currentValues.filterKeys { it in schema.fields }
                 submittedDraft = draft
-                current.copy(editor = owned.copy(draft = draft, showValidation = true))
+                current.copy(editor = editor.copy(draft = draft, showValidation = true))
             }
         }
         submitDraft(request, submittedDraft ?: return)
@@ -304,49 +265,44 @@ internal constructor(
         }
     }
 
-    private fun ElicitationEditor?.ownedBy(
-        request: ElicitationActionRequest,
-        source: String,
-    ): Boolean =
-        this != null && this.source == source && this.request.resourceKey == request.resourceKey
-
     private fun updateEditorDraft(
         request: ElicitationActionRequest,
-        source: String,
         transform: (Map<String, JsonElement>) -> Map<String, JsonElement>,
     ) {
         mutable.update { current ->
             val currentEntry = current.entries[request.receiptKey] ?: ElicitationEntry()
             val editor = current.editor
             if (
-                !editor.ownedBy(request, source) ||
+                editor?.request?.resourceKey != request.resourceKey ||
                     currentEntry.receipt != ElicitationReceipt.Pending ||
                     currentEntry.operation == ElicitationOperation.Responding
             ) {
                 current
             } else {
-                val owned = checkNotNull(editor)
-                current.copy(editor = owned.copy(draft = transform(owned.draft)))
+                current.copy(editor = editor.copy(draft = transform(editor.draft)))
             }
         }
     }
 
     private fun entry(key: ElicitationReceiptKey) = state.value.entries[key] ?: ElicitationEntry()
 
-    private fun closeEditor(key: ElicitationReceiptKey) {
-        mutable.update {
-            if (it.editor?.request?.receiptKey == key) it.copy(editor = null) else it
-        }
+    internal fun closeEditor(request: ElicitationActionRequest) {
+        if (retired || state.value.editor?.request?.resourceKey != request.resourceKey) return
+        mutable.update { it.copy(editor = null) }
+        prune(request.receiptKey)
     }
 
     private fun prune(key: ElicitationReceiptKey) {
         if (
-            key in mounted.keys ||
+            cards.isVisible(key) ||
                 cards.hasJob(key) ||
                 state.value.editor?.request?.receiptKey == key
         )
             return
-        mutable.update { it.copy(entries = it.entries - key) }
+        val evicted =
+            cards.keyToEvict(key, retain = entry(key).receipt == ElicitationReceipt.Answered)
+                ?: return
+        mutable.update { it.copy(entries = it.entries - evicted) }
     }
 
     private fun update(key: ElicitationReceiptKey, change: (ElicitationEntry) -> ElicitationEntry) {

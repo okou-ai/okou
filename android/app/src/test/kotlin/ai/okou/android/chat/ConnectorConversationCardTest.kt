@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -825,8 +826,9 @@ class ConnectorConversationCardTest {
                     ),
             )
         withPermissions(apiFixture) { service ->
+            val visible = mutableStateOf(true)
             renderConversation(service, send = { error("No callback") }, invalidations = changes) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
+                if (visible.value) ConnectorConversationCard(block, "assistant-message", Modifier)
             }
             compose.waitUntilAtLeastOneExists(hasText("Already allowed"), 10_000)
             compose.onNodeWithText("Review").performClick()
@@ -834,6 +836,8 @@ class ConnectorConversationCardTest {
             compose.onNodeWithText("Continue").assertDoesNotExist()
             compose.onNodeWithText("Close").assertIsDisplayed()
 
+            compose.runOnIdle { visible.value = false }
+            compose.onNodeWithText("Review").assertDoesNotExist()
             apiFixture.setGrant("github", null)
             compose.runOnIdle { check(changes.tryEmit(ChatChanges(connectorPermissions = true))) }
             val allow = hasText("Allow") and hasClickAction()
@@ -841,6 +845,7 @@ class ConnectorConversationCardTest {
             compose.onNodeWithText("Access expires", substring = true).assertDoesNotExist()
             compose.onNodeWithText("Access duration").assertIsDisplayed()
 
+            compose.runOnIdle { visible.value = true }
             apiFixture.missingGrantTarget = "github"
             compose.runOnIdle {
                 check(changes.tryEmit(ChatChanges(connectorSlugs = setOf("github"))))
@@ -913,11 +918,10 @@ class ConnectorConversationCardTest {
                     )
                 }
             }
-            val model = checkNotNull(cards.connectorConversation)
             CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = false) {
                     content()
-                    ConnectorConversationAuthorizationHost(model)
+                    ConversationCardOverlayHost(cards)
                 }
             }
         }

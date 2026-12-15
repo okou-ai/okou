@@ -25,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,20 +47,15 @@ internal fun ConnectorConversationCard(
 ) {
     val request = block.request
     val action = request.action
-    val model = LocalConversationActionCards.current?.connectorConversation
-    if (model == null) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.connectorConversation
+    if (cards == null || model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
     val id = remember(block, messageKey) { connectorConversationId(block, messageKey) }
-    val card by
-        remember(model, id) { model.observe(id) }
-            .collectAsStateWithLifecycle(remember(model, id) { model.currentCard(id) })
+    val card = model.activeCard(id, request)
     val entry = card.entry
-    LifecycleResumeEffect(id, model) {
-        model.activate(id, request)
-        onPauseOrDispose { model.deactivate(id) }
-    }
     if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
         ConversationUnavailableActionCard(modifier)
         return
@@ -100,7 +94,6 @@ internal fun ConnectorConversationCard(
     val hasDetails =
         entry != null &&
             (entry.label != null || entry.member != null || entry.permissions.isNotEmpty())
-    var review by remember(id, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
     ConversationActionCard(title, modifier, testTag = "connector-conversation-card") {
         when (action) {
             is Authorize -> {
@@ -305,7 +298,8 @@ internal fun ConnectorConversationCard(
                                     entry?.customAccount,
                                 )
                             is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
-                            is Permissions -> review = true
+                            is Permissions ->
+                                cards.showOverlay(ConversationCardOverlay.Permissions(id, request))
                         }
                     },
                     enabled =
@@ -316,33 +310,21 @@ internal fun ConnectorConversationCard(
             }
         }
     }
-    if (
-        review &&
-            action is Permissions &&
-            entry != null &&
-            followup == FollowupState.Idle &&
-            phase in
-                setOf(
-                    Phase.Reading,
-                    Phase.Ready,
-                    Phase.ApplyFailed,
-                    Phase.CheckingPolicy,
-                    Phase.Applying,
-                )
-    ) {
-        PermissionReviewSheet(
-            action,
-            entry,
-            onDismiss = { review = false },
-            onConfirm = { duration -> model.confirmPolicy(id, entry, duration) },
-        )
-    } else if (
-        review &&
-            (followup != FollowupState.Idle ||
-                phase in setOf(Phase.Applied, Phase.ReadFailed, Phase.Unavailable))
-    ) {
-        LaunchedEffect(phase, followup) { review = false }
+}
+
+@Composable
+internal fun ConnectorConversationModel.activeCard(
+    id: String,
+    request: ConnectorConversationRequest,
+): ConnectorConversationModel.CardState {
+    val card by
+        remember(this, id) { observe(id) }
+            .collectAsStateWithLifecycle(remember(this, id) { currentCard(id) })
+    LifecycleResumeEffect(this, id, request) {
+        activate(id, request)
+        onPauseOrDispose { deactivate(id) }
     }
+    return card
 }
 
 @Composable
@@ -429,7 +411,7 @@ internal fun ConnectorAccountAuthorizationHost(
 }
 
 @Composable
-private fun PermissionReviewSheet(
+internal fun PermissionReviewSheet(
     action: Permissions,
     entry: ConnectorConversationModel.Entry,
     onDismiss: () -> Unit,

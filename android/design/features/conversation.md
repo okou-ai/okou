@@ -1337,6 +1337,12 @@ IDs when available. For banking, built-in connections and permissions, Web
 and Android share the same IDs for the same link in the same assistant event.
 A later event with identical text starts a separate request.
 
+Open one card sheet or confirmation at a time, even for repeated links.
+Keep the review and its live status available when the source scrolls out of
+view. On keyboard dismissal, return focus to the initiating action when it
+is still available. Leaving the chat closes its overlays and clears unsent
+form input. A submitted action or protected verification can still finish.
+
 Check the original input receipt before sending and after an uncertain write.
 Show `Follow-up sent` for queued or accepted inputs. Show `Follow-up rejected`
 or `Follow-up revoked` for those recorded outcomes. Neither can be resubmitted.
@@ -2146,6 +2152,12 @@ after verifying the exact authorization again. Keep the original follow-up text
 when retrying the same input.
 
 ### Action card acceptance
+
+- Open browser input, an elicitation form, bank account selection, a permission
+  review and a Codex reset in turn. Move the source off screen. Verify there
+  is still one usable surface and that a changed account or permission cannot
+  be confirmed against stale details. Dismiss and reopen from a repeated link.
+  Route to another chat and verify no overlay or focus follows the navigation.
 
 - Follow a trusted uppercase chat UUID with a message anchor. Verify it opens
   the conversation at that anchor. Compare remote-device approval links with

@@ -796,13 +796,11 @@ private fun HistoryMarkdownContent(
                         is ConversationActionBlock.Elicitation ->
                             ElicitationActionCard(
                                 insert.block.request,
-                                "$focusPrefix/${insert.start}",
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.BrowserUserAction ->
                             BrowserUserActionCard(
                                 insert.block.request,
-                                "$focusPrefix/${insert.start}",
                                 Modifier.conversationFrame(),
                             )
                         is ConversationActionBlock.Banking ->

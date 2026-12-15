@@ -32,6 +32,7 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationCardOverlayHost
 import ai.okou.android.chat.ConversationCodeReading
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationContentMaxWidth
@@ -58,6 +59,7 @@ import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.ForYouRowKey
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.MessageLinkAnchor
@@ -2441,6 +2443,12 @@ internal fun OkouApp(
         (actionableThread?.id
                 ?: provisionalId?.takeIf { it == controlThreadId && !conversationMissing })
             ?.takeIf { detailPaneVisible }
+    LocalConversationActionCards.current?.let { cards ->
+        val overlayChatId =
+            (activeChatId ?: provisionalId)?.takeIf { detailPaneVisible && !conversationMissing }
+        LaunchedEffect(cards, overlayChatId) { cards.onConversationChanged(overlayChatId) }
+        ConversationCardOverlayHost(cards, ::reportBrowserUnavailable)
+    }
     val openedShare = chats?.shareVisit?.collectAsStateWithLifecycle()?.value
     val activeShare = openedShare?.takeIf { workspaceReady && visibleConversationId == it.threadId }
     val shareVisit = activeShare?.takeIf { it.replyId == null }

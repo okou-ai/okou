@@ -518,7 +518,6 @@ class ConversationConnectorAuthorizationTest {
                         )
                     val requestA = browserInputRequest
                     val requestB = browserInputRequest.copy(token = "other-token")
-                    model.mount(requestA)
                     model.activate(requestA)
                     val failed =
                         model.observe(requestA).first {
@@ -533,7 +532,6 @@ class ConversationConnectorAuthorizationTest {
                     runCurrent()
                     val baseline = emissions.size
 
-                    model.mount(requestB)
                     model.activate(requestB)
                     model.observe(requestB).first { it != null && it.operation == null }
                     runCurrent()

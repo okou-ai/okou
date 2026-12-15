@@ -45,6 +45,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -239,10 +240,7 @@ class ConversationActionCardsTest {
             checkNotNull(cards.browserAuthorizations).activate(browserReq)
             checkNotNull(cards.conversationHandoffs).activate(handoffReq)
             checkNotNull(cards.mailDrafts).activate(listOf(firstMailId))
-            checkNotNull(cards.elicitationActions).apply {
-                mount(elicitationReq)
-                activate(elicitationReq)
-            }
+            checkNotNull(cards.elicitationActions).activate(elicitationReq)
             runCurrent()
             fun readCounts() =
                 listOf(
@@ -278,7 +276,7 @@ class ConversationActionCardsTest {
 
             // Unconfirmed elicitation submission refreshes on messageThreads for its thread only.
             elicitationComposer.send = { throw ApiFailure.Network(IOException("lost receipt")) }
-            checkNotNull(cards.elicitationActions).submit(elicitationReq, "card")
+            checkNotNull(cards.elicitationActions).submit(elicitationReq)
             advanceUntilIdle()
             val readsAfterUnconfirmed = elicitationComposer.reads
             changes.emit(ChatChanges(messageThreads = setOf(elicitationReq.threadId)))
@@ -298,7 +296,7 @@ class ConversationActionCardsTest {
     }
 
     @Test
-    fun dismissHostOverlaysClosesActiveElicitationAndBrowserUserActionEditors() =
+    fun oneEditorRemainsOpenUntilTheConversationChangesOrNavigationDismissesIt() =
         runTest(timeout = 5.seconds) {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             val store = ViewModelStore()
@@ -347,12 +345,16 @@ class ConversationActionCardsTest {
                     store.put("cards", cards)
 
                     val browserModel = checkNotNull(cards.browserUserActions)
-                    browserModel.mount(browserInputRequest)
                     browserModel.activate(browserInputRequest)
                     browserModel.observe(browserInputRequest).first {
                         it != null && it.operation == null && it.action != null
                     }
-                    browserModel.open(browserInputRequest, "card")
+                    cards.onConversationChanged(browserInputRequest.threadId)
+                    val browser = ConversationCardOverlay.Browser(browserInputRequest)
+                    assertTrue(cards.showOverlay(browser))
+                    assertFalse(
+                        cards.showOverlay(ConversationCardOverlay.Browser(browserInputRequest)),
+                    )
                     browserModel.observe(browserInputRequest).first { it?.editor?.form != null }
 
                     val form =
@@ -361,13 +363,20 @@ class ConversationActionCardsTest {
                             """"name"""",
                         )
                     val elicitationModel = checkNotNull(cards.elicitationActions)
-                    elicitationModel.mount(form)
                     elicitationModel.activate(form)
                     runCurrent()
-                    assertTrue(elicitationModel.open(form, "card"))
+                    val review = ConversationCardOverlay.Form(form)
+                    assertFalse(cards.showOverlay(review))
+                    assertNull(elicitationModel.currentCard(form).editor)
+                    cards.onConversationChanged(browserInputRequest.threadId)
+                    assertNotNull(browserModel.currentEntry(browserInputRequest)?.editor)
+                    cards.onConversationChanged("another-thread")
+                    assertNull(browserModel.currentEntry(browserInputRequest)?.editor)
+                    assertTrue(cards.showOverlay(review))
+                    assertFalse(cards.closeOverlay(browser))
                     assertNotNull(elicitationModel.observe(form).first().editor)
 
-                    cards.dismissHostOverlays()
+                    cards.dismissOverlays()
 
                     assertNull(browserModel.observe(browserInputRequest).first()?.editor)
                     assertNull(elicitationModel.observe(form).first().editor)
@@ -381,7 +390,7 @@ class ConversationActionCardsTest {
         }
 
     @Test
-    fun dismissHostOverlaysHidesConnectorAuthorizationAndMailReconnect() =
+    fun dismissOverlaysHidesConnectorAuthorizationAndMailReconnect() =
         runTest(timeout = 5.seconds) {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             val store = ViewModelStore()
@@ -473,13 +482,33 @@ class ConversationActionCardsTest {
                         connectorCards.state.first {
                             it.entries[authId]?.phase == ConnectorConversationModel.Phase.Ready
                         }
+                    val permissionReview =
+                        ConversationCardOverlay.Permissions(
+                            "permission-card",
+                            ConnectorConversationRequest(
+                                threadId,
+                                null,
+                                ConnectorConversationAction.Permissions(
+                                    listOf(Permission("github", "repo:read")),
+                                    allow = true,
+                                    duration = PermissionDuration.Day,
+                                    batch = false,
+                                ),
+                            ),
+                        )
+                    assertTrue(cards.showOverlay(permissionReview))
+                    assertFalse(
+                        overlay.tryAcquire(ConversationAuthorizationOwner.ConnectorCard, "gmail"),
+                    )
+                    assertTrue(cards.closeOverlay(permissionReview))
                     connectorCards.openAuthorization(
                         authId,
                         ready.entries.getValue(authId).account,
                     )
                     connectorCards.state.first { it.authorizing?.entryId == authId }
+                    assertFalse(cards.showOverlay(permissionReview))
 
-                    cards.dismissHostOverlays()
+                    cards.dismissOverlays()
                     assertNull(connectorCards.state.value.authorizing)
 
                     val mailDrafts = checkNotNull(cards.mailDrafts)
@@ -487,8 +516,9 @@ class ConversationActionCardsTest {
                     mailDrafts.state.first { it[firstMailId]?.draft == draft }
                     mailDrafts.openReconnect(firstMailId, draft)
                     assertNotNull(mailDrafts.reconnect.value)
+                    assertFalse(cards.showOverlay(permissionReview))
 
-                    cards.dismissHostOverlays()
+                    cards.dismissOverlays()
                     assertNull(mailDrafts.reconnect.value)
                 }
             } finally {
@@ -557,13 +587,11 @@ class ConversationActionCardsTest {
                     store.put("cards", cards)
 
                     val browserModel = checkNotNull(cards.browserUserActions)
-                    browserModel.mount(browserInputRequest)
                     browserModel.activate(browserInputRequest)
                     browserModel.observe(browserInputRequest).first { it?.action != null }
 
                     val elicitationModel = checkNotNull(cards.elicitationActions)
                     val request = elicitationFixtureRequest()
-                    elicitationModel.mount(request)
                     elicitationModel.activate(request)
                     runCurrent()
                     assertEquals(
@@ -637,7 +665,7 @@ class ConversationActionCardsTest {
             cards.onChatChanges(ChatChanges(runModels = true))
             runCurrent()
             assertEquals(2, reads)
-            cards.dismissHostOverlays()
+            cards.dismissOverlays()
         } finally {
             scope.cancel()
             store.clear()
