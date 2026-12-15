@@ -635,14 +635,15 @@ mod tests {
         }
 
         // Start a foreground command that produces output while ignoring stdin.
-        // Split each marker literal in shell syntax so PTY echo of the command
-        // line itself cannot satisfy the marker checks before sh runs.
+        // Disable canonical mode (`-icanon`) so Linux n_tty cannot silently
+        // discard overflow bytes instead of exerting EAGAIN backpressure, and
+        // split each marker literal so PTY echo cannot satisfy checks early.
         write_json(
             &mut client_io,
             &json!({
                 "type": "input",
                 "id": id,
-                "data": "sh -c 'stty -echo; printf \"%s_%s\\n\" READY BLOCK; sleep 0.2; printf \"%s_%s\\n\" LIVE WHILE_BLOCKED; sleep 30'\n",
+                "data": "sh -c 'stty -echo -icanon; printf \"%s_%s\\n\" READY BLOCK; sleep 0.2; printf \"%s_%s\\n\" LIVE WHILE_BLOCKED; sleep 30'\n",
             }),
         )
         .await
@@ -675,17 +676,23 @@ mod tests {
             MAX_PENDING_INPUTS
         );
 
-        // Saturate the kernel PTY input buffer (>4 KiB on Linux, >1 KiB on macOS).
-        write_json(
-            &mut client_io,
-            &json!({
-                "type": "input",
-                "id": id,
-                "data": "x".repeat(16384),
-            }),
-        )
-        .await
-        .unwrap();
+        // Saturate the kernel PTY input buffer across multiple 8 KiB chunks
+        // (matching the browser client) so write_pty genuinely blocks on
+        // EAGAIN on both macOS (~1 KiB) and Linux (~14 KiB) while leaving
+        // remaining chunks queued in `session.input`.
+        let chunk = "x\n".repeat(4096);
+        for _ in 0..4 {
+            write_json(
+                &mut client_io,
+                &json!({
+                    "type": "input",
+                    "id": id,
+                    "data": chunk,
+                }),
+            )
+            .await
+            .unwrap();
+        }
         write_json(&mut client_io, &json!({"type": "list"}))
             .await
             .unwrap();
@@ -713,6 +720,11 @@ mod tests {
         })
         .await
         .expect("saturated PTY input must not stall list or output");
+
+        assert!(
+            hub.sessions().get(&session_id).unwrap().input.capacity() < MAX_PENDING_INPUTS,
+            "saturated PTY input should backpressure into the pending queue"
+        );
 
         // Ending the session must also complete immediately.
         write_json(&mut client_io, &json!({"type": "end", "id": id}))
