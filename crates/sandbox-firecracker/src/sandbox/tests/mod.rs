@@ -3,6 +3,7 @@ use crate::api::test_support::{MockFirecrackerApi, MockRequest, MockResponse};
 use crate::config::{RateLimiterConfig, TokenBucketConfig};
 use crate::guest_control_test_support::{mock_vsock_handshake, read_vsock_message};
 use guest_control_client::ExecOwnedCapturedOutput;
+use guest_control_client::test_support::ConnectionScope;
 use guest_control_proto::{
     ExecControlStatus, HEADER_SIZE, MSG_EXEC_CONTROL, MSG_EXEC_CONTROL_RESULT, MSG_MEMORY_SNAPSHOT,
     MSG_MEMORY_SNAPSHOT_RESULT, MSG_PONG, MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MemorySnapshot,
@@ -238,6 +239,28 @@ async fn connect_mock_guest(vsock_path: &str) -> UnixStream {
 }
 
 async fn attach_mock_shutdown_guest(sandbox: &FirecrackerSandbox) -> UnixStream {
+    attach_mock_guest(sandbox, None).await
+}
+
+async fn attach_mock_guest_for_partial_write(sandbox: &FirecrackerSandbox) -> UnixStream {
+    use nix::sys::socket::{getsockopt, setsockopt, sockopt::SndBuf};
+
+    // Bound the host sender after listener tuning so reading a prefix of a
+    // 4 MiB frame still leaves the write in progress.
+    let scope = ConnectionScope::new(sandbox.id.clone(), |stream| {
+        setsockopt(&stream, SndBuf, &4096)?;
+        let size = getsockopt(&stream, SndBuf)?;
+        assert!(size < 64 * 1024, "unexpected host SO_SNDBUF: {size}");
+        Ok(stream)
+    })
+    .unwrap();
+    attach_mock_guest(sandbox, Some(scope)).await
+}
+
+async fn attach_mock_guest(
+    sandbox: &FirecrackerSandbox,
+    scope: Option<ConnectionScope>,
+) -> UnixStream {
     let temp_dir = tempfile::tempdir().unwrap();
     let vsock_path = temp_dir
         .path()
@@ -247,12 +270,15 @@ async fn attach_mock_shutdown_guest(sandbox: &FirecrackerSandbox) -> UnixStream 
     let wait_vsock_path = vsock_path.clone();
     let sandbox_id = sandbox.id.clone();
     let host_task = tokio::spawn(async move {
-        GuestControlClient::wait_for_connection_for_sandbox(
+        let connection = GuestControlClient::wait_for_connection_for_sandbox(
             &wait_vsock_path,
             Duration::from_secs(5),
             &sandbox_id,
-        )
-        .await
+        );
+        match scope {
+            Some(scope) => scope.scope(connection).await,
+            None => connection.await,
+        }
         .unwrap()
     });
     let mut guest = connect_mock_guest(&vsock_path).await;

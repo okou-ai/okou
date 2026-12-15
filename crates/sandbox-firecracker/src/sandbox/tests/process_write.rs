@@ -5,9 +5,7 @@ use sandbox::SandboxOperationWriteStage;
 async fn start_process_partial_write_error_rejects_later_guest_work() {
     for backend_crashed in [false, true] {
         let sandbox = test_sandbox_with_state(SandboxState::Running);
-        let mut guest = attach_mock_shutdown_guest(&sandbox).await;
-        // Exceed the Unix socket's send buffer so a prefix can be observed while
-        // the complete frame remains unwritten.
+        let mut guest = attach_mock_guest_for_partial_write(&sandbox).await;
         let payload = "x".repeat(4 * 1024 * 1024);
         let request = StartProcessRequest {
             timeout_is_expected: true,
