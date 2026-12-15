@@ -6556,6 +6556,13 @@
         "slugTitle": "Verwenden Sie nur Kleinbuchstaben, Zahlen und Bindestriche"
       },
       "notFound": "Workflow nicht gefunden.",
+      "overview": {
+        "flow": "Ablauf",
+        "showFewerSteps": "Weniger anzeigen",
+        "showMoreSteps": "{{remaining}} weitere anzeigen",
+        "tab": "Übersicht",
+        "triggers": "Trigger"
+      },
       "refineWith": "Verfeinern mit {{assistantName}}",
       "sectionNavigation": "Bereich der Workflow-Details",
       "visibility": {
@@ -6639,7 +6646,6 @@
       "openPrivateCopy": "Private Kopie öffnen",
       "overridden": "Für dich überschrieben",
       "overrideHelp": "/{{name}} verwendet deine private Kopie. Du siehst die geteilte Definition.",
-      "recapVisualization": "Visualisierung",
       "sharedWith": "Mit {{workspace}} geteilt",
       "usedFor": "Verwendet für /{{name}}"
     }

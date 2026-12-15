@@ -1,13 +1,18 @@
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
-import type { WorkflowRecapCard } from "@okouai/api-contracts/validators/workflow-recap";
-import { cn } from "@okouai/ui";
+import type {
+  WorkflowRecap,
+  WorkflowRecapCard,
+} from "@okouai/api-contracts/validators/workflow-recap";
+import { Button, cn, surfaceVariants } from "@okouai/ui";
 import {
   Bell,
   Bot,
   Calendar,
   ChartColumn,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Code,
   Database,
   FileText,
@@ -24,6 +29,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { appendCapturedPreviewBypassToUrl } from "../../lib/preview-bypass-cookie.ts";
 import { resolveApiBaseForTarget } from "../../signals/api-base.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
@@ -129,15 +135,117 @@ function RecapConnector({
   );
 }
 
+function recapIcon(icon: string | undefined): LucideIcon {
+  return icons.get(icon ?? "") ?? Workflow;
+}
+
+export function WorkflowRecapIcon({
+  icon,
+  size,
+  className,
+}: {
+  readonly icon: string | undefined;
+  readonly size: number;
+  readonly className?: string;
+}) {
+  const Icon = recapIcon(icon);
+  return (
+    <span
+      className={cn(
+        "flex shrink-0 items-center justify-center",
+        Icon === TrendingUp || Icon === Zap
+          ? "bg-orange-500/10 text-orange-600 dark:text-orange-400"
+          : "bg-teal-500/10 text-teal-700 dark:text-teal-400",
+        className,
+      )}
+    >
+      <Icon size={size} aria-hidden />
+    </span>
+  );
+}
+
+function RecapSteps({
+  steps,
+  connected,
+}: {
+  readonly steps: readonly (WorkflowRecap["steps"][number] & {
+    readonly number: number;
+  })[];
+  readonly connected: boolean;
+}) {
+  return (
+    <ol className="m-0 flex list-none flex-col gap-4 p-0">
+      {steps.map((step) => {
+        return (
+          <li
+            key={step.number}
+            className={cn(
+              "flex gap-2.5",
+              connected &&
+                "relative not-last:before:absolute not-last:before:top-6 not-last:before:-bottom-3 not-last:before:left-2.5 not-last:before:w-px not-last:before:-translate-x-1/2 not-last:before:bg-divider",
+            )}
+          >
+            <span
+              aria-hidden
+              className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground"
+            >
+              {step.number}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-1 font-semibold">{step.title}</span>
+                {[...new Set(step.connectors)].map((slug) => {
+                  return <RecapConnector key={slug} slug={slug} compact />;
+                })}
+              </div>
+              {step.description && (
+                <div className="mt-1 text-muted-foreground">
+                  {step.description}
+                </div>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function RecapOutputs({ outputs }: { readonly outputs: readonly string[] }) {
+  if (outputs.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5 border-t border-border pt-3.5">
+      {[...new Set(outputs)].map((output) => {
+        return (
+          <span
+            key={output}
+            className="inline-flex max-w-full items-center gap-1 rounded-md bg-green-600/10 px-2 py-1 text-xs font-medium text-green-800 dark:text-green-300"
+          >
+            <Check size={13} aria-hidden className="shrink-0" />
+            {output}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function numberedSteps(recap: WorkflowRecap) {
+  return recap.steps.map((step, index) => {
+    return { ...step, number: index + 1 };
+  });
+}
+
 export function WorkflowRecapView({
   card,
   source,
 }: {
   readonly card: WorkflowRecapCard;
-  readonly source: "chat" | "shared" | "detail";
+  readonly source: "chat" | "shared";
 }) {
   const { name, displayName, workflowId, recap } = card;
-  const Icon = icons.get(recap.icon ?? "") ?? Workflow;
   const connectors = [
     ...new Set(
       recap.steps.flatMap((step) => {
@@ -145,21 +253,13 @@ export function WorkflowRecapView({
       }),
     ),
   ];
-  const steps = recap.steps.map((step, index) => {
-    return { ...step, number: index + 1 };
-  });
   const title = (
     <>
-      <span
-        className={cn(
-          "flex size-10 shrink-0 items-center justify-center rounded-xl",
-          Icon === TrendingUp || Icon === Zap
-            ? "bg-orange-500/10 text-orange-600 dark:text-orange-400"
-            : "bg-teal-500/10 text-teal-700 dark:text-teal-400",
-        )}
-      >
-        <Icon size={21} aria-hidden />
-      </span>
+      <WorkflowRecapIcon
+        icon={recap.icon}
+        size={21}
+        className="size-10 rounded-xl"
+      />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-base leading-6 font-semibold">
           {displayName || name}
@@ -197,48 +297,65 @@ export function WorkflowRecapView({
           })}
         </div>
       )}
-      <ol className="m-0 flex list-none flex-col gap-4 p-0">
-        {steps.map((step) => {
-          return (
-            <li key={step.number} className="flex gap-2.5">
-              <span
-                aria-hidden
-                className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground"
-              >
-                {step.number}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="mr-1 font-semibold">{step.title}</span>
-                  {[...new Set(step.connectors)].map((slug) => {
-                    return <RecapConnector key={slug} slug={slug} compact />;
-                  })}
-                </div>
-                {step.description && (
-                  <div className="mt-1 text-muted-foreground">
-                    {step.description}
-                  </div>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      {recap.outputs.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 border-t border-border pt-3.5">
-          {[...new Set(recap.outputs)].map((output) => {
-            return (
-              <span
-                key={output}
-                className="inline-flex max-w-full items-center gap-1 rounded-md bg-green-600/10 px-2 py-1 text-xs font-medium text-green-800 dark:text-green-300"
-              >
-                <Check size={13} aria-hidden className="shrink-0" />
-                {output}
-              </span>
-            );
-          })}
-        </div>
-      )}
+      <RecapSteps steps={numberedSteps(recap)} connected={false} />
+      <RecapOutputs outputs={recap.outputs} />
     </ChatCard>
+  );
+}
+
+// Long recaps keep the first steps visible so the flow stays scannable.
+const FOLD_AFTER_STEPS = 6;
+const FOLDED_VISIBLE_STEPS = 5;
+
+/** The workflow detail flow: the recap without the title and connector summary
+ * that the page header and each step already show. */
+export function WorkflowRecapFlow({
+  recap,
+  expanded,
+  onExpandedChange,
+}: {
+  readonly recap: WorkflowRecap;
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const steps = numberedSteps(recap);
+  const foldable = steps.length > FOLD_AFTER_STEPS;
+  const visibleSteps =
+    foldable && !expanded ? steps.slice(0, FOLDED_VISIBLE_STEPS) : steps;
+  return (
+    <div
+      className={surfaceVariants({
+        className:
+          "flex min-w-0 flex-col gap-4 p-4 text-sm leading-5 wrap-anywhere text-foreground sm:p-5",
+      })}
+    >
+      <RecapSteps steps={visibleSteps} connected />
+      {foldable ? (
+        <Button
+          type="button"
+          variant="quiet"
+          size="xs"
+          className="-mt-1 -ml-2 gap-1.5 self-start px-2 text-xs font-normal text-muted-foreground hover:bg-state-hover [&_svg]:size-3"
+          aria-expanded={expanded}
+          onClick={() => {
+            onExpandedChange(!expanded);
+          }}
+        >
+          {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+          {expanded
+            ? t(($) => {
+                return $.workflows.detail.overview.showFewerSteps;
+              })
+            : t(
+                ($) => {
+                  return $.workflows.detail.overview.showMoreSteps;
+                },
+                { remaining: steps.length - FOLDED_VISIBLE_STEPS },
+              )}
+        </Button>
+      ) : null}
+      <RecapOutputs outputs={recap.outputs} />
+    </div>
   );
 }

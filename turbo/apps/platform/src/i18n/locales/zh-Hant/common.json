@@ -6523,6 +6523,13 @@
         "slugTitle": "只能使用小寫字母、數字和連字元"
       },
       "notFound": "未找到該工作流。",
+      "overview": {
+        "flow": "流程",
+        "showFewerSteps": "收起",
+        "showMoreSteps": "顯示其餘 {{remaining}} 步",
+        "tab": "概覽",
+        "triggers": "觸發"
+      },
       "refineWith": "用{{assistantName}}最佳化",
       "sectionNavigation": "工作流詳情欄目",
       "visibility": {
@@ -6606,7 +6613,6 @@
       "openPrivateCopy": "開啟私有副本",
       "overridden": "已使用你的私有版本",
       "overrideHelp": "/{{name}} 使用你的私有副本。你正在查看共用定義。",
-      "recapVisualization": "視覺化",
       "sharedWith": "與 {{workspace}} 共用",
       "usedFor": "用於 /{{name}}"
     }

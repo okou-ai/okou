@@ -6523,6 +6523,13 @@
         "slugTitle": "小文字、数字、ハイフンのみを使用してください"
       },
       "notFound": "ワークフローが見つかりません。",
+      "overview": {
+        "flow": "フロー",
+        "showFewerSteps": "折りたたむ",
+        "showMoreSteps": "残り {{remaining}} ステップを表示",
+        "tab": "概要",
+        "triggers": "トリガー"
+      },
       "refineWith": "{{assistantName}} で絞り込む",
       "sectionNavigation": "ワークフロー詳細セクション",
       "visibility": {
@@ -6606,7 +6613,6 @@
       "openPrivateCopy": "非公開コピーを開く",
       "overridden": "自分の非公開版を使用",
       "overrideHelp": "/{{name}} は自分の非公開コピーを使用します。現在表示しているのは共有定義です。",
-      "recapVisualization": "可視化",
       "sharedWith": "{{workspace}} と共有",
       "usedFor": "/{{name}} で使用"
     }

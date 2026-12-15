@@ -6556,6 +6556,13 @@
         "slugTitle": "केवल छोटे अक्षरों, संख्याओं और हाइफ़न का उपयोग करें"
       },
       "notFound": "वर्कफ़्लो नहीं मिला.",
+      "overview": {
+        "flow": "प्रवाह",
+        "showFewerSteps": "कम दिखाएँ",
+        "showMoreSteps": "{{remaining}} और दिखाएँ",
+        "tab": "अवलोकन",
+        "triggers": "ट्रिगर"
+      },
       "refineWith": "{{assistantName}} के साथ परिष्कृत करें",
       "sectionNavigation": "वर्कफ़्लो विवरण अनुभाग",
       "visibility": {
@@ -6639,7 +6646,6 @@
       "openPrivateCopy": "निजी कॉपी खोलें",
       "overridden": "आपका निजी संस्करण उपयोग में है",
       "overrideHelp": "/{{name}} आपकी निजी कॉपी का उपयोग करता है। आप साझा परिभाषा देख रहे हैं।",
-      "recapVisualization": "विज़ुअलाइज़ेशन",
       "sharedWith": "{{workspace}} के साथ साझा",
       "usedFor": "/{{name}} के लिए उपयोग किया जाता है"
     }

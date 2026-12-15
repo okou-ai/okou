@@ -6626,6 +6626,13 @@
         "slugTitle": "Usa solo letras minúsculas, números y guiones"
       },
       "notFound": "Flujo de trabajo no encontrado.",
+      "overview": {
+        "flow": "Flujo",
+        "showFewerSteps": "Ver menos",
+        "showMoreSteps": "Ver {{remaining}} más",
+        "tab": "Resumen",
+        "triggers": "Eventos"
+      },
       "refineWith": "Refinar con {{assistantName}}",
       "sectionNavigation": "Sección de detalles del flujo de trabajo",
       "visibility": {
@@ -6709,7 +6716,6 @@
       "openPrivateCopy": "Abrir copia privada",
       "overridden": "Sustituido para ti",
       "overrideHelp": "/{{name}} usa tu copia privada. Estás viendo la definición compartida.",
-      "recapVisualization": "Visualización",
       "sharedWith": "Compartido con {{workspace}}",
       "usedFor": "Se usa para /{{name}}"
     }

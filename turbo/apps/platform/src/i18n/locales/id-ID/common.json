@@ -6523,6 +6523,13 @@
         "slugTitle": "Gunakan hanya huruf kecil, angka, dan tanda hubung"
       },
       "notFound": "Alur kerja tidak ditemukan.",
+      "overview": {
+        "flow": "Alur",
+        "showFewerSteps": "Tampilkan lebih sedikit",
+        "showMoreSteps": "Tampilkan {{remaining}} lagi",
+        "tab": "Ringkasan",
+        "triggers": "Pemicu"
+      },
       "refineWith": "Perhalus dengan {{assistantName}}",
       "sectionNavigation": "Bagian detail alur kerja",
       "visibility": {
@@ -6606,7 +6613,6 @@
       "openPrivateCopy": "Buka salinan pribadi",
       "overridden": "Menggunakan versi pribadi Anda",
       "overrideHelp": "/{{name}} menggunakan salinan pribadi Anda. Anda sedang melihat definisi bersama.",
-      "recapVisualization": "Visualisasi",
       "sharedWith": "Dibagikan dengan {{workspace}}",
       "usedFor": "Digunakan untuk /{{name}}"
     }
