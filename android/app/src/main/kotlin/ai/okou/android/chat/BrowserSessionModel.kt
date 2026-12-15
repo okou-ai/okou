@@ -97,7 +97,11 @@ internal constructor(
 
     private fun refresh(threadId: String) {
         if (!cards.isVisible(threadId)) return
-        cards.launchCoalesced(threadId) {
+        var sessionFailed = false
+        cards.launchCoalesced(
+            key = threadId,
+            shouldContinue = { !sessionFailed && cards.isVisible(threadId) },
+        ) {
             mutable.update {
                 it + (threadId to (it[threadId] ?: Entry()).copy(reading = true, failed = false))
             }
@@ -121,6 +125,7 @@ internal constructor(
                             ))
                 }
                 if (sessionFailure) {
+                    sessionFailed = true
                     cards.clearPending(threadId)
                     onSessionFailure(error)
                 }

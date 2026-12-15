@@ -958,6 +958,7 @@ internal class OkouLiveTransitionTest {
                         )
                     }
                     .also { viewModels.put("cards", it) }
+            val mailModel = checkNotNull(cards.mailDrafts)
             val block =
                 ConversationActionBlock.Mail(
                     originalUrl = "https://okou.ai/mail/drafts/$draftId",
@@ -1167,6 +1168,7 @@ internal class OkouLiveTransitionTest {
                         )
                     }
                     .also { viewModels.put("cards", it) }
+            val mailModel = checkNotNull(cards.mailDrafts)
             compose.runOnUiThread { history.open(chat) }
             try {
                 renderUnderlay {

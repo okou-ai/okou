@@ -349,6 +349,9 @@ class ConversationActionCardsTest {
                     val browserModel = checkNotNull(cards.browserUserActions)
                     browserModel.mount(browserInputRequest)
                     browserModel.activate(browserInputRequest)
+                    browserModel.observe(browserInputRequest).first {
+                        it != null && it.operation == null && it.action != null
+                    }
                     browserModel.open(browserInputRequest, "card")
                     browserModel.observe(browserInputRequest).first { it?.editor?.form != null }
 
@@ -362,12 +365,12 @@ class ConversationActionCardsTest {
                     elicitationModel.activate(form)
                     runCurrent()
                     assertTrue(elicitationModel.open(form, "card"))
-                    assertNotNull(elicitationModel.state.value.editor)
+                    assertNotNull(elicitationModel.observe(form).first().editor)
 
                     cards.dismissHostOverlays()
 
                     assertNull(browserModel.observe(browserInputRequest).first()?.editor)
-                    assertNull(elicitationModel.state.value.editor)
+                    assertNull(elicitationModel.observe(form).first().editor)
                 }
             } finally {
                 store.clear()
@@ -472,7 +475,7 @@ class ConversationActionCardsTest {
                         }
                     connectorCards.openAuthorization(
                         authId,
-                        ready.entries.getValue(authId).targetAccount,
+                        ready.entries.getValue(authId).account,
                     )
                     assertNotNull(connectorCards.state.value.authorizing)
 
@@ -483,10 +486,10 @@ class ConversationActionCardsTest {
                     mailDrafts.activate(listOf(firstMailId))
                     runCurrent()
                     mailDrafts.openReconnect(firstMailId, draft)
-                    assertNotNull(mailDrafts.reconnecting.value)
+                    assertNotNull(mailDrafts.reconnect.value)
 
                     cards.dismissHostOverlays()
-                    assertNull(mailDrafts.reconnecting.value)
+                    assertNull(mailDrafts.reconnect.value)
                 }
             } finally {
                 store.clear()
@@ -563,15 +566,21 @@ class ConversationActionCardsTest {
                     elicitationModel.mount(request)
                     elicitationModel.activate(request)
                     runCurrent()
-                    assertTrue(elicitationModel.state.value.entries.isNotEmpty())
+                    assertEquals(
+                        ElicitationOperation.Reading,
+                        elicitationModel.observe(request).first().entry.operation,
+                    )
 
                     store.clear()
                     runCurrent()
                     withContext(NonCancellable) { ownerJob.join() }
 
                     assertTrue(ownerJob.isCancelled)
-                    assertTrue(elicitationModel.state.value.entries.isEmpty())
-                    assertNull(elicitationModel.state.value.editor)
+                    assertEquals(
+                        ElicitationEntry(),
+                        elicitationModel.observe(request).first().entry,
+                    )
+                    assertNull(elicitationModel.observe(request).first().editor)
                     assertNull(browserModel.observe(browserInputRequest).first())
                 }
             } finally {
