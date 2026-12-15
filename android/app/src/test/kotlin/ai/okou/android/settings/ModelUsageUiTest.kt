@@ -146,7 +146,7 @@ class ModelUsageUiTest {
     @Test
     fun savedTimezoneReloadsTodayWhileMorningBriefRepairIsPending() {
         openUsageDuringTimezoneSave { save ->
-            save()
+            val _ = save()
             throw ApiFailure.Http(409, "CONFLICT", null, null)
         }
         assertLosAngelesReload()
