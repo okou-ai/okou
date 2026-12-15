@@ -1,3 +1,5 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { randomUUID } from "node:crypto";
 import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
@@ -472,6 +474,9 @@ test(
     chatCallbacks.disableVapid();
     runs.acceptStorageDownloads();
     runs.acceptTelemetryIngest();
+    const cron = (
+      await setupApp({ context, routes: cronProactiveRoutes, isolatePg: true })
+    )(cronProactiveContract);
     mockOptionalEnv("OPENROUTER_API_KEY", "bdd-proactive-openrouter-key");
     mockEnv(
       "OKOU_DATA_ROUTER_URL",
@@ -604,9 +609,7 @@ test(
     mockNow(Date.parse("2020-01-01T07:00:00Z"));
     await runs.registerDirectRunner(group);
     const cronRes = await accept(
-      setupApp({ context, routes: cronProactiveRoutes })(
-        cronProactiveContract,
-      ).dispatch({
+      cron.dispatch({
         headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
       }),
       [200],
@@ -623,6 +626,18 @@ test(
     await flushWaitUntilForTest();
 
     const claimed = await runs.nextReceivedExecution(group);
+
+    await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.Computers]: true,
+    });
+    const queue = await runs.readRunQueue(actor, true);
+    expect(queue.body.myComputers).toStrictEqual([]);
+    expect(queue.body.runningTasks).toStrictEqual([]);
+    expect(queue.body.concurrency).toMatchObject({
+      active: 0,
+      available: queue.body.concurrency.limit,
+      memberUsage: [],
+    });
 
     // 1. Sandbox JWT carries @preset/okou-proactive
     const claims = sandboxBillingClaimsSchema.parse(

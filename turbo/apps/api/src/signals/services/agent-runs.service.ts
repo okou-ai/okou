@@ -8,11 +8,12 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { userCache } from "@okouai/db/schema/user-cache";
-import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, or } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 import {
   activePaidConcurrencySlots,
+  occupiesOrgSlot,
   cappedBaseConcurrencyLimit,
   totalConcurrencyLimit,
 } from "./org-concurrency-entitlements.service";
@@ -40,7 +41,6 @@ function effectiveConcurrencyLimit(
   });
 }
 
-/** One `active_agent_runs` row is one occupied slot; see the admission count. */
 function concurrencyUsage(orgId: string): Computed<
   Promise<{
     readonly memberUsage: ConcurrencyMemberUsage[];
@@ -57,7 +57,7 @@ function concurrencyUsage(orgId: string): Computed<
       const rows = await db
         .select({ userId: activeAgentRuns.userId, active })
         .from(activeAgentRuns)
-        .where(eq(activeAgentRuns.orgId, orgId))
+        .where(occupiesOrgSlot(orgId))
         .groupBy(activeAgentRuns.userId)
         .orderBy(desc(active), asc(activeAgentRuns.userId));
       const users =
@@ -107,12 +107,7 @@ function runningRunRows(orgId: string): Computed<Promise<RunningRunRow[]>> {
         startedAt: activeAgentRuns.startedAt,
       })
       .from(activeAgentRuns)
-      .where(
-        and(
-          eq(activeAgentRuns.orgId, orgId),
-          eq(activeAgentRuns.status, "running"),
-        ),
-      )
+      .where(and(occupiesOrgSlot(orgId), eq(activeAgentRuns.status, "running")))
       .orderBy(asc(activeAgentRuns.startedAt));
   });
 }
@@ -196,8 +191,9 @@ function activeComputers(orgId: string, userId: string) {
       )
       .where(
         and(
-          eq(activeAgentRuns.orgId, orgId),
+          occupiesOrgSlot(orgId),
           eq(activeAgentRuns.userId, userId),
+          or(isNull(chatThreads.id), eq(chatThreads.hidden, false)),
         ),
       )
       .orderBy(asc(activeAgentRuns.createdAt));

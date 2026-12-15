@@ -1,3 +1,5 @@
+import { occupiesOrgSlot } from "./org-concurrency-entitlements.service";
+import { proactiveSchedules } from "@okouai/db/schema/proactive-schedule";
 import { projectCommittedChatThreadSearch$ } from "./chat-event-publication.service";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
 import { computed, command, state, type Computed } from "ccstate";
@@ -82,7 +84,7 @@ function createOrgHasCapacity(context: AgentRunContextSignals) {
     const [row] = await database
       .select({ count: count() })
       .from(activeAgentRuns)
-      .where(eq(activeAgentRuns.orgId, orgId));
+      .where(occupiesOrgSlot(orgId));
     if (!row) {
       throw new Error("Active agent run count returned no row");
     }
@@ -124,6 +126,7 @@ function createCapturedClaimObjects(
 }
 
 interface PickInput {
+  readonly proactiveOnly?: boolean;
   readonly orgId: string;
   readonly chatThreadId?: string;
   readonly after?: OrgPickCursor | null;
@@ -174,6 +177,15 @@ function nextOrgThread(
           isNull(queuedChatThreads.claimExpiresAt),
           lte(queuedChatThreads.claimExpiresAt, at),
         ),
+        input.proactiveOnly
+          ? inArray(
+              queuedChatThreads.chatThreadId,
+              database
+                .select({ id: proactiveSchedules.chatThreadId })
+                .from(proactiveSchedules)
+                .where(eq(proactiveSchedules.orgId, orgId)),
+            )
+          : undefined,
         after === null
           ? undefined
           : or(
@@ -768,8 +780,8 @@ export const pickChatThread$ = createPickObjects().pick$;
 
 /**
  * A finite organization pass visits at most the queued-thread count captured
- * at entry. Active or leased threads are skipped; only full org capacity stops
- * the pass early. Enqueue, slot release and cron own subsequent passes.
+ * at entry. After a full workspace blocks a regular task, only consider
+ * scheduled Proactive threads. Launch still verifies the actual queue head.
  */
 export const pickOrgQueuedChatThreads$ = command(
   async (
@@ -806,17 +818,21 @@ export const pickOrgQueuedChatThreads$ = command(
       throw new Error("Queued chat thread count returned no row");
     }
     let cursor: OrgPickCursor | null = null;
+    let proactiveOnly = false;
     let launched = 0;
     for (let visited = 0; visited < snapshot.count; visited++) {
       const { result: picked, cursor: nextCursor }: PickIteration = await set(
         pickChatThread$,
-        { orgId: input.orgId, after: cursor },
+        { orgId: input.orgId, after: cursor, proactiveOnly },
         signal,
       );
-      cursor = nextCursor;
       signal.throwIfAborted();
+      if (nextCursor === cursor) {
+        break;
+      }
+      cursor = nextCursor;
       if (picked.kind === "org-full") {
-        return launched;
+        proactiveOnly = true;
       }
       if (picked.kind === "launched") {
         launched += 1;
