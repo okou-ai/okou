@@ -75,11 +75,12 @@ async fn malformed_layout_rootfs_scope_state_shape_and_image_identity_are_not_hi
         "logicalImageSizeBytes",
         "state",
         "imageGeneration",
+        "historyProof",
         "currentImage",
     ] {
         let f = Fixture::new().await;
         let metadata = f.commit("thread", b"home", "2026-10-09T09:00:00Z").await;
-        let mut value = serde_json::to_value(metadata).unwrap();
+        let mut value = serde_json::to_value(&metadata).unwrap();
         value[field] = match field {
             "formatVersion" => serde_json::json!(2),
             "logicalImageSizeBytes" => serde_json::json!(SIZE * 2),
@@ -88,6 +89,11 @@ async fn malformed_layout_rootfs_scope_state_shape_and_image_identity_are_not_hi
                 serde_json::json!({"dev":0,"ino":0,"len":SIZE,"modifiedSeconds":0,"modifiedNanoseconds":0})
             }
             "imageGeneration" => serde_json::json!("../../escape"),
+            "historyProof" => {
+                let mut proof = binding(&metadata.image_generation);
+                proof.sha256 = "c".repeat(64);
+                serde_json::to_value(proof).unwrap()
+            }
             "rootfsHash" => serde_json::json!(""),
             _ => serde_json::json!("wrong"),
         };
