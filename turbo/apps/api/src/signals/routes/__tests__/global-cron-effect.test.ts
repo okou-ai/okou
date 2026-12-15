@@ -1750,14 +1750,15 @@ describe("Workspace catalog rollout", () => {
     expect(changed).toHaveLength(0);
   });
 
-  it("bounds Google confirmation inputs and requires recent Team verification only for accepting a grant", async () => {
+  it("keeps Team tool approvals bound to the verified member, original account and bounded input", async () => {
     const api = (
       await setupApp({ context, routes: mcpConnectorsRoutes, isolatePg: true })
     )(mcpConnectorsContract);
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
     const searchCalls = googleProvider({ type: "string" }, question);
-    const { actor, threadId, invoke, agent } = await startTools({
+    const { actor, threadId, invoke, agent, answer, setup } = await startTools({
       tier: "team",
+      legacyGrant: true,
     });
     const search = {
       ...invoke,
@@ -1865,19 +1866,24 @@ describe("Workspace catalog rollout", () => {
     );
     expect(resumed.body.kind).toBe("refused");
     expect(calls).toStrictEqual([]);
-  });
 
-  it("keeps a new tool private to its member and blocks a pending Google confirmation after accounts change", async () => {
-    const grants = (
-      await setupApp({
-        context,
-        routes: connectorPermissionsRoutes,
-        isolatePg: true,
-      })
-    )(connectorPermissionsContract);
-    const calls = googleProvider();
-    const { actor, api, agent, invoke, answer, setup, threadId } =
-      await startTools({ legacyGrant: true });
+    // A new request after verification can create a member-only permission.
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: true,
+      toAuth: () => {
+        return {
+          userId: actor.userId,
+          orgId: actor.orgId,
+          orgRole: "org:admin",
+          has: ({ reverification }: { reverification: string }) => {
+            return reverification === "strict";
+          },
+        };
+      },
+    });
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
     const call = {
       ...invoke,
       action: "call" as const,
@@ -1946,6 +1952,12 @@ describe("Workspace catalog rollout", () => {
       expect.objectContaining({ name: invoke.toolName }),
     );
     expect(personal.categories?.categories[invoke.toolName]).toBe("Other");
+
+    // Turning off Team verification must not share the grant or the pending form.
+    await accept(
+      org.setReverification({ headers, body: { enabled: false } }),
+      [200],
+    );
     const second = { ...createBddApi(context).user(), orgId: actor.orgId };
     const workflows = createWorkflowsBddApi(context);
     mockGmailConnectorOAuth({
