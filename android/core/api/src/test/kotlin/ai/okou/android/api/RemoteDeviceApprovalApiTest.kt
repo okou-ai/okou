@@ -39,7 +39,7 @@ class RemoteDeviceApprovalApiTest {
                     val result = runCatching { api.approveRemoteConnection(threadId, deviceId) }
                     assertEquals("cancelled", result.exceptionOrNull()?.message)
                     assertEquals(1, server.requestCount)
-                    assertEquals("/api/org/reverification", server.takeRequest().path)
+                    assertEquals("/api/org/reverification", server.requireRequest().path)
                 }
         }
     }
