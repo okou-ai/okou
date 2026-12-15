@@ -353,6 +353,14 @@ export ANDROID_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
+To strip native libraries locally as CI does, install the optional NDK version
+pinned in `app/build.gradle.kts`. Without it, Gradle warns and packages the
+libraries as supplied by their dependencies.
+
+```bash
+"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;29.0.14206865'
+```
+
 Android Studio's ignored `local.properties` can select another SDK for IDE
 builds. Keep SDKs, local paths, keystores, and build outputs out of Git. Windows
 users can install the same platform/build-tools through Android Studio and use
