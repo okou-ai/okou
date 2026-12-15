@@ -177,6 +177,17 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Compare gallery source waits after one transient list response
+        if: github.event_name == 'workflow_dispatch' && matrix.shard == 0
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          for mode in control candidate candidate; do
+            GALLERY_STARTUP_PROBE="$mode" ./gradlew :app:testDebugUnitTest --rerun \
+              --tests 'ai.okou.android.ArtifactImageGalleryRootTest.*FocusWhenAnInFlightRefreshRemovesTheOpeningRow'
+            grep -E 'testcase name=|gallery-probe' app/build/test-results/testDebugUnitTest/TEST-ai.okou.android.ArtifactImageGalleryRootTest.xml
+          done
 
   build:
     needs: detect
