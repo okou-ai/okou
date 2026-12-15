@@ -17,6 +17,19 @@ subprojects {
     }
 }
 
+// Share compilation work only. Each CI job must run its own checks and produce its own artifacts.
+if (providers.environmentVariable("OKOU_ANDROID_CI_BUILD_CACHE").isPresent) {
+    allprojects {
+        tasks.configureEach {
+            if (
+                this !is KotlinCompilationTask<*> && this !is JavaCompile && !name.startsWith("ksp")
+            ) {
+                outputs.doNotCacheIf("Run verification and packaging on each runner") { true }
+            }
+        }
+    }
+}
+
 spotless {
     val ktfmtVersion = libs.ktfmt.get().versionConstraint.requiredVersion
     kotlin {
