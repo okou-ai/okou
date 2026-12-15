@@ -20,11 +20,12 @@ import {
   runnerDispatchHeaderTimings,
   runnerDispatchPath,
   runnerDispatchWarmSocketOutcomes,
-  type RunnerDispatchEncoding,
   type RunnerDispatchTiming,
   type RunnerDispatchTransport,
   type RunnerDispatchWarmOrigin,
 } from "./runner-dispatch-transport";
+
+type RunnerDispatchEncoding = "identity" | "gzip";
 
 type DispatchObservation =
   "accepted" | "rejected" | "busy" | "unknown" | "not-delivered";

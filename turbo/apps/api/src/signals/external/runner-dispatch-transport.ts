@@ -61,8 +61,6 @@ export function runnerDispatchHeaderTimings(
   return { api_send_headers_ms: sentHeadersAt - dispatchStartedAt };
 }
 
-export type RunnerDispatchEncoding = "identity" | "gzip";
-
 export interface RunnerDispatchTransport {
   readonly request: (url: string, options: RequestInit) => Promise<Response>;
   readonly poolStats?: (origin: string) => RunnerDispatchPoolStats;

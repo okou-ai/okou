@@ -920,9 +920,13 @@ async function resolveFoldedFirstOffer(
       warmCandidate: undefined,
     };
   }
-  const warmCandidate = firstAttempt
-    ? warmRunnerDispatchOrigin(target.hostname)
-    : undefined;
+  const needsAsyncEncode =
+    preEncoded !== undefined ||
+    runnerDispatchEncoding(body.bodyBytes) === "gzip";
+  const warmCandidate =
+    firstAttempt && needsAsyncEncode
+      ? warmRunnerDispatchOrigin(target.hostname)
+      : undefined;
   const encodeWaitStartedAt = monotonicNow();
   if (preEncoded !== undefined) {
     const preparedFirstOffer = attachBusyRetry(

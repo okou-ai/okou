@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import { on, once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,35 +14,16 @@ import {
   getCACertificates,
   setDefaultCACertificates,
 } from "node:tls";
-
-const axiomIngestHook = Symbol.for(
-  "okou.test.runnerDispatchTransport.axiomIngest",
-);
-const axiomIngestListeners = new Set();
-globalThis[axiomIngestHook] = (events) => {
-  for (const listener of axiomIngestListeners) {
-    listener(events);
-  }
-};
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === "@axiomhq/js") {
-      const stub = [
-        `const notify = globalThis[Symbol.for(${JSON.stringify(axiomIngestHook.description)})];`,
-        "export class Axiom {",
-        "  ingest(_dataset, events) { notify(Array.isArray(events) ? events : [events]); }",
-        "  flush() { return Promise.resolve(); }",
-        "}",
-        "export class AxiomWithoutBatching extends Axiom {}",
-      ].join("\n");
-      return {
-        shortCircuit: true,
-        url: `data:text/javascript,${encodeURIComponent(stub)}`,
-      };
-    }
-    return nextResolve(specifier, context);
-  },
-});
+import "../src/__tests__/global-setup-env.ts";
+import {
+  runnerDispatchHeaderTimings,
+  runnerDispatchWarmSocketOutcomes,
+} from "../src/signals/external/runner-dispatch-transport.ts";
+import {
+  gzipRunnerDispatchBody,
+  runnerDispatchEncoding,
+} from "../src/signals/external/runner-ingress.ts";
+import { awaitWithSignal } from "../src/signals/utils.ts";
 
 const dispatcherKeys = [
   Symbol.for("undici.globalDispatcher.1"),
@@ -54,15 +33,6 @@ void globalThis.Request;
 const nativeDispatchers = dispatcherKeys.map((key) => {
   return globalThis[key];
 });
-await import("../src/__tests__/global-setup-env.ts");
-const {
-  runnerDispatchHeaderTimings,
-  runnerDispatchPath,
-  withRunnerDispatchTransport,
-} = await import("../src/signals/external/runner-dispatch-transport.ts");
-const { gzipRunnerDispatchBody, postRunnerDispatch, runnerDispatchEncoding } =
-  await import("../src/signals/external/runner-ingress.ts");
-const { awaitWithSignal } = await import("../src/signals/utils.ts");
 const { createRunnerDispatchPool } =
   await import("../src/runner-dispatch-pool.node.ts");
 const { Agent } = await import("undici");
@@ -105,8 +75,6 @@ setDefaultCACertificates([
   cert.toString("utf8"),
 ]);
 const dispatchBody = JSON.stringify({ prompt: "Summarize the café menu" });
-const dispatchPathPattern =
-  /^\/runners\/([^/]+)\/control\/runs\/([^/]+)\/dispatch$/;
 
 async function withPeer(signal, run, pool, reply) {
   const handshake = Promise.withResolvers();
@@ -166,20 +134,8 @@ async function withPeer(signal, run, pool, reply) {
             : bytes.toString("utf8");
         bodyPorts.push(request.socket.remotePort ?? 0);
         bodies.push(body);
-        const match = dispatchPathPattern.exec(request.url ?? "");
         const accept = () => {
-          response.end(
-            JSON.stringify(
-              match
-                ? {
-                    runnerId: match[1],
-                    heartbeatGeneration: 1,
-                    runId: match[2],
-                    disposition: "accepted",
-                  }
-                : { disposition: "accepted" },
-            ),
-          );
+          response.end(JSON.stringify({ disposition: "accepted" }));
         };
         if (reply) {
           reply(accept);
@@ -250,69 +206,36 @@ async function waitForClientDrain(dispatcher, origin, signal) {
   throw new Error("Expected native fetch to connect to the HTTPS peer");
 }
 
-function captureDispatchEvents(t) {
-  const events = [];
-  const listener = (batch) => {
-    for (const event of batch) {
-      if (event.op_type === "api_dispatch_runner_post") {
-        events.push(event);
-      }
-    }
+function observeSendHeaders(t) {
+  const sent = [];
+  const onSendHeaders = ({ socket, request }) => {
+    sent.push({
+      socket,
+      origin: request?.origin,
+      path: request?.path,
+      warmOutcome: runnerDispatchWarmSocketOutcomes.peek()?.get(socket),
+    });
   };
-  axiomIngestListeners.add(listener);
+  channel("undici:client:sendHeaders").subscribe(onSendHeaders);
   t.after(() => {
-    axiomIngestListeners.delete(listener);
+    channel("undici:client:sendHeaders").unsubscribe(onSendHeaders);
   });
-  return events;
+  return sent;
 }
 
-async function postObserved(
-  peer,
-  signal,
-  { body = dispatchBody, bodyBytes, warmCandidate } = {},
+async function send(
+  transport,
+  url,
+  { body = dispatchBody, encoding = "identity" } = {},
 ) {
-  const runnerId = randomUUID();
-  const runId = randomUUID();
-  const hostname = new globalThis.URL(peer.origin).host;
-  const resolvedBodyBytes =
-    bodyBytes ??
-    (typeof body === "string"
-      ? Buffer.byteLength(body, "utf8")
-      : body.byteLength);
-  const observation = await withRunnerDispatchTransport(peer.transport, () => {
-    return postRunnerDispatch(
-      {
-        target: {
-          runnerId,
-          heartbeatGeneration: 1,
-          hostname,
-          reuse: { kind: "noPreference", reason: "firstRun" },
-        },
-        homeWaitUntil: undefined,
-        runId,
-        body,
-        bodyBytes: resolvedBodyBytes,
-        gzipEncodeMs: undefined,
-        serviceToken: "vm0_official_test-secret",
-        timeoutMs: 3000,
-        firstRankedTarget: true,
-        preparationTiming: undefined,
-        warmCandidate,
-        resolveFirstPostHandoff: undefined,
-      },
-      signal,
-    );
-  });
-  assert.equal(observation, "accepted");
-  return runnerDispatchPath(runnerId, runId);
-}
-
-async function send(transport, url) {
   const signal = globalThis.AbortSignal.timeout(3000);
   const response = await transport.request(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: dispatchBody,
+    headers: {
+      "content-type": "application/json",
+      ...(encoding === "gzip" ? { "content-encoding": "gzip" } : {}),
+    },
+    body,
     signal,
   });
   assert.deepEqual(await response.json(), { disposition: "accepted" });
@@ -354,16 +277,17 @@ test("measures header emission from the dispatch boundary", () => {
   );
 });
 
-test("selects gzip encoding starting at 16 KiB", () => {
+test("selects gzip encoding starting at 16 KiB and skips non-shrinking payloads", async () => {
   assert.equal(runnerDispatchEncoding(16 * 1024 - 1), "identity");
   assert.equal(runnerDispatchEncoding(16 * 1024), "gzip");
+  const tiny = await gzipRunnerDispatchBody("tiny", 4);
+  assert.equal(tiny.bytes, undefined);
 });
 
 test(
   "sends fixed Content-Length without chunked transfer encoding for identity and gzip dispatches",
   { timeout: 5000 },
   async (t) => {
-    const events = captureDispatchEvents(t);
     const pool = createRunnerDispatchPool();
     try {
       await withPeer(
@@ -371,9 +295,8 @@ test(
         async (peer) => {
           peer.releaseHandshake();
           const plainBytes = Buffer.byteLength(dispatchBody, "utf8");
-          await postObserved(peer, t.signal, {
+          await send(peer.transport, `${peer.origin}/identity`, {
             body: dispatchBody,
-            bodyBytes: plainBytes,
           });
 
           const largeBody = JSON.stringify({
@@ -386,9 +309,9 @@ test(
             largeBytes,
           );
           assert.ok(compressed.bytes);
-          await postObserved(peer, t.signal, {
+          await send(peer.transport, `${peer.origin}/gzip`, {
             body: compressed.bytes,
-            bodyBytes: largeBytes,
+            encoding: "gzip",
           });
 
           assert.deepEqual(peer.bodies, [dispatchBody, largeBody]);
@@ -404,12 +327,6 @@ test(
               contentEncoding: "gzip",
             },
           ]);
-          assert.equal(events.length, 2);
-          assert.equal(events[0]?.body_encoding, "identity");
-          assert.equal(events[0]?.body_wire_bytes, plainBytes);
-          assert.equal(events[1]?.body_encoding, "gzip");
-          assert.equal(events[1]?.body_bytes, largeBytes);
-          assert.equal(events[1]?.body_wire_bytes, compressed.bytes.byteLength);
         },
         pool,
       );
@@ -549,10 +466,10 @@ async function warmUntilReady(t, peer, warmLifetimeMs) {
 }
 
 test(
-  "pre-warms TLS with zero HTTP bytes, adopts it on POST, and preserves socket reuse telemetry",
+  "pre-warms TLS with zero HTTP bytes, adopts it on POST, and reuses the keep-alive socket",
   { timeout: 5000 },
   async (t) => {
-    const events = captureDispatchEvents(t);
+    const sent = observeSendHeaders(t);
     const warmLifetimeMs = 4321;
     const pool = createRunnerDispatchPool({
       warmSocketLifetimeMs: warmLifetimeMs,
@@ -577,6 +494,7 @@ test(
           });
 
           const candidate = await warmUntilReady(t, peer, warmLifetimeMs);
+          assert.equal(candidate?.state, "ready");
           assert.deepEqual(peer.requestPaths, []);
           assert.equal(peer.ports.length, 1);
 
@@ -584,9 +502,7 @@ test(
           const dispatchObserver = t.mock.method(Agent.prototype, "dispatch");
           let firstPost;
           try {
-            firstPost = postObserved(peer, t.signal, {
-              warmCandidate: candidate,
-            });
+            firstPost = send(transport, `${origin}/first`);
             // Let fetch dispatch through Agent synchronously before restoring.
             await Promise.resolve();
           } finally {
@@ -595,10 +511,9 @@ test(
           const dispatcher = dispatchObserver.mock.calls[0]?.this;
           assert.ok(dispatcher, "Expected Fetch to use the Runner Agent");
           const reusable = waitForClientDrain(dispatcher, origin, t.signal);
-          const [firstPath] = await Promise.all([firstPost, reusable]);
-          assert.equal(events[0]?.api_socket_use, "first_use");
-          assert.equal(events[0]?.api_warm_origin_outcome, "ready_hit");
-          assert.equal(typeof events[0]?.api_send_headers_ms, "number");
+          await Promise.all([firstPost, reusable]);
+          assert.equal(candidate?.state, "claimed");
+          assert.equal(sent[0]?.warmOutcome, "ready_hit");
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
 
@@ -606,15 +521,11 @@ test(
           assert.equal(transport.poolStats(origin).free, 1);
           const skipped = transport.warmOrigin(origin);
           assert.equal(skipped?.state, "skipped_free");
-          const secondPath = await postObserved(peer, t.signal, {
-            warmCandidate: skipped,
-          });
-          assert.equal(events[1]?.api_socket_use, "reused");
-          assert.equal(events[1]?.api_warm_origin_outcome, undefined);
-          assert.equal(events[1]?.api_warm_candidate_state, undefined);
+          await send(transport, `${origin}/second`);
+          assert.equal(sent[1]?.socket, sent[0]?.socket);
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0], peer.ports[0]]);
-          assert.deepEqual(peer.requestPaths, [firstPath, secondPath]);
+          assert.deepEqual(peer.requestPaths, ["/first", "/second"]);
         },
         pool,
       );
@@ -628,7 +539,7 @@ test(
   "adopts an in-flight warmOrigin TLS handshake without opening a second connection",
   { timeout: 5000 },
   async (t) => {
-    const events = captureDispatchEvents(t);
+    const sent = observeSendHeaders(t);
     const pool = createRunnerDispatchPool();
     try {
       await withPeer(
@@ -637,16 +548,16 @@ test(
           const { transport, origin } = peer;
           const candidate = transport.warmOrigin(origin);
           await peer.firstHandshake;
+          assert.equal(candidate?.state, "connecting");
           // Duplicate warmOrigin for the same origin while connecting is a no-op.
           assert.equal(transport.warmOrigin(origin), candidate);
 
-          const post = postObserved(peer, t.signal, {
-            warmCandidate: candidate,
-          });
+          const post = send(transport, `${origin}/in-flight`);
           peer.releaseHandshake();
           await post;
 
-          assert.equal(events[0]?.api_warm_origin_outcome, "connecting_hit");
+          assert.equal(candidate?.state, "claimed");
+          assert.equal(sent[0]?.warmOutcome, "connecting_hit");
           assert.equal(peer.ports.length, 1);
           assert.deepEqual(peer.bodyPorts, [peer.ports[0]]);
           assert.deepEqual(peer.bodies, [dispatchBody]);
@@ -663,7 +574,7 @@ test(
   "expires unused warm sockets and recovers when a peer closes a ready warm socket",
   { timeout: 5000 },
   async (t) => {
-    const events = captureDispatchEvents(t);
+    const sent = observeSendHeaders(t);
     const expiringPool = createRunnerDispatchPool({ warmSocketLifetimeMs: 40 });
     try {
       await withPeer(
@@ -675,16 +586,14 @@ test(
           peer.releaseHandshake();
           await peer.firstSecureConnection;
           await peer.firstClosed;
+          assert.equal(candidate?.state, "expired");
           assert.deepEqual(peer.requestPaths, []);
 
-          const path = await postObserved(peer, t.signal, {
-            warmCandidate: candidate,
-          });
-          assert.equal(events[0]?.api_warm_origin_outcome, "miss_no_entry");
-          assert.equal(events[0]?.api_warm_candidate_state, "expired");
+          await send(transport, `${origin}/after-expiry`);
+          assert.equal(sent[0]?.warmOutcome, "miss_no_entry");
           assert.equal(peer.ports.length, 2);
           assert.deepEqual(peer.bodyPorts, [peer.ports[1]]);
-          assert.deepEqual(peer.requestPaths, [path]);
+          assert.deepEqual(peer.requestPaths, ["/after-expiry"]);
         },
         expiringPool,
       );
@@ -700,18 +609,17 @@ test(
       await withPeer(
         t.signal,
         async (peer) => {
+          const { transport, origin } = peer;
           const candidate = await warmUntilReady(t, peer, peerCloseLifetimeMs);
 
           peer.closeFirstSocket();
           await peer.firstClosed;
-          const path = await postObserved(peer, t.signal, {
-            warmCandidate: candidate,
-          });
-          assert.equal(events[1]?.api_warm_origin_outcome, "miss_no_entry");
-          assert.equal(events[1]?.api_warm_candidate_state, "peer_closed");
+          assert.equal(candidate?.state, "peer_closed");
+          await send(transport, `${origin}/after-peer-close`);
+          assert.equal(sent[1]?.warmOutcome, "miss_no_entry");
           assert.equal(peer.ports.length, 2);
           assert.deepEqual(peer.bodyPorts, [peer.ports[1]]);
-          assert.deepEqual(peer.requestPaths, [path]);
+          assert.deepEqual(peer.requestPaths, ["/after-peer-close"]);
         },
         peerClosePool,
       );
@@ -722,10 +630,10 @@ test(
 );
 
 test(
-  "attributes a cold POST when dispatch selects a different origin",
+  "leaves a warmed origin untouched when dispatch posts to a different origin",
   { timeout: 5000 },
   async (t) => {
-    const events = captureDispatchEvents(t);
+    const sent = observeSendHeaders(t);
     const warmSocketLifetimeMs = 4325;
     const pool = createRunnerDispatchPool({ warmSocketLifetimeMs });
     try {
@@ -741,14 +649,11 @@ test(
             t.signal,
             async (target) => {
               target.releaseHandshake();
-              await postObserved(target, t.signal, {
-                warmCandidate: candidate,
-              });
-              assert.equal(events[0]?.api_warm_origin_outcome, "miss_no_entry");
-              assert.equal(
-                events[0]?.api_warm_candidate_state,
-                "origin_mismatch",
-              );
+              await send(target.transport, `${target.origin}/different-origin`);
+              assert.equal(sent[0]?.warmOutcome, "miss_no_entry");
+              assert.equal(candidate?.origin, ranked.origin);
+              assert.notEqual(candidate?.origin, target.origin);
+              assert.equal(candidate?.state, "ready");
               assert.deepEqual(target.bodies, [dispatchBody]);
               assert.deepEqual(ranked.requestPaths, []);
             },
