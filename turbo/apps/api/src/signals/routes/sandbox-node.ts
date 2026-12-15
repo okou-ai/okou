@@ -200,11 +200,13 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const { runId, port } = body.data;
+  const { port } = body.data;
+  // PostgreSQL treats UUIDs case-insensitively. Match the Guest's canonical audience.
+  const runId = body.data.runId.toLowerCase();
   if (
     auth.tokenType !== "agent" ||
     !auth.runId ||
-    auth.runId === runId ||
+    auth.runId.toLowerCase() === runId ||
     !(await get(sandboxPeerPipesEnabled$))
   ) {
     return unavailable();

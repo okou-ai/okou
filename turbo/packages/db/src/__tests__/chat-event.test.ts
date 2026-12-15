@@ -20,6 +20,7 @@ describe("chatEvents schema", () => {
       "user_id",
       "org_id",
       "autonomy_budget",
+      "source_node_access",
       "run_id",
       "revokes_event_id",
       "event_type",
@@ -36,6 +37,8 @@ describe("chatEvents schema", () => {
     ]);
     expect(chatEvents.userId.notNull).toBe(true);
     expect(chatEvents.orgId.notNull).toBe(true);
+    expect(chatEvents.sourceNodeAccess.notNull).toBe(false);
+    expect(chatEvents.sourceNodeAccess.hasDefault).toBe(false);
     expect(chatEvents.payload.notNull).toBeFalsy();
     expect(chatEvents.payload.hasDefault).toBeFalsy();
     expect(chatEvents.failureReason.notNull).toBeFalsy();

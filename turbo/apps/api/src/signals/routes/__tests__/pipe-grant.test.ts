@@ -152,6 +152,8 @@ describe("Node tunnel grants", () => {
       [FeatureSwitchKey.SandboxPeerPipes]: true,
     });
     await accept(claim(a, a), [404]);
+    const uppercaseA = { ...a, runId: a.runId.toUpperCase() };
+    await accept(claim(a, uppercaseA), [404]);
     await accept(claim(b, a, port + 1), [404]);
     await accept(
       tunnel.openSandboxPort({
@@ -161,7 +163,7 @@ describe("Node tunnel grants", () => {
       [403],
     );
     await accept(claim(a, b), [200]);
-    const opened = await accept(claim(b, a), [200]);
+    const opened = await accept(claim(b, uppercaseA), [200]);
     expect(opened.body.authorization.nodeId).toBe(
       `sandbox:${a.runId}:${first.body.nodeId}`,
     );

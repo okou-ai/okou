@@ -574,7 +574,7 @@ mod tests {
         let api = MockServer::start_async().await;
         let run_id = Uuid::new_v4();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let relay = format!("ws://{}", listener.local_addr().unwrap());
+        let relay = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
         let offers = api
             .mock_async(move |when, then| {
                 when.method(POST).path("/api/node-tunnel/sandbox/offer");

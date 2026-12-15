@@ -258,8 +258,11 @@ test(
       throw new Error("Expected OKOU_TOKEN on proactive execution");
     }
     expect(
-      proactiveExecution.platformEnvironment.OKOU_LIVE_AGENT_CONTEXT,
+      proactiveExecution.platformEnvironment.OKOU_SANDBOX_NODE,
     ).toBeUndefined();
+    expect(proactiveExecution.platformEnvironment.OKOU_LIVE_AGENT_CONTEXT).toBe(
+      "1",
+    );
     const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
@@ -302,7 +305,7 @@ test(
       [201],
     );
     const child = await runs.nextReceivedExecution(group);
-    expect(child.platformEnvironment.OKOU_LIVE_AGENT_CONTEXT).toBeUndefined();
+    expect(child.platformEnvironment.OKOU_SANDBOX_NODE).toBeUndefined();
     const childToken = child.platformEnvironment.OKOU_TOKEN;
     if (!childToken) {
       throw new Error("Expected child Run token");

@@ -276,6 +276,7 @@ async function readStdinCommand(): Promise<string> {
 
 async function runTunnelForward(
   tunnel: CliTunnel,
+  destination: "computer" | "sandbox",
   port: number,
   address: string,
   log: (message: string) => void,
@@ -288,7 +289,9 @@ async function runTunnelForward(
     tunnel.close("Could not bind local forward port");
     throw error;
   }
-  log(`forwarding 127.0.0.1:${port} -> ${address}; press Ctrl+C to stop`);
+  log(
+    `forwarding 127.0.0.1:${port} -> ${destination} ${address}; press Ctrl+C to stop`,
+  );
   const stop = () => {
     tunnel.close("Forward stopped");
   };
@@ -881,7 +884,14 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
               options.runId,
               options.remotePort ?? port,
             );
-            return runTunnelForward(peer, port, address, log, options.reason);
+            return runTunnelForward(
+              peer,
+              "sandbox",
+              port,
+              address,
+              log,
+              options.reason,
+            );
           }
           if (!options.connectionId)
             throw new Error("Specify --run-id or --connection-id.");
@@ -898,7 +908,14 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             services: ["tcp"],
             log,
           });
-          await runTunnelForward(tunnel, port, address, log, options.reason);
+          await runTunnelForward(
+            tunnel,
+            "computer",
+            port,
+            address,
+            log,
+            options.reason,
+          );
         },
       ),
     );

@@ -77,10 +77,12 @@ function executionPlatform({ run, facts }: ExecutionInput) {
   return {
     ...emptyEnvironment(),
     platformEnvironment: {
+      // Runner usage diagnostics also consume this flag, independently of Node access.
+      OKOU_LIVE_AGENT_CONTEXT: "1",
       ...(facts.nodeAccess &&
       run.triggerSource &&
       sandboxNodeSources.includes(run.triggerSource)
-        ? { OKOU_LIVE_AGENT_CONTEXT: "1" }
+        ? { OKOU_SANDBOX_NODE: "1" }
         : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
       ...runPlatformEnvironment(run),
