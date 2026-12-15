@@ -332,12 +332,6 @@ fn retained_antigravity_history_validates_sqlite_database_file() {
         !retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
     );
 
-    // Non-UUID session ID
-    assert!(
-        !retained_session_is_usable(Framework::Antigravity, "not-a-uuid", "", "", home_str)
-            .unwrap()
-    );
-
     // Truncated header (< 100 bytes)
     let db_path = conversations.join(format!("{session_id}.db"));
     std::fs::write(&db_path, b"SQLite format 3\0").unwrap();
@@ -364,6 +358,13 @@ fn retained_antigravity_history_validates_sqlite_database_file() {
     std::fs::write(&db_path, &valid_db).unwrap();
     assert!(
         retained_session_is_usable(Framework::Antigravity, session_id, "", "", home_str).unwrap()
+    );
+
+    // The same database is unusable under a non-UUID session ID.
+    let non_uuid = "not-a-uuid";
+    std::fs::write(conversations.join(format!("{non_uuid}.db")), &valid_db).unwrap();
+    assert!(
+        !retained_session_is_usable(Framework::Antigravity, non_uuid, "", "", home_str).unwrap()
     );
 
     // Symlink must not be accepted
