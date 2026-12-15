@@ -1,16 +1,31 @@
 import { secureDesktopStream } from "@okouai/core/node-tunnel/browser";
 import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
-import { onDomEventFn } from "../../signals/utils.ts";
+import {
+  createDeferredPromise,
+  type DeferredPromise,
+  detach,
+  Reason,
+  onDomEventFn,
+} from "../../signals/utils.ts";
 
 type Bytes = Uint8Array<ArrayBuffer>;
 type Channel = Awaited<ReturnType<typeof secureDesktopStream>>;
-export type ClipboardNotice =
-  | { kind: "busy"; progress: number }
-  | { kind: "failed" | "tooLarge" }
-  | { kind: "download"; name: string; act: () => Promise<void> }
-  | { kind: "copy" | "paste"; act: () => Promise<void> | void };
+export type ClipboardAction =
+  { kind: "download"; name: string } | { kind: "copy" | "paste" };
+export class ClipboardSizeError extends Error {}
+type Result = ClipboardAction | null;
+export type ClipboardOperation = Result | Promise<Result>;
+export interface ClipboardControls {
+  confirm(action: ClipboardAction): Promise<void>;
+  dismiss(): void;
+}
+export interface ClipboardEvents {
+  publish(operation: ClipboardOperation): void;
+  progress(percent: number): void;
+  ready(controls: ClipboardControls | undefined): void;
+}
 
-interface Options {
+interface Options extends ClipboardEvents {
   session: NodeTunnelSession;
   pairingKey: string;
   canvas: HTMLCanvasElement;
@@ -19,7 +34,6 @@ interface Options {
     holdPaste(): void;
     finishPaste(modifier?: number): void;
   };
-  publish: (notice: ClipboardNotice | null) => void;
 }
 
 const textLimit = 1 << 20;
@@ -117,7 +131,8 @@ class Transfer {
   private queued?: { value: string | Blob; file?: string };
   private stopped = false;
   private known?: string;
-  private manualCopy = false;
+  private request?: DeferredPromise<Result>;
+  private action?: { value: ClipboardAction; run: () => Promise<void> };
   private stamp?: Bytes;
   private upload?: Upload;
   private download?: { name: string; size: number };
@@ -137,19 +152,50 @@ class Transfer {
     );
   }
   private get busy() {
-    return Boolean(this.download || this.upload);
+    return this.request !== undefined;
   }
-  private status(notice: ClipboardNotice | null) {
-    if (this.active) {
-      this.manualCopy = notice?.kind === "copy";
-      this.options.publish(notice);
+  // Socket writes only enqueue bytes. The request ends at the host's
+  // acknowledgement or when the complete download has been saved.
+  private begin() {
+    this.action = undefined;
+    this.request = createDeferredPromise<Result>(
+      { rejection: "owner" },
+      this.signal,
+    );
+    this.options.publish(this.request.promise);
+  }
+  private complete(value: Result, run?: () => Promise<void>) {
+    if (!this.active) {
+      return;
+    }
+    this.action = value && run ? { value, run } : undefined;
+    if (this.request) {
+      this.request.resolve(value);
+      this.request = undefined;
+    } else {
+      this.options.publish(value);
     }
   }
+  private fail(reason: unknown) {
+    this.request?.reject(reason);
+    this.request = undefined;
+    this.upload = undefined;
+    this.queued = undefined;
+    this.download = undefined;
+    this.options.input.finishPaste();
+  }
+  async confirm(action: ClipboardAction) {
+    if (this.active && this.action?.value === action) {
+      await this.action.run();
+    }
+  }
+  dismiss() {
+    this.action = undefined;
+  }
   private progress(done: number, total: number) {
-    this.status({
-      kind: "busy",
-      progress: Math.floor((100 * done) / Math.max(1, total)),
-    });
+    if (this.active) {
+      this.options.progress(Math.floor((100 * done) / Math.max(1, total)));
+    }
   }
   private paste() {
     this.options.input.finishPaste(
@@ -163,16 +209,13 @@ class Transfer {
       return;
     }
     if (result.status === "rejected") {
-      this.status({
-        kind: "copy",
-        act: async () => {
-          if (this.active && rev === this.revision) {
-            await this.copy(kind, data);
-          }
-        },
+      this.complete({ kind: "copy" }, async () => {
+        if (this.active && rev === this.revision) {
+          await this.copy(kind, data);
+        }
       });
     } else {
-      this.status(null);
+      this.complete(null);
     }
   }
   private async write(kind: number, data: Bytes, name: Bytes) {
@@ -198,11 +241,7 @@ class Transfer {
       return;
     }
     if (!payload) {
-      this.options.input.finishPaste();
-      this.upload = undefined;
-      this.queued = undefined;
-      this.status({ kind: "tooLarge" });
-      return;
+      throw new ClipboardSizeError("Clipboard item exceeds transfer limits");
     }
     const { kind, data, name } = payload;
     const hash = kind === 5 ? undefined : await digest(kind, data);
@@ -213,22 +252,18 @@ class Transfer {
     if (hash && this.known === hash) {
       if (!this.upload.paste) {
         this.upload = undefined;
+        this.complete(null);
         await this.sendQueued();
         return;
       }
       // The host clipboard can change before the next poll. Validate the
       // last committed generation before reusing an already sent item.
       if (this.stamp) {
-        await this.channel.write(
-          Uint8Array.of(...header(13, 4), ...this.stamp),
-        );
+        await this.requestItem(13, this.stamp);
         return;
       }
     }
     this.known = undefined;
-    if (data.length > block || this.upload.paste) {
-      this.progress(0, data.length);
-    }
     await this.write(
       kind,
       data,
@@ -260,16 +295,19 @@ class Transfer {
     }
     this.revision++;
     this.upload = { paste };
+    this.begin();
     const [result] = await Promise.allSettled([this.uploadItem(value, file)]);
     if (this.active && result.status === "rejected") {
-      this.upload = undefined;
-      this.queued = undefined;
-      this.options.input.finishPaste();
-      this.status({ kind: "failed" });
+      this.fail(result.reason);
     }
   }
   private async focus() {
-    if (!this.enabled || !this.focused || this.busy || this.manualCopy) {
+    if (
+      !this.enabled ||
+      !this.focused ||
+      this.busy ||
+      this.action?.value.kind === "copy"
+    ) {
       return;
     }
     const rev = this.revision;
@@ -358,26 +396,22 @@ class Transfer {
       throw new Error("Invalid clipboard file");
     }
     const rev = this.revision;
-    this.status({
-      kind: "download",
-      name,
-      act: async () => {
-        if (!this.active || this.busy || this.revision !== rev) {
-          return;
-        }
-        this.download = { name, size };
-        this.progress(0, size);
-        const [result] = await Promise.allSettled([
-          this.channel.write(
-            Uint8Array.of(...header(4, 4), ...data.subarray(0, 4)),
-          ),
-        ]);
-        if (result.status === "rejected") {
-          this.download = undefined;
-          this.status({ kind: "failed" });
-        }
-      },
+    this.complete({ kind: "download", name }, async () => {
+      if (!this.active || this.busy || this.revision !== rev) {
+        return;
+      }
+      this.download = { name, size };
+      this.begin();
+      await this.requestItem(4, data.subarray(0, 4));
     });
+  }
+  private async requestItem(kind: 4 | 13, id: Bytes) {
+    const [result] = await Promise.allSettled([
+      this.channel.write(Uint8Array.of(...header(kind, 4), ...id)),
+    ]);
+    if (this.active && result.status === "rejected") {
+      this.fail(result.reason);
+    }
   }
   private async file(size: number) {
     const item = this.download;
@@ -394,43 +428,31 @@ class Transfer {
       save(item.name, parts);
     }
     this.download = undefined;
-    this.status(null);
+    this.complete(null);
   }
-  private async acknowledge(stamp?: Bytes) {
-    const ok = Boolean(stamp);
-    this.stamp = stamp;
+  private async acknowledge(stamp: Bytes) {
     const sent = this.upload;
-    this.upload = undefined;
-    this.download = undefined;
-    this.known = ok ? sent?.hash : undefined;
-    this.status(ok ? null : { kind: "failed" });
-    if (!stamp || !sent) {
-      this.queued = undefined;
-      this.options.input.finishPaste();
-      return;
+    if (!sent) {
+      throw new Error("Unexpected clipboard acknowledgement");
     }
+    this.stamp = stamp;
+    this.upload = undefined;
+    this.known = sent.hash;
     if (sent.paste) {
       this.paste();
-    } else if (!sent.hash) {
-      const rev = this.revision;
-      this.status({
-        kind: "paste",
-        act: async () => {
-          if (!this.active || this.busy || this.revision !== rev) {
-            return;
-          }
-          this.options.canvas.focus();
-          this.options.input.holdPaste();
-          this.upload = { paste: true };
-          this.progress(0, 1);
-          const [result] = await Promise.allSettled([
-            this.channel.write(Uint8Array.of(...header(13, 4), ...stamp)),
-          ]);
-          if (this.active && result.status === "rejected") {
-            await this.acknowledge();
-          }
-        },
+    }
+    if (!sent.paste && !sent.hash) {
+      // A drop stages a file. Confirm the same generation when the user
+      // later asks to paste it.
+      this.complete({ kind: "paste" }, async () => {
+        this.options.canvas.focus();
+        this.options.input.holdPaste();
+        this.upload = { paste: true };
+        this.begin();
+        await this.requestItem(13, stamp);
       });
+    } else {
+      this.complete(null);
     }
     await this.sendQueued();
   }
@@ -453,11 +475,10 @@ class Transfer {
         if (kind === 12) {
           return;
         }
-        if (kind === 10 && this.busy) {
-          throw new Error("Clipboard locked during transfer");
-        }
         if (kind === 7) {
-          await this.acknowledge();
+          this.known = undefined;
+          this.stamp = undefined;
+          this.fail(new Error("Clipboard request rejected"));
         } else {
           this.control(kind);
         }
@@ -469,22 +490,20 @@ class Transfer {
   private control(kind: number) {
     this.stamp = undefined;
     if (kind === 9 || kind === 10 || kind === 11) {
+      if (this.busy) {
+        throw new Error("Clipboard session changed during transfer");
+      }
       this.modifier = kind === 11 ? 0xff_e3 : 0xff_eb;
       this.enabled = kind !== 10;
-      if (!this.enabled) {
-        this.upload = undefined;
-        this.queued = undefined;
-        this.download = undefined;
-      }
       this.options.input.clipboard(this.enabled);
       this.revision++;
       this.known = undefined;
-      this.status(null);
+      this.complete(null);
     } else if (kind === 8) {
       this.known = undefined;
       this.revision++;
       if (!this.busy) {
-        this.status(null);
+        this.complete(null);
       }
     } else {
       throw new Error("Invalid clipboard command");
@@ -525,6 +544,9 @@ class Transfer {
   stop() {
     this.stopped = true;
     this.options.input.clipboard(false);
+    if (this.busy) {
+      this.fail(new Error("Clipboard stream ended"));
+    }
   }
 }
 
@@ -539,16 +561,28 @@ async function connect(options: Options, signal: AbortSignal) {
   signal.throwIfAborted();
   const transfer = new Transfer(options, channel, signal);
   transfer.listen();
+  options.ready(transfer);
   const [result] = await Promise.allSettled([transfer.receive()]);
   if (!signal.aborted) {
     transfer.stop();
+    options.ready(undefined);
     stream.reset("closed", "Clipboard ended");
     if (result.status === "rejected") {
       throw result.reason;
     }
   }
+  return null;
 }
-export async function runClipboard(options: Options, signal: AbortSignal) {
+async function runClipboard(options: Options, signal: AbortSignal) {
+  const session = connect(options, signal);
+  const [result] = await Promise.allSettled([session]);
+  if (!signal.aborted && result.status === "rejected") {
+    // An idle channel isn't a pending transfer. Surface a failed connection
+    // through the same loadable only once the session has actually failed.
+    options.publish(session);
+  }
+}
+export function startClipboard(options: Options, signal: AbortSignal) {
   signal.addEventListener(
     "abort",
     () => {
@@ -556,8 +590,5 @@ export async function runClipboard(options: Options, signal: AbortSignal) {
     },
     { once: true },
   );
-  const [result] = await Promise.allSettled([connect(options, signal)]);
-  if (!signal.aborted && result.status === "rejected") {
-    options.publish({ kind: "failed" });
-  }
+  detach(runClipboard(options, signal), Reason.Daemon, "desktop clipboard");
 }

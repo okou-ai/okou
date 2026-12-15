@@ -1,9 +1,13 @@
-import type { ClipboardNotice } from "../lib/desktop/clipboard.ts";
+import type {
+  ClipboardOperation,
+  ClipboardAction,
+  ClipboardControls,
+} from "../lib/desktop/clipboard.ts";
 import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import { command, computed, state, type State } from "ccstate";
+import { command, computed, state, type Command, type State } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
@@ -69,6 +73,7 @@ function desktopMount(
   status$: State<DesktopPhase>,
   current$: State<DesktopClient | undefined>,
   preference$: State<CapturePreference | undefined>,
+  syncClipboard$: Command<void, []>,
 ) {
   const resetSession$ = resetSignal();
   return onRef(
@@ -88,12 +93,14 @@ function desktopMount(
           }
           set(current$, client);
           set(status$, status);
+          set(syncClipboard$);
         };
         update("connecting");
         signal.addEventListener(
           "abort",
           () => {
             set(current$, undefined);
+            set(syncClipboard$);
           },
           { once: true },
         );
@@ -162,6 +169,61 @@ function desktopMount(
   );
 }
 
+function createClipboardSignals(
+  current$: State<DesktopClient | undefined>,
+  status$: State<DesktopPhase>,
+) {
+  const reset$ = resetSignal();
+  const controls$ = state<ClipboardControls | undefined>(undefined);
+  const operation$ = state<ClipboardOperation>(null);
+  const percent$ = state(0);
+
+  // Cancelling replaces just the side stream for the current controller.
+  const syncClipboard$ = command(({ get, set }) => {
+    const owner = set(reset$);
+    set(controls$, undefined);
+    set(operation$, null);
+    if (get(status$) !== "controlling") {
+      return;
+    }
+    get(current$)?.clipboard(owner, {
+      ready(controls) {
+        if (!owner.aborted) {
+          set(controls$, controls);
+        }
+      },
+      publish(operation) {
+        if (!owner.aborted) {
+          set(percent$, 0);
+          set(operation$, operation);
+        }
+      },
+      progress(percent) {
+        if (!owner.aborted) {
+          set(percent$, percent);
+        }
+      },
+    });
+  });
+  return {
+    syncClipboard$,
+    clipboardOperation$: computed((get) => {
+      return get(operation$);
+    }),
+    clipboardProgress$: computed((get) => {
+      return get(percent$);
+    }),
+    cancelTransfer$: syncClipboard$,
+    confirmClipboard$: command(({ get }, action: ClipboardAction) => {
+      return get(controls$)?.confirm(action);
+    }),
+    dismissNotice$: command(({ get, set }) => {
+      get(controls$)?.dismiss();
+      set(operation$, null);
+    }),
+  };
+}
+
 export function createDesktopSignals() {
   const status$ = state<DesktopPhase>("connecting");
   const current$ = state<DesktopClient | undefined>(undefined);
@@ -172,32 +234,9 @@ export function createDesktopSignals() {
       return n + 1;
     });
   });
-  const notice$ = state<ClipboardNotice | null>(null);
-  const clipboardGeneration$ = state(0);
-  const clipboard$ = onRef(
-    command(
-      async ({ get, set }, _host: HTMLDivElement, signal: AbortSignal) => {
-        const client = get(current$);
-        if (!client || get(status$) !== "controlling") {
-          return;
-        }
-        signal.addEventListener(
-          "abort",
-          () => {
-            set(notice$, null);
-          },
-          { once: true },
-        );
-        // Do not open a second stream for a ref replaced during this commit.
-        await Promise.resolve();
-        signal.throwIfAborted();
-        await client.clipboard(signal, (notice) => {
-          if (!signal.aborted) {
-            set(notice$, notice);
-          }
-        });
-      },
-    ),
+  const { syncClipboard$, ...clipboard } = createClipboardSignals(
+    current$,
+    status$,
   );
   const stats$ = state<DesktopStats | null>(null);
   const statsHost$ = state<HTMLDivElement | null>(null);
@@ -218,22 +257,8 @@ export function createDesktopSignals() {
     }),
   );
   return {
-    mount$: desktopMount(status$, current$, preference$),
-    clipboard$,
-    notice$: computed((get) => {
-      return get(notice$);
-    }),
-    clipboardGeneration$: computed((get) => {
-      return get(clipboardGeneration$);
-    }),
-    cancelTransfer$: command(({ set }) => {
-      set(clipboardGeneration$, (n) => {
-        return n + 1;
-      });
-    }),
-    dismissNotice$: command(({ set }) => {
-      set(notice$, null);
-    }),
+    mount$: desktopMount(status$, current$, preference$, syncClipboard$),
+    ...clipboard,
     monitor$,
     stats$: computed((get) => {
       return get(stats$);

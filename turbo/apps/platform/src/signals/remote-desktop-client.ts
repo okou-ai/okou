@@ -1,6 +1,6 @@
 import {
-  runClipboard,
-  type ClipboardNotice,
+  startClipboard,
+  type ClipboardEvents,
 } from "../lib/desktop/clipboard.ts";
 import type { PreparedRtc } from "@okouai/core/node-tunnel/webrtc";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
@@ -34,10 +34,7 @@ export type CaptureHeight = (typeof captureHeights)[number];
 
 export interface DesktopClient {
   readonly resolution: CaptureHeight | undefined;
-  clipboard(
-    signal: AbortSignal,
-    publish: (notice: ClipboardNotice | null) => void,
-  ): Promise<void>;
+  clipboard(signal: AbortSignal, events: ClipboardEvents): void;
   control(enabled: boolean): void;
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
@@ -280,17 +277,17 @@ export async function runDesktopClient(
     });
     const client: DesktopClient = {
       resolution,
-      async clipboard(owner, publish) {
+      clipboard(owner, events) {
         if (!features.includes("clipboard")) {
           return;
         }
-        await runClipboard(
+        startClipboard(
           {
             session,
             pairingKey: options.pairingKey,
             canvas,
             input,
-            publish,
+            ...events,
           },
           AbortSignal.any([lifetime, owner]),
         );

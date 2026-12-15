@@ -792,9 +792,10 @@ function clipPacket(kind: number, body = Buffer.alloc(0)) {
   return Buffer.concat([frame, body]);
 }
 
-async function desktopWithClipboard() {
+type ClipboardPeer = Awaited<ReturnType<typeof pairStream>>;
+async function desktopWithClipboard(onReopen?: (peer: ClipboardPeer) => void) {
   context.mocks.browser.secureContext();
-  const side = context.mocks.deferred<Awaited<ReturnType<typeof pairStream>>>();
+  const side = context.mocks.deferred<ClipboardPeer>();
   const inputs: Buffer[] = [];
   let primary = true;
   arrangeDesktop(
@@ -806,7 +807,11 @@ async function desktopWithClipboard() {
       }
       const peer = await pairStream(stream, "okou-clipboard-v1");
       await peer.send(clipPacket(9));
-      side.resolve(peer);
+      if (side.settled()) {
+        onReopen?.(peer);
+      } else {
+        side.resolve(peer);
+      }
       return undefined;
     },
     ["clipboard"],
@@ -929,6 +934,84 @@ test("desktop only fetches the offered file on request and clears the offer in v
   await expect(screen.findByText("notes.txt")).resolves.toBeInTheDocument();
   click(screen.getByLabelText("Remote input"));
   expect(screen.queryByText("notes.txt")).not.toBeInTheDocument();
+});
+
+test("cancelling an unacknowledged paste replaces only the clipboard stream", async () => {
+  const reopened = context.mocks.deferred<ClipboardPeer>();
+  const { display, inputs, send, receive } = await desktopWithClipboard(
+    reopened.resolve,
+  );
+  const offer = clipPacket(
+    3,
+    Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")]),
+  );
+  await send(offer);
+  await screen.findByText("ready.txt");
+  expect(screen.queryByText(/Transferring/)).not.toBeInTheDocument();
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [],
+      getData: () => {
+        return "abc";
+      },
+    },
+  });
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("abc"));
+  // Sending all bytes does not complete the operation until the host replies.
+  await screen.findByText(/Transferring/);
+  click(screen.getByText("Cancel"));
+  const next = await reopened.promise;
+  await next.send(offer);
+  await screen.findByText("ready.txt");
+  expect(screen.getByRole("application")).toBe(display);
+  expect(screen.queryByText(/Transferring/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Clipboard transfer failed"),
+  ).not.toBeInTheDocument();
+  expect(
+    inputs.some((b) => {
+      return b[0] === 2 && b[5] === 118;
+    }),
+  ).toBeFalsy();
+  click(screen.getByText("Download"));
+  await expect(next.receive()).resolves.toStrictEqual(
+    clipPacket(4, Buffer.alloc(4)),
+  );
+  await next.send(clipPacket(7));
+  await screen.findByText("Clipboard transfer failed");
+  expect(screen.queryByText(/Transferring/)).not.toBeInTheDocument();
+});
+
+test("the desktop reports an oversized paste locally and accepts the next paste", async () => {
+  const { display, send, receive } = await desktopWithClipboard();
+  await send(
+    clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+  );
+  await screen.findByText("ready.txt");
+  function paste(text: string) {
+    fireEvent.paste(display, {
+      clipboardData: {
+        files: [],
+        getData: () => {
+          return text;
+        },
+      },
+    });
+  }
+  paste("字".repeat(350_000));
+  await screen.findByText("Clipboard item too large");
+  paste("ok");
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 2));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("ok"));
+  await screen.findByText(/Transferring/);
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 1)));
+  await waitFor(() => {
+    expect(screen.queryByText(/Transferring/)).not.toBeInTheDocument();
+  });
+  expect(
+    screen.queryByText("Clipboard item too large"),
+  ).not.toBeInTheDocument();
 });
 
 test("a screenshot travels both ways and later typing stays behind the X11 paste", async () => {
