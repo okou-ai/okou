@@ -39,7 +39,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -491,261 +490,278 @@ private fun ArtifactPreviewSequenceContent(
             onOpenInBrowser != null
     val restoreToolbarFocus =
         (restoreSourceFocus && fullViewport) || browserFocus.shouldRestore(hasMediaActions)
-    val visitBody: @Composable (SaveableStateHolder?) -> Unit = { savedPages ->
-        ImageViewerGroup(
-            pager,
-            wide,
-            onBack,
-            activeUnavailable = !image || currentUnavailable,
-            mixedTypes = !visit.imagesOnly,
-            keepNeighbors = visit.hasPaging,
-            lockPaging = pdf && pdfPagingLocked,
-            expandedState = expanded,
-            toolbar = { expanded, toggle ->
-                ArtifactLinkControls(
-                    selected,
-                    linkSource,
-                    current?.item?.title.orEmpty(),
-                    model,
-                    export.onLinkCopyFeedback,
-                ) { links ->
-                    ImageViewerToolbar(
-                        backLabel,
-                        onBack,
-                        wide,
-                        expanded,
-                        toggle,
-                        saveEnabled = !presentation && export.enabled,
-                        onSave = toolbarSave,
-                        onShare = toolbarShare,
-                        onSource = toolbarSource?.let { { openSource(it) } },
-                        links = links,
-                        restoreSourceFocus = restoreToolbarFocus,
-                        onSourceFocusRestored = {
-                            if (restoreSourceFocus && fullViewport) finishSourceReturn()
-                            if (browserFocus.returned) browserFocus.consume()
-                        },
-                        scopeTitle = scopeTitle,
-                        imageActions = image,
-                        wideDetailInset = !fullViewport,
-                        startupBackFocus = standalone?.startupBackFocus,
-                        onOpenInBrowser = onOpenInBrowser,
-                    )
-                }
-            },
-        ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
-            val entry = visit.entries[index]
-            val active = index == pager.settledPage
-            val read by
-                remember(model, entry.source) { model.observePreview(entry.source) }
-                    .collectAsStateWithLifecycle()
-            val problem =
-                if (isStandalone) null else model.previewStore.previewVisitProblem(entry.source)
-            val preview =
-                if (problem == null || read?.problem != null) read
-                else
-                    read?.copy(content = null, access = null, problem = problem)
-                        ?: ArtifactPreviewState(entry.source, entry.item, problem = problem)
-            val entryMode =
-                resolveArtifactPreviewMode(preview, standalone?.fallbackMode ?: entry.previewMode)
-            val pageChrome =
-                ViewerPageChrome(
-                    saveResult = export.result.takeIf { active },
-                    sharing = active && export.sharing,
-                    shareSnackbar = export.snackbar.takeIf { active },
-                    startupLoading = standalone?.startupLoading?.takeIf { active },
-                )
-            val pageBody: @Composable () -> Unit = {
-                Box(modifier) {
-                    if (entryMode.isFullViewport) {
-                        val id = entry.source
-                        val thumbnail =
-                            if (
-                                entryMode == ArtifactPreviewMode.Image ||
-                                    entryMode == ArtifactPreviewMode.Video
-                            ) {
-                                rememberEntryOpeningThumbnail(model, visit.threadId, entry).takeIf {
-                                    model.previewStore.canUseOpeningThumbnail(id)
-                                }
-                            } else null
-                        val initialAutoPlay =
-                            if (entryMode == ArtifactPreviewMode.Video) {
-                                remember(visit, index) { visit.consumeInitialAutoPlay(index) }
-                            } else false
-                        val mediaState =
-                            if (!isStandalone && entryMode == ArtifactPreviewMode.Video) {
-                                remember(visit, id) { visit.mediaState(id) }
-                            } else null
-                        val scrollPosition =
-                            if (!isStandalone && entryMode == ArtifactPreviewMode.Presentation) {
-                                remember(visit, id) { visit.webScrollState(id) }
-                            } else null
-                        val restoreSourceViewport =
-                            active &&
-                                restoreSourceFocus &&
-                                !hasMediaActions &&
-                                preview?.hasReadResult == true
-                        val effectiveLocalFile =
-                            when (entryMode) {
-                                ArtifactPreviewMode.Pdf ->
-                                    entry.localFile.takeIf { model.previewStore.canUseLocalPdf(id) }
-                                ArtifactPreviewMode.Image,
-                                ArtifactPreviewMode.Video -> entry.localFile
-                                ArtifactPreviewMode.Presentation,
-                                ArtifactPreviewMode.Standard -> null
-                            }
-                        val mediaSource =
-                            ViewerMediaSource.Artifact(
-                                preview = preview,
-                                model = model,
-                                localFile = effectiveLocalFile,
-                                thumbnail = thumbnail,
-                                sourceId = id,
-                            )
-                        ArtifactPreviewViewportBody(
-                            mode = entryMode,
-                            source = mediaSource,
-                            description =
-                                artifactPreviewDescription(
-                                    entry.description,
-                                    preview,
-                                    entryMode,
-                                    entry.item?.kind,
-                                ),
-                            modifier = Modifier.fillMaxSize(),
-                            active = active,
-                            animationScale = animationScale,
-                            pagingFocus =
-                                ViewerPagingFocus(
-                                    actions = pagingActions,
-                                    focusForPaging = active && visit.hasPaging,
-                                    preserveEntryFocus = {
-                                        active &&
-                                            (restoreSourceFocus ||
-                                                (entryMode == ArtifactPreviewMode.Presentation &&
-                                                    (browserFocus.returned ||
-                                                        browserFocus.restorePending)) ||
-                                                standalone?.startupBackFocus?.isFocused == true)
-                                    },
-                                    onViewportFocusRestored =
-                                        if (restoreSourceViewport) finishSourceReturn else null,
-                                ),
-                            chrome = pageChrome,
-                            zoom = zoom,
-                            imageViewer = viewer,
-                            paging = pager.isScrollInProgress,
-                            autoPlay = initialAutoPlay,
-                            mediaState = mediaState,
-                            webScrollPosition = scrollPosition,
-                            onPdfLockPagingChanged = { locked ->
-                                if (active) pdfPagingLocked = locked
+    val visitBody: @Composable (@Composable (Int, @Composable () -> Unit) -> Unit) -> Unit =
+        { renderPage ->
+            ImageViewerGroup(
+                pager,
+                wide,
+                onBack,
+                activeUnavailable = !image || currentUnavailable,
+                mixedTypes = !visit.imagesOnly,
+                keepNeighbors = visit.hasPaging,
+                lockPaging = pdf && pdfPagingLocked,
+                expandedState = expanded,
+                toolbar = { expanded, toggle ->
+                    ArtifactLinkControls(
+                        selected,
+                        linkSource,
+                        current?.item?.title.orEmpty(),
+                        model,
+                        export.onLinkCopyFeedback,
+                    ) { links ->
+                        ImageViewerToolbar(
+                            backLabel,
+                            onBack,
+                            wide,
+                            expanded,
+                            toggle,
+                            saveEnabled = !presentation && export.enabled,
+                            onSave = toolbarSave,
+                            onShare = toolbarShare,
+                            onSource = toolbarSource?.let { { openSource(it) } },
+                            links = links,
+                            restoreSourceFocus = restoreToolbarFocus,
+                            onSourceFocusRestored = {
+                                if (restoreSourceFocus && fullViewport) finishSourceReturn()
+                                if (browserFocus.returned) browserFocus.consume()
                             },
-                        )
-                    } else {
-                        val label = preview?.item?.title ?: entry.description
-                        val showSource = !isStandalone || !preview?.problem.isImageUnavailable
-                        val source =
-                            sourceChat(preview).takeIf { effectiveSource != null && showSource }
-                        val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
-                        val actions =
-                            if (markdown != null)
-                                rememberDocumentActions(
-                                    model = model,
-                                    id = entry.source,
-                                    revision = markdown.revision,
-                                    expanded = expanded.value,
-                                    export = export,
-                                    threads = threads,
-                                    onSource = effectiveSource,
-                                    active = active,
-                                    allowDocumentOverlay = allowDocumentOverlay,
-                                    onReplaceDocumentVisit = onReplaceDocumentVisit,
-                                    chatReturn = chatReturn.takeIf { allowDocumentOverlay },
-                                )
-                            else null
-                        val paging =
-                            if (active && visit.hasPaging) {
-                                val activated = rememberDestinationActivated()
-                                val pageUnavailable =
-                                    problem != null ||
-                                        (preview?.content == null && preview?.problem != null)
-                                val restoringDocument =
-                                    actions?.restoring == true ||
-                                        (allowDocumentOverlay &&
-                                            (model.previewStore.hasPendingDocumentReturn(
-                                                entry.source,
-                                            ) ||
-                                                chatReturn
-                                                    ?.pending
-                                                    ?.hasPendingFocus(
-                                                        entry.source,
-                                                        markdown?.revision,
-                                                        preview?.content != null,
-                                                        pageUnavailable,
-                                                    ) == true))
-                                val focusOnEntry =
-                                    remember(activated) {
-                                        activated && !restoreSourceFocus && !restoringDocument
-                                    }
-                                val focusForMissingSource =
-                                    source == null &&
-                                        (((!focusOnEntry || restoreSourceFocus) &&
-                                            preview?.problem.isImageUnavailable) ||
-                                            (restoreSourceFocus && preview?.info != null))
-                                Modifier.viewportPagingFocus(
-                                    enabled = true,
-                                    contentDescription = label,
-                                    pagingActions = pagingActions,
-                                    focusOnEntry = if (focusOnEntry) ({ true }) else null,
-                                    onFocusRestored =
-                                        if (focusForMissingSource) finishSourceReturn else null,
-                                )
-                            } else Modifier
-                        val audioMediaState =
-                            if (isStandalone) null
-                            else remember(visit, entry.source) { visit.mediaState(entry.source) }
-                        val position = rememberScrollState()
-                        val previewState =
-                            if (isStandalone) preview
-                            else preview ?: ArtifactPreviewState(entry.source, entry.item)
-                        val previewSource =
-                            ViewerMediaSource.Artifact(
-                                preview = previewState,
-                                model = model,
-                                localFile = entry.localFile,
-                                sourceId = entry.source,
-                            )
-                        ArtifactPreview(
-                            source = previewSource,
-                            position = position,
-                            wide = wide && !expanded.value,
-                            sourceChat = source,
-                            restoreSourceFocus = active && restoreSourceFocus,
-                            onSourceFocusRestored = finishSourceReturn,
-                            onSource = { if (index == pager.settledPage) openSource(it) },
-                            chrome = pageChrome,
-                            onBrowserLaunchFailure =
-                                export.onBrowserLaunchFailure.takeIf { active },
-                            modifier = paging,
-                            active = active,
-                            paging = pager.isScrollInProgress,
-                            documentActions = actions,
-                            mediaState = audioMediaState,
+                            scopeTitle = scopeTitle,
+                            imageActions = image,
+                            wideDetailInset = !fullViewport,
+                            startupBackFocus = standalone?.startupBackFocus,
+                            onOpenInBrowser = onOpenInBrowser,
                         )
                     }
-                    if (!isStandalone && active && index == visit.entries.lastIndex) {
-                        PreviewEdgeFeedback(
-                            visit.edge,
-                            Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                        )
+                },
+            ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+                val entry = visit.entries[index]
+                val active = index == pager.settledPage
+                val read by
+                    remember(model, entry.source) { model.observePreview(entry.source) }
+                        .collectAsStateWithLifecycle()
+                val problem =
+                    if (isStandalone) null else model.previewStore.previewVisitProblem(entry.source)
+                val preview =
+                    if (problem == null || read?.problem != null) read
+                    else
+                        read?.copy(content = null, access = null, problem = problem)
+                            ?: ArtifactPreviewState(entry.source, entry.item, problem = problem)
+                val entryMode =
+                    resolveArtifactPreviewMode(
+                        preview,
+                        standalone?.fallbackMode ?: entry.previewMode,
+                    )
+                val pageChrome =
+                    ViewerPageChrome(
+                        saveResult = export.result.takeIf { active },
+                        sharing = active && export.sharing,
+                        shareSnackbar = export.snackbar.takeIf { active },
+                        startupLoading = standalone?.startupLoading?.takeIf { active },
+                    )
+                renderPage(index) {
+                    Box(modifier) {
+                        if (entryMode.isFullViewport) {
+                            val id = entry.source
+                            val thumbnail =
+                                if (
+                                    entryMode == ArtifactPreviewMode.Image ||
+                                        entryMode == ArtifactPreviewMode.Video
+                                ) {
+                                    rememberEntryOpeningThumbnail(model, visit.threadId, entry)
+                                        .takeIf {
+                                            model.previewStore.canUseOpeningThumbnail(id)
+                                        }
+                                } else null
+                            val initialAutoPlay =
+                                if (entryMode == ArtifactPreviewMode.Video) {
+                                    remember(visit, index) { visit.consumeInitialAutoPlay(index) }
+                                } else false
+                            val mediaState =
+                                if (!isStandalone && entryMode == ArtifactPreviewMode.Video) {
+                                    remember(visit, id) { visit.mediaState(id) }
+                                } else null
+                            val scrollPosition =
+                                if (
+                                    !isStandalone && entryMode == ArtifactPreviewMode.Presentation
+                                ) {
+                                    remember(visit, id) { visit.webScrollState(id) }
+                                } else null
+                            val restoreSourceViewport =
+                                active &&
+                                    restoreSourceFocus &&
+                                    !hasMediaActions &&
+                                    preview?.hasReadResult == true
+                            val effectiveLocalFile =
+                                when (entryMode) {
+                                    ArtifactPreviewMode.Pdf ->
+                                        entry.localFile.takeIf {
+                                            model.previewStore.canUseLocalPdf(id)
+                                        }
+                                    ArtifactPreviewMode.Image,
+                                    ArtifactPreviewMode.Video -> entry.localFile
+                                    ArtifactPreviewMode.Presentation,
+                                    ArtifactPreviewMode.Standard -> null
+                                }
+                            val mediaSource =
+                                ViewerMediaSource.Artifact(
+                                    preview = preview,
+                                    model = model,
+                                    localFile = effectiveLocalFile,
+                                    thumbnail = thumbnail,
+                                    sourceId = id,
+                                )
+                            ArtifactPreviewViewportBody(
+                                mode = entryMode,
+                                source = mediaSource,
+                                description =
+                                    artifactPreviewDescription(
+                                        entry.description,
+                                        preview,
+                                        entryMode,
+                                        entry.item?.kind,
+                                    ),
+                                modifier = Modifier.fillMaxSize(),
+                                active = active,
+                                animationScale = animationScale,
+                                pagingFocus =
+                                    ViewerPagingFocus(
+                                        actions = pagingActions,
+                                        focusForPaging = active && visit.hasPaging,
+                                        preserveEntryFocus = {
+                                            active &&
+                                                (restoreSourceFocus ||
+                                                    (entryMode ==
+                                                        ArtifactPreviewMode.Presentation &&
+                                                        (browserFocus.returned ||
+                                                            browserFocus.restorePending)) ||
+                                                    standalone?.startupBackFocus?.isFocused == true)
+                                        },
+                                        onViewportFocusRestored =
+                                            if (restoreSourceViewport) finishSourceReturn else null,
+                                    ),
+                                chrome = pageChrome,
+                                zoom = zoom,
+                                imageViewer = viewer,
+                                paging = pager.isScrollInProgress,
+                                autoPlay = initialAutoPlay,
+                                mediaState = mediaState,
+                                webScrollPosition = scrollPosition,
+                                onPdfLockPagingChanged = { locked ->
+                                    if (active) pdfPagingLocked = locked
+                                },
+                            )
+                        } else {
+                            val label = preview?.item?.title ?: entry.description
+                            val showSource = !isStandalone || !preview?.problem.isImageUnavailable
+                            val source =
+                                sourceChat(preview).takeIf { effectiveSource != null && showSource }
+                            val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
+                            val actions =
+                                if (markdown != null)
+                                    rememberDocumentActions(
+                                        model = model,
+                                        id = entry.source,
+                                        revision = markdown.revision,
+                                        expanded = expanded.value,
+                                        export = export,
+                                        threads = threads,
+                                        onSource = effectiveSource,
+                                        active = active,
+                                        allowDocumentOverlay = allowDocumentOverlay,
+                                        onReplaceDocumentVisit = onReplaceDocumentVisit,
+                                        chatReturn = chatReturn.takeIf { allowDocumentOverlay },
+                                    )
+                                else null
+                            val paging =
+                                if (active && visit.hasPaging) {
+                                    val activated = rememberDestinationActivated()
+                                    val pageUnavailable =
+                                        problem != null ||
+                                            (preview?.content == null && preview?.problem != null)
+                                    val restoringDocument =
+                                        actions?.restoring == true ||
+                                            (allowDocumentOverlay &&
+                                                (model.previewStore.hasPendingDocumentReturn(
+                                                    entry.source,
+                                                ) ||
+                                                    chatReturn
+                                                        ?.pending
+                                                        ?.hasPendingFocus(
+                                                            entry.source,
+                                                            markdown?.revision,
+                                                            preview?.content != null,
+                                                            pageUnavailable,
+                                                        ) == true))
+                                    val focusOnEntry =
+                                        remember(activated) {
+                                            activated && !restoreSourceFocus && !restoringDocument
+                                        }
+                                    val focusForMissingSource =
+                                        source == null &&
+                                            (((!focusOnEntry || restoreSourceFocus) &&
+                                                preview?.problem.isImageUnavailable) ||
+                                                (restoreSourceFocus && preview?.info != null))
+                                    Modifier.viewportPagingFocus(
+                                        enabled = true,
+                                        contentDescription = label,
+                                        pagingActions = pagingActions,
+                                        focusOnEntry = if (focusOnEntry) ({ true }) else null,
+                                        onFocusRestored =
+                                            if (focusForMissingSource) finishSourceReturn else null,
+                                    )
+                                } else Modifier
+                            val audioMediaState =
+                                if (isStandalone) null
+                                else
+                                    remember(visit, entry.source) { visit.mediaState(entry.source) }
+                            val position = rememberScrollState()
+                            val previewState =
+                                if (isStandalone) preview
+                                else preview ?: ArtifactPreviewState(entry.source, entry.item)
+                            val previewSource =
+                                ViewerMediaSource.Artifact(
+                                    preview = previewState,
+                                    model = model,
+                                    localFile = entry.localFile,
+                                    sourceId = entry.source,
+                                )
+                            ArtifactPreview(
+                                source = previewSource,
+                                position = position,
+                                wide = wide && !expanded.value,
+                                sourceChat = source,
+                                restoreSourceFocus = active && restoreSourceFocus,
+                                onSourceFocusRestored = finishSourceReturn,
+                                onSource = { if (index == pager.settledPage) openSource(it) },
+                                chrome = pageChrome,
+                                onBrowserLaunchFailure =
+                                    export.onBrowserLaunchFailure.takeIf { active },
+                                modifier = paging,
+                                active = active,
+                                paging = pager.isScrollInProgress,
+                                documentActions = actions,
+                                mediaState = audioMediaState,
+                            )
+                        }
+                        if (!isStandalone && active && index == visit.entries.lastIndex) {
+                            PreviewEdgeFeedback(
+                                visit.edge,
+                                Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                            )
+                        }
                     }
                 }
             }
-            if (savedPages != null) savedPages.SaveableStateProvider(index, pageBody)
-            else pageBody()
+        }
+    if (isStandalone) {
+        visitBody { _, pageContent -> pageContent() }
+    } else {
+        visit.readingHistory.Content { savedPages ->
+            visitBody { index, pageContent ->
+                savedPages.SaveableStateProvider(index, pageContent)
+            }
         }
     }
-    if (isStandalone) visitBody(null) else visit.readingHistory.Content { visitBody(it) }
 }
 
 @Composable
