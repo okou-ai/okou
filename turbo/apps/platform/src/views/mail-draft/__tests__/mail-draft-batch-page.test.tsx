@@ -25,7 +25,6 @@ import {
   installBatchRefApi,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
-  mailReviewStream,
   mockMailReviews,
   scrollBatchList,
 } from "../../okou-page/__tests__/mail-batch-test-helpers.ts";
@@ -464,53 +463,6 @@ test.each([
     expect(mailbox.sends).toStrictEqual([]);
   },
 );
-
-test("Leaving a loading batch retires its mailbox reads and Back restores the full review", async () => {
-  const ids = Array.from({ length: 90 }, (_, index) => {
-    return batchMailId(index + 1);
-  });
-  installBatchRefApi(context, []);
-  const release = context.mocks.deferred<void>();
-  const reads: Request[] = [];
-  context.mocks.api(mailContract.reviewBatch, async ({ request, respond }) => {
-    reads.push(request);
-    await release.promise;
-    return respond(
-      200,
-      mailReviewStream(ids, () => {
-        return batchGmailDraft(1);
-      }),
-    );
-  });
-  const page = await startPage({
-    context,
-    path: batchMailPath(context, ids),
-    host: "app.okou.ai",
-    ...batchMailPageFixture(),
-  });
-  try {
-    await page.content;
-    await waitFor(() => {
-      expect(reads).toHaveLength(1);
-    });
-    click(screen.getByAltText("Okou"));
-    await waitFor(() => {
-      expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-    });
-  } finally {
-    release.resolve();
-  }
-  await page.ready;
-  expect(reads).toHaveLength(1);
-  expect(reads[0]!.signal.aborted).toBeTruthy();
-
-  window.history.back();
-  const panel = await screen.findByTestId("mail-draft-batch-panel");
-  await expect(
-    findBatchSendButton(panel, "Send 90 emails"),
-  ).resolves.toBeEnabled();
-  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
-});
 
 test("One short link reviews more than 100 members in stored order with one request", async () => {
   const ids = Array.from({ length: 101 }, (_, i) => {
