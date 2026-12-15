@@ -95,15 +95,13 @@ internal fun conversationRunControls(
         remember(state.pending, threadId) { state.pending.filter { it.threadId == threadId } }
     val hiddenQueueInputs = remember(state, threadId) { state.hiddenQueueInputs(threadId) }
     val presentation =
-        remember(confirmed?.transcript, output, threadId, previews, hiddenQueueInputs) {
-            conversationContent(
-                confirmed?.transcript,
-                output,
-                threadId,
-                previews,
-                hiddenQueueInputs,
-            )
-        }
+        rememberConversationContent(
+            confirmed?.transcript,
+            output,
+            threadId,
+            previews,
+            hiddenQueueInputs,
+        )
     return ConversationRunControls(
         model,
         threadId,
