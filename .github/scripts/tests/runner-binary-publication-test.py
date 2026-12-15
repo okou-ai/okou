@@ -11,7 +11,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -65,7 +64,9 @@ def commit():
         body = b"conflicting retained bytes"
     with open(object_path, "wb") as destination:
         destination.write(body)
-if failing and mode in ("cancel", "hang", "hard-timeout-once"):
+if failing and mode == "budget-timeout":
+    sys.exit(124)
+if failing and mode in ("cancel", "hard-timeout-once"):
     import signal, time
     if mode == "cancel":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -241,6 +242,12 @@ class PublicationTests(unittest.TestCase):
             record for record in records if stage is None or record["stage"] == stage
         ]
 
+    def request_limits(self):
+        return [
+            json.loads(line)[1]
+            for line in (self.root / "deadlines").read_text().splitlines()
+        ]
+
     def reference(self):
         return self.root / "store/runner-binaries/transports/100" / ("a" * 64 + ".json")
 
@@ -364,21 +371,31 @@ class PublicationTests(unittest.TestCase):
         result = self.run_publication("hard-timeout-once")
         self.assertIn("category=timeout", result.stderr)
         self.assertEqual(len(self.requests("binary-put")), 2)
-        deadlines = [
-            json.loads(line)
-            for line in (self.root / "deadlines").read_text().splitlines()
-        ]
-        self.assertTrue(all(int(record[1][:-1]) <= 60 for record in deadlines))
+        self.assertTrue(all(int(limit[:-1]) <= 60 for limit in self.request_limits()))
 
     def test_shared_publication_deadline_stops_retry_and_cleans_up(self):
-        started = time.monotonic()
-        self.run_publication(
-            "hang",
-            success=False,
-            RUNNER_BINARY_PUBLICATION_DEADLINE=str(int(time.time()) + 7),
+        # Give the PUT 30s plus the 5s cleanup reserve. Consume the 30s only
+        # when AWS records the request, independent of publisher startup.
+        clock = self.root / "bin/date"
+        clock.write_text(
+            """#!/bin/sh
+set -eu
+[ "$1" = +%s ]
+if [ -s "$FIXTURE_ROOT/requests" ]; then echo 1030; else echo 1000; fi
+"""
         )
-        self.assertLess(time.monotonic() - started, 9)
-        self.assertEqual(len(self.requests("binary-put")), 1)
+        clock.chmod(0o755)
+        result = self.run_publication(
+            "budget-timeout", success=False, RUNNER_BINARY_PUBLICATION_DEADLINE="1035"
+        )
+        self.assertEqual(
+            [record["stage"] for record in self.requests()],
+            ["binary-put"],
+            f"Expected one upload before budget exhaustion: {self.publication_progress()}",
+        )
+        self.assertEqual(self.request_limits(), ["30s"])
+        self.assertIn("category=budget", result.stderr)
+        self.assertFalse((self.root / "backoff").exists())
         self.assertFalse(self.reference().exists())
 
     def test_cancellation_retires_requests_and_backoff(self):

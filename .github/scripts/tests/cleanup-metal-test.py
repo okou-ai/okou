@@ -325,10 +325,17 @@ if op=='list-units':
   if any(fnmatch.fnmatch(name,p) for p in patterns):print(name+' loaded inactive dead Fixture')
 elif op=='show':
  if os.environ.get('STATE_ERROR') and os.path.exists(os.path.join(root,'stopped')):sys.exit(1)
- if os.environ.get('WAIT_DRAIN') and os.path.exists(os.path.join(root,'stopped')) and 'populated 1' in rtext(os.path.join(root,'sys/fs/cgroup/system.slice/fixture.service/cgroup.events')):
-  fixture=os.environ['FIXTURE']
-  with open(os.path.join(fixture,'drain-ready'),'w') as ready:ready.write('observing\n')
-  with open(os.path.join(fixture,'drain-advance')) as advance:advance.readline()
+ if os.environ.get('DRAIN_FILES') and os.path.exists(os.path.join(root, 'stopped')):
+  events = os.path.join(root, 'sys/fs/cgroup/system.slice/fixture.service/cgroup.events')
+  files_to_watch = json.loads(os.environ['DRAIN_FILES'])
+  if os.path.basename(files_to_watch['unit']) in names and 'populated 1' in rtext(events):
+   observations = os.path.join(root, 'drain.log')
+   second = os.path.exists(observations)
+   present = {key: os.path.exists(path) for key, path in files_to_watch.items()}
+   with open(observations, 'a') as log:
+    log.write(json.dumps(present) + '\n')
+   if second:
+    wtext(events, 'populated 0\nfrozen 0\n')
  for name in names:
   if name in jobs and jobs[name] is not None and float(rtext(os.path.join(root,'clock')))>=jobs[name]:
    states[name].update(ActiveState='inactive',MainPID='0',Job='')
@@ -610,7 +617,8 @@ class CleanupTests(unittest.TestCase):
             f"ssh(a,b)=({calls('metal-a/ssh.log')},{calls('metal-b/ssh.log')}), "
             f"milestones={milestones}, "
             f"github={calls('github.log')}, "
-            f"systemctl(a,b)=({calls('metal-a/systemctl.log')},{calls('metal-b/systemctl.log')})"
+            f"systemctl(a,b)=({calls('metal-a/systemctl.log')},{calls('metal-b/systemctl.log')}), "
+            f"drain_observations={calls('metal-a/drain.log')}"
         )
 
     def controller(self, *args, **env):
@@ -906,49 +914,26 @@ class CleanupTests(unittest.TestCase):
         unit = self.resource(f"etc/systemd/system/{name}")
         config = self.resource("var/lib/vm0-runner/runners/pr-42-api/config")
         self.state(name, ControlGroup="/system.slice/fixture.service")
-        cgroup = self.resource(
+        self.resource(
             "sys/fs/cgroup/system.slice/fixture.service/cgroup.events",
             contents="populated 1\nfrozen 0\n",
         )
-        descriptors = []
-        for fifo in ("drain-ready", "drain-advance"):
-            path = self.root / fifo
-            os.mkfifo(path)
-            descriptor = os.open(path, os.O_RDWR | os.O_NONBLOCK)
-            self.addCleanup(os.close, descriptor)
-            descriptors.append(descriptor)
-        ready, advance = descriptors
-        with (
-            (self.root / "drain.log").open("w") as log,
-            subprocess.Popen(
-                [sys.executable, str(TOOLS / "cleanup-metal-runners.py")],
-                env={**self.env, "WAIT_DRAIN": "1"},
-                stdout=log,
-                stderr=log,
-            ) as process,
-        ):
-            try:
-                # Return a populated cgroup once after stop has returned, then
-                # hold the next observation until execution actually drains.
-                # Advancing the provider state uses FIFOs, not elapsed time.
-                for drained in (False, True):
-                    self.assertTrue(
-                        select.select([ready], [], [], 5)[0],
-                        (self.root / "drain.log").read_text(),
-                    )
-                    self.assertEqual(os.read(ready, 100), b"observing\n")
-                    self.assertTrue(unit.exists())
-                    self.assertTrue(config.exists())
-                    if drained:
-                        cgroup.write_text("populated 0\nfrozen 0\n")
-                    os.write(advance, b"continue\n")
-                self.assertEqual(process.wait(timeout=10), 0, log.name)
-                self.assertFalse(unit.exists())
-                self.assertFalse(config.exists())
-            finally:
-                if process.poll() is None:
-                    process.terminate()
-                    process.wait(timeout=10)
+        # systemctl records both files before each post-stop reply and drains
+        # the cgroup only after the second snapshot.
+        result = self.controller(
+            DRAIN_FILES=json.dumps({"unit": str(unit), "config": str(config)})
+        )
+        observations = self.root / "metal-a/drain.log"
+        progress = self.controller_progress()
+        self.assertTrue(observations.exists(), f"No post-stop observation: {progress}")
+        self.assertEqual(
+            [json.loads(line) for line in observations.read_text().splitlines()],
+            [{"unit": True, "config": True}] * 2,
+            progress,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(unit.exists())
+        self.assertFalse(config.exists())
 
     def test_symlink_resource_does_not_delete_external_target(self):
         target = self.root / "external"
