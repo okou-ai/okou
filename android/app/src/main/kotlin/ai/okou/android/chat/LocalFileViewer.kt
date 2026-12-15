@@ -1,9 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
-import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactReadingPreviewFrame
 import ai.okou.android.artifacts.ArtifactReadingPreviewHeader
 import ai.okou.android.artifacts.ArtifactSaveResult
@@ -19,19 +17,18 @@ import ai.okou.android.artifacts.PreviewAspectRatio
 import ai.okou.android.artifacts.PreviewLoading
 import ai.okou.android.artifacts.PreviewStatus
 import ai.okou.android.artifacts.VideoViewerPage
+import ai.okou.android.artifacts.asPreviewPickerTarget
+import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.isMarkdownDocument
 import ai.okou.android.artifacts.isPreviewableDocument
+import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.rememberPreviewExportController
 import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
-import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,7 +43,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -58,12 +54,7 @@ import androidx.compose.ui.unit.dp
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.OutputStream
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class LocalFilePreviewKind {
@@ -237,7 +228,6 @@ internal fun LocalFileViewer(
     val activeUnavailable = selectedFile is LocalFileState.Unavailable
 
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val currentItems by rememberUpdatedState(items)
     val currentSelectedKey by rememberUpdatedState(selectedItem.accessKey)
     val currentActiveReadyFile by rememberUpdatedState(activeReadyFile)
@@ -251,60 +241,32 @@ internal fun LocalFileViewer(
     fun canExport(key: String): Boolean = currentCanAccess(key) && targetFileFor(key) != null
 
     val expandedState = rememberImageViewerExpanded()
-    var writing by remember { mutableStateOf(false) }
-    var sharingKey by remember { mutableStateOf<String?>(null) }
-    var pickerKey by rememberLocalFileSaveTarget()
-    var result by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
-    val shareFailureState =
-        remember(selectedItem.accessKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
-    val currentShareFailureState by rememberUpdatedState(shareFailureState)
-    val snackbar = remember(selectedItem.accessKey) { SnackbarHostState() }
-    ArtifactExportFeedback(
-        snackbar = snackbar,
-        failure = shareFailureState.value,
-        dismissFailure = { if (shareFailureState.value === it) shareFailureState.value = null },
-        saveResult = result?.takeIf { it.first == selectedItem.accessKey },
-        dismissSaved = { consumed -> if (result === consumed) result = null },
-        copyResult = null,
-        dismissCopied = {},
-    )
-
-    val save =
-        rememberLauncherForActivityResult(StartActivityForResult()) { response ->
-            val key = pickerKey
-            pickerKey = null
-            val uri = response.data?.data
-            if (
-                key != null &&
-                    currentItems.any { it.accessKey == key } &&
-                    response.resultCode == Activity.RESULT_OK &&
-                    uri?.scheme == "content"
-            ) {
-                writing = true
-                scope.launch {
-                    try {
-                        val targetFile = targetFileFor(key)
-                        val outcome =
-                            when {
-                                !currentCanAccess(key) -> ArtifactSaveResult.Denied
-                                targetFile == null -> ArtifactSaveResult.Failed
-                                else ->
-                                    copyLocalFile(targetFile) {
-                                        context.contentResolver.openOutputStream(uri, "wt")
-                                    }
-                            }
-                        if (
-                            outcome != ArtifactSaveResult.Saved ||
-                                (key == currentSelectedKey && canExport(key))
-                        ) {
-                            result = key to outcome
+    val pickerTargetState = rememberLocalFileSaveTarget()
+    val pickerTarget = remember(pickerTargetState) { pickerTargetState.asPreviewPickerTarget() }
+    val export =
+        rememberPreviewExportController(
+            activeKey = selectedItem.accessKey,
+            pickerTarget = pickerTarget,
+            feedbackKey = selectedItem.accessKey,
+            canStartExport = ::canExport,
+            clearFailuresOnStart = true,
+            acceptSaveDestination = { key, _ -> currentItems.any { it.accessKey == key } },
+            writeSave = { key, uri ->
+                val targetFile = targetFileFor(key)
+                when {
+                    !currentCanAccess(key) -> ArtifactSaveResult.Denied
+                    targetFile == null -> ArtifactSaveResult.Failed
+                    else ->
+                        copyLocalFileToOutput(targetFile) {
+                            context.contentResolver.openDocumentOutputStream(uri)
                         }
-                    } finally {
-                        writing = false
-                    }
                 }
-            }
-        }
+            },
+            shouldPublishSaveResult = { key, outcome ->
+                outcome != ArtifactSaveResult.Saved || (key == currentSelectedKey && canExport(key))
+            },
+            shouldReportShareFailure = { key -> key == currentSelectedKey },
+        )
 
     val wide = listPaneWidth != null
     val wideDetail = wide && !expandedState.value
@@ -323,98 +285,44 @@ internal fun LocalFileViewer(
                 wide = wide,
                 expanded = fullWindow,
                 onExpand = toggle,
-                saveEnabled = sharingKey == null && !writing && pickerKey == null,
+                saveEnabled = export.enabled,
                 onSave =
                     activeReadyFile?.let {
                         {
-                            val saveKey = selectedItem.accessKey
-                            if (
-                                sharingKey == null &&
-                                    !writing &&
-                                    pickerKey == null &&
-                                    canExport(saveKey)
-                            ) {
-                                pickerKey = saveKey
-                                result = null
-                                shareFailureState.value = null
-                                try {
-                                    save.launch(
-                                        Intent(Intent.ACTION_CREATE_DOCUMENT)
-                                            .addCategory(Intent.CATEGORY_OPENABLE)
-                                            .setType(selectedMediaType)
-                                            .putExtra(Intent.EXTRA_TITLE, selectedSafeFilename),
-                                    )
-                                } catch (_: ActivityNotFoundException) {
-                                    pickerKey = null
-                                    result = saveKey to ArtifactSaveResult.Failed
-                                }
-                            }
+                            export.save(
+                                selectedItem.accessKey,
+                                selectedSafeFilename,
+                                selectedMediaType,
+                            )
                         }
                     },
                 onShare =
                     activeReadyFile?.let {
                         {
                             val shareKey = selectedItem.accessKey
-                            if (
-                                sharingKey == null &&
-                                    !writing &&
-                                    pickerKey == null &&
-                                    canExport(shareKey)
-                            ) {
-                                sharingKey = shareKey
-                                result = null
-                                shareFailureState.value = null
-                                scope.launch {
-                                    try {
-                                        val shared =
-                                            shareOriginalFile(
-                                                context,
-                                                selectedSafeFilename,
-                                                selectedMediaType,
-                                            ) { copy ->
-                                                val targetFile = targetFileFor(shareKey)
-                                                when {
-                                                    !currentCanAccess(shareKey) ->
-                                                        ArtifactSaveResult.Denied
-                                                    targetFile == null -> ArtifactSaveResult.Failed
-                                                    else -> {
-                                                        val copied =
-                                                            copyLocalFile(targetFile) {
-                                                                copy.outputStream()
-                                                            }
-                                                        when {
-                                                            !currentCanAccess(shareKey) ->
-                                                                ArtifactSaveResult.Denied
-                                                            targetFileFor(shareKey) == null ->
-                                                                ArtifactSaveResult.Failed
-                                                            else -> copied
-                                                        }
-                                                    }
+                            export.share(shareKey) {
+                                shareOriginalFile(
+                                    context,
+                                    selectedSafeFilename,
+                                    selectedMediaType,
+                                ) { copy ->
+                                    val targetFile = targetFileFor(shareKey)
+                                    when {
+                                        !currentCanAccess(shareKey) -> ArtifactSaveResult.Denied
+                                        targetFile == null -> ArtifactSaveResult.Failed
+                                        else -> {
+                                            val copied =
+                                                copyLocalFileToOutput(targetFile) {
+                                                    copy.outputStream()
                                                 }
+                                            when {
+                                                !currentCanAccess(shareKey) ->
+                                                    ArtifactSaveResult.Denied
+                                                targetFileFor(shareKey) == null ->
+                                                    ArtifactSaveResult.Failed
+                                                else -> copied
                                             }
-                                        val failureMessage =
-                                            when (shared) {
-                                                ArtifactSaveResult.Denied ->
-                                                    R.string.artifact_share_denied
-                                                ArtifactSaveResult.Failed ->
-                                                    R.string.artifact_share_failed
-                                                else -> null
-                                            }
-                                        if (
-                                            failureMessage != null && shareKey == currentSelectedKey
-                                        ) {
-                                            currentShareFailureState.value =
-                                                FeedbackReceipt(failureMessage)
                                         }
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        if (shareKey == currentSelectedKey) {
-                                            currentShareFailureState.value =
-                                                FeedbackReceipt(R.string.artifact_share_failed)
-                                        }
-                                    } finally {
-                                        sharingKey = null
                                     }
                                 }
                             }
@@ -434,9 +342,9 @@ internal fun LocalFileViewer(
             remember(item.contentType, item.filename) {
                 normalizeExportMediaType(item.contentType, item.filename)
             }
-        val pageSaveResult = result?.second?.takeIf { result?.first == item.accessKey }
-        val pageSnackbar = snackbar.takeIf { index == selectedIndex }
-        val pageSharing = sharingKey == item.accessKey && index == selectedIndex
+        val pageSaveResult = export.saveResultFor(item.accessKey)
+        val pageSnackbar = export.snackbar.takeIf { index == selectedIndex }
+        val pageSharing = export.isSharing(item.accessKey) && index == selectedIndex
         key(item.accessKey, item.kind) {
             when (item.kind) {
                 LocalFilePreviewKind.Image ->
@@ -713,29 +621,3 @@ private fun LocalDocumentPreviewPage(
         }
     }
 }
-
-private suspend fun copyLocalFile(
-    file: File,
-    destination: () -> OutputStream?,
-): ArtifactSaveResult =
-    withContext(Dispatchers.IO) {
-        try {
-            file.inputStream().use { source ->
-                val sink = destination() ?: return@withContext ArtifactSaveResult.Failed
-                sink.use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val bytes = source.read(buffer)
-                        if (bytes < 0) break
-                        output.write(buffer, 0, bytes)
-                    }
-                }
-            }
-            ArtifactSaveResult.Saved
-        } catch (_: IOException) {
-            ArtifactSaveResult.Failed
-        } catch (_: SecurityException) {
-            ArtifactSaveResult.Denied
-        }
-    }
