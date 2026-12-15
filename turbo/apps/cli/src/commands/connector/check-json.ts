@@ -19,8 +19,6 @@ import {
   type ConnectorDiagnosticRequest,
 } from "../../lib/api/domains/connectors";
 import { getPlatformOrigin } from "../../lib/platform-url";
-import { CALLBACK_PROMPT_PLACEHOLDER } from "./action-url";
-import { currentPermissionCallbackThread } from "./permission-action-url";
 import {
   AWS_INCOMPLETE_CONTEXT_GUIDANCE,
   connectorCheckDiagnosticError,
@@ -140,20 +138,14 @@ function permissionActions(
         },
       ];
     }
-    const command = connectorPermissionRequestCommand(
-      target.connectorSlug,
-      permission.name,
-      request,
-    );
     return [
       {
         kind: "command",
-        command,
-        ...(currentPermissionCallbackThread()
-          ? {
-              callbackCommand: `${command} --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`,
-            }
-          : {}),
+        ...connectorPermissionRequestCommand(
+          target.connectorSlug,
+          permission.name,
+          request,
+        ),
       },
     ];
   });

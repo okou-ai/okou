@@ -50,7 +50,6 @@ import {
   connectorActionUrl,
   printCallbackActionUrlExample,
 } from "./action-url";
-import { currentPermissionCallbackThread } from "./permission-action-url";
 import {
   isRunBoundConnectorContext,
   resolveRunConnectorAccountLookups,
@@ -394,21 +393,17 @@ function printPermissionRequestCommands(
     );
     return;
   }
-  const command = connectorPermissionRequestCommand(
+  const { command, callbackCommand } = connectorPermissionRequestCommand(
     target.connectorSlug,
     permission,
     request,
   );
   console.log(`${introduction}: ${command}`);
-  if (!currentPermissionCallbackThread()) {
-    return;
+  if (callbackCommand) {
+    console.log(
+      `Replace ${CALLBACK_PROMPT_PLACEHOLDER} with the task and next step after approval. Do not include secrets.`,
+    );
   }
-
-  console.log("");
-  console.log(
-    "Or, if this is the only connector or permission action needed, run the callback command below. After the user completes this action, Okou will automatically start the next round with the callback prompt:",
-  );
-  console.log(`${command} --callback-prompt "${CALLBACK_PROMPT_PLACEHOLDER}"`);
 }
 
 function printUnknownEndpointPolicy(
@@ -661,7 +656,7 @@ How connectors work:
 
 Permission recovery:
   First inspect okou whoami --permissions and skip access already granted. For
-  builtin deny/ask outcomes, use the exact permission-request command printed
+  builtin deny/ask outcomes, use the permission-request template printed
   for the failed URL and method, one concrete permission at a time. Do not turn
   provider OAuth errors such as missing_scope or needed into Okou permissions.
   Review custom HTTP permissions in Connectors settings.
@@ -677,8 +672,8 @@ Permission recovery:
   Changing a custom OAuth definition's scopes requires reconnecting the affected
   account. Share the Run's exact reconnect link when available. If URL discovery
   finds no route, retry with --connector to inspect the selected account.
-  Use a callback for a single supported action in the current Web Chat. For
-  multiple access actions, use ordinary links and wait for all confirmations.
+  Web Chat approval links require --callback-prompt with the next step after
+  approval. Batch related permissions with --batch-file or request one action per turn.
   Return every action URL verbatim. Use Connectors settings for custom permissions.`,
   )
   .action(
