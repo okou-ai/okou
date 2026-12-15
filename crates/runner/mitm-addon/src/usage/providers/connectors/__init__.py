@@ -84,24 +84,26 @@ def _response_inspection(firewall_name: str) -> _ConnectorResponseInspection | N
 def report_connector_usage(flow: http.HTTPFlow, run_id: str) -> None:
     """Dispatch a billable connector flow to its per-connector handler.
 
-    Universal skip conditions applied here (once, instead of inside every
-    connector module):
+    The dispatcher skips a flow if any of these conditions apply.
 
     - ``run_id`` is empty (no billing attribution).
     - ``flow.metadata[metadata_keys.FIREWALL_BILLABLE]`` is False (web layer decided
       this firewall is not platform-billable for this run).
-    - ``flow.metadata[metadata_keys.FIREWALL_NAME]`` has no registered handler (covers
-      both the model-provider path — routed through
-      :func:`report_model_provider_usage` instead — and any connector firewall
-      marked billable by the accepted connector catalog but not yet supported by
-      this addon version).
+    - The firewall name starts with ``model-provider:``.
+      :func:`report_model_provider_usage` handles these flows separately.
+    - The firewall is ``data-router``. The platform accounts for credits using
+      request IDs registered by the addon. During firewall authorization, the
+      platform may read current spend repeatedly to enforce the Run budget.
+      These reads do not settle usage. The platform makes one best-effort
+      settlement attempt when the Run first enters a terminal state, including
+      cancellation.
+    - The billable connector has no registered handler in this addon version.
     """
     if not run_id:
         return
     if not flow_metadata.is_firewall_billable(flow.metadata):
         return
     firewall_name = flow_metadata.firewall_name(flow.metadata)
-    # Router consumption is queried once by the platform at Run completion.
     if flow_metadata.is_model_provider_firewall(firewall_name) or firewall_name == "data-router":
         return
     registration = _REGISTRATIONS.get(firewall_name)
