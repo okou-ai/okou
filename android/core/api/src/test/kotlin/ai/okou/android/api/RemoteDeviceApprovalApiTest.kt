@@ -22,6 +22,26 @@ class RemoteDeviceApprovalApiTest {
     private val phoneId = "22222222-2222-4222-8222-222222222222"
 
     @Test
+    fun declinedReverificationStopsApprovalBeforeSendingCredentials() = runTest {
+        val tokens =
+            object : WorkspaceTokenProvider {
+                override suspend fun token(): String = error("No token should be read")
+
+                override suspend fun reverify() {
+                    throw IllegalArgumentException("cancelled")
+                }
+            }
+        MockWebServer().use { server ->
+            ApiClient(server.url("/"), tokens, version = "0.1.0", allowLoopbackCleartext = true)
+                .use { api ->
+                    val result = runCatching { api.approveRemoteConnection(threadId, deviceId) }
+                    assertEquals("cancelled", result.exceptionOrNull()?.message)
+                    assertEquals(0, server.requestCount)
+                }
+        }
+    }
+
+    @Test
     fun remoteDeviceDirectoryDecodesDevicesWithAndWithoutServices() = runTest {
         MockWebServer().use { server ->
             val expiry = "2026-12-13T12:00:00.000Z"

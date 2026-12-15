@@ -71,12 +71,14 @@ public struct ChatRemoteDevices: Sendable {
   }
 
   public func setPolicy(_ policy: Policy, deviceID: UUID) async throws {
+    if policy != .denied { try await client.reverify() }
     try await client.data(
       "/api/remote-devices/\(deviceID.uuidString.lowercased())/access", method: "PUT",
       body: JSONEncoder().encode(policy.body))
   }
 
   public func approve(deviceID: UUID, threadID: UUID) async throws {
+    try await client.reverify()
     try await client.data(
       "/api/chat-threads/\(threadID.uuidString.lowercased())/remote-connection-approval",
       method: "POST",

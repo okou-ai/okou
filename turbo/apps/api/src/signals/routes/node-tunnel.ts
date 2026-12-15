@@ -1,3 +1,6 @@
+import { sql } from "drizzle-orm";
+import { writeDb$ } from "../external/db";
+import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
 import { registerRemotePipe$ } from "../services/remote-pipes";
 import {
   webTerminalEnabled$,
@@ -401,6 +404,34 @@ function pairedService(terminal: boolean) {
     if (!body.ok) {
       return body.response;
     }
+    const auth = get(organizationAuthContext$);
+    // The API observes pairing issuance, not subsequent RTC or relay activity.
+    const recordAccess = async (status: number) => {
+      if (auth.tokenType !== "session") {
+        return;
+      }
+      const event = auditEventSql({
+        orgId: auth.orgId,
+        userId: auth.userId,
+        type: "remote_device",
+        action: "connection.accessed",
+        outcome:
+          status === 200
+            ? "success"
+            : status === 403 || status === 404
+              ? "denied"
+              : "failure",
+        deviceId: body.data.connectionId,
+        connectionId: body.data.connectionId,
+        connectionKind: "desktop",
+        details: auditDetailsSql({
+          operation: terminal ? "terminal" : "remote_desktop",
+          status,
+        }),
+      });
+      await set(writeDb$).execute(sql`SELECT ${event}`);
+      signal.throwIfAborted();
+    };
     const access = await set(
       resolveNodeAccess$,
       body.data.connectionId,
@@ -410,10 +441,11 @@ function pairedService(terminal: boolean) {
     );
     signal.throwIfAborted();
     if (access.status === "denied") {
+      await recordAccess(access.response.status);
+      signal.throwIfAborted();
       return access.response;
     }
 
-    const auth = get(organizationAuthContext$);
     const ticketId = randomUUID();
     const pairingKey = randomBytes(32).toString("base64url");
     const ticket = signNodeTicket({
@@ -440,6 +472,8 @@ function pairedService(terminal: boolean) {
       { desktop: { ticketId, pairingKey }, rtcSession },
       signal,
     );
+    signal.throwIfAborted();
+    await recordAccess(pipe.status);
     signal.throwIfAborted();
     if (pipe.status !== 200) {
       return pipe;

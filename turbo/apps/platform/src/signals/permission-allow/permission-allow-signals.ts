@@ -1,3 +1,4 @@
+import { reverify$ } from "../reverification.ts";
 import { command, computed, state } from "ccstate";
 import type {
   ApplyUserPermissionGrant,
@@ -219,6 +220,13 @@ export const applyUserPermissionGrants$ = command(
     signal: AbortSignal,
   ): Promise<readonly PlatformUserPermissionGrant[]> => {
     signal.throwIfAborted();
+    if (
+      params.grants.some((grant) => {
+        return grant.action === "allow";
+      })
+    ) {
+      await set(reverify$, signal);
+    }
     const options =
       params.owner?.kind === "member"
         ? memberPermissionClientOptions(await get(clerk$), params.owner)

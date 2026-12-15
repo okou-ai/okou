@@ -16,8 +16,9 @@ class BankingActionService internal constructor(private val api: ApiClient) {
             createBankingConnectSession(it, body)
         }
 
-    internal suspend fun save(body: SaveBankingGrantRequest): BankingWorkspaceStatus = api.write {
-        saveBankingGrant(it, body)
+    internal suspend fun save(body: SaveBankingGrantRequest): BankingWorkspaceStatus {
+        api.reverify()
+        return api.write { saveBankingGrant(it, body) }
     }
 
     internal suspend fun revoke(): BankingWorkspaceStatus = api.write {

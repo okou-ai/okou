@@ -70,6 +70,7 @@ public struct APIClient: Sendable {
   private let distribution: @Sendable () async -> ClientDistribution
   private let clientVersion: String
   private let clientSessionId = UUID().uuidString.lowercased()
+  let reverify: @Sendable () async throws -> Void
   private let bearerToken: @Sendable () async throws -> String
   private let session: URLSession
 
@@ -79,6 +80,7 @@ public struct APIClient: Sendable {
     session: URLSession = .shared,
     member: WorkspaceMemberID? = nil,
     distribution: @escaping @Sendable () async -> ClientDistribution = { .unknown },
+    reverify: @escaping @Sendable () async throws -> Void = {},
     bearerToken: @escaping @Sendable () async throws -> String
   ) {
     self.baseURL = baseURL
@@ -86,6 +88,7 @@ public struct APIClient: Sendable {
     self.clientVersion = clientVersion
     self.distribution = distribution
     self.session = session
+    self.reverify = reverify
     self.bearerToken = bearerToken
   }
 

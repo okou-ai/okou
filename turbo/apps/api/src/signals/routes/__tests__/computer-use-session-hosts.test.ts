@@ -1326,6 +1326,10 @@ describe("Native Computer Use session authentication", () => {
       }),
       [404],
     );
+    await updateFeatureSwitchesForUser(context, recipient, {
+      [FeatureSwitchKey.WebTerminal]: true,
+      [FeatureSwitchKey.AuditEvents]: true,
+    });
     const view = (await accept(terminal(), [200])).body;
     expect(view.authorization.localPort).toBeNull();
     expect(view.grant.sub).toBe(owner.orgId + ":" + recipient.userId);
@@ -1369,6 +1373,42 @@ describe("Native Computer Use session authentication", () => {
     const screen = (await accept(desktop(), [200])).body;
     expect(screen.screen).toBe("native");
     expect(screen.grant.sub).toBe(owner.orgId + ":" + recipient.userId);
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const history = await accept(
+      audit.list({
+        headers,
+        query: { deviceId: connectionId, action: "connection.accessed" },
+      }),
+      [200],
+    );
+    expect(
+      history.body.events.map(({ actorUserId, outcome, details }) => {
+        return { actorUserId, outcome, details };
+      }),
+    ).toStrictEqual([
+      {
+        actorUserId: recipient.userId,
+        outcome: "success",
+        details: { operation: "remote_desktop", status: 200 },
+      },
+      {
+        actorUserId: recipient.userId,
+        outcome: "success",
+        details: { operation: "terminal", status: 200 },
+      },
+      {
+        actorUserId: recipient.userId,
+        outcome: "denied",
+        details: { operation: "remote_desktop", status: 404 },
+      },
+      {
+        actorUserId: recipient.userId,
+        outcome: "denied",
+        details: { operation: "terminal", status: 404 },
+      },
+    ]);
     const desktopClaims: unknown = JSON.parse(
       Buffer.from(
         screen.authorization.ticket.split(".")[1] ?? "",

@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
+import ai.okou.android.auth.SessionVerificationDialog
 import ai.okou.android.auth.WorkspaceSessionFactory
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
@@ -206,6 +207,7 @@ class MainActivity : AppCompatActivity() {
                     ?: cachedPreferences?.colorTheme
                     ?: UserPreferencesColorTheme.DEFAULT,
             ) {
+                SessionVerificationDialog(authentication.verification)
                 val windowBackground = MaterialTheme.colorScheme.background.toArgb()
                 LaunchedEffect(windowBackground) {
                     // The native window can expose its backdrop at the system insets after

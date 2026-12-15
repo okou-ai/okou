@@ -1,4 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -90,7 +92,17 @@ test("cancelling one device request leaves its policy alone and a later card app
   click(await findFastControl("button", "Cancel", firstCard!));
   expect(firstCard).not.toBeInTheDocument();
   expect(approvals).toStrictEqual([]);
+  mockedClerk.checkAuthorization.mockReturnValue(false);
+  const challenge = createDeferredPromise<void>(context.signal);
+  verifySession.mockImplementationOnce(() => {
+    return challenge.promise;
+  });
   click(await findFastControl("button", "Allow for 1 hour", secondCard!));
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  expect(approvals).toStrictEqual([]);
+  challenge.resolve(undefined);
   await within(secondCard!).findByText("Device access granted");
   expect(approvals).toStrictEqual([
     { threadId: context.resourceId, body: { deviceId } },

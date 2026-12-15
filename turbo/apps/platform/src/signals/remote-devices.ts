@@ -1,3 +1,4 @@
+import { reverify$, expandsAccess } from "./reverification.ts";
 import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { delay } from "signal-timers";
 import { now } from "../lib/time.ts";
@@ -383,6 +384,38 @@ export const remoteDeviceAccessPending$ = computed((get) => {
   return get(pendingDeviceAccess$);
 });
 
+function expandsDeviceAccess(
+  device: RemoteDeviceDirectoryItem | undefined,
+  body: RemoteDeviceAccess | RemoteServiceChange,
+) {
+  if ("service" in body) {
+    if (body.action !== "allow" || !device?.services) {
+      return true;
+    }
+    return device.services.some((policy) => {
+      return (
+        (body.service === "all" ||
+          body.service === "mac" ||
+          body.service === policy.service) &&
+        expandsAccess(policy, body.expiresIn)
+      );
+    });
+  }
+  if (!device?.accessAllowed) {
+    return true;
+  }
+  if (device.accessExpiresAt === null) {
+    return false;
+  }
+  const until =
+    body.mode === "until"
+      ? Date.parse(body.expiresAt)
+      : body.mode === "for"
+        ? now() + body.hours * 3_600_000
+        : Infinity;
+  return until > Date.parse(device.accessExpiresAt);
+}
+
 export const updateRemoteDeviceAccess$ = command(
   async (
     { get, set },
@@ -394,7 +427,26 @@ export const updateRemoteDeviceAccess$ = command(
     if (pending.has(deviceId)) {
       return;
     }
-    set(pendingDeviceAccess$, new Set([...pending, deviceId]));
+    if (
+      "service" in body
+        ? body.action === "allow" || body.action === "approve"
+        : body.mode !== "denied"
+    ) {
+      const device = (await get(remoteDeviceDirectory$)).find((item) => {
+        return item.id === deviceId;
+      });
+      signal.throwIfAborted();
+      if (expandsDeviceAccess(device, body)) {
+        await set(reverify$, signal);
+      }
+      if (get(pendingDeviceAccess$).has(deviceId)) {
+        return;
+      }
+    }
+    set(
+      pendingDeviceAccess$,
+      new Set([...get(pendingDeviceAccess$), deviceId]),
+    );
     const saving =
       "service" in body
         ? accept(

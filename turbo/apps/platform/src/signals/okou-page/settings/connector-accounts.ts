@@ -1,3 +1,4 @@
+import { reverify$, expandsAccess } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/client/chat-connector-access";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -216,6 +217,28 @@ export function createConnectorAccountAccessSettingsSignals(
       signal: AbortSignal,
     ) => {
       signal.throwIfAborted();
+      if (policy !== "deny") {
+        const current = (await get(policies$))?.find((item) => {
+          return item.connectionId === connectionId;
+        });
+        signal.throwIfAborted();
+        const duration = {
+          "allow-1h": "1h",
+          "allow-24h": "24h",
+          "allow-7d": "7d",
+          "allow-always": "always",
+        } as const;
+        if (
+          expandsAccess(
+            current?.enabled
+              ? { action: "allow", expiresAt: current.expiresAt }
+              : undefined,
+            duration[policy],
+          )
+        ) {
+          await set(reverify$, signal);
+        }
+      }
       // A committed policy must refresh the Chat's cached overview even if
       // the account manager closes while the response is in flight.
       await accept(

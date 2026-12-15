@@ -1,3 +1,4 @@
+import { reverify$ } from "../../reverification.ts";
 import { command, computed, state } from "ccstate";
 import {
   normalizeConnectorIcon,
@@ -217,6 +218,7 @@ const setCustomConnectorValues$ = command(
     },
     signal: AbortSignal,
   ): Promise<ConfirmedConnectorConnection | false> => {
+    await set(reverify$, signal);
     const createClient = get(apiClient$);
     const client = createClient(customConnectorValuesContract);
     const result = await accept(
@@ -264,13 +266,14 @@ interface CustomConnectorAuthorizationArgs {
 
 const startCustomConnectorAuthorization$ = command(
   async (
-    { get },
+    { get, set },
     args: {
       readonly id: string;
       readonly account: PlatformConnectorAccountMutationIntent;
     },
     signal: AbortSignal,
   ) => {
+    await set(reverify$, signal);
     const client = get(apiClient$)(customConnectorOAuth2Contract, {
       apiBase: "api",
     });

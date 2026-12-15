@@ -1,3 +1,5 @@
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 
@@ -65,5 +67,13 @@ test("A signed-out consent request returns through app sign-in", async () => {
   expect(
     new URLSearchParams(destination.hash.split("?")[1]).get("redirect_url"),
   ).toBe(`https://app.vm7.ai${CONSENT_PATH}`);
+  expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
+});
+
+test("cancelled verification keeps third-party consent closed", async () => {
+  mockedClerk.checkAuthorization.mockReturnValue(false);
+  verifySession.mockRejectedValueOnce(new Error("Cancelled"));
+  await setupPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
 });

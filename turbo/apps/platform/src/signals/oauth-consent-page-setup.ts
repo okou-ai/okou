@@ -1,3 +1,4 @@
+import { reverify$ } from "./reverification.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { enableViewportZoom } from "../lib/viewport-pinch.ts";
@@ -33,6 +34,12 @@ export const setupOAuthConsentPage$ = command(
       return;
     }
 
+    const [verification] = await Promise.allSettled([set(reverify$, signal)]);
+    signal.throwIfAborted();
+    if (verification.status === "rejected") {
+      set(updatePage$, createElement(AuthV1LoadError));
+      return;
+    }
     set(updatePage$, createElement(OAuthConsentPage));
   },
 );

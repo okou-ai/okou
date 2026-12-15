@@ -267,4 +267,7 @@
     <string name="elicitation_min_length">至少需要 %1$s 个字符。</string>
     <string name="elicitation_min_number">不能小于 %1$s。</string>
     <string name="elicitation_select_at_least_one">请至少选择一项。</string>
+    <string name="verification_email">邮箱验证码</string>
+    <string name="verification_sms">短信验证码</string>
+    <string name="verification_authenticator">身份验证器动态码</string>
 </resources>

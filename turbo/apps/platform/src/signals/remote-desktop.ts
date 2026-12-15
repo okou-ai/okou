@@ -1,3 +1,4 @@
+import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
@@ -86,6 +87,14 @@ export function createDesktopSignals() {
         );
         const connectionId = element.dataset.connectionId;
         if (!connectionId) {
+          return;
+        }
+        const [verification] = await Promise.allSettled([
+          set(reverify$, signal),
+        ]);
+        signal.throwIfAborted();
+        if (verification.status === "rejected") {
+          update("denied");
           return;
         }
         using rtc = prepareTrickle(get(rtcSignaling$), signal);

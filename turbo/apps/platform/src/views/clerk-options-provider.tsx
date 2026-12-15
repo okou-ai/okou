@@ -1,5 +1,10 @@
-import { ClerkProvider as BaseClerkProvider } from "@clerk/react";
-import { useGet, useLoadable } from "ccstate-react";
+import { reverificationError } from "@clerk/shared/authorization-errors";
+import { registerReverification$ } from "../signals/reverification.ts";
+import {
+  ClerkProvider as BaseClerkProvider,
+  useReverification,
+} from "@clerk/react";
+import { useGet, useLoadable, useSet } from "ccstate-react";
 import type { ReactNode } from "react";
 import {
   clerkLocalizationForLocale,
@@ -63,7 +68,33 @@ export function ClerkOptionsProvider({ children }: { children: ReactNode }) {
       signUpFallbackRedirectUrl={appUrl}
       signUpUrl={resolveAppAuthUrl("/sign-up")}
     >
+      <ReverificationHost />
       {children}
     </BaseClerkProvider>
   );
+}
+
+function ReverificationHost() {
+  const register = useSet(registerReverification$);
+  const verify = useReverification((attempt: { prompted: boolean }) => {
+    if (attempt.prompted) {
+      return Promise.resolve(true);
+    }
+    attempt.prompted = true;
+    return Promise.resolve(reverificationError("strict"));
+  });
+  const mount = (node: HTMLSpanElement | null) => {
+    if (!node) {
+      return;
+    }
+    register(async () => {
+      if ((await verify({ prompted: false })) !== true) {
+        throw new Error("Verification did not complete");
+      }
+    });
+    return () => {
+      register(null);
+    };
+  };
+  return <span hidden ref={mount} />;
 }

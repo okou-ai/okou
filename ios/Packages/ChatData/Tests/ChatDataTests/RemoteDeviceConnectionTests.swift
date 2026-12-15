@@ -58,3 +58,22 @@ import Testing
     [String: String].self, from: try #require(recorded.first?.body))
   #expect(rename == ["displayName": "Build Mac"])
 }
+
+@Test func cancelledVerificationPreventsDeviceApprovalButNotRevocation() async throws {
+  let writes = Mutex<[String]>([])
+  let fixture = ChatHTTPFixture.api { request in
+    writes.withLock { $0.append(request.url?.path ?? "") }
+    return ChatHTTPResponse(body: "{}")
+  }
+  let client = APIClient(
+    baseURL: fixture.baseURL, clientVersion: fixture.clientVersion, session: fixture.session,
+    reverify: { throw CancellationError() }, bearerToken: { "local-test-session" })
+  let service = ChatRemoteDevices(client: client)
+  let device = UUID()
+  await #expect(throws: CancellationError.self) {
+    try await service.approve(deviceID: device, threadID: UUID())
+  }
+  try await service.setPolicy(.denied, deviceID: device)
+  let paths = writes.withLock { $0 }
+  #expect(paths == ["/api/remote-devices/\(device.uuidString.lowercased())/access"])
+}

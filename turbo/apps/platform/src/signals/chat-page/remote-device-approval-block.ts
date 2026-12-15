@@ -1,3 +1,4 @@
+import { reverify$ } from "../reverification.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
   remoteDeviceApprovalSchema,
@@ -153,6 +154,7 @@ function createRemoteDeviceApprovalSignals(
       return;
     }
     if (!current.allowed) {
+      await set(reverify$, signal);
       const service =
         action.service ??
         (current.device.batchAccess

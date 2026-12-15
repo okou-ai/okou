@@ -267,4 +267,7 @@
     <string name="elicitation_min_length">최소 %1$s자 이상 입력하세요.</string>
     <string name="elicitation_min_number">%1$s 이상이어야 합니다.</string>
     <string name="elicitation_select_at_least_one">하나 이상 선택하세요.</string>
+    <string name="verification_email">이메일 인증 코드</string>
+    <string name="verification_sms">문자 인증 코드</string>
+    <string name="verification_authenticator">인증 앱 코드</string>
 </resources>
