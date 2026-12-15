@@ -244,3 +244,15 @@ export function GoogleOneTap({
     "data-sign-up-force-redirect-url": signUpForceRedirectUrl,
   });
 }
+
+export const verifySession = vi.fn<() => Promise<void>>();
+export function useReverification<T, R>(fetcher: (arg: T) => Promise<R>) {
+  return async (arg: T) => {
+    const first = await fetcher(arg);
+    if (first && typeof first === "object" && "clerk_error" in first) {
+      await verifySession();
+      return fetcher(arg);
+    }
+    return first;
+  };
+}

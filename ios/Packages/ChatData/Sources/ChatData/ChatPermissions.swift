@@ -147,6 +147,7 @@ public struct ChatPermissions: Sendable {
       let mode: String
       let grants: [ChatPermissionEdit]
     }
+    if reset || edits.contains(where: { $0.action == "allow" }) { try await client.reverify() }
     let result: MemberConnectorPermissions = try await client.request(
       "/api/connector-permissions", method: "PUT",
       body: JSONEncoder().encode(

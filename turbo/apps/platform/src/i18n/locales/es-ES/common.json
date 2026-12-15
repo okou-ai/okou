@@ -5927,6 +5927,13 @@
         },
         "sectionTitle": "Perfil"
       },
+      "security": {
+        "description": "Tras 10 minutos, los miembros deben volver a verificar su identidad antes de conceder acceso o abrir un terminal o escritorio remoto.",
+        "sectionTitle": "Seguridad",
+        "title": "Verificación para acciones sensibles",
+        "upgrade": "Mejorar a Team",
+        "upgradeDescription": "Mejora a Team para exigir la verificación de identidad en acciones sensibles."
+      },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",
         "invitationAlreadyAccepted": "Esta invitación ya se ha aceptado.",

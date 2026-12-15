@@ -5861,6 +5861,13 @@
         },
         "sectionTitle": "Profile"
       },
+      "security": {
+        "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
+        "sectionTitle": "Security",
+        "title": "Require verification for sensitive actions",
+        "upgrade": "Upgrade to Team",
+        "upgradeDescription": "Upgrade to Team to require identity verification for sensitive actions."
+      },
       "toasts": {
         "deleted": "Workspace deleted",
         "invitationAlreadyAccepted": "This invitation has already been accepted.",

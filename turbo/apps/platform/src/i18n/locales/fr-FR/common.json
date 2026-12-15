@@ -5927,6 +5927,13 @@
         },
         "sectionTitle": "Profil"
       },
+      "security": {
+        "description": "Après 10 minutes, les membres doivent confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance.",
+        "sectionTitle": "Sécurité",
+        "title": "Vérification des actions sensibles",
+        "upgrade": "Passer à Team",
+        "upgradeDescription": "Passez à Team pour exiger une vérification d’identité lors des actions sensibles."
+      },
       "toasts": {
         "deleted": "Espace de travail supprimé",
         "invitationAlreadyAccepted": "Cette invitation a déjà été acceptée.",

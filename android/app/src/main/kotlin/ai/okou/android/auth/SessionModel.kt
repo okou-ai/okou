@@ -280,6 +280,7 @@ class SessionModel(
     private val notificationReconciler: AndroidNotificationReconciler? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
+    internal val verification = SessionVerificationPrompt()
     @Volatile private var generation = 0L
     private val mutable = MutableStateFlow(SessionUiState(generation))
     val uiState = mutable.asStateFlow()
@@ -1091,6 +1092,17 @@ class SessionModel(
                 identity,
                 object : WorkspaceTokenProvider {
                     private val renewal = Mutex()
+
+                    override suspend fun reverify(required: suspend () -> Boolean) {
+                        verification?.await()
+                        requireCurrent(ticket, snapshot)
+                        val needsVerification = required()
+                        requireCurrent(ticket, snapshot)
+                        if (needsVerification)
+                            this@SessionModel.verification.verify(authentication, session)
+                        currentCoroutineContext().ensureActive()
+                        requireCurrent(ticket, snapshot)
+                    }
 
                     override suspend fun token(): String? = whileCurrent {
                         authentication.token(session)

@@ -39,6 +39,7 @@ import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsRequest
 import ai.okou.android.api.generated.ReconcileAndroidNotificationsResponse
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
+import ai.okou.android.api.generated.RemoteDevice
 import ai.okou.android.api.generated.RenameProjectRequest
 import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
@@ -107,6 +108,8 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 fun interface WorkspaceTokenProvider {
+    suspend fun reverify(required: suspend () -> Boolean) = Unit
+
     /**
      * Resolve the current token for this client's identity/workspace; unexpired tokens may be
      * reused.
@@ -322,8 +325,13 @@ class ApiClient(
 
     suspend fun remoteDeviceDirectory() = read { remoteDeviceDirectory(it) }
 
-    suspend fun approveRemoteConnection(threadId: String, deviceId: String) = write {
-        approveRemoteConnection(it, threadId, ApproveRemoteConnectionRequest(deviceId))
+    suspend fun reverify() = tokens.reverify { read { reverification(it) }.required }
+
+    suspend fun approveRemoteConnection(threadId: String, deviceId: String): RemoteDevice {
+        reverify()
+        return write {
+            approveRemoteConnection(it, threadId, ApproveRemoteConnectionRequest(deviceId))
+        }
     }
 
     suspend fun approveRemoteDeviceService(
@@ -331,6 +339,7 @@ class ApiClient(
         target: RemoteDeviceAccessTarget,
         threadId: String,
     ) {
+        reverify()
         writeNoContent {
             setRemoteDeviceServiceAccess(
                 it,

@@ -13,6 +13,7 @@ import {
 } from "../services/builtin-connector-external-code.service";
 
 const connectorWriteAuth = {
+  reverify: true,
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;

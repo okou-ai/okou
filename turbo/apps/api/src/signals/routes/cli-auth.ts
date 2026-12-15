@@ -251,7 +251,7 @@ const approveDeviceInner$ = command(
 );
 
 const approveDeviceWithSessionAuth$ = authRoute(
-  { accept: ["session"] },
+  { accept: ["session"], reverify: true },
   approveDeviceInner$,
 );
 

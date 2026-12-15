@@ -20,6 +20,7 @@ export const CONNECTOR_AUDIT_HISTORY_ACTIONS: readonly AuditAction[] =
 export const REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS: readonly AuditAction[] =
   Object.freeze([
     ...NODE_AUDIT_ACTIONS,
+    "connection.accessed",
     "device.access_changed",
     "connection.access_changed",
   ]);

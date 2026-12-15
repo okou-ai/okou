@@ -1,3 +1,4 @@
+import { reverify$ } from "./reverification.ts";
 import { command, computed, state } from "ccstate";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
@@ -11,6 +12,7 @@ import { orgMembers$, refreshOrgMembers$ } from "./external/org-members.ts";
 import { invalidateRemoteDeviceDirectory$ } from "./remote-devices.ts";
 
 interface SharingDraft {
+  readonly initial: RemoteAudience;
   readonly id: string;
   readonly name: string;
   readonly scope: RemoteAudience["scope"];
@@ -30,6 +32,7 @@ export const editSharing$ = command(
     }
     set(refreshOrgMembers$);
     set(draft$, {
+      initial: policy,
       id: device.id,
       name: device.displayName,
       scope: policy.scope,
@@ -78,6 +81,20 @@ export const saveSharing$ = command(
       draft.scope === "members"
         ? { scope: "members", userIds: draft.userIds }
         : { scope: draft.scope };
+    const before = draft.initial;
+    if (
+      before.scope !== "organization" &&
+      (body.scope === "organization" ||
+        (body.scope === "members" &&
+          body.userIds.some((id) => {
+            return before.scope !== "members" || !before.userIds.includes(id);
+          })))
+    ) {
+      await set(reverify$, signal);
+      if (get(draft$) !== draft) {
+        return;
+      }
+    }
     await accept(
       get(apiClient$)(remoteDevicesContract).setSharing({
         params: { deviceId: draft.id },

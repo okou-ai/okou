@@ -5927,6 +5927,13 @@
         },
         "sectionTitle": "Perfil"
       },
+      "security": {
+        "description": "Após 10 minutos, os membros precisam confirmar a identidade novamente antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota.",
+        "sectionTitle": "Segurança",
+        "title": "Verificação para ações sensíveis",
+        "upgrade": "Fazer upgrade para o Team",
+        "upgradeDescription": "Faça upgrade para o Team para exigir verificação de identidade em ações sensíveis."
+      },
       "toasts": {
         "deleted": "Espaço de trabalho excluído",
         "invitationAlreadyAccepted": "Este convite já foi aceito.",

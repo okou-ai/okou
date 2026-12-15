@@ -77,8 +77,11 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
     suspend fun save(
         slug: String,
         plan: ConnectorFirewallSavePlan,
-    ): Map<String, ConnectorPermissionGrant> =
-        api.write {
+    ): Map<String, ConnectorPermissionGrant> {
+        if (plan.replace || plan.grants.values.any { it != ConnectorFirewallChoice.Deny }) {
+            api.reverify()
+        }
+        return api.write {
                 patchConnectorPermissionGrants(
                     it,
                     ConnectorPermissionPatch(
@@ -107,6 +110,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                 )
             }
             .activeGrants(slug)
+    }
 
     private fun ConnectorPermissionGrants.activeGrants(
         slug: String,

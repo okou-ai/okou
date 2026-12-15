@@ -86,7 +86,7 @@ export const builtinConnectorsOauthDeviceAuthRoutes: readonly RouteEntry[] = [
   {
     route: builtinConnectorOauthDeviceAuthSessionContract.create,
     handler: authRoute(
-      connectorWriteAuth,
+      { ...connectorWriteAuth, reverify: true },
       startBuiltinConnectorOauthDeviceAuthSessionInner$,
     ),
   },

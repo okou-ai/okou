@@ -5831,6 +5831,13 @@
         },
         "sectionTitle": "프로필"
       },
+      "security": {
+        "description": "마지막 인증 후 10분이 지나면 액세스를 허용하거나 터미널 또는 원격 데스크톱을 열기 전에 다시 인증해야 합니다.",
+        "sectionTitle": "보안",
+        "title": "민감한 작업 시 재인증 요구",
+        "upgrade": "Team으로 업그레이드",
+        "upgradeDescription": "Team으로 업그레이드하면 민감한 작업에 본인 인증을 요구할 수 있습니다."
+      },
       "toasts": {
         "deleted": "워크스페이스가 삭제되었습니다",
         "invitationAlreadyAccepted": "이미 수락한 초대입니다.",

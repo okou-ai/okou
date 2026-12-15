@@ -765,6 +765,11 @@ interface CanonicalApi {
     @GET("/api/org")
     suspend fun `organization`(@Header("Authorization") token: String): Response<Organization>
 
+    @GET("/api/org/reverification")
+    suspend fun `reverification`(
+        @Header("Authorization") token: String,
+    ): Response<ReverificationStatus>
+
     @GET("/api/realtime/token")
     suspend fun `realtimeJwt`(@Header("Authorization") token: String): Response<RealtimeJwt>
 
@@ -1557,10 +1562,8 @@ fun ResolveArtifactReferenceQuery.toQueryParameters(): Map<String, String> {
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
 
-suspend fun CanonicalApi.`workflows`(
-    token: String,
-    query: WorkflowsQuery,
-): Response<Workflows> = `workflowsWire`(token, query.toQueryParameters())
+suspend fun CanonicalApi.`workflows`(token: String, query: WorkflowsQuery): Response<Workflows> =
+    `workflowsWire`(token, query.toQueryParameters())
 
 fun WorkflowsQuery.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(WorkflowsQuery.serializer(), this) as JsonObject

@@ -1,3 +1,4 @@
+import { reverify$ } from "./reverification.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { enableViewportZoom } from "../lib/viewport-pinch.ts";
@@ -6,7 +7,7 @@ import { AuthV1LoadError } from "../views/auth-v1/auth-v1-load-error.tsx";
 import { clerk$, clerkUser$, ensureClerkUiLoaded$ } from "./auth.ts";
 import { logger } from "./log.ts";
 import { updatePage$ } from "./react-router.ts";
-import { settle } from "./utils.ts";
+import { createDeferredPromise, settle } from "./utils.ts";
 
 const L = logger("OAuthConsent");
 
@@ -33,6 +34,27 @@ export const setupOAuthConsentPage$ = command(
       return;
     }
 
-    set(updatePage$, createElement(OAuthConsentPage));
+    // On a direct visit the router can run before React commits the Clerk
+    // provider. Mount the loading shell first, without exposing consent.
+    const mounted = createDeferredPromise<void>(signal);
+    set(
+      updatePage$,
+      createElement(OAuthConsentPage, {
+        loadingRef: (node: HTMLDivElement | null) => {
+          if (node && !mounted.settled()) {
+            mounted.resolve();
+          }
+        },
+      }),
+    );
+    await mounted.promise;
+    signal.throwIfAborted();
+    const [verification] = await Promise.allSettled([set(reverify$, signal)]);
+    signal.throwIfAborted();
+    if (verification.status === "rejected") {
+      set(updatePage$, createElement(AuthV1LoadError));
+      return;
+    }
+    set(updatePage$, createElement(OAuthConsentPage, { loadingRef: null }));
   },
 );
