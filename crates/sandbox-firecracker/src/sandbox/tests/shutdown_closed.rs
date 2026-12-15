@@ -44,7 +44,7 @@ async fn kill_rejects_a_lost_process_exit_receipt() {
 #[tokio::test]
 async fn stop_after_owned_frame_cancellation_is_quiet_and_confirms_process_exit() {
     let mut sandbox = test_sandbox_with_state(SandboxState::Running);
-    let mut peer = attach_mock_shutdown_guest(&sandbox).await;
+    let mut peer = attach_mock_guest_for_partial_write(&sandbox).await;
     let guest = sandbox.guest.lock().await.as_ref().cloned().unwrap();
     let connection_id = guest.connection_id().to_string();
     let owner = OperationCancellationContext::new("cancelled-run", sandbox.id(), "history_restore");
