@@ -1,5 +1,5 @@
 import type { PreparedRtc } from "@okouai/core/node-tunnel/webrtc";
-import { desktopInput } from "../lib/desktop/input.ts";
+import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
 import { desktopCapabilities, desktopVideo } from "./remote-desktop-video.ts";
 import {
   openBrowserService,
@@ -42,11 +42,16 @@ function sender(
 ) {
   let pending = Promise.resolve();
   let queued = 0;
+  let tail:
+    { data: Uint8Array<ArrayBuffer>; merge: "motion" | "scroll" } | undefined;
   async function writeAfter(
     previous: Promise<void>,
     data: Uint8Array<ArrayBuffer>,
   ) {
     await previous;
+    if (tail?.data === data) {
+      tail = undefined;
+    }
     if (!signal.aborted) {
       const [outcome] = await Promise.allSettled([secure.write(data)]);
       if (outcome.status === "rejected") {
@@ -55,7 +60,12 @@ function sender(
     }
     queued -= data.length;
   }
-  return (data: Uint8Array<ArrayBuffer>) => {
+  return (data: Uint8Array<ArrayBuffer>, merge?: "motion" | "scroll") => {
+    if (merge && tail?.merge === merge && mergeInput(tail.data, data)) {
+      return;
+    }
+    // Leave the leading packet alone even for a synchronous burst.
+    tail = merge && queued > 0 ? { data, merge } : undefined;
     queued += data.length;
     if (queued > 64 * 1024) {
       stop();
@@ -211,7 +221,8 @@ export async function runDesktopClient(
       options.pairingKey,
       "okou-screen-v2",
     );
-    const resolution = session.welcome.screenResolution
+    const features = session.welcome.screenFeatures ?? [];
+    const resolution = features.includes("resolution")
       ? options.resolution
       : undefined;
     const { flags, codec, width, height, localCursor } = await negotiate(
@@ -220,15 +231,19 @@ export async function runDesktopClient(
       resolution,
     );
     lifetime.throwIfAborted();
-    const video = await desktopVideo(secure, flags, codec, lifetime, stop);
+    const send = sender(secure, stop, lifetime);
+    const video = await desktopVideo(secure, flags, codec, lifetime, {
+      stop,
+      feedback: features.includes("rtpFeedback") ? send : undefined,
+    });
     lifetime.throwIfAborted();
     const { canvas, worker } = createDisplay(width, height, lifetime);
-    const send = sender(secure, stop, lifetime);
     const input = desktopInput(
       canvas,
       localCursor && !window.matchMedia("(pointer: coarse)").matches,
       send,
       lifetime,
+      features.includes("pixelScroll"),
     );
     const traffic = desktopTraffic(secure, video, direct, {
       width,

@@ -19,7 +19,7 @@ import {
   type TestStream,
 } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -173,7 +173,7 @@ function arrangeDesktop(
   open: (
     stream: TestStream,
   ) => Promise<(() => Promise<void>) | undefined> = openScreen,
-  screenResolution?: boolean,
+  screenFeatures?: string[],
 ) {
   if (!terminal) {
     context.mocks.browser.dedicatedWorker((message, emit) => {
@@ -246,7 +246,7 @@ function arrangeDesktop(
                     nodeId,
                     kind: "desktop",
                     nodeVersion: "1.18.0",
-                    screenResolution,
+                    screenFeatures,
                     services: [terminal ? "svc:terminal" : "svc:screen"],
                     limits: { maxStreams: 1 },
                     sessionId: "desktop",
@@ -309,7 +309,7 @@ test("changing the capture limit pairs a new desktop without taking control", as
     (stream) => {
       return openScreen(stream, undefined, requests);
     },
-    true,
+    ["resolution"],
   );
   await setupPage({
     context,
@@ -367,6 +367,112 @@ test("a Mac receives frame acknowledgments and restores its pointer when control
     ).toStrictEqual([
       Buffer.of(2, 1, 0, 0, 255, 225),
       Buffer.of(2, 0, 0, 0, 255, 225),
+    ]);
+  });
+});
+
+async function inputPeer(features: string[]) {
+  context.mocks.browser.secureContext();
+  context.mocks.browser.canvasRendering();
+  const feedback: Buffer[] = [];
+  arrangeDesktop(
+    undefined,
+    (stream) => {
+      return openScreen(stream, feedback);
+    },
+    features,
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const display = await screen.findByRole("application");
+  vi.spyOn(display, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 8, 8),
+  );
+  await waitFor(() => {
+    expect(feedback).toHaveLength(3);
+  });
+  feedback.length = 0;
+  return { display, feedback };
+}
+
+test("queued motion keeps the newest point on each side of clicks and keys", async () => {
+  const { display, feedback } = await inputPeer([]);
+  Object.defineProperty(display, "setPointerCapture", {
+    value: vi.fn<(id: number) => void>(),
+    configurable: true,
+  });
+  const options = {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    clientY: 2,
+  };
+  for (const clientX of [1, 2, 3]) {
+    fireEvent.pointerMove(display, { ...options, clientX, buttons: 0 });
+  }
+  fireEvent.pointerDown(display, { ...options, clientX: 3, buttons: 1 });
+  for (const clientX of [4, 5]) {
+    fireEvent.pointerMove(display, { ...options, clientX, buttons: 1 });
+  }
+  fireEvent.keyDown(display, { code: "KeyA", key: "a" });
+  fireEvent.pointerMove(display, { ...options, clientX: 6, buttons: 1 });
+  fireEvent.pointerUp(display, { ...options, clientX: 7, buttons: 0 });
+  fireEvent.keyUp(display, { code: "KeyA", key: "a" });
+  await waitFor(() => {
+    expect(feedback).toStrictEqual([
+      Buffer.of(3, 0, 0, 1, 0, 2),
+      Buffer.of(3, 0, 0, 3, 0, 2),
+      Buffer.of(3, 1, 0, 3, 0, 2),
+      Buffer.of(3, 1, 0, 5, 0, 2),
+      Buffer.of(2, 1, 0, 0, 0, 97),
+      Buffer.of(3, 1, 0, 6, 0, 2),
+      Buffer.of(3, 0, 0, 7, 0, 2),
+      Buffer.of(2, 0, 0, 0, 0, 97),
+    ]);
+  });
+});
+
+// Happy DOM lacks WheelEvent. Retain MouseEvent's client coordinates.
+function scrollAt(display: HTMLElement, options: WheelEventInit) {
+  const event = new MouseEvent("wheel", {
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  Object.defineProperties(event, {
+    deltaX: { value: options.deltaX ?? 0 },
+    deltaY: { value: options.deltaY ?? 0 },
+    deltaMode: { value: options.deltaMode ?? 0 },
+  });
+  fireEvent(display, event);
+}
+
+test("pixel scrolling preserves fractional motion, signed distances and order", async () => {
+  const { display, feedback } = await inputPeer(["pixelScroll"]);
+  scrollAt(display, { deltaY: 2, clientX: 1 });
+  scrollAt(display, { deltaY: 0.5, deltaX: -1, clientX: 2 });
+  scrollAt(display, { deltaY: 1.5, deltaX: -2, clientX: 3 });
+  fireEvent.keyDown(display, { code: "KeyA", key: "a" });
+  scrollAt(display, { deltaMode: 1, deltaY: -1, clientX: 4 });
+  await waitFor(() => {
+    expect(feedback).toStrictEqual([
+      Buffer.of(5, 0, 1, 0, 0, 0, 0, 0, 2),
+      Buffer.of(5, 0, 3, 0, 0, 255, 253, 0, 2),
+      Buffer.of(2, 1, 0, 0, 0, 97),
+      Buffer.of(5, 0, 4, 0, 0, 0, 0, 255, 240),
+    ]);
+  });
+});
+
+test("legacy hosts receive discrete wheel press and release", async () => {
+  const { display, feedback } = await inputPeer([]);
+  scrollAt(display, { deltaY: 3, clientX: 2, clientY: 6 });
+  await waitFor(() => {
+    expect(feedback).toStrictEqual([
+      Buffer.of(3, 16, 0, 2, 0, 6),
+      Buffer.of(3, 0, 0, 2, 0, 6),
     ]);
   });
 });

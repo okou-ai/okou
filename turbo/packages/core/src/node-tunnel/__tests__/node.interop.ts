@@ -832,7 +832,9 @@ describe("Rust node ↔ TypeScript client", () => {
     const screen = await openNativeScreen();
     try {
       expect(screen.session.welcome.services).toStrictEqual(["svc:screen"]);
-      expect(screen.session.welcome.screenResolution).toBe(true);
+      expect(screen.session.welcome.screenFeatures).toEqual(
+        expect.arrayContaining(["resolution", "rtpFeedback"]),
+      );
       await expect(screen.session.openStream("svc:fs")).rejects.toMatchObject({
         code: "policy_denied",
       });

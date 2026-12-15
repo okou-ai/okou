@@ -155,6 +155,55 @@ function perFrame(
   return (1000 * (total - previousTotal)) / (count - previousCount);
 }
 
+type Feedback = (data: Uint8Array<ArrayBuffer>) => void;
+
+function measurement(value: number | undefined) {
+  return value === undefined || !Number.isFinite(value)
+    ? 65_535
+    : Math.min(65_534, Math.max(0, Math.round(value)));
+}
+
+function reportFeedback(
+  send: Feedback,
+  entry: RTCInboundRtpStreamStats,
+  last: RTCInboundRtpStreamStats,
+  bufferMs?: number,
+  decodeMs?: number,
+) {
+  if (
+    entry.packetsReceived === undefined ||
+    last.packetsReceived === undefined ||
+    entry.timestamp - last.timestamp > 2000
+  ) {
+    return;
+  }
+  const received = entry.packetsReceived - last.packetsReceived;
+  const lost =
+    entry.packetsLost === undefined || last.packetsLost === undefined
+      ? undefined
+      : Math.max(0, entry.packetsLost - last.packetsLost);
+  // Static desktops have no continuous stream. A handful of packets cannot
+  // establish a useful loss rate, and an idle interval must not imply recovery.
+  if (received <= 0) {
+    return;
+  }
+  const loss =
+    lost !== undefined && received + lost >= 20
+      ? (1000 * lost) / (received + lost)
+      : undefined;
+  const data = new Uint8Array(9);
+  const view = new DataView(data.buffer);
+  data[0] = 4;
+  view.setUint16(1, measurement(loss));
+  view.setUint16(
+    3,
+    measurement(entry.jitter === undefined ? undefined : entry.jitter * 1000),
+  );
+  view.setUint16(5, measurement(bufferMs));
+  view.setUint16(7, measurement(decodeMs));
+  send(data);
+}
+
 // SDP authenticates both DTLS fingerprints via the paired channel. Select
 // exactly one path before capture starts. Never replay input on a new link.
 export async function desktopVideo(
@@ -162,7 +211,7 @@ export async function desktopVideo(
   flags: number,
   codec: number,
   signal: AbortSignal,
-  stop: () => void,
+  { stop, feedback }: { stop: () => void; feedback: Feedback | undefined },
 ) {
   if (!(flags & TRACK) || codec === 3) {
     await channel.write(new Uint8Array(4));
@@ -227,6 +276,9 @@ export async function desktopVideo(
               last?.totalDecodeTime,
               last?.framesDecoded,
             );
+            if (feedback && entry && last && !signal.aborted) {
+              reportFeedback(feedback, entry, last, bufferMs, decodeMs);
+            }
             previous = entry;
             return false;
           },
