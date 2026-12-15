@@ -404,10 +404,10 @@ internal class WorkspacePageMotionTest {
         var innerTransitions = 0
         compose.setContent {
             val outer = parentDetail.value
-            LivePageHost(
-                outer,
-                viewport.value,
-                Modifier.fillMaxSize(),
+            OkouNavDisplay(
+                backStack = listOf(outer),
+                viewport = viewport.value,
+                modifier = Modifier.fillMaxSize(),
                 transition = { _, to ->
                     WorkspacePageTransition(
                         if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
@@ -416,10 +416,10 @@ internal class WorkspacePageMotionTest {
             ) { entryOuter ->
                 if (!entryOuter) {
                     val inner = childDetail.value
-                    LivePageHost(
-                        inner,
-                        viewport.value,
-                        Modifier.fillMaxSize(),
+                    OkouNavDisplay(
+                        backStack = listOf(inner),
+                        viewport = viewport.value,
+                        modifier = Modifier.fillMaxSize(),
                         transition = { _, to ->
                             innerTransitions++
                             WorkspacePageTransition(
@@ -470,10 +470,10 @@ internal class WorkspacePageMotionTest {
                         page.value = !showing
                     },
                 )
-                LivePageHost(
-                    showing,
-                    viewport.value,
-                    Modifier.fillMaxSize(),
+                OkouNavDisplay(
+                    backStack = listOf(showing),
+                    viewport = viewport.value,
+                    modifier = Modifier.fillMaxSize(),
                     transition = { _, to ->
                         WorkspacePageTransition(
                             if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
@@ -533,8 +533,8 @@ internal class WorkspacePageMotionTest {
         compose.setContent {
             val detail = page.value
             Column {
-                LivePageHost(
-                    target = detail,
+                OkouNavDisplay(
+                    backStack = listOf(detail),
                     viewport = viewport.value,
                     modifier =
                         Modifier.size(320.dp, 240.dp)
@@ -679,8 +679,8 @@ internal class WorkspacePageMotionTest {
             val detail = page.value
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 Column {
-                    LivePageHost(
-                        target = detail,
+                    OkouNavDisplay(
+                        backStack = listOf(detail),
                         viewport = viewport.value,
                         modifier =
                             Modifier.size(320.dp, 240.dp)

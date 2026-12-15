@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.MutableState
@@ -210,8 +211,9 @@ internal fun ChatArtifactSequence(
     wide: Boolean,
     onBack: () -> Unit,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConversationLink.Chat) -> Unit)? = null,
+    onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
     handleSystemBack: Boolean = true,
+    chatReturn: ArtifactChatReturnChannel? = null,
 ) {
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
     val entry = visit.entries.singleOrNull()
@@ -247,6 +249,7 @@ internal fun ChatArtifactSequence(
         saveLauncher,
         threads,
         onSource,
+        chatReturn = chatReturn,
     )
 }
 
@@ -260,11 +263,12 @@ internal fun ArtifactPreviewSequence(
     page: ArtifactPageState,
     saveLauncher: ActivityResultLauncher<Intent>,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConversationLink.Chat) -> Unit)? = null,
+    onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
     scopeTitle: String? = null,
     initiallyExpanded: Boolean = false,
     allowDocumentOverlay: Boolean = true,
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
+    chatReturn: ArtifactChatReturnChannel? = null,
 ) {
     val content: @Composable () -> Unit = {
         ArtifactPreviewSequenceContent(
@@ -281,6 +285,7 @@ internal fun ArtifactPreviewSequence(
             initiallyExpanded = initiallyExpanded,
             allowDocumentOverlay = allowDocumentOverlay,
             onReplaceDocumentVisit = onReplaceDocumentVisit,
+            chatReturn = chatReturn,
         )
     }
     if (allowDocumentOverlay && visit.canHostDocumentOverlay) {
@@ -300,11 +305,12 @@ private fun ArtifactPreviewSequenceContent(
     page: ArtifactPageState,
     saveLauncher: ActivityResultLauncher<Intent>,
     threads: List<ConfirmedChat>,
-    onSource: ((ConversationLink.Chat) -> Unit)?,
+    onSource: ((ArtifactChatSourceRequest) -> Unit)?,
     scopeTitle: String?,
     initiallyExpanded: Boolean,
     allowDocumentOverlay: Boolean,
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)?,
+    chatReturn: ArtifactChatReturnChannel?,
 ) {
     // The preview slot can host another visit. Resume only this visit's settled page.
     val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
@@ -335,16 +341,43 @@ private fun ArtifactPreviewSequenceContent(
             saveLauncher,
             original,
         )
+    val currentHasContent = current?.content != null
+    val currentUnavailableForReturn =
+        revoked != null || (current?.content == null && current?.problem != null)
+    LaunchedEffect(
+        chatReturn,
+        allowDocumentOverlay,
+        selected,
+        currentMarkdown?.revision,
+        currentHasContent,
+        currentUnavailableForReturn,
+    ) {
+        if (allowDocumentOverlay) {
+            chatReturn?.reconcile(
+                selected,
+                currentMarkdown?.revision,
+                currentHasContent,
+                currentUnavailableForReturn,
+            )
+        }
+    }
     val unavailableChat =
-        model.documentReturn?.takeIf {
-            allowDocumentOverlay && it.chatUnavailable && it.artifactId == selected
+        chatReturn?.pending?.takeIf {
+            allowDocumentOverlay &&
+                it.chatUnavailable &&
+                it.artifactId == selected &&
+                !it.isStale(
+                    currentMarkdown?.revision,
+                    currentHasContent,
+                    currentUnavailableForReturn,
+                )
         }
     LaunchedWhenInteractive(unavailableChat) {
         if (unavailableChat != null) {
             export.onLinkCopyFeedback(
                 CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
             )
-            model.consumeDocumentChatUnavailable(selected)
+            chatReturn.consumeUnavailable(selected)
         }
     }
     if (LocalDestinationInteractive.current && currentMarkdown?.hasInlineMedia == true) {
@@ -356,6 +389,7 @@ private fun ArtifactPreviewSequenceContent(
     val currentStarted = current?.hasReadResult == true || revoked != null
     LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
+        if (allowDocumentOverlay) chatReturn?.onArtifactSelected(selected)
         visit.selectedIndex = settledPage
         model.selectForVisit(
             visit,
@@ -402,12 +436,17 @@ private fun ArtifactPreviewSequenceContent(
         val handler = effectiveSource ?: return
         export.leavePreview()
         page.restoreSourceArtifactId = selected
-        model.openDocumentSourceChat(selected)
-        handler(ConversationLink.Chat(source.id, null))
+        model.clearDocumentReturn()
+        handler(
+            ArtifactChatSourceRequest(
+                ConversationLink.Chat(source.id, null),
+                ArtifactDocumentChatOrigin(selected),
+            ),
+        )
     }
     val finishSourceReturn: () -> Unit = {
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
-        model.clearDocumentSourceChat(selected)
+        chatReturn?.clearSourceChat(selected)
     }
     val mediaSource =
         sourceChat(current).takeIf { fullScreenMedia && revoked == null && effectiveSource != null }
@@ -608,15 +647,27 @@ private fun ArtifactPreviewSequenceContent(
                                     active = active,
                                     allowDocumentOverlay = allowDocumentOverlay,
                                     onReplaceDocumentVisit = onReplaceDocumentVisit,
+                                    chatReturn = chatReturn.takeIf { allowDocumentOverlay },
                                 )
                             else null
                         val paging =
                             if (active && visit.hasPaging) {
                                 val activated = rememberDestinationActivated()
+                                val pageUnavailable =
+                                    problem != null ||
+                                        (preview?.content == null && preview?.problem != null)
                                 val restoringDocument =
                                     actions?.restoring == true ||
                                         (allowDocumentOverlay &&
-                                            model.hasPendingDocumentReturn(entry.source))
+                                            (model.hasPendingDocumentReturn(entry.source) ||
+                                                chatReturn
+                                                    ?.pending
+                                                    ?.hasPendingFocus(
+                                                        entry.source,
+                                                        markdown?.revision,
+                                                        preview?.content != null,
+                                                        pageUnavailable,
+                                                    ) == true))
                                 val focusOnEntry =
                                     remember(activated) {
                                         activated && !restoreSourceFocus && !restoringDocument

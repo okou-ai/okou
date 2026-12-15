@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -84,9 +85,10 @@ internal fun ArtifactDetailPane(
     saveLauncher: ActivityResultLauncher<Intent>?,
     threads: List<ConfirmedChat>,
     onBack: () -> Unit,
-    onSource: (ConversationLink.Chat) -> Unit,
+    onSource: (ArtifactChatSourceRequest) -> Unit,
     modifier: Modifier = Modifier,
     startupRecovery: (@Composable () -> Unit)? = null,
+    chatReturn: ArtifactChatReturnChannel? = null,
 ) {
     val openingFullViewport = openingMode.isFullViewport
     val previewStartedDuringStartup = remember(selectedId) { selectedId != null && model == null }
@@ -163,6 +165,7 @@ internal fun ArtifactDetailPane(
                     startupLoading = startupPreviewLoading,
                     startupBackFocus = startupBackFocus,
                     openingMode = openingMode,
+                    chatReturn = chatReturn,
                 )
             } else {
                 ImageViewerToolbar(
@@ -262,11 +265,12 @@ internal fun ArtifactSelectionPreview(
     onBack: () -> Unit,
     @StringRes backLabel: Int,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConversationLink.Chat) -> Unit)? = null,
+    onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
     scopeTitle: String? = null,
     startupLoading: Boolean? = null,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     openingMode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
+    chatReturn: ArtifactChatReturnChannel? = null,
 ) {
     // Back clears the shared selection before the outgoing preview finishes drawing.
     val interactive = LocalDestinationInteractive.current
@@ -287,6 +291,7 @@ internal fun ArtifactSelectionPreview(
                 threads,
                 onSource,
                 scopeTitle,
+                chatReturn = chatReturn,
             )
         }
         return
@@ -308,14 +313,41 @@ internal fun ArtifactSelectionPreview(
                     saveLauncher,
                     original,
                 )
+            val previewMarkdownRevision =
+                (preview?.content as? ArtifactContent.Text)?.markdown?.revision
+            val previewHasContent = preview?.content != null
+            val previewUnavailable = preview?.content == null && preview?.problem != null
+            LaunchedEffect(
+                chatReturn,
+                id,
+                previewMarkdownRevision,
+                previewHasContent,
+                previewUnavailable,
+            ) {
+                chatReturn?.reconcile(
+                    id,
+                    previewMarkdownRevision,
+                    previewHasContent,
+                    previewUnavailable,
+                )
+            }
+            LaunchedWhenInteractive(chatReturn, id) { chatReturn?.onArtifactSelected(id) }
             val unavailableChat =
-                model.documentReturn?.takeIf { it.chatUnavailable && it.artifactId == id }
+                chatReturn?.pending?.takeIf {
+                    it.chatUnavailable &&
+                        it.artifactId == id &&
+                        !it.isStale(
+                            previewMarkdownRevision,
+                            previewHasContent,
+                            previewUnavailable,
+                        )
+                }
             LaunchedWhenInteractive(unavailableChat) {
                 if (unavailableChat != null) {
                     export.onLinkCopyFeedback(
                         CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
                     )
-                    model.consumeDocumentChatUnavailable(id)
+                    chatReturn.consumeUnavailable(id)
                 }
             }
             val source =
@@ -332,12 +364,17 @@ internal fun ArtifactSelectionPreview(
             val openSource: (ConfirmedChat) -> Unit = {
                 export.leavePreview()
                 page.restoreSourceArtifactId = id
-                model.openDocumentSourceChat(id)
-                onSource?.invoke(ConversationLink.Chat(it.id, null))
+                model.clearDocumentReturn()
+                onSource?.invoke(
+                    ArtifactChatSourceRequest(
+                        ConversationLink.Chat(it.id, null),
+                        ArtifactDocumentChatOrigin(id),
+                    ),
+                )
             }
             val finishSourceReturn: () -> Unit = {
                 if (page.restoreSourceArtifactId == id) page.restoreSourceArtifactId = null
-                model.clearDocumentSourceChat(id)
+                chatReturn?.clearSourceChat(id)
             }
             ArtifactLinkControls(
                 id,
@@ -369,6 +406,7 @@ internal fun ArtifactSelectionPreview(
                             threads = threads,
                             onSource = onSource,
                             active = true,
+                            chatReturn = chatReturn,
                         )
                     else null
                 ArtifactStandalonePreviewSurface(

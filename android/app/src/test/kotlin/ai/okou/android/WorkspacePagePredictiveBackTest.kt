@@ -313,8 +313,9 @@ internal class WorkspacePagePredictiveBackTest {
                     BackHandler { rootBacks++ }
                     val resolvedMotion =
                         if (fadeOnly) WorkspacePageMotion.FadeThrough else pageMotion
-                    LivePageHost(
-                        target = page,
+                    val parent = if (page > 0) previous(page) else null
+                    OkouNavDisplay(
+                        backStack = if (parent != null) listOf(parent, page) else listOf(page),
                         viewport = viewport,
                         modifier =
                             Modifier.size(400.dp, 320.dp).background(Color.White).testTag("host"),
@@ -325,13 +326,9 @@ internal class WorkspacePagePredictiveBackTest {
                                 resolvedMotion,
                             )
                         },
-                        predictiveBack =
-                            if (page > 0) {
-                                val parent = previous(page)
-                                LivePredictiveBackSpec(
-                                    parent,
-                                    onBack = { if (allowPop) page = parent },
-                                )
+                        onBack =
+                            if (parent != null) {
+                                { if (allowPop) page = parent }
                             } else null,
                     ) { entryPage ->
                         val text = remember { TextFieldState() }
