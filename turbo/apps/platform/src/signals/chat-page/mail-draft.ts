@@ -22,7 +22,7 @@ import {
 } from "@okouai/api-contracts/validators/mail";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
 
-import { createMailReviewReader } from "./mail-draft-review.ts";
+import type { MailReviewReader } from "./mail-draft-review.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
@@ -114,7 +114,9 @@ type MailDraftMutationRequest =
 export interface MailDraftSignals extends MailDraftDescriptor {
   /** Present only when the mail is displayed inside a chat. */
   readonly threadId: string | undefined;
-  readonly review$: Computed<Promise<MailReviewDraft | null>>;
+  readonly createReview: (
+    reader$: Computed<MailReviewReader>,
+  ) => Computed<Promise<MailReviewDraft | null>>;
   readonly draft$: Computed<Promise<MailDraft | null>>;
   readonly sidebarDraft$: Computed<Promise<MailDraft | null>>;
   readonly attachmentPreviews$: Computed<Promise<MailAttachmentPreviews>>;
@@ -294,7 +296,7 @@ function createAttachmentPreviews(
 
 interface MailDraftResourceSignals extends Pick<
   MailDraftSignals,
-  | "review$"
+  | "createReview"
   | "draft$"
   | "sidebarDraft$"
   | "reloadDraft$"
@@ -323,7 +325,6 @@ function summarizeMailDraft(
 function createMailDraftReads(
   descriptor: MailDraftDescriptor,
   limitReads: LimitFunction,
-  review: ReturnType<typeof createMailReviewReader>,
 ) {
   const draftOverride$ = state<MailDraft | null | undefined>(undefined);
   const readSummary$ = state<MailDraftSummary | undefined>(undefined);
@@ -347,24 +348,31 @@ function createMailDraftReads(
   // precedence over an in-flight header until the next invalidation.
   const detail$ = state<MailDraft | null | undefined>(undefined);
   const readReview$ = state<
-    ((client: ApiClientFactory) => Promise<MailReviewDraft | null>) | null
+    ((reader: MailReviewReader) => Promise<MailReviewDraft | null>) | null
   >(null);
-  const review$ = computed(async (get) => {
-    get(draftReloadVersion$);
-    const written = get(draftOverride$);
-    if (written !== undefined) {
-      return written;
-    }
-    const detail = get(detail$);
-    if (detail !== undefined) {
-      return detail;
-    }
-    const read = get(readReview$);
-    if (!read) {
-      throw new Error("Mail draft read owner is not initialized");
-    }
-    return await read(get(apiClient$));
-  });
+  const createReview = (reader$: Computed<MailReviewReader>) => {
+    return computed(async (get) => {
+      const version = get(draftReloadVersion$);
+      const written = get(draftOverride$);
+      if (written !== undefined) {
+        return written;
+      }
+      const detail = get(detail$);
+      if (detail !== undefined) {
+        return detail;
+      }
+      // A later provider event invalidates just this draft, not the batch.
+      const reader = get(reader$);
+      if (version !== (reader.versions.get(descriptor.mailDraftId) ?? 0)) {
+        return await get(draft$);
+      }
+      const read = get(readReview$);
+      if (!read) {
+        throw new Error("Mail draft read owner is not initialized");
+      }
+      return await read(reader);
+    });
+  };
   const subscribeReads$ = command(({ get, set }, signal: AbortSignal) => {
     // Registration owns both realtime updates and all reads for this card.
     const read = (client: ApiClientFactory) => {
@@ -387,9 +395,10 @@ function createMailDraftReads(
         return draft;
       });
     };
-    const readReview = async (client: ApiClientFactory) => {
+    const readReview = async (reader: MailReviewReader) => {
       const version = get(draftReloadVersion$);
-      const draft = await review(client, descriptor.mailDraftId, signal);
+      const draft = await reader.read(descriptor.mailDraftId);
+      signal.throwIfAborted();
       if (version === get(draftReloadVersion$) && get(detail$) === undefined) {
         set(readSummary$, summarizeMailDraft(draft, null));
       }
@@ -408,7 +417,7 @@ function createMailDraftReads(
     draftReloadVersion$,
     detail$,
     draft$,
-    review$,
+    createReview,
     subscribeReads$,
   };
 }
@@ -416,7 +425,6 @@ function createMailDraftReads(
 function createMailDraftResourceSignals(
   descriptor: MailDraftDescriptor,
   limitReads: LimitFunction,
-  review: ReturnType<typeof createMailReviewReader>,
 ): MailDraftResourceSignals {
   const {
     draftOverride$,
@@ -424,9 +432,9 @@ function createMailDraftResourceSignals(
     draftReloadVersion$,
     detail$,
     draft$,
-    review$,
+    createReview,
     subscribeReads$,
-  } = createMailDraftReads(descriptor, limitReads, review);
+  } = createMailDraftReads(descriptor, limitReads);
   const attempt$ = state<MailDraftAttempt>("idle");
   const reloadDeferred$ = state(false);
   const mutation$ = state<Promise<MailDraftMutationResult> | null>(null);
@@ -494,7 +502,7 @@ function createMailDraftResourceSignals(
     mutation$,
     clearQueuedMutationOnReload$,
     draft$,
-    review$,
+    createReview,
     sidebarDraft$,
     reloadDraft$,
     knownSummary$: computed((get) => {
@@ -833,13 +841,8 @@ export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
   limitReads = pLimit(MAX_CONCURRENT_DRAFT_READS),
-  review = createMailReviewReader(),
 ): MailDraftSignals {
-  const resources = createMailDraftResourceSignals(
-    descriptor,
-    limitReads,
-    review,
-  );
+  const resources = createMailDraftResourceSignals(descriptor, limitReads);
   const mutations = createMailDraftMutationSignals(descriptor, resources);
   const attachmentPreviews = createAttachmentPreviews(
     descriptor,
@@ -851,7 +854,7 @@ export function createMailDraftSignals(
     href: descriptor.href,
     threadId,
     draft$: resources.draft$,
-    review$: resources.review$,
+    createReview: resources.createReview,
     sidebarDraft$: resources.sidebarDraft$,
     ...attachmentPreviews,
     reloadDraft$: resources.reloadDraft$,
@@ -870,13 +873,12 @@ export function createMailDraftCardSignalsRegistry(
 ): MailDraftCardSignalsRegistry {
   // All cards in a review share a mailbox read budget, including off-page drafts.
   const limitReads = pLimit(MAX_CONCURRENT_DRAFT_READS);
-  const review = createMailReviewReader();
   return createCardSignalsRegistry(
     (descriptor: MailDraftDescriptor) => {
       return descriptor.mailDraftId.toLowerCase();
     },
     (descriptor) => {
-      return createMailDraftSignals(descriptor, threadId, limitReads, review);
+      return createMailDraftSignals(descriptor, threadId, limitReads);
     },
     (signals) => {
       return signals.subscribeChanges$;

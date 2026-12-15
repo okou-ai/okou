@@ -234,11 +234,15 @@ test("A hundred distinct recipients use one progressive review and fetch a body 
       ] as const;
     }),
   );
-  const requests: string[][] = [];
+  const path = batchMailPath(context, ids);
+  const batchId = new URL(path, "https://app.okou.ai").searchParams.get(
+    "batch",
+  );
+  const requests: Request[] = [];
   const release = context.mocks.deferred<void>();
   const first = context.mocks.deferred<void>();
-  context.mocks.api(mailContract.reviewDrafts, ({ body, respond }) => {
-    requests.push(body.mailDraftIds);
+  context.mocks.api(mailContract.reviewBatch, ({ request, respond }) => {
+    requests.push(request);
     const encoder = new TextEncoder();
     return respond(
       200,
@@ -269,7 +273,7 @@ test("A hundred distinct recipients use one progressive review and fetch a body 
   });
   const page = await startPage({
     context,
-    path: batchMailPath(context, ids),
+    path,
     host: "app.okou.ai",
     ...batchMailPageFixture(),
   });
@@ -277,8 +281,14 @@ test("A hundred distinct recipients use one progressive review and fetch a body 
     await page.content;
     const panel = await screen.findByTestId("mail-draft-batch-panel");
     await waitFor(() => {
-      expect(requests).toStrictEqual([ids]);
+      expect(requests).toHaveLength(1);
     });
+    const request = requests[0]!;
+    const url = new URL(request.url);
+    expect(request.method).toBe("GET");
+    expect(url.pathname).toBe(`/api/mail/batches/${batchId}/review`);
+    expect(url.search).toBe("");
+    expect(request.body).toBeNull();
     expect(within(panel).queryByText("person-1@example.com")).toBeNull();
     await expect(findBatchSendButton(panel, "Send")).resolves.toBeDisabled();
     first.resolve();
@@ -286,7 +296,7 @@ test("A hundred distinct recipients use one progressive review and fetch a body 
     expect(within(panel).getByText("person-1@example.com")).toBeInTheDocument();
     expect(within(panel).queryByText("Proposal 2")).toBeNull();
     expect(mailbox.reads).toStrictEqual([]);
-    expect(requests).toStrictEqual([ids]);
+    expect(requests).toHaveLength(1);
     click(
       await findMailButton("Expand person-1@example.com · Proposal 1", panel),
     );
@@ -303,7 +313,7 @@ test("A hundred distinct recipients use one progressive review and fetch a body 
   await expect(
     findBatchSendButton(panel, "Send 98 emails"),
   ).resolves.toBeEnabled();
-  expect(requests).toStrictEqual([ids]);
+  expect(requests).toHaveLength(1);
   expect(mailbox.sends).toStrictEqual([]);
 });
 
@@ -313,7 +323,7 @@ test("A truncated review never enables the missing or unverified members", async
     [ids[0]!, batchGmailDraft(1)],
     [ids[1]!, batchGmailDraft(2)],
   ]);
-  context.mocks.api(mailContract.reviewDrafts, ({ respond }) => {
+  context.mocks.api(mailContract.reviewBatch, ({ respond }) => {
     return respond(
       200,
       new ReadableStream<Uint8Array>({
@@ -462,19 +472,16 @@ test("Leaving a loading batch retires its mailbox reads and Back restores the fu
   installBatchRefApi(context, []);
   const release = context.mocks.deferred<void>();
   const reads: Request[] = [];
-  context.mocks.api(
-    mailContract.reviewDrafts,
-    async ({ body, request, respond }) => {
-      reads.push(request);
-      await release.promise;
-      return respond(
-        200,
-        mailReviewStream(body.mailDraftIds, () => {
-          return batchGmailDraft(1);
-        }),
-      );
-    },
-  );
+  context.mocks.api(mailContract.reviewBatch, async ({ request, respond }) => {
+    reads.push(request);
+    await release.promise;
+    return respond(
+      200,
+      mailReviewStream(ids, () => {
+        return batchGmailDraft(1);
+      }),
+    );
+  });
   const page = await startPage({
     context,
     path: batchMailPath(context, ids),
@@ -505,8 +512,8 @@ test("Leaving a loading batch retires its mailbox reads and Back restores the fu
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
 });
 
-test("A short link opens the ordered members and title of its stored batch", async () => {
-  const ids = Array.from({ length: 90 }, (_, i) => {
+test("One short link reviews more than 100 members in stored order with one request", async () => {
+  const ids = Array.from({ length: 101 }, (_, i) => {
     return batchMailId(i + 1);
   });
   const mailbox = installBatchMailApi(
@@ -522,7 +529,9 @@ test("A short link opens the ordered members and title of its stored batch", asy
 
   const panel = await openPage(batchMailRefPath(batchId.toUpperCase()));
 
-  await findBatchSendButton(panel, "Send 90 emails");
+  await findBatchSendButton(panel, "Send 101 emails");
+  expect(mailbox.reviews).toStrictEqual([batchId]);
+  expect(mailbox.reads).toStrictEqual([]);
   expect(panel).toHaveAttribute("aria-label", "Stored outreach");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
   expect(stored.reads).toStrictEqual([batchId]);

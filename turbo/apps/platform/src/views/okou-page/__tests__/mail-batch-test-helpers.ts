@@ -232,10 +232,16 @@ export function mailReviewStream(ids: readonly string[], read: ReviewRead) {
 }
 
 export function mockMailReviews(context: TestContext, read: ReviewRead) {
-  const requests: string[][] = [];
-  context.mocks.api(mailContract.reviewDrafts, ({ body, respond }) => {
-    requests.push(body.mailDraftIds);
-    return respond(200, mailReviewStream(body.mailDraftIds, read));
+  const requests: string[] = [];
+  context.mocks.api(mailContract.reviewBatch, ({ params, respond }) => {
+    requests.push(params.batchId);
+    const batch = context.store.get(storedBatches$).get(params.batchId);
+    if (!batch) {
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Mail draft batch not found" },
+      });
+    }
+    return respond(200, mailReviewStream(batch.mailDraftIds, read));
   });
   return requests;
 }

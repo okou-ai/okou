@@ -26,13 +26,14 @@ import {
   createMailDraftBatch$,
   deleteMailDraft$,
   getMailDraftAttachment$,
-  getMailDraftBatch$,
+  loadOwnedMailDraftBatch$,
+  mailDraftBatchSummary,
   getMailDraft$,
   linkMailDraft$,
   listThreadMail$,
   sendMailDraft$,
   sendMailDrafts$,
-  reviewMailDrafts$,
+  reviewMailDraftBatch$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
@@ -191,62 +192,64 @@ const createBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const getBatchParams$ = pathParamsOf(mailContract.getBatch);
 const getBatchInner$ = command(async ({ get, set }) => {
   const auth = get(organizationAuthContext$);
-  const batch = await set(getMailDraftBatch$, {
+  const batch = await set(loadOwnedMailDraftBatch$, {
     orgId: auth.orgId,
     userId: auth.userId,
     ...get(getBatchParams$),
   });
   return batch === null
     ? notFound("Mail draft batch not found")
-    : { status: 200 as const, body: batch };
+    : { status: 200 as const, body: mailDraftBatchSummary(batch) };
 });
 
-const reviewDraftsBody$ = bodyResultOf(mailContract.reviewDrafts);
-const reviewDraftsInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const { orgId, userId } = get(organizationAuthContext$);
-    const body = await get(reviewDraftsBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const cancelled = new AbortController();
-    const owner = AbortSignal.any([
-      signal,
-      get(request$).raw.signal,
-      cancelled.signal,
-    ]);
-    const encoder = new TextEncoder();
-    const stream = new ReadableStream<Uint8Array>({
-      async start(controller) {
-        await set(
-          reviewMailDrafts$,
-          {
-            orgId,
-            userId,
-            mailDraftIds: body.data.mailDraftIds,
-            emit(item) {
-              owner.throwIfAborted();
-              controller.enqueue(encoder.encode(JSON.stringify(item) + "\n"));
-            },
+const reviewBatchParams$ = pathParamsOf(mailContract.reviewBatch);
+const reviewBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const batch = await set(loadOwnedMailDraftBatch$, {
+    orgId,
+    userId,
+    ...get(reviewBatchParams$),
+  });
+  signal.throwIfAborted();
+  if (!batch) {
+    return notFound("Mail draft batch not found");
+  }
+  const cancelled = new AbortController();
+  const owner = AbortSignal.any([
+    signal,
+    get(request$).raw.signal,
+    cancelled.signal,
+  ]);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      await set(
+        reviewMailDraftBatch$,
+        {
+          orgId,
+          userId,
+          batch,
+          emit(item) {
+            owner.throwIfAborted();
+            controller.enqueue(encoder.encode(JSON.stringify(item) + "\n"));
           },
-          owner,
-        );
-        controller.close();
-      },
-      cancel() {
-        cancelled.abort();
-      },
-    });
-    return new Response(stream, {
-      headers: {
-        "Content-Type": "application/x-ndjson",
-        "Cache-Control": "private, no-store, no-transform",
-        "X-Accel-Buffering": "no",
-      },
-    });
-  },
-);
+        },
+        owner,
+      );
+      controller.close();
+    },
+    cancel() {
+      cancelled.abort();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson",
+      "Cache-Control": "private, no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
+});
 
 const getDraftParams$ = pathParamsOf(mailContract.getDraft);
 const getDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -430,8 +433,8 @@ export const mailRoutes: readonly RouteEntry[] = [
     responseTransforms: mailDraftBatchGetIosTransforms,
   },
   {
-    route: mailContract.reviewDrafts,
-    handler: authRoute(mailDraftHumanAuth, reviewDraftsInner$),
+    route: mailContract.reviewBatch,
+    handler: authRoute(mailDraftHumanAuth, reviewBatchInner$),
   },
   {
     route: mailContract.getDraft,

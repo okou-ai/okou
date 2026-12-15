@@ -46,7 +46,6 @@ export const mailBounceSchema = object({
   bouncedAt: string(),
 });
 
-export const MAIL_REVIEW_LIMIT = 100;
 export const mailReviewDraftSchema = object({
   provider: mailProviderSchema,
   to: array(email()),

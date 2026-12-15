@@ -753,13 +753,15 @@ export const createMailDraftBatch$ = command(
   },
 );
 
-/**
- * Reads a review batch with each member's current provider and status, so a
- * chat card can summarize it without reading every draft. Members are
- * re-authorized here; one that no longer exists or is not yours keeps its
- * place with a null provider and status.
- */
-export const getMailDraftBatch$ = command(
+interface OwnedMailDraftBatch {
+  readonly title: string;
+  readonly mailDraftIds: readonly string[];
+  readonly members: ReadonlyMap<string, MailDraftRow>;
+}
+
+/** Authorize the batch and each member together. A missing or inaccessible
+ * draft keeps its place in the stored order without exposing its contents. */
+export const loadOwnedMailDraftBatch$ = command(
   async (
     { set },
     args: {
@@ -767,7 +769,7 @@ export const getMailDraftBatch$ = command(
       readonly userId: string;
       readonly batchId: string;
     },
-  ): Promise<StoredMailDraftBatch | null> => {
+  ): Promise<OwnedMailDraftBatch | null> => {
     const db = set(writeDb$);
     const memberThreads = alias(chatThreads, "member_threads");
     const rows = await db
@@ -816,18 +818,28 @@ export const getMailDraftBatch$ = command(
     );
     return {
       title: first.batchTitle,
-      drafts: first.batchMailDraftIds.map((mailDraftId) => {
-        const member = members.get(mailDraftId);
-        return {
-          mailDraftId,
-          provider: member?.provider ?? null,
-          status: member?.status ?? null,
-          ...(member?.bounces?.length ? { bounced: true } : {}),
-        };
-      }),
+      mailDraftIds: first.batchMailDraftIds,
+      members,
     };
   },
 );
+
+export function mailDraftBatchSummary(
+  batch: OwnedMailDraftBatch,
+): StoredMailDraftBatch {
+  return {
+    title: batch.title,
+    drafts: batch.mailDraftIds.map((mailDraftId) => {
+      const member = batch.members.get(mailDraftId);
+      return {
+        mailDraftId,
+        provider: member?.provider ?? null,
+        status: member?.status ?? null,
+        ...(member?.bounces?.length ? { bounced: true } : {}),
+      };
+    }),
+  };
+}
 
 function mailDraftRow(
   row: StoredMailDraftRow | undefined,
@@ -3414,13 +3426,13 @@ const loadOwnedMailDraftsById$ = command(
 
 /** One ownership lookup, with credentials shared only within this request.
  * Promise entries coalesce the first concurrent reads for the same account. */
-export const reviewMailDrafts$ = command(
+export const reviewMailDraftBatch$ = command(
   async (
     { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
-      readonly mailDraftIds: readonly string[];
+      readonly batch: OwnedMailDraftBatch;
       readonly emit: (item: {
         mailDraftId: string;
         draft: MailReviewDraft | null;
@@ -3429,18 +3441,7 @@ export const reviewMailDrafts$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const ids = [
-      ...new Set(
-        args.mailDraftIds.map((id) => {
-          return id.toLowerCase();
-        }),
-      ),
-    ];
-    const rows = await set(
-      loadOwnedMailDraftsById$,
-      { ...args, mailDraftIds: ids },
-      signal,
-    );
+    const { mailDraftIds, members } = args.batch;
     const catalogs = new Map<
       MailProvider,
       Promise<ConnectorRuntimeSelection>
@@ -3469,9 +3470,9 @@ export const reviewMailDrafts$ = command(
       }
       return access;
     };
-    await mapConcurrent(ids, 8, async (mailDraftId) => {
+    await mapConcurrent(mailDraftIds, 8, async (mailDraftId) => {
       signal.throwIfAborted();
-      const row = rows.get(mailDraftId);
+      const row = members.get(mailDraftId);
       if (!row) {
         args.emit({ mailDraftId, draft: null });
         return;

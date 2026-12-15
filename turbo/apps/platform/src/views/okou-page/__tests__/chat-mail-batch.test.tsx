@@ -626,15 +626,17 @@ test("The all-selected CTA confirms a fixed count, skips sent mail, and sends up
     );
 
     // Ably mailDraftChanged refreshes queued drafts from the API and updates them to Sent when delivered.
-    const readsBeforeAbly = mailbox.reviews.length;
+    const reviewsBeforeAbly = mailbox.reviews.length;
+    const readsBeforeAbly = mailbox.reads.length;
     context.mocks.ably.triggerOnChannel(
       `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`,
       `mailDraftChanged:${ids[1]}`,
     );
     await waitFor(() => {
-      expect(mailbox.reviews.length).toBeGreaterThan(readsBeforeAbly);
+      expect(mailbox.reads.slice(readsBeforeAbly)).toStrictEqual([ids[1]]);
     });
     await findBatchStatus(panel, ids[1], "Queued");
+    expect(mailbox.reviews).toHaveLength(reviewsBeforeAbly);
 
     for (const id of ids.slice(1)) {
       const current = mailbox.drafts.get(id)!;
@@ -1213,6 +1215,7 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   );
   const { reviews } = mailbox;
   const url = batchMailUrl(context, ids, "Outreach");
+  const batchId = new URL(url).searchParams.get("batch");
   installCapabilityChat({
     events: completedConversation(url),
   });
@@ -1242,7 +1245,7 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   click(await findMailButton("Cancel", dialog));
 
   const batchReads = mailbox.batchReads.length;
-  expect(reviews).toStrictEqual([ids]);
+  expect(reviews).toStrictEqual([batchId]);
   expect(mailbox.reads).toStrictEqual([]);
   click(await findMailButton("Sent", panel));
   expect(within(panel).queryByTestId("mail-draft-batch-row")).toBeNull();
@@ -1268,7 +1271,7 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   }
   click(await findMailButton("All", panel));
   await findBatchSendButton(panel, "Send 96 emails");
-  expect(reviews).toStrictEqual([ids]);
+  expect(reviews).toStrictEqual([batchId]);
   expect(mailbox.reads).toStrictEqual([]);
   expect(mailbox.batchReads).toHaveLength(batchReads);
   await closeBatch(panel);
@@ -1276,7 +1279,7 @@ test("A 100-draft review filters its loaded rows locally and keeps the batch sel
   const reopened = await openBatch(card);
   await findBatchSendButton(reopened, "Send 96 emails");
   await waitFor(() => {
-    expect(reviews).toStrictEqual([ids, ids]);
+    expect(reviews).toStrictEqual([batchId, batchId]);
   });
   expect(mailbox.reads).toStrictEqual([]);
   expect(mailbox.sends).toStrictEqual([]);
@@ -1357,9 +1360,14 @@ test.each([
   "Switching back keeps the previous card while its review is revalidated ($status, open another batch $openAnother)",
   async ({ status, openAnother }) => {
     const id = batchMailId(1);
-    const url = batchMailRefUrl("b0000000-0000-4000-a000-000000000001");
+    const batchId = "b0000000-0000-4000-a000-000000000001";
+    const url = batchMailRefUrl(batchId);
     const otherBatchId = "b0000000-0000-4000-a000-000000000002";
     const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+    installBatchRefApi(context, [
+      [batchId, { mailDraftIds: [id], title: "Partner outreach" }],
+      [otherBatchId, { mailDraftIds: [id], title: "Another review" }],
+    ]);
     const refresh = context.mocks.deferred<void>();
     let revisiting = false;
     context.mocks.api(mailContract.getBatch, async ({ params, respond }) => {

@@ -1437,12 +1437,15 @@ describe("mail draft batches", () => {
     );
   }
 
-  async function review(user: ApiTestUser, mailDraftIds: string[]) {
-    const response = await rawRequest("/api/mail/drafts/review", {
-      method: "POST",
-      headers: { ...as(user), "content-type": "application/json" },
-      body: JSON.stringify({ mailDraftIds }),
+  function requestReview(user: ApiTestUser, batchId: string) {
+    return rawRequest(`/api/mail/batches/${batchId}/review`, {
+      method: "GET",
+      headers: { ...as(user), accept: "application/x-ndjson" },
     });
+  }
+
+  async function review(user: ApiTestUser, batchId: string) {
+    const response = await requestReview(user, batchId);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/x-ndjson");
     if (!(response.body instanceof Blob)) {
@@ -1478,7 +1481,12 @@ describe("mail draft batches", () => {
         return HttpResponse.json({ value: [] });
       }),
     );
-    await expect(review(actor, [mailDraftId])).resolves.toMatchObject([
+    const { batchId } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [mailDraftId],
+      title: "Outlook review",
+    });
+    await expect(review(actor, batchId)).resolves.toMatchObject([
       {
         mailDraftId,
         draft: {
@@ -1499,10 +1507,28 @@ describe("mail draft batches", () => {
     mockGmail(gmail.token, {
       "r-ok": gmailJson("r-ok"),
       "r-error": gmailJson("r-error"),
+      "r-removed": gmailJson("r-removed"),
+      "r-outside": gmailJson("r-outside"),
     });
     const first = await linked(actor, thread.id, "r-ok");
     const second = await linked(actor, thread.id, "r-error");
-    const ids = [first.mailDraftId, second.mailDraftId];
+    const other = await chats.createThread(actor, { model: null });
+    const removed = await linked(actor, other.id, "r-removed");
+    await linked(actor, thread.id, "r-outside");
+    const { batchId } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [
+        first.mailDraftId,
+        second.mailDraftId,
+        removed.mailDraftId,
+        first.mailDraftId,
+      ],
+      title: "Stored review",
+    });
+    await accept(
+      threads.delete({ headers: as(actor), params: { id: other.id } }),
+      [204],
+    );
     const formats: string[] = [];
     server.use(
       http.get(`${GMAIL}/drafts/:draftId`, ({ request, params }) => {
@@ -1526,14 +1552,18 @@ describe("mail draft batches", () => {
       }),
     );
     const foreign = bdd.user();
-    await expect(review(foreign, [first.mailDraftId])).resolves.toStrictEqual([
-      { mailDraftId: first.mailDraftId, draft: null },
-    ]);
+    const missingBatch = await requestReview(actor, randomUUID());
+    expect(missingBatch.status).toBe(404);
+    const denied = await requestReview(foreign, batchId);
+    expect(denied.status).toBe(404);
+    expect(denied.body).toStrictEqual(missingBatch.body);
     expect(formats).toStrictEqual([]);
-    const missing = randomUUID();
-    const items = await review(actor, [...ids, missing, first.mailDraftId]);
+    const items = await review(actor, batchId);
     expect(items).toHaveLength(3);
-    expect(items).toContainEqual({ mailDraftId: missing, draft: null });
+    expect(items).toContainEqual({
+      mailDraftId: removed.mailDraftId,
+      draft: null,
+    });
     expect(items).toContainEqual({
       mailDraftId: second.mailDraftId,
       draft: null,

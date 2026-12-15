@@ -23,6 +23,10 @@ import { rootVersion$ } from "../root-signal.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
+import {
+  createMailReviewReader,
+  type MailReviewReader,
+} from "./mail-draft-review.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
 import {
   isMailDraftReady,
@@ -197,20 +201,64 @@ type ReadStoredBatch = (
   client: ApiClientFactory,
 ) => Promise<StoredMailDraftBatch | null>;
 
+interface BatchReadOwner {
+  readonly read: ReadStoredBatch;
+  readonly review: (
+    client: ApiClientFactory,
+    ids: readonly string[],
+    versions: ReadonlyMap<string, number>,
+  ) => MailReviewReader;
+}
+
+function createBatchReadOwner(
+  batchId: string,
+  signal: AbortSignal,
+  onBatch: (batch: StoredMailDraftBatch | null) => void,
+): BatchReadOwner {
+  let latestRead = 0;
+  return {
+    async read(client) {
+      const version = ++latestRead;
+      signal.throwIfAborted();
+      const response = await accept(
+        client(mailContract).getBatch({
+          params: { batchId },
+          fetchOptions: { signal },
+        }),
+        [200, 404],
+        signal,
+      );
+      signal.throwIfAborted();
+      const batch = response.status === 200 ? response.body : null;
+      if (version === latestRead) {
+        onBatch(batch);
+      }
+      return batch;
+    },
+    review(client, ids, versions) {
+      return createMailReviewReader(client, batchId, ids, versions, signal);
+    },
+  };
+}
+
 interface BatchRegistration extends MailDraftBatchDescriptor {
   readonly drafts: readonly MailDraftSignals[];
-  readonly readRemote$: State<ReadStoredBatch | null>;
+  readonly readOwner$: State<BatchReadOwner | null>;
   readonly storedBatch$: State<StoredMailDraftBatch | null | undefined>;
 }
 
-function createMailDraftBatchRow(signals: MailDraftSignals) {
+function createMailDraftBatchRow(
+  signals: MailDraftSignals,
+  reader$: Computed<MailReviewReader>,
+) {
+  const review$ = signals.createReview(reader$);
   let snapshot: MailReviewDraft | null = null;
   return computed(async (get): Promise<MailDraftBatchRow | null> => {
     if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
       return null;
     }
     const attempt = get(signals.attempt$);
-    const [draftResult] = await Promise.allSettled([get(signals.review$)]);
+    const [draftResult] = await Promise.allSettled([get(review$)]);
     const draft = draftResult.status === "fulfilled" ? draftResult.value : null;
     if (draft) {
       snapshot = draft;
@@ -252,15 +300,15 @@ function createMailDraftBatchCardSummary(
     if (get(reloads$) === 0) {
       return;
     }
-    const read = get(descriptor.readRemote$);
+    const owner = get(descriptor.readOwner$);
     const refreshedRows = get(refreshedRows$);
-    if (!read) {
+    if (!owner) {
       throw new Error("Mail batch read owner is not initialized");
     }
     const client = get(apiClient$);
     // Provider reads can change the stored status before the card refreshes.
     await refreshedRows;
-    await read(client);
+    await owner.read(client);
   });
   const members = descriptor.drafts.map((signals, index) => {
     return computed((get): MailDraftBatchMember => {
@@ -387,12 +435,27 @@ function createBatchRowsRef() {
   );
 }
 
-function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
+function createMailDraftBatchList({
+  mailDraftIds,
+  drafts,
+  readOwner$,
+}: BatchRegistration) {
+  const versions$ = state<ReadonlyMap<string, number>>(new Map());
+  const reader$ = computed((get) => {
+    const owner = get(readOwner$);
+    if (!owner) {
+      throw new Error("Mail batch read owner is not initialized");
+    }
+    return owner.review(get(apiClient$), mailDraftIds, get(versions$));
+  });
   const filter$ = state<ThreadMailFilter>("all");
   const visibleLimit$ = state(MAIL_DRAFT_BATCH_PAGE_SIZE);
   const rowById = new Map(
     drafts.map((signals) => {
-      return [signals.mailDraftId, createMailDraftBatchRow(signals)] as const;
+      return [
+        signals.mailDraftId,
+        createMailDraftBatchRow(signals, reader$),
+      ] as const;
     }),
   );
   const rows$ = computed(async (get) => {
@@ -418,6 +481,14 @@ function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
   return {
     rowById,
     rows$,
+    resetReview$: command(({ get, set }) => {
+      const versions = new Map<string, number>();
+      for (const draft of drafts) {
+        set(draft.reloadDraft$);
+        versions.set(draft.mailDraftId, get(draft.reloadVersion$));
+      }
+      set(versions$, versions);
+    }),
     filteredDrafts$,
     visibleLimit$: computed((get) => {
       return get(visibleLimit$);
@@ -481,7 +552,7 @@ function createMailDraftBatchSignals(
   registry: MailDraftCardSignalsRegistry,
 ): MailDraftBatchSignals {
   const { drafts } = descriptor;
-  const list = createMailDraftBatchList(drafts);
+  const list = createMailDraftBatchList(descriptor);
   const initialSelection = new Set<string>();
   const pending$ = state<MailConfirmation<MailDraftBatchRow> | null>(null);
   const result$ = state<MailResult | null>(null);
@@ -489,9 +560,7 @@ function createMailDraftBatchSignals(
     null,
   );
   const refresh$ = command(({ get, set }) => {
-    for (const signals of drafts) {
-      set(signals.reloadDraft$);
-    }
+    set(list.resetReview$);
     set(refreshedRows$, get(list.rows$));
   });
   const selection = createMailSelectionSignals(
@@ -642,7 +711,7 @@ export function createMailDraftBatchCardSignalsRegistry(
       return batchId;
     },
     (batchId) => {
-      const readRemote$ = state<ReadStoredBatch | null>(null);
+      const readOwner$ = state<BatchReadOwner | null>(null);
       const storedBatch$ = state<StoredMailDraftBatch | null | undefined>(
         undefined,
       );
@@ -682,7 +751,7 @@ export function createMailDraftBatchCardSignalsRegistry(
           const signals = set(batches.register$, {
             ...descriptor,
             drafts,
-            readRemote$,
+            readOwner$,
             storedBatch$,
           });
           set(registry.subscribe$, signal);
@@ -697,29 +766,11 @@ export function createMailDraftBatchCardSignalsRegistry(
         }),
         subscribe$: command(({ set }, signal: AbortSignal) => {
           set(rememberOnExit$, signal);
-          let latestRead = 0;
-          const read: ReadStoredBatch = async (client) => {
-            const version = ++latestRead;
-            signal.throwIfAborted();
-            const response = await accept(
-              client(mailContract).getBatch({
-                params: { batchId },
-                fetchOptions: { signal },
-              }),
-              [200, 404],
-              signal,
-            );
-            signal.throwIfAborted();
-            const batch = response.status === 200 ? response.body : null;
-            if (version === latestRead) {
-              set(storedBatch$, batch);
-            }
-            return batch;
-          };
-          set(readRemote$, () => {
-            return read;
+          const owner = createBatchReadOwner(batchId, signal, (batch) => {
+            set(storedBatch$, batch);
           });
-          const pending = set(load$, read, signal);
+          set(readOwner$, owner);
+          const pending = set(load$, owner.read, signal);
           set(pending$, pending);
           detach(pending, Reason.Daemon, "Read stored mail batch");
         }),

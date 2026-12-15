@@ -18,7 +18,6 @@ import {
   mailProviderSchema,
   mailDraftStatusSchema,
   mailReviewDraftSchema,
-  MAIL_REVIEW_LIMIT,
 } from "../validators/mail";
 import type {
   mailBounceSchema,
@@ -209,22 +208,6 @@ export const mailContract = c.router({
     },
     summary: "Link an existing email draft to a web chat thread",
   },
-  reviewDrafts: {
-    method: "POST",
-    path: "/api/mail/drafts/review",
-    headers: authHeadersSchema,
-    body: object({ mailDraftIds: array(uuid()).min(1).max(MAIL_REVIEW_LIMIT) }),
-    responses: {
-      200: c.otherResponse({
-        contentType: "application/x-ndjson",
-        body: c.type<ReadableStream<Uint8Array>>(),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-    },
-    summary: "Stream verified email headers as each mailbox read finishes",
-  },
   getDraft: {
     method: "GET",
     path: "/api/mail/drafts/:mailDraftId",
@@ -298,6 +281,22 @@ export const mailContract = c.router({
     },
     summary:
       "Get an email review batch's title and its drafts' current statuses, in order",
+  },
+  reviewBatch: {
+    method: "GET",
+    path: "/api/mail/batches/:batchId/review",
+    headers: authHeadersSchema,
+    pathParams: object({ batchId: uuid() }),
+    responses: {
+      200: c.otherResponse({
+        contentType: "application/x-ndjson",
+        body: c.type<ReadableStream<Uint8Array>>(),
+      }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Stream verified email headers for a stored batch",
   },
   sendDraft: {
     method: "POST",
