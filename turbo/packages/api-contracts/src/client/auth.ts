@@ -5,6 +5,16 @@ import type { authContract as OriginalAuthContract } from "../contracts/auth";
 import type { ClientDescriptor } from "./types";
 
 export const authContract: ClientDescriptor<typeof OriginalAuthContract> = {
+  debugMcp: {
+    method: "GET",
+    path: "/api/auth/debug-mcp",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      503: true,
+    },
+  },
   me: {
     method: "GET",
     path: "/api/auth/me",

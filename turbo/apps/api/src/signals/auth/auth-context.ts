@@ -1,8 +1,10 @@
 import { command, computed, state, type Computed } from "ccstate";
+import { isStaffOrg } from "@okouai/core/staff-org";
 
 import { providerUnavailable } from "../../lib/error";
 import { logger } from "../../lib/log";
 import {
+  clerkRateLimit,
   clerkReadUnavailable,
   clerk$,
   isClerkResourceNotFound,
@@ -41,6 +43,8 @@ const L = logger("AuthContext");
 export interface AuthOptions {
   /** Explicitly admit the Admin MCP audience on member operations only. */
   readonly orgAdminOAuth?: "read" | "write";
+  /** Only the self-identity probe may admit a Debug MCP grant. */
+  readonly debugMcpOAuth?: true;
   /** Accept an organization OAuth grant only for this operation's scope. */
   readonly oauthScope?: string | readonly string[];
   readonly requiredCapability?: Capability;
@@ -58,8 +62,8 @@ export type AuthErrorResponse = {
 
 type OrganizationAuthContext = AuthContext & { readonly orgId: string };
 
-/** Admin grants must not reuse a cached role after demotion or removal. */
-async function readOrgAdminOAuthContext(
+/** Delegated Admin and Debug checks must observe removals on the next read. */
+async function readLiveOAuthContext(
   client: ReturnType<typeof clerk$.read>,
   principal: ClerkOAuthIdentity,
   signal: AbortSignal,
@@ -102,6 +106,9 @@ function oauthAccessAllowed(
   auth: Extract<AuthContext, { tokenType: "oauth" }>,
   options: AuthOptions,
 ): boolean {
+  if (options.debugMcpOAuth) {
+    return auth.scopes.includes("okou:debug:read");
+  }
   if (options.orgAdminOAuth) {
     return (
       auth.orgRole === "admin" &&
@@ -294,14 +301,36 @@ const sandboxTokenAuth$ = command(
   },
 );
 
+const debugMcpAuth$ = command(
+  async ({ get, set }, signal: AbortSignal): Promise<AuthContext | null> => {
+    set(setResHeader$, "Cache-Control", "no-store");
+    const bearer = get(authorization$)?.match(/^Bearer (\S+)$/)?.[1];
+    if (!bearer || !isClerkOAuthAccessToken(bearer)) {
+      return null;
+    }
+    const principal = await verifyClerkOAuthAccessToken(bearer, {
+      resource: "https://debug.okou.ai/mcp",
+      requireResourceBinding: true,
+    });
+    signal.throwIfAborted();
+    if (!principal || !isStaffOrg(principal.orgId)) {
+      return null;
+    }
+    return await readLiveOAuthContext(get(clerk$), principal, signal);
+  },
+);
+
 const resolvedAuthContext$ = command(
   async (
     { get, set },
     options: AuthOptions,
     signal: AbortSignal,
   ): Promise<AuthContext | null> => {
-    const authHeader = get(authorization$);
+    if (options.debugMcpOAuth) {
+      return await set(debugMcpAuth$, signal);
+    }
 
+    const authHeader = get(authorization$);
     if (!authHeader?.startsWith("Bearer ")) {
       if (!get(cookie$)) {
         return null;
@@ -343,7 +372,7 @@ const resolvedAuthContext$ = command(
       signal.throwIfAborted();
       if (principal) {
         if (options.orgAdminOAuth) {
-          return await readOrgAdminOAuthContext(get(clerk$), principal, signal);
+          return await readLiveOAuthContext(get(clerk$), principal, signal);
         }
         const membership = await set(
           getMemberRoleAndUpdateCache$,
@@ -449,8 +478,14 @@ export const requiredAuthContext$ = command(
           "OAuth verification is temporarily unavailable",
         );
       }
-      // Among Clerk failures, only an exhausted read is mapped here. The
-      // negated allowlist keeps all other errors on their existing path.
+      // The Debug Worker needs to distinguish throttling from a revoked grant.
+      if (options.debugMcpOAuth) {
+        const limit = clerkRateLimit(resolved.error);
+        if (limit) {
+          set(setResHeader$, "Retry-After", String(limit.retryAfterSeconds));
+          return providerUnavailable("Membership verification is rate limited");
+        }
+      }
       const unavailable = clerkReadUnavailable(resolved.error);
       if (!unavailable) {
         throw resolved.error;
