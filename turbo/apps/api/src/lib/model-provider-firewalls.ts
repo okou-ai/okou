@@ -94,15 +94,12 @@ function getFirewallBaseUrl(type: SingleSecretFirewallProvider): string {
 
 function mpFirewall(
   type: SingleSecretFirewallProvider,
-  authHeader: { name: string; valuePrefix?: string },
   placeholderValue: string,
 ): ExpandedFirewallConfig {
   const secretName = MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type].secretName;
-  const secretRef = `\${{ secrets.${secretName} }}`;
-  const headerValue = authHeader.valuePrefix
-    ? `${authHeader.valuePrefix} ${secretRef}`
-    : secretRef;
-  const auth = { headers: { [authHeader.name]: headerValue } };
+  const auth = {
+    headers: { Authorization: `Bearer \${{ secrets.${secretName} }}` },
+  };
   const config: SingleSecretFirewallProviderConfig =
     MODEL_PROVIDER_FIREWALL_PROVIDER_CONFIGS[type];
   const piInferenceUrls = (config.piApis ?? []).flatMap((api) => {
@@ -131,7 +128,6 @@ function mpFirewall(
 export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
   "claude-code-oauth-token": mpFirewall(
     "claude-code-oauth-token",
-    { name: "Authorization", valuePrefix: "Bearer" },
     MODEL_PROVIDER_ENV_PLACEHOLDERS.CLAUDE_CODE_OAUTH_TOKEN,
   ),
   // The platform Auto route's concrete provider. The sandbox env name is
@@ -139,7 +135,6 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
   // (/chat/completions, /responses) under https://openrouter.ai/api/v1.
   "openrouter-codex": mpFirewall(
     "openrouter-codex",
-    { name: "Authorization", valuePrefix: "Bearer" },
     MODEL_PROVIDER_ENV_PLACEHOLDERS.OPENAI_API_KEY,
   ),
   antigravity: {

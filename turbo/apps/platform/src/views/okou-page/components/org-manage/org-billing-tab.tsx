@@ -1742,10 +1742,8 @@ function usagePackMigrationStatusLabel(
 
 function UsagePackMigrationAvailability({
   migration,
-  onOpen,
 }: {
   readonly migration: UsagePackMigrationStateResponse | null;
-  readonly onOpen?: () => void;
 }) {
   const dateFormat = useGet(monthDayYearFormat$);
   if (!migration) {
@@ -1793,13 +1791,6 @@ function UsagePackMigrationAvailability({
               })}
               <ExternalLink size={13} strokeWidth={1.5} />
             </a>
-          )}
-          {configurable && onOpen && (
-            <Button size="sm" className="h-8 text-xs" onClick={onOpen}>
-              {i18n.t(($) => {
-                return $.billing.plans.usagePacks.migration.action;
-              })}
-            </Button>
           )}
         </div>
       </div>

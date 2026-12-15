@@ -1019,7 +1019,6 @@
         "memberPackages": "Pacchetti dei membri",
         "memberUsage": "Utilizzo del membro",
         "migration": {
-          "action": "Converti piano",
           "confirmDescription": "Il piano e i diritti attuali restano attivi fino alla fine di questo periodo di fatturazione. Stripe addebita il nuovo totale ricorrente all’avvio del nuovo piano.",
           "convertPlan": "Converti piano",
           "description": "Converti il workspace {{plan}} precedente in un nuovo piano con un pacchetto di utilizzo mensile individuale per ogni membro.",
@@ -6668,7 +6667,6 @@
       "metadata": {
         "aria": "Metadati del flusso di lavoro",
         "description": "Descrizione",
-        "descriptionHelp": "Descrivi quando Okou deve usare questo flusso di lavoro.",
         "name": "Nome",
         "nameHelp": "Visualizzato negli elenchi dei flussi di lavoro e quando si sceglie un flusso di lavoro.",
         "namePlaceholder": "Nome del flusso di lavoro",

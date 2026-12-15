@@ -547,9 +547,8 @@ export const revokeBankingGrant$ = command(
             eq(bankingAgentEnablements.connectionId, connection.id),
             isNull(bankingAgentEnablements.revokedAt),
           ),
-        )
-        .returning({ id: bankingAgentEnablements.id });
-      if (revoked.length > 0) {
+        );
+      if ((revoked.rowCount ?? 0) > 0) {
         await publishUserSignal([args.owner.userId], "bankingAccessChanged");
       }
     }

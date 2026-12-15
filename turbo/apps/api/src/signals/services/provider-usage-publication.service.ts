@@ -18,7 +18,6 @@ interface ProviderUsageBatch {
   readonly orgId: string;
   readonly userId: string;
   readonly runId?: string;
-  readonly threadId?: string | null;
   readonly events: readonly UsageEventInput[];
 }
 
@@ -156,15 +155,13 @@ export const recordProviderUsageBatch$ = command(
     const db = set(writeDb$);
     signal.throwIfAborted();
     const threadId =
-      args.threadId !== undefined
-        ? args.threadId
-        : args.runId !== undefined
-          ? await set(
-              resolveThreadIdForRunUsage$,
-              { orgId: args.orgId, userId: args.userId, runId: args.runId },
-              signal,
-            )
-          : null;
+      args.runId !== undefined
+        ? await set(
+            resolveThreadIdForRunUsage$,
+            { orgId: args.orgId, userId: args.userId, runId: args.runId },
+            signal,
+          )
+        : null;
     await db
       .insert(usageEvent)
       .values(

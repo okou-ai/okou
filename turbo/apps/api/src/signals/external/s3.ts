@@ -1325,30 +1325,25 @@ export function generateHostedSitesPresignedPutUrl(
   bucket: string,
   key: string,
   contentType: string,
-  usePublicEndpoint = false,
   immutable?: {
     readonly contentLength: number;
     readonly immutableChecksum: string;
   },
 ): Computed<Promise<string>> {
-  return generatePresignedPutUrlWithClient(
-    usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
-    {
-      bucket,
-      key,
-      contentType,
-      ...immutable,
-    },
-  );
+  return generatePresignedPutUrlWithClient(hostedSitesPublicS3Client$, {
+    bucket,
+    key,
+    contentType,
+    ...immutable,
+  });
 }
 
 export function generateHostedSitesPresignedGetUrl(
   bucket: string,
   key: string,
-  usePublicEndpoint = false,
 ): Computed<Promise<string>> {
   return generatePresignedGetUrlWithClient(
-    usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
+    hostedSitesPublicS3Client$,
     bucket,
     key,
   );
@@ -1382,17 +1377,14 @@ export const generateArtifactPreviewUrl$ = command(
     key: string,
     options: {
       readonly signingDate: Date;
-      readonly filename?: string;
     },
     signal: AbortSignal,
   ): Promise<{ url: string; expiresAt: string }> => {
-    const { filename } = options;
     const signingDate = new Date(
       Math.floor(options.signingDate.getTime() / 1000) * 1000,
     );
     const sign = get(presignedGetUrlSignerForBucket(bucket, true));
     const url = await sign(bucket, key, {
-      filename,
       signingDate,
       responseCacheControl:
         bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME")
@@ -1416,7 +1408,6 @@ function generatePresignedGetUrlWithClient(
   options?: {
     readonly filename?: string;
     readonly responseCacheControl?: string;
-    readonly signingDate?: Date;
   },
 ): Computed<Promise<string>> {
   return computed((get): Promise<string> => {

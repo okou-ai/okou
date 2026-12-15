@@ -313,7 +313,7 @@ const persistClaimedExternalCodeConnector$ = command(
 
     const completedAt = nowDate();
     const writeDb = set(writeDb$);
-    const [completedSession] = await writeDb
+    const completedSession = await writeDb
       .update(builtinConnectorExternalCodeSessions)
       .set({
         status: "complete",
@@ -332,10 +332,9 @@ const persistClaimedExternalCodeConnector$ = command(
             args.claimStartedAt,
           ),
         ),
-      )
-      .returning({ id: builtinConnectorExternalCodeSessions.id });
+      );
     signal.throwIfAborted();
-    if (!completedSession) {
+    if (!completedSession.rowCount) {
       throw new Error(
         "External-code authorization session is no longer active",
       );

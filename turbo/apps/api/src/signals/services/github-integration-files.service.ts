@@ -21,7 +21,7 @@ export async function getGithubIntegrationAccessToken(
     throw new Error("GitHub App credentials are not configured");
   }
 
-  const { token } = await getGithubInstallationAccessToken(
+  const token = await getGithubInstallationAccessToken(
     {
       appId,
       privateKey,

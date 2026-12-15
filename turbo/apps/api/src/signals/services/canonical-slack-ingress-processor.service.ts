@@ -628,7 +628,6 @@ async function loadCanonicalSlackEnrichment(
     (async () => {
       const read = enrichMessageContent({
         messageContent,
-        files: undefined,
         client,
         userId: event.user,
         userInfoResolver,
@@ -814,7 +813,6 @@ export const processCanonicalSlackIngress$ = command(
       .set(claimPlan.values)
       .where(claimPlan.condition)
       .returning({
-        id: slackChatIngress.id,
         attemptCount: slackChatIngress.processingAttemptCount,
       });
     signal.throwIfAborted();
@@ -858,11 +856,10 @@ export const processCanonicalSlackIngress$ = command(
       error: result.error,
       currentTime: nowDate(),
     });
-    const [updated] = await db
+    const updated = await db
       .update(slackChatIngress)
       .set(failurePlan.values)
-      .where(failurePlan.condition)
-      .returning({ id: slackChatIngress.id });
+      .where(failurePlan.condition);
     signal.throwIfAborted();
     await tapError(
       set(clearCanonicalSlackIngressStatusIfIdle$, args.ingressId, signal),
@@ -874,7 +871,7 @@ export const processCanonicalSlackIngress$ = command(
       },
     );
     signal.throwIfAborted();
-    if (updated && failurePlan.status === "retryable") {
+    if (updated.rowCount && failurePlan.status === "retryable") {
       L.warn("Canonical Slack ingress will retry after transient failure", {
         ingressId: args.ingressId,
         attemptCount: claimed.attemptCount,

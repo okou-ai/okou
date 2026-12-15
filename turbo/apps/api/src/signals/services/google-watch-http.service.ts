@@ -46,7 +46,6 @@ export async function googleWatchResponse(
 }
 
 export async function googleWatchFetchNoContent(
-  source: string,
   accessToken: string,
   url: string,
   init: RequestInit,
@@ -55,7 +54,11 @@ export async function googleWatchFetchNoContent(
     googleWatchResponse(accessToken, url, init, [204]),
   );
   if (!response) {
-    return { kind: "error", status: 0, message: `${source} request failed` };
+    return {
+      kind: "error",
+      status: 0,
+      message: "Google Calendar request failed",
+    };
   }
   if (!response.ok) {
     return {

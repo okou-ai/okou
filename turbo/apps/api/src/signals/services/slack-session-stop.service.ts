@@ -120,10 +120,9 @@ const stopSlackSessionInputs$ = command(
           sql`coalesce(${slackChatIngress.payload}::jsonb -> 'event' ->> 'thread_ts', ${slackChatIngress.payload}::jsonb -> 'event' ->> 'ts') = ${event.thread_ts}`,
           sql`(${slackChatIngress.payload}::jsonb -> 'event' ->> 'ts')::numeric <= ${event.event_ts}::numeric`,
         ),
-      )
-      .returning({ id: slackChatIngress.id });
+      );
     signal.throwIfAborted();
-    let changed = stoppedIngress.length > 0;
+    let changed = (stoppedIngress.rowCount ?? 0) > 0;
     // Use Slack's event time, not delivery time: retries and delayed Stop events
     // must not recall messages the user sent after clicking Stop.
     const queued = await db

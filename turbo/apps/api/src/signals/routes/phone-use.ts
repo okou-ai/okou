@@ -534,7 +534,6 @@ const disconnect$ = hostRouteCommand(
         and(eq(devices.id, device.id), eq(devices.generation, data.generation)),
       )
       .returning({
-        id: devices.id,
         auditEventId: remoteConnectionAuditSql(
           devices,
           "ios",
@@ -1141,7 +1140,7 @@ const retainScreenshot$ = command(
     const key = `phone-use/${upload.orgId}/${upload.userId}/${upload.operationId}/screenshot.png`;
     // Link retention before the external upload. Cancellation may retire the
     // result while upload is in flight; its private image must remain collectible.
-    const [linked] = await set(writeDb$)
+    const linked = await set(writeDb$)
       .update(operations)
       .set({ screenshotKey: key })
       .where(
@@ -1149,10 +1148,9 @@ const retainScreenshot$ = command(
           eq(operations.id, upload.operationId),
           eq(operations.claimedGeneration, upload.generation),
         ),
-      )
-      .returning({ id: operations.id });
+      );
     signal.throwIfAborted();
-    if (!linked) {
+    if (!linked.rowCount) {
       missing();
     }
     await set(
@@ -1279,7 +1277,6 @@ const validate$ = hostRouteCommand(
   command(async ({ get, set }, device, data, signal: AbortSignal) => {
     const [operation] = await get(db$)
       .select({
-        id: operations.id,
         runId: operations.runId,
         grantId: operations.grantId,
       })

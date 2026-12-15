@@ -607,13 +607,12 @@ const retireBrowserWindow$ = command(
     }
     // Recovery uses only an accepted snapshot, even if fresh capture failed.
     progress.phase = "release-window";
-    const [closed] = await set(writeDb$)
+    const closed = await set(writeDb$)
       .update(windows)
       .set(clearedBrowserWindowValues(nowDate()))
-      .where(and(identity, eq(windows.state, "closing")))
-      .returning({ id: windows.chatThreadId });
+      .where(and(identity, eq(windows.state, "closing")));
     signal.throwIfAborted();
-    if (!closed) {
+    if (!closed.rowCount) {
       return "unchanged";
     }
     recordBrowserLifecycleFact({

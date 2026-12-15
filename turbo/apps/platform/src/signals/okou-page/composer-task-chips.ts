@@ -140,7 +140,6 @@ export function createComposerTaskChipsSignals(
     task$,
     customTemplates$,
     selectTask$,
-    openTask$,
     selectTemplate$,
     visualization,
     websiteExamples: createWebsiteExampleSignals(

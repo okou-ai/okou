@@ -41,7 +41,6 @@ interface UserMessageProjection {
   readonly displayText: string;
   readonly primaryTemplate: LiveGenerationTemplate | undefined;
   readonly templates: readonly LiveGenerationTemplate[];
-  readonly hasTextContent: boolean;
   readonly presentationPreference: PresentationPreferenceContext | undefined;
   readonly artifacts: UserMessageReferences["artifacts"];
 }
@@ -747,7 +746,6 @@ export function projectUserMessage(
   let inlineDisplayText = "";
   let feedbackParts: FeedbackPart[] = [];
   const templates: LiveGenerationTemplate[] = [];
-  let hasTextContent = false;
   const chatRunSourceTitle = chatRunSourceAnnotation(document)?.titleSnapshot;
 
   const registerInlineTemplate = createInlineTemplateProjection(
@@ -784,7 +782,6 @@ export function projectUserMessage(
   if (leadingVoice) {
     promptBlocks.push(leadingVoice.prompt);
     displayBlocks.push(leadingVoice.label);
-    hasTextContent = true;
   }
 
   // A dropped retired template or hoisted voice part leaves the spaces that
@@ -811,7 +808,6 @@ export function projectUserMessage(
     if (part.type === "feedback") {
       flushInlinePrompt();
       feedbackParts.push(part);
-      hasTextContent = true;
       continue;
     }
     flushFeedback();
@@ -826,7 +822,6 @@ export function projectUserMessage(
         part.text,
         followsDroppedInlinePart,
       );
-      hasTextContent ||= part.text.trim().length > 0;
       continue;
     }
     if (isIgnoredProjectionPart(part)) {
@@ -843,7 +838,6 @@ export function projectUserMessage(
       const reference = projectInlineReference(part);
       inlinePrompt += reference.prompt;
       inlineDisplayText += reference.displayText;
-      hasTextContent = true;
       continue;
     }
     if (part.type === "file") {
@@ -866,7 +860,6 @@ export function projectUserMessage(
     displayText: displayBlocks.join("\n\n"),
     primaryTemplate: templates[0],
     templates,
-    hasTextContent,
     presentationPreference,
     artifacts: userMessageReferences(document).artifacts,
   };

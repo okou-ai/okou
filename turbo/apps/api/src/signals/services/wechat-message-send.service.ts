@@ -120,7 +120,7 @@ export const sendPreparedWechatText$ = command(
       args.operationId,
       `outbound:${args.index}`,
     );
-    const [claimed] = await db
+    const claimed = await db
       .insert(wechatMessages)
       .values({
         id,
@@ -132,10 +132,9 @@ export const sendPreparedWechatText$ = command(
         requestHash: args.requestHash,
         createdAt: nowDate(),
       })
-      .onConflictDoNothing()
-      .returning({ id: wechatMessages.id });
+      .onConflictDoNothing();
     signal.throwIfAborted();
-    if (!claimed) {
+    if (!claimed.rowCount) {
       return await set(
         existingReceipt$,
         { ...args, id, channelId: connection.id },

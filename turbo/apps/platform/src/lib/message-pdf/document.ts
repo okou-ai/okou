@@ -213,7 +213,6 @@ function paragraph(
   nodes: readonly RootContent[],
   context: Context,
   width: number,
-  style: Style = {},
 ): Content[] {
   const output: Content[] = [];
   let runs: ContentText[] = [];
@@ -229,7 +228,6 @@ function paragraph(
       const content: ContentText & { id: string } = {
         id: context.nextTextId(),
         text: runs,
-        ...style,
         margin: [0, 0, 0, 7],
       };
       output.push(content);

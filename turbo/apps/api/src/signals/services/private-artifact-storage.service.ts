@@ -219,7 +219,6 @@ export const allocatePrivateArtifactLocation$ = command(
     args: {
       readonly id: string;
       readonly filename: string;
-      readonly purpose?: PrivateArtifactPurpose;
     },
     signal: AbortSignal,
   ) => {
@@ -235,7 +234,6 @@ export const allocatePrivateArtifactLocation$ = command(
       key: `private-artifacts/${id}/${sanitizeArtifactFilename(filename)}`,
       bucket,
       url: privateArtifactReferenceUrl(artifactReference, filename),
-      artifactReference,
       layout: CURRENT_LINK_LAYOUT,
       metadata: { "artifact-id": id },
     };
@@ -250,7 +248,6 @@ export const allocatePrivateArtifact$ = command(
       readonly orgId: string;
       readonly filename: string;
       readonly contentType: string;
-      readonly size: number;
       readonly checksumSha256?: string;
       readonly id?: string;
       readonly purpose?: PrivateArtifactPurpose;
@@ -264,14 +261,13 @@ export const allocatePrivateArtifact$ = command(
       {
         id,
         filename: args.filename,
-        ...(args.purpose ? { purpose: args.purpose } : {}),
       },
       signal,
     );
     const { key } = location;
     const origin = fileOriginForPrivateArtifact(args.purpose, args.runId);
     const db = set(writeDb$);
-    const [created] = await db
+    const created = await db
       .insert(files)
       .values({
         id,
@@ -284,10 +280,9 @@ export const allocatePrivateArtifact$ = command(
         checksumSha256: args.checksumSha256 ?? null,
         origin,
       })
-      .onConflictDoNothing({ target: files.id })
-      .returning({ id: files.id });
+      .onConflictDoNothing({ target: files.id });
     signal.throwIfAborted();
-    if (!created) {
+    if (!created.rowCount) {
       const [existing] = await db
         .select()
         .from(files)

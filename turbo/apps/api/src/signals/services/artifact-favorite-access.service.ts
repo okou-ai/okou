@@ -519,7 +519,6 @@ const favoriteFileLocation$ = command(
             resolveArtifactTargetShare$,
             {
               target: { kind: "file", id: args.fileId },
-              targetId: args.fileId,
               userId: args.viewer.userId,
             },
             signal,

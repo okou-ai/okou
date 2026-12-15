@@ -203,7 +203,6 @@ export async function webFileReferenceId(
       reference.id ??
       (await resolveOwnedArtifactReference(
         `${reference.hash}${reference.extension}`,
-        "file",
       ))
     );
   if (!URL.canParse(value)) return null;

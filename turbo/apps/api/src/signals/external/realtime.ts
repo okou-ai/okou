@@ -528,35 +528,6 @@ export async function createBuiltInGenerationRealtimeSubscription(
   };
 }
 
-async function createResultSubscription(
-  channelName: string,
-  eventName: string,
-  userId: string,
-  timeoutMs: number,
-  signal: AbortSignal,
-): Promise<RealtimeSubscription | undefined> {
-  const request = (async () => {
-    return await ablyClient().auth.createTokenRequest({
-      capability: { [channelName]: ["subscribe"] },
-      clientId: userId,
-      ttl: timeoutMs + 60_000,
-    });
-  })();
-  const token = await settle(awaitWithSignal(request, signal), signal);
-  if (!token.ok) {
-    // #38733: notification delivery is optional; the created operation remains readable.
-    L.warn("Unable to issue result subscription", {
-      channelName,
-    });
-    return undefined;
-  }
-  return {
-    channelName,
-    eventName,
-    tokenRequest: token.value,
-  };
-}
-
 export async function createRunnerGroupRealtimeToken(
   group: string,
 ): Promise<Ably.TokenRequest> {
@@ -999,11 +970,10 @@ export async function publishGetStartedProgressChanged(
 export async function publishOrgSignal(
   orgId: string,
   topic: string,
-  payload: unknown = null,
 ): Promise<void> {
   const client = ablyClient();
   const channel = client.channels.get(getOrgChannelName(orgId));
-  await channel.publish(topic, payload);
+  await channel.publish(topic, null);
   L.debug(`Published "${topic}" to org:${orgId}`);
 }
 
@@ -1109,17 +1079,35 @@ export function publishPhoneUseHint(
   return Promise.resolve();
 }
 
-export function createPhoneUseResultSubscription(
+export async function createPhoneUseResultSubscription(
   target: { orgId: string; userId: string; id: string },
   signal: AbortSignal,
-) {
-  return createResultSubscription(
-    phoneUseResultChannel(target.orgId, target.userId, target.id),
-    phoneUseResultChangedEvent,
+): Promise<RealtimeSubscription | undefined> {
+  const channelName = phoneUseResultChannel(
+    target.orgId,
     target.userId,
-    300_000,
-    signal,
+    target.id,
   );
+  const request = (async () => {
+    return await ablyClient().auth.createTokenRequest({
+      capability: { [channelName]: ["subscribe"] },
+      clientId: target.userId,
+      ttl: 360_000,
+    });
+  })();
+  const token = await settle(awaitWithSignal(request, signal), signal);
+  if (!token.ok) {
+    // #38733: notification delivery is optional; the created operation remains readable.
+    L.warn("Unable to issue result subscription", {
+      channelName,
+    });
+    return undefined;
+  }
+  return {
+    channelName,
+    eventName: phoneUseResultChangedEvent,
+    tokenRequest: token.value,
+  };
 }
 
 export function publishPhoneUseResultChanged(target: {

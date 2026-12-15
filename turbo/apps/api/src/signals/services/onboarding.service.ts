@@ -77,10 +77,9 @@ const markMemberOnboardingComplete$ = command(
             ? isNull(orgMembersMetadata.proactiveSuggestionsEnabled)
             : undefined,
         ),
-      })
-      .returning({ userId: orgMembersMetadata.userId });
+      });
     signal.throwIfAborted();
-    return rows.length > 0;
+    return (rows.rowCount ?? 0) > 0;
   },
 );
 
@@ -120,10 +119,9 @@ const preserveOrStoreTimezoneFallback$ = command(
         target: [orgMembersMetadata.orgId, orgMembersMetadata.userId],
         set: { timezone: args.timezone, updatedAt },
         setWhere: isNull(orgMembersMetadata.timezone),
-      })
-      .returning({ timezone: orgMembersMetadata.timezone });
+      });
     signal.throwIfAborted();
-    return rows.length > 0 ? "stored" : "preserved";
+    return (rows.rowCount ?? 0) > 0 ? "stored" : "preserved";
   },
 );
 

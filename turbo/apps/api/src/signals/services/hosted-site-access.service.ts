@@ -165,7 +165,6 @@ const loadSitePolicy$ = command(
   async (
     { get },
     args: {
-      readonly siteId: string;
       readonly where: ReturnType<typeof and>;
       readonly fallbackDeploymentWhere: ReturnType<typeof and> | null;
       readonly requireUnpublishedFallback?: boolean;
@@ -241,7 +240,6 @@ export const readHostedSitePolicy$ = command(
     const policy = await set(
       loadSitePolicy$,
       {
-        siteId,
         where: and(eq(hostedSites.id, siteId), isNull(hostedSites.deletedAt)),
         fallbackDeploymentWhere: eq(hostedDeployments.siteId, siteId),
         requireUnpublishedFallback: true,
@@ -362,7 +360,6 @@ export const readManageableSitePolicy$ = command(
     const policy = await set(
       loadSitePolicy$,
       {
-        siteId: owner.siteId,
         where: and(
           manageableSiteCondition(owner),
           owner.preparing

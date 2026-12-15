@@ -384,18 +384,16 @@ export const loadTerminalChatCallbackContext$ = command(
 );
 
 /** Active rows can outlive the terminal event while the Runner stops. */
-export function unfinishedActiveChatRunExists(
-  scope: { readonly runId: SQLWrapper } | { readonly chatThreadId: SQLWrapper },
-): SQL {
+export function unfinishedActiveChatRunExists(scope: {
+  readonly runId: SQLWrapper;
+}): SQL {
   return exists(
     new QueryBuilder()
       .select({ runId: activeAgentRuns.runId })
       .from(activeAgentRuns)
       .where(
         and(
-          "runId" in scope
-            ? eq(activeAgentRuns.runId, scope.runId)
-            : eq(activeAgentRuns.chatThreadId, scope.chatThreadId),
+          eq(activeAgentRuns.runId, scope.runId),
           notExists(
             new QueryBuilder()
               .select({ id: terminalEvent.id })

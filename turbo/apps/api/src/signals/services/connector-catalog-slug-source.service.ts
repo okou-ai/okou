@@ -304,7 +304,6 @@ export const readConnectorRuntimeAuthSelection$ = command(
 
 export function createConnectorRuntimeAuthSelection(args: {
   readonly connectorSlugs: readonly string[];
-  readonly firewallConnectorSlugs?: readonly ConnectorSlug[];
 }) {
   return computed(async (get) => {
     const plan = connectorRuntimeAuthSelectionReadPlan(args);

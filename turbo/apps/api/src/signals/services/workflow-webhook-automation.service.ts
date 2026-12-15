@@ -334,7 +334,7 @@ function webhookSignatureValid(args: {
     args.secret,
     args.signature,
     args.timestamp,
-  ).valid;
+  );
 }
 
 async function prepareWorkflowWebhookDispatch(

@@ -180,7 +180,6 @@ function stripeRefundFailureReason(refund: StripeRefund): string {
 function logTerminalRefundFailure(
   row: UsagePackCreditRefundRow,
   args: {
-    readonly stripeCreditNoteId?: string | null;
     readonly stripeRefundId?: string | null;
     readonly failureReason: string;
   },
@@ -190,8 +189,7 @@ function logTerminalRefundFailure(
     orgId: row.orgId,
     userId: row.userId,
     stripeInvoiceId: row.stripeInvoiceId,
-    stripeCreditNoteId:
-      args.stripeCreditNoteId ?? row.stripeCreditNoteId ?? null,
+    stripeCreditNoteId: row.stripeCreditNoteId ?? null,
     stripeRefundId: args.stripeRefundId ?? row.stripeRefundId ?? null,
     attempt: row.attempt,
     failureReason: args.failureReason,
@@ -614,7 +612,7 @@ export const refundUsagePackMemberCredits$ = command(
     { get, set },
     args: { readonly orgId: string; readonly userId: string },
     signal: AbortSignal,
-  ): Promise<number> {
+  ): Promise<void> {
     const db = get(db$);
     signal.throwIfAborted();
     const refunds = await db
@@ -633,7 +631,6 @@ export const refundUsagePackMemberCredits$ = command(
       await set(processCreditRefund$, refund);
       signal.throwIfAborted();
     }
-    return refunds.length;
   },
 );
 
@@ -641,7 +638,7 @@ export const reconcileUsagePackCreditRefunds$ = command(
   async function reconcileUsagePackCreditRefunds(
     { get, set },
     signal: AbortSignal,
-  ): Promise<number> {
+  ): Promise<void> {
     const db = get(db$);
     signal.throwIfAborted();
     const refunds = await db
@@ -665,6 +662,5 @@ export const reconcileUsagePackCreditRefunds$ = command(
         });
       }
     }
-    return refunds.length;
   },
 );

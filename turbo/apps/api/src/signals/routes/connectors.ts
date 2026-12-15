@@ -377,7 +377,7 @@ async function prepareAuthorization(
       nativeAppAuthorization: undefined,
       stored: {
         state: prepared.state,
-        redirectUri: prepared.expectedReturnTo,
+        redirectUri: prepared.returnTo,
         codeVerifier: authResult.codeVerifier,
         oauthContext: JSON.stringify({ realm: prepared.realm }),
       },

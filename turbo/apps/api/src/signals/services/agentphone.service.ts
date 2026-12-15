@@ -325,20 +325,19 @@ export const storeInboundAgentPhoneMessage$ = command(
       readonly userLinkId?: string | null;
     },
     signal: AbortSignal,
-  ): Promise<{ readonly inserted: boolean; readonly dispatch: boolean }> => {
+  ): Promise<boolean> => {
     signal.throwIfAborted();
     const db = set(writeDb$);
     const event = params.event;
     const isGroup = isAgentPhoneGroupEvent(event);
     const values = inboundAgentPhoneMessageValues(event, params.userLinkId);
     if (!isGroup) {
-      const [inserted] = await db
+      const inserted = await db
         .insert(agentphoneMessages)
         .values(values)
-        .onConflictDoNothing()
-        .returning({ id: agentphoneMessages.id });
+        .onConflictDoNothing();
       signal.throwIfAborted();
-      return { inserted: Boolean(inserted), dispatch: Boolean(inserted) };
+      return Boolean(inserted.rowCount);
     }
 
     const receivedAt = event.receivedAt;
@@ -433,10 +432,7 @@ export const storeInboundAgentPhoneMessage$ = command(
     if (!result) {
       throw new Error("AgentPhone inbound persistence returned no outcome");
     }
-    return {
-      inserted: result.inserted,
-      dispatch: result.inserted,
-    };
+    return result.inserted;
   },
 );
 

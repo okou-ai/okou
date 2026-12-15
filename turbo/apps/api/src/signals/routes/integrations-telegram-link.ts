@@ -178,11 +178,10 @@ const unlinkInner$ = command(async ({ get, set }, signal: AbortSignal) => {
           eq(telegramOfficialUserLinks.userId, auth.userId),
           eq(telegramOfficialUserLinks.orgId, auth.orgId),
         ),
-      )
-      .returning({ id: telegramOfficialUserLinks.id });
+      );
     signal.throwIfAborted();
 
-    if (deleted.length === 0) {
+    if ((deleted.rowCount ?? 0) === 0) {
       return noLinkedTelegramAccountResponse();
     }
 

@@ -891,16 +891,15 @@ const publishPlanGrantInvoice$ = command(
         !wallet.subscriptionId &&
         !wallet.planSubscriptionId &&
         wallet.lastInvoiceId !== invoice.id;
-      const [receipt] = await tx
+      const receipt = await tx
         .insert(billingPlanGrantReceipts)
         .values({
           invoiceId: invoice.id,
           orgId: details.orgId,
           applied: eligible,
         })
-        .onConflictDoNothing()
-        .returning({ id: billingPlanGrantReceipts.invoiceId });
-      if (!eligible || !receipt) {
+        .onConflictDoNothing();
+      if (!eligible || !receipt.rowCount) {
         return false;
       }
       await tx
@@ -2835,7 +2834,6 @@ const publishConcurrencySubscription$ = command(
     const db = set(writeDb$);
     const [existing] = await db
       .select({
-        orgId: orgConcurrencySubscriptions.orgId,
         rowVersion: sql`${orgConcurrencySubscriptions}.xmin::text`.mapWith(
           pgTextDecoder,
         ),
@@ -3479,7 +3477,7 @@ const handleSubscriptionDeleted$ = command(
     if (isArchivedBillingMetadata(subscription.metadata)) {
       return await set(handleSubscriptionDeletedLegacy$, subscription);
     }
-    const usagePackOutcome = await set(
+    const usagePackOrgId = await set(
       handleUsagePackSubscriptionDeleted$,
       subscription,
     );
@@ -3491,17 +3489,11 @@ const handleSubscriptionDeleted$ = command(
       ...new Set([
         ...orgIds,
         ...migrationOrgIds,
-        ...(usagePackOutcome.orgId ? [usagePackOutcome.orgId] : []),
+        ...(usagePackOrgId ? [usagePackOrgId] : []),
       ]),
     ];
   },
 );
-
-export interface StripeSubscriptionSnapshotReconciliation {
-  readonly orgIds: readonly string[];
-  readonly downgradedOrgIds: readonly string[];
-  readonly paidInvoiceId: string | null;
-}
 
 async function latestPaidInvoiceForSubscription(
   subscription: StripeSubscription,
@@ -3550,9 +3542,9 @@ export const reconcileStripeSubscriptionSnapshot$ = command(
     { set },
     subscription: StripeSubscription,
     signal: AbortSignal,
-  ): Promise<StripeSubscriptionSnapshotReconciliation> => {
+  ): Promise<string | null> => {
     if (!archivedSubscriptionHasSurvivingComponents(subscription)) {
-      return { orgIds: [], downgradedOrgIds: [], paidInvoiceId: null };
+      return null;
     }
 
     const terminal =
@@ -3564,33 +3556,21 @@ export const reconcileStripeSubscriptionSnapshot$ = command(
         ? await set(paidPlanOrgIdForSubscriptionOwned$, subscription.id)
         : null;
       signal.throwIfAborted();
-      const orgIds = await set(handleSubscriptionDeleted$, subscription);
+      await set(handleSubscriptionDeleted$, subscription);
       signal.throwIfAborted();
-      return {
-        orgIds,
-        downgradedOrgIds: downgradedOrgId ? [downgradedOrgId] : [],
-        paidInvoiceId: null,
-      };
+      return downgradedOrgId;
     }
 
-    const orgIds = new Set<string>();
     // Bind an unrecorded main plan before projecting the current subscription snapshot.
-    for (const orgId of await set(
-      handleSubscriptionCreatedLegacy$,
-      subscription,
-    )) {
-      orgIds.add(orgId);
-    }
+    await set(handleSubscriptionCreatedLegacy$, subscription);
     signal.throwIfAborted();
 
-    for (const orgId of await set(
+    await set(
       handleSubscriptionUpdated$,
       subscription,
       reconciliationPreviousAttributes(subscription),
       signal,
-    )) {
-      orgIds.add(orgId);
-    }
+    );
     signal.throwIfAborted();
 
     const paidInvoice = await latestPaidInvoiceForSubscription(
@@ -3601,20 +3581,13 @@ export const reconcileStripeSubscriptionSnapshot$ = command(
       ? await set(handleInvoicePaid$, paidInvoice, signal)
       : null;
     signal.throwIfAborted();
-    if (invoiceOrgId?.orgId) {
-      orgIds.add(invoiceOrgId.orgId);
-    }
     if (invoiceOrgId?.getStartedTaskEventId) {
       waitUntil(
         set(refreshGetStartedTask$, invoiceOrgId.getStartedTaskEventId, signal),
       );
     }
 
-    return {
-      orgIds: [...orgIds],
-      downgradedOrgIds: [],
-      paidInvoiceId: paidInvoice?.id ?? null,
-    };
+    return null;
   },
 );
 
@@ -3624,22 +3597,18 @@ export const reconcileMissingStripeSubscription$ = command(
     { set },
     subscriptionId: string,
     signal: AbortSignal,
-  ): Promise<StripeSubscriptionSnapshotReconciliation> {
+  ): Promise<string | null> {
     const downgradedOrgId = await set(
       paidPlanOrgIdForSubscriptionOwned$,
       subscriptionId,
     );
     signal.throwIfAborted();
-    const orgIds = await set(handleSubscriptionDeleted$, {
+    await set(handleSubscriptionDeleted$, {
       id: subscriptionId,
       metadata: {},
     });
     signal.throwIfAborted();
-    return {
-      orgIds,
-      downgradedOrgIds: downgradedOrgId ? [downgradedOrgId] : [],
-      paidInvoiceId: null,
-    };
+    return downgradedOrgId;
   },
 );
 

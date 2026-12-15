@@ -734,7 +734,6 @@ export const completeBuiltinConnectorAutomatic$ = command(
       readonly state: string;
       readonly code?: string;
       readonly error?: string;
-      readonly errorDescription?: string;
       readonly issuer?: string;
       readonly redirectUri: string;
     },

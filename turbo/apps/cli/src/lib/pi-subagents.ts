@@ -94,13 +94,10 @@ function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && "code" in error && error.code === code;
 }
 
-export function piSubagentRunDirectory(
-  runId: string,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
+export function piSubagentRunDirectory(runId: string): string {
   if (!runId || !/^[a-zA-Z0-9-]+$/u.test(runId))
     throw new Error("Invalid Pi Run ID.");
-  return join(env.OKOU_PI_RUNTIME_ROOT ?? "/tmp/pi", runId);
+  return join(process.env.OKOU_PI_RUNTIME_ROOT ?? "/tmp/pi", runId);
 }
 
 function environmentRunDirectory(): string {

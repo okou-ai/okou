@@ -776,8 +776,6 @@ export const billingCheckoutRoutes: readonly RouteEntry[] = [
       const result = await set(
         confirmUsagePackAllocationChange$,
         {
-          orgId: auth.orgId,
-          changeId,
           paymentMethod: revalidated.paymentMethod,
           prepared,
         },

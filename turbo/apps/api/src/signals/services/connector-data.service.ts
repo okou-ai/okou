@@ -298,10 +298,8 @@ async function readConnectorRuntimeSlugSnapshot(
 
 async function settleConnectorCatalogSnapshot(
   promise: Promise<ConnectorRuntimeSelection>,
-  signal?: AbortSignal,
 ): Promise<ConnectorRuntimeSelection | null> {
-  const result = await settle(promise, signal);
-  signal?.throwIfAborted();
+  const result = await settle(promise);
   if (result.ok) {
     return result.value;
   }
@@ -323,13 +321,9 @@ export const readStoredBuiltinConnectorRuntimeSnapshot$ = command(
   async (
     { get },
     connectorSlugs: readonly ConnectorSlug[],
-    // Account deletion retains its enclosing post-read cancellation check
-    // by omitting this optional signal.
-    signal?: AbortSignal,
   ): Promise<ConnectorRuntimeSelection | null> => {
     return await settleConnectorCatalogSnapshot(
       readConnectorRuntimeSlugSnapshot(get(db$), connectorSlugs),
-      signal,
     );
   },
 );

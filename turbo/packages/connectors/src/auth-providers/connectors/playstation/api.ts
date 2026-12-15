@@ -21,7 +21,6 @@ interface PlaystationAuthToken {
   readonly expiresIn?: number;
   readonly idToken: string;
   readonly refreshToken: string;
-  readonly refreshTokenExpiresIn?: number;
   readonly scope: string | null;
   readonly tokenType: string;
 }
@@ -41,7 +40,6 @@ const playstationAuthTokenSchema = object({
   expires_in: number().optional(),
   id_token: string().min(1),
   refresh_token: string().min(1),
-  refresh_token_expires_in: number().optional(),
   scope: string().optional(),
   token_type: string().optional(),
 });
@@ -196,9 +194,6 @@ function playstationTokenFromResponse(
     ...(raw.expires_in === undefined ? {} : { expiresIn: raw.expires_in }),
     idToken: raw.id_token,
     refreshToken: raw.refresh_token,
-    ...(raw.refresh_token_expires_in === undefined
-      ? {}
-      : { refreshTokenExpiresIn: raw.refresh_token_expires_in }),
     scope: raw.scope ?? null,
     tokenType: raw.token_type ?? "bearer",
   };

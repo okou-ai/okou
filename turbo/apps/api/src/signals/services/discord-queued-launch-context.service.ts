@@ -19,7 +19,6 @@ import {
 } from "./chat-user-message.service";
 import {
   discordDeliveryTargetSchema,
-  type DiscordDeliveryTarget,
 } from "./discord-chat-callback-payload";
 import { loadDiscordChatRouteAccess$ } from "./discord-chat-route-access.service";
 import { resolveIntegrationNotePrompt } from "./integration-note-prompt.service";
@@ -34,7 +33,6 @@ export class DiscordQueuedLaunchUnavailableError extends Error {
 export interface DiscordQueuedLaunchMaterial {
   readonly prompt: string;
   readonly appendSystemPrompt: string;
-  readonly discordDelivery: DiscordDeliveryTarget;
   readonly userInfoExtras?: undefined;
 }
 
@@ -186,7 +184,6 @@ export const loadDiscordQueuedLaunchMaterial$ = command(
           return part.length > 0;
         })
         .join("\n\n"),
-      discordDelivery: target,
     };
   },
 );

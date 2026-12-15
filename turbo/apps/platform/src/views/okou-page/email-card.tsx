@@ -49,7 +49,7 @@ export function EmailCard() {
       >
         <WorksChannelCardContent
           actionsPlacement={email ? "footer" : "header"}
-          icon={<EmailMark className="size-5" />}
+          icon={<EmailMark />}
           title={t(($) => {
             return $.works.email.title;
           })}

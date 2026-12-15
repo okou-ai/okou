@@ -4,12 +4,10 @@ import { cn } from "@okouai/ui/lib/utils";
 /** Status text swept by a moving highlight while work is in progress. */
 export function ShimmerText({
   as: Tag = "p",
-  ariaLabel,
   children,
   className,
 }: {
   readonly as?: "p" | "span";
-  readonly ariaLabel?: string;
   readonly children: ReactNode;
   readonly className?: string;
 }) {
@@ -26,7 +24,6 @@ export function ShimmerText({
         "h-auto min-w-0 flex-1 animate-shimmer truncate bg-shimmer-text bg-clip-text [background-size:200%_100%] [-webkit-background-clip:text] [-webkit-text-fill-color:transparent] [contain:paint]",
         className,
       )}
-      aria-label={ariaLabel}
     >
       {children}
     </Tag>

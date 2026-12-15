@@ -137,7 +137,7 @@ const updateLeasedJob$ = command(
           .limit(1)
           .for("update", { skipLocked: true }),
       );
-    const [updated] = await db
+    const updated = await db
       .with(locked)
       .update(backgroundJobs)
       .set({ ...args.values, updatedAt: backgroundJobDatabaseNow })
@@ -146,10 +146,9 @@ const updateLeasedJob$ = command(
           inArray(backgroundJobs.id, db.select({ id: locked.id }).from(locked)),
           backgroundJobActiveLease(args.job),
         ),
-      )
-      .returning({ id: backgroundJobs.id });
+      );
     signal.throwIfAborted();
-    return updated !== undefined;
+    return Boolean(updated.rowCount);
   },
 );
 

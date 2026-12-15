@@ -265,7 +265,6 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
     input.body.exitCode === 0 && output !== undefined ? "completed" : "failed";
   const cleanup = terminalCleanup();
   return {
-    terminalStatus,
     ctes: [
       locked,
       qb.$with("completion_output_facts", {}).as(outputFacts(input)),

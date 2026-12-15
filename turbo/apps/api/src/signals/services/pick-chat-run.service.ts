@@ -407,13 +407,12 @@ function createPickObjects() {
       claim: LeasedThreadClaim,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const [row] = await set(writeDb$)
+      const row = await set(writeDb$)
         .update(queuedChatThreads)
         .set({ claimId: null, claimExpiresAt: null })
-        .where(claimIdentityCondition(claim))
-        .returning({ chatThreadId: queuedChatThreads.chatThreadId });
+        .where(claimIdentityCondition(claim));
       signal.throwIfAborted();
-      return row !== undefined;
+      return Boolean(row.rowCount);
     },
   );
 
@@ -493,17 +492,16 @@ function createPickObjects() {
       claim: LeasedThreadClaim,
       signal: AbortSignal,
     ): Promise<void> => {
-      const [deleted] = await set(writeDb$)
+      const deleted = await set(writeDb$)
         .delete(queuedChatThreads)
         .where(
           and(
             claimIdentityCondition(claim),
             eq(queuedChatThreads.queuedAt, claim.queuedAt),
           ),
-        )
-        .returning({ chatThreadId: queuedChatThreads.chatThreadId });
+        );
       signal.throwIfAborted();
-      if (!deleted) {
+      if (!deleted.rowCount) {
         await set(releaseClaimAndSchedulePick$, claim, signal);
       }
     },

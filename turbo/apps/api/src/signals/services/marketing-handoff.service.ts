@@ -236,7 +236,6 @@ export const importMarketingFiles$ = command(
           orgId: args.orgId,
           filename: file.filename,
           contentType: file.contentType,
-          size: file.size,
           purpose: "marketing-handoff",
         },
         signal,

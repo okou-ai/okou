@@ -171,7 +171,6 @@ const modelRoutingFacts$ = command(
     const member = memberModelRouteContextFromAccounts(accounts);
     return {
       catalog,
-      member,
       preference: preferences[0],
       subscriptions: memberSubscriptionModelRoutesFromCatalog(catalog, member),
     };

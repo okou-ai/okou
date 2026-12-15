@@ -42,12 +42,11 @@ export const grantPurchasedOrgCredits$ = command(
   ): Promise<void> => {
     // eslint-disable-next-line api/no-db-transaction -- Billing atomicity: expiration clear/clamp, accepted invoice receipt and wallet increment must commit together or fully roll back; single-statement alternative: an initial CTE snapshot cannot preserve the fresh expired-remainder rejection before commit.
     await set(writeDb$).transaction(async (tx) => {
-      const [inserted] = await tx
+      const inserted = await tx
         .insert(orgMetadataCanonicalWrites)
         .values({ orgId: grant.orgId })
-        .onConflictDoNothing()
-        .returning({ orgId: orgMetadata.orgId });
-      if (inserted) {
+        .onConflictDoNothing();
+      if (inserted.rowCount) {
         await tx
           .insert(orgPlanEntitlements)
           .values(
@@ -103,7 +102,7 @@ export const grantPurchasedOrgCredits$ = command(
         return;
       }
       await expireOrgCreditsInTx(tx, grant.orgId, at);
-      const [receipt] = await tx
+      const receipt = await tx
         .insert(creditExpiresRecord)
         .values({
           orgId: grant.orgId,
@@ -113,9 +112,8 @@ export const grantPurchasedOrgCredits$ = command(
           remaining: grant.amount,
           expiresAt: grant.expiresAt,
         })
-        .onConflictDoNothing()
-        .returning({ id: creditExpiresRecord.id });
-      if (!receipt) {
+        .onConflictDoNothing();
+      if (!receipt.rowCount) {
         return;
       }
       await recordTaskPaymentReceipt();

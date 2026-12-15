@@ -128,11 +128,10 @@ const commitUsageBatch$ = command(
       const events = await tx
         .update(usageEvent)
         .set({ status: "processed", creditsCharged: 0, processedAt: at })
-        .where(claimWhere(orgId, batch.events))
-        .returning();
-      requireCompleteUsageClaim(batch.events.length, events.length);
-      Object.assign(work, { pendingEvents: events.length });
-      if (events.length === 0) {
+        .where(claimWhere(orgId, batch.events));
+      requireCompleteUsageClaim(batch.events.length, events.rowCount ?? 0);
+      Object.assign(work, { pendingEvents: events.rowCount ?? 0 });
+      if ((events.rowCount ?? 0) === 0) {
         return emptySettlementReceipt(work);
       }
       const { priced, charges } = financial;

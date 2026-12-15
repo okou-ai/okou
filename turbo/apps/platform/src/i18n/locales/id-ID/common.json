@@ -1004,7 +1004,6 @@
         "memberPackages": "Paket anggota",
         "memberUsage": "Penggunaan anggota",
         "migration": {
-          "action": "Konversi paket",
           "confirmDescription": "Paket dan hak Anda saat ini tetap aktif hingga periode penagihan ini berakhir. Stripe menagih total berulang baru saat paket baru dimulai.",
           "convertPlan": "Konversi paket",
           "description": "Konversikan ruang kerja {{plan}} lama ke paket baru dengan paket penggunaan bulanan individual untuk setiap anggota.",
@@ -6565,7 +6564,6 @@
       "metadata": {
         "aria": "Metadata alur kerja",
         "description": "Deskripsi",
-        "descriptionHelp": "Jelaskan kapan Okou perlu menggunakan alur kerja ini.",
         "name": "Nama",
         "nameHelp": "Ditampilkan di daftar alur kerja dan saat memilih alur kerja.",
         "namePlaceholder": "Nama alur kerja",

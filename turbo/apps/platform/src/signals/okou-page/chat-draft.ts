@@ -439,7 +439,7 @@ function createUploadAnnotatedCopy(
       );
       const uploaded = await set(
         uploadFileToStorage$,
-        flattened.file,
+        flattened,
         undefined,
         false,
         signal,

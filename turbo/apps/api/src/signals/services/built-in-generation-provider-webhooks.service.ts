@@ -51,7 +51,6 @@ export function verifyBuiltInGenerationProviderWebhookToken(args: {
 
 export function falBuiltInGenerationWebhookUrl(args: {
   readonly generationId: string;
-  readonly visualKey?: string;
 }): string {
   const baseUrl = new URL(
     `/api/webhooks/built-in-generations/fal/${args.generationId}`,
@@ -62,11 +61,7 @@ export function falBuiltInGenerationWebhookUrl(args: {
     signBuiltInGenerationProviderWebhookToken({
       provider: "fal",
       generationId: args.generationId,
-      visualKey: args.visualKey,
     }),
   );
-  if (args.visualKey) {
-    baseUrl.searchParams.set("visualKey", args.visualKey);
-  }
   return baseUrl.toString();
 }

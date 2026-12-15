@@ -365,10 +365,9 @@ const persistSharedThread$ = command(
               eq(sharedThreads.id, id),
               eq(sharedThreads.userId, args.userId),
             ),
-          )
-          .returning({ id: sharedThreads.id });
+          );
         signal.throwIfAborted();
-        if (updated.length === 0) {
+        if ((updated.rowCount ?? 0) === 0) {
           throw new SharedThreadArtifactUnavailable();
         }
         await set(publishSharedThreadArtifacts$, plan, signal);

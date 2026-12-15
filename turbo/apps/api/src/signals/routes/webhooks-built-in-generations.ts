@@ -73,10 +73,6 @@ function parseJobImageOptions(job: BuiltInGenerationWebhookJob): ImageOptions {
   return options;
 }
 
-function failError(message: string, code = "INTERNAL_SERVER_ERROR") {
-  return { message, code };
-}
-
 function activeImagePricing(
   pricing: ImagePricing,
   options: ImageOptions,
@@ -423,7 +419,7 @@ function falGenerationFailure(
 ): FalGenerationFailure {
   if (type !== "image") {
     return {
-      error: failError("Generation failed"),
+      error: { message: "Generation failed", code: "INTERNAL_SERVER_ERROR" },
       retryPolicy: "retry_once",
       userInput: false,
     };

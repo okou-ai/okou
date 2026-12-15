@@ -253,10 +253,9 @@ export const publishFeatureGuide$ = command(
           : null,
         publishedBy,
       })
-      .where(eq(featureGuideEditions.id, editionId))
-      .returning({ id: featureGuideEditions.id });
+      .where(eq(featureGuideEditions.id, editionId));
     signal.throwIfAborted();
-    return rows.length > 0;
+    return (rows.rowCount ?? 0) > 0;
   },
 );
 

@@ -200,10 +200,7 @@ export async function refreshGoogleToken(
   };
 }
 
-export async function revokeGoogleToken(
-  connectorSlug: GoogleOAuthConnectorSlug,
-  token: string,
-): Promise<void> {
+export async function revokeGoogleToken(token: string): Promise<void> {
   const response = await fetch(GOOGLE_OAUTH_REVOKE_URL, {
     method: "POST",
     headers: {
@@ -215,7 +212,7 @@ export async function revokeGoogleToken(
   });
 
   if (!response.ok) {
-    await throwOAuthError(connectorSlug, "revoke", response);
+    await throwOAuthError("youtube", "revoke", response);
   }
 }
 

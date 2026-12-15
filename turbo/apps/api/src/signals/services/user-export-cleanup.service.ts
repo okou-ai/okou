@@ -353,10 +353,9 @@ export const cleanupExpiredExportJobs$ = command(
           lt(exportJobs.createdAt, stuckCutoffTime),
           isNull(exportJobs.executionMode),
         ),
-      )
-      .returning({ id: exportJobs.id });
+      );
     signal.throwIfAborted();
-    exportJobsStuck = failedStuckJobs.length;
+    exportJobsStuck = failedStuckJobs.rowCount ?? 0;
 
     if (exportJobsStuck > 0) {
       L.debug("Failed stuck export jobs", { count: exportJobsStuck });

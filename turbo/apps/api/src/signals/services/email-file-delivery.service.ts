@@ -37,7 +37,7 @@ export const prepareEmailFile$ = command(
       EMAIL_FILE_NAMESPACE,
     );
     const caption = args.text ?? `Attached file: ${args.file.filename}`;
-    const [inserted] = await db
+    const inserted = await db
       .insert(emailChannelMessages)
       .values({
         id,
@@ -51,11 +51,10 @@ export const prepareEmailFile$ = command(
         inReplyTo: source.messageId,
         references: [...source.references, source.messageId],
       })
-      .onConflictDoNothing()
-      .returning({ id: emailChannelMessages.id });
+      .onConflictDoNothing();
     signal.throwIfAborted();
 
-    if (!inserted) {
+    if (!inserted.rowCount) {
       const [existing] = await db
         .select({ text: emailChannelMessages.text })
         .from(emailChannelMessages)

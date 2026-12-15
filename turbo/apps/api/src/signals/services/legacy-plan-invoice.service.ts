@@ -150,12 +150,11 @@ const commitLegacyPlanInvoice$ = command(
         }
       }
       if (writeMetadata) {
-        const [published] = await tx
+        const published = await tx
           .update(orgMetadata)
           .set(legacyPlanInvoiceMetadata(args, nowDate()))
-          .where(legacyPlanInvoiceWalletWhere(args.orgId, wallet))
-          .returning({ orgId: orgMetadata.orgId });
-        if (!published) {
+          .where(legacyPlanInvoiceWalletWhere(args.orgId, wallet));
+        if (!published.rowCount) {
           // Any grant/extension in this transaction must roll back with a
           // rejected binding. Resolve the winner only after that rollback.
           throw new LegacyPlanInvoiceConflict(args.invoiceId);

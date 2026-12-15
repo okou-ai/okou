@@ -22,7 +22,6 @@ import {
   setupPageWrapper,
   setupAuthPageWrapper,
   pathParams$,
-  searchParams$,
   pathname$,
   type RouterPathParams,
 } from "./route.ts";
@@ -31,7 +30,7 @@ import { onDomEventFn, resetSignal } from "./utils.ts";
 import { setupVisualViewportKeyboardState } from "../lib/visual-viewport-keyboard.ts";
 import { refreshChatListLayout$ } from "./chat-page/chat-list-layout.ts";
 import "./pwa-install.ts";
-import { ROUTES, type RoutePath } from "./route-paths.ts";
+import { ROUTES } from "./route-paths.ts";
 
 import { setupGlobalMethod$ } from "./bootstrap/global-method.ts";
 import { setupLoggers$ } from "./bootstrap/loggers.ts";
@@ -136,24 +135,13 @@ const setupNotFoundPage$ = command(async ({ set }, signal: AbortSignal) => {
   await set(hideAppSkeleton$, signal);
 });
 
-/**
- * Create a redirect setup command for parameterized routes.
- * Reads the `id` param from the source URL and maps it to `targetParam` on the target route.
- */
-function redirectWithId(
-  target: RoutePath,
-  targetParam: string,
-  preserveSearch = false,
-) {
-  return command(({ get, set }) => {
-    const params = get(pathParams$) ?? {};
-    set(detachedNavigateTo$, target, {
-      pathParams: { [targetParam]: String(params.id) } as RouterPathParams,
-      searchParams: preserveSearch ? get(searchParams$) : undefined,
-      replace: true,
-    });
+const redirectLegacyChat$ = command(({ get, set }) => {
+  const params = get(pathParams$) ?? {};
+  set(detachedNavigateTo$, ROUTES.chat, {
+    pathParams: { threadId: String(params.id) } as RouterPathParams,
+    replace: true,
   });
-}
+});
 
 function setupSettingsParamAfterStableRoute(
   setupPage: Command<Promise<void> | void, [AbortSignal]>,
@@ -535,7 +523,7 @@ const ROUTE_CONFIG = [
   },
 
   // --- Redirect routes (backward compatibility) ---
-  { path: "/chat/:id", setup: redirectWithId(ROUTES.chat, "threadId") },
+  { path: "/chat/:id", setup: redirectLegacyChat$ },
   {
     path: "/preferences",
     setup: setupAuthPageWrapper(setupLegacySettingsRedirect$),

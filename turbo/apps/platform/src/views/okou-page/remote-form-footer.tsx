@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { ComponentProps, ReactNode } from "react";
 import { Button, DialogFooter } from "@okouai/ui";
-import { cn } from "@okouai/ui/lib/utils";
 
 export function RemoteDialogFooter({
   children,
@@ -15,18 +14,10 @@ export function RemoteDialogFooter({
   );
 }
 
-export function RemoteBackButton({
-  className,
-  ...props
-}: ComponentProps<typeof Button>) {
+export function RemoteBackButton(props: ComponentProps<typeof Button>) {
   const { t } = useTranslation();
   return (
-    <Button
-      {...props}
-      type="button"
-      variant="quiet"
-      className={cn("mr-auto", className)}
-    >
+    <Button {...props} type="button" variant="quiet" className="mr-auto">
       {t(($) => {
         return $.remoteControlSetup.back;
       })}

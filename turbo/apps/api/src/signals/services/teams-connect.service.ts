@@ -5,7 +5,7 @@ import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
 import type { TeamsInboundActivity } from "@okouai/api-contracts/contracts/teams-bot";
-import { and, eq, isNull, sql, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, or } from "drizzle-orm";
 
 import { env } from "../../lib/env";
 import { apiBackendUrl } from "../../lib/api-backend-url";
@@ -562,7 +562,7 @@ export const disconnectTeamsConnection$ = command(
     signal: AbortSignal,
   ): Promise<TeamsDisconnectResult> => {
     const writeDb = set(writeDb$);
-    const [account] = await writeDb
+    const targetAccount = writeDb
       .select({ id: teamsOrgConnections.id })
       .from(teamsOrgConnections)
       .leftJoin(
@@ -573,13 +573,12 @@ export const disconnectTeamsConnection$ = command(
         ),
       )
       .where(teamsAccountOwnerCondition(args))
-      .limit(2);
+      .limit(1);
+    const { rowCount } = await writeDb
+      .delete(teamsOrgConnections)
+      .where(inArray(teamsOrgConnections.id, targetAccount));
     signal.throwIfAborted();
-    if (account) {
-      await writeDb
-        .delete(teamsOrgConnections)
-        .where(eq(teamsOrgConnections.id, account.id));
-      signal.throwIfAborted();
+    if ((rowCount ?? 0) > 0) {
       return { kind: "ok", orgId: args.orgId, userId: args.userId };
     }
 

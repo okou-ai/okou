@@ -6,11 +6,9 @@ import { connectorHttpsReturnState } from "../services/connector-native-return";
 import { generateConnectorOAuthState } from "../../lib/connector-oauth-state";
 
 type PrepareResolvedBuiltinConnectorOpenIdAuthStartResult = {
-  readonly ok: true;
   readonly state: string;
   readonly returnTo: string;
   readonly realm: string;
-  readonly expectedReturnTo: string;
 };
 
 function normalizeAuthUrlResult(result: string | AuthUrlResult): AuthUrlResult {
@@ -44,10 +42,8 @@ export function prepareBuiltinConnectorOpenIdAuthStartWithMethod(args: {
   );
   returnTo.searchParams.set("state", state);
   return {
-    ok: true,
     state,
     returnTo: returnTo.toString(),
-    expectedReturnTo: returnTo.toString(),
     realm: openIdRealmForOrigin(args.origin),
   };
 }

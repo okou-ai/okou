@@ -80,22 +80,20 @@ export const updateRemoteDeviceRename$ = command(
   },
 );
 
-export const closeRemoteDeviceRename$ = command(
-  ({ get, set }, keepName = false) => {
-    const draft = get(renameDraft$);
-    if (draft?.open) {
-      set(renameDraft$, {
-        ...draft,
-        name: keepName ? draft.name : null,
-        open: false,
-      });
-    }
-  },
-);
+export const closeRemoteDeviceRename$ = command(({ get, set }) => {
+  const draft = get(renameDraft$);
+  if (draft?.open) {
+    set(renameDraft$, {
+      ...draft,
+      name: null,
+      open: false,
+    });
+  }
+});
 
 export const finishRemoteDeviceRenameClose$ = command(({ get, set }) => {
   const draft = get(renameDraft$);
-  if (draft && !draft.open && draft.name === null) {
+  if (draft && !draft.open) {
     set(renameDraft$, null);
   }
 });

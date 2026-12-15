@@ -80,7 +80,7 @@ export const markOrgOnboardingComplete$ = command(
     // A conflicting INSERT can wait for a creator invisible to its statement
     // snapshot. Keep this UPDATE in a fresh snapshot; existing metadata
     // never repairs or replaces Plan.
-    const [written] = await completion
+    const written = await completion
       .update(orgMetadataCanonicalWrites)
       .set({ onboardingComplete: true, ...industry, updatedAt: now })
       .where(
@@ -88,9 +88,8 @@ export const markOrgOnboardingComplete$ = command(
           eq(orgMetadataCanonicalWrites.orgId, args.orgId),
           eq(orgMetadataCanonicalWrites.onboardingComplete, false),
         ),
-      )
-      .returning({ orgId: orgMetadata.orgId });
+      );
     signal.throwIfAborted();
-    return written !== undefined;
+    return Boolean(written.rowCount);
   },
 );

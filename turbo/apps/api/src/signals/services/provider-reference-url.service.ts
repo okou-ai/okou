@@ -208,7 +208,6 @@ const resolveHostedSiteReferenceUrl$ = command(
       generateHostedSitesPresignedGetUrl(
         args.hostedBucket,
         `${deployment.r2Prefix}${args.hostedTarget.path}`,
-        true,
       ),
     );
     signal.throwIfAborted();

@@ -735,7 +735,6 @@ export const recordQueuedPromptRunLaunch$ = command(
           prompt: args.prompt,
           voiceClipFileIds: args.voiceClipFileIds,
           integrationContext: args.integrationContext,
-          includePriorRounds: true,
           titled: args.titled,
         },
         signal,

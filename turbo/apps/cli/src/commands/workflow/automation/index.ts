@@ -644,12 +644,11 @@ function assertNoScheduleAddOptions(options: AddOptions): void {
   }
 }
 
-function assertNoGithubAutomationOptions(
-  options: AddOptions,
-  message = "GitHub automation flags only apply to GitHub event automations",
-): void {
+function assertNoGithubAutomationOptions(options: AddOptions): void {
   if (hasGithubAutomationOptions(options)) {
-    throw new Error(message);
+    throw new Error(
+      "GitHub automation flags only apply to GitHub event automations",
+    );
   }
 }
 

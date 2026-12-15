@@ -447,7 +447,6 @@ function concurrencySchedulePhaseItems(
 }
 
 function concurrencyScheduleMergeParams(args: {
-  readonly subscription: StripeSubscription;
   readonly schedule: StripeSubscriptionSchedule;
   readonly priceId: string;
   readonly targetQuantity: number;
@@ -518,7 +517,6 @@ function splitConcurrencyScheduleMergeParams(args: {
 }
 
 function planEndingConcurrencyScheduleMergeParams(args: {
-  readonly subscription: StripeSubscription;
   readonly schedule: StripeSubscriptionSchedule;
   readonly priceId: string;
   readonly targetQuantity: number;
@@ -544,7 +542,6 @@ function planEndingConcurrencyScheduleMergeParams(args: {
 }
 
 function deferredConcurrencyScheduleMergeParams(args: {
-  readonly subscription: StripeSubscription;
   readonly schedule: StripeSubscriptionSchedule;
   readonly priceId: string;
   readonly targetQuantity: number;
@@ -805,14 +802,12 @@ async function applyConcurrencyToAttachedSchedule(
     args.scheduleId,
     args.planEndsAt === undefined
       ? concurrencyScheduleMergeParams({
-          subscription: args.subscription,
           schedule: args.schedule,
           priceId: args.priceId,
           targetQuantity: args.targetQuantity,
           prorationBehavior: args.prorationBehavior,
         })
       : planEndingConcurrencyScheduleMergeParams({
-          subscription: args.subscription,
           schedule: args.schedule,
           priceId: args.priceId,
           targetQuantity: args.targetQuantity,
@@ -860,7 +855,6 @@ async function scheduleConcurrencyOnSharedSchedule(
   await stripe.subscriptionSchedules.update(
     args.scheduleId,
     deferredConcurrencyScheduleMergeParams({
-      subscription: args.subscription,
       schedule: args.schedule,
       priceId: args.priceId,
       targetQuantity: args.targetQuantity,
@@ -1323,7 +1317,6 @@ function concurrencyRecurringPreviewParams(
         schedule: scheduledPreview.id,
         preview_mode: "next",
         schedule_details: concurrencyScheduleMergeParams({
-          subscription,
           schedule: scheduledPreview.schedule,
           priceId: scheduledPreview.priceId,
           targetQuantity,
@@ -1338,7 +1331,6 @@ function concurrencyRecurringPreviewParams(
       schedule: scheduledPreview.id,
       preview_mode: "next",
       schedule_details: deferredConcurrencyScheduleMergeParams({
-        subscription,
         schedule: scheduledPreview.schedule,
         priceId: scheduledPreview.priceId,
         targetQuantity,
@@ -1354,7 +1346,6 @@ function concurrencyRecurringPreviewParams(
       schedule: scheduledPreview.id,
       preview_mode: "next",
       schedule_details: planEndingConcurrencyScheduleMergeParams({
-        subscription,
         schedule: scheduledPreview.schedule,
         priceId: scheduledPreview.priceId,
         targetQuantity,

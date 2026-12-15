@@ -838,7 +838,6 @@ async function postTeamsActivity(
     readonly serviceUrl: string;
     readonly conversationId: string;
     readonly activityId?: string;
-    readonly tenantId: string;
     readonly activity: TeamsActivityBody;
   },
   signal: AbortSignal,
@@ -1059,7 +1058,6 @@ export function sendTeamsMessage(
       serviceUrl: args.serviceUrl,
       conversationId: args.conversationId,
       activityId: args.activityId,
-      tenantId: args.tenantId,
       activity: {
         type: "message",
         ...(args.card
@@ -1103,7 +1101,6 @@ export function sendTeamsTypingActivity(
     {
       serviceUrl: args.serviceUrl,
       conversationId: args.conversationId,
-      tenantId: args.tenantId,
       activity: {
         type: "typing",
         channelData: {

@@ -20,8 +20,6 @@ interface SlackWriteTarget {
   readonly channel?: string;
   readonly user?: string;
   readonly threadTs?: string;
-  /** A persisted upload destination pins its installation across retries. */
-  readonly workspaceId?: string;
   readonly allowSource?: boolean;
 }
 
@@ -54,10 +52,7 @@ export const resolveSlackWriteTarget$ = command(
           .limit(1);
     signal.throwIfAborted();
     const installation = source?.installation ?? organizationInstallation;
-    if (
-      !installation ||
-      (args.workspaceId && args.workspaceId !== installation.slackWorkspaceId)
-    ) {
+    if (!installation) {
       return notFound(
         "No Slack installation found for this authorized destination",
       );

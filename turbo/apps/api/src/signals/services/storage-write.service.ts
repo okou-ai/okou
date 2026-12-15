@@ -105,15 +105,16 @@ function payloadTooLarge(message: string): StorageErrorResponse {
   };
 }
 
-function internalError(message: string): StorageErrorResponse {
+function storageServiceNotConfigured(): StorageErrorResponse {
   return {
     status: 500,
-    body: { error: { message, code: "INTERNAL_ERROR" } },
+    body: {
+      error: {
+        message: "Storage service is not properly configured",
+        code: "INTERNAL_ERROR",
+      },
+    },
   };
-}
-
-function storageServiceNotConfigured(): StorageErrorResponse {
-  return internalError("Storage service is not properly configured");
 }
 
 const readMountedWritebackStorage$ = command(

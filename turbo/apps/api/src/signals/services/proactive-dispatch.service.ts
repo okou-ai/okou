@@ -215,10 +215,13 @@ const dispatchSlot$ = command(
       const advanced = await db
         .update(proactiveSchedules)
         .set(cursor)
-        .where(observedSlot(row, anchor))
-        .returning({ task: proactiveSchedules.task });
+        .where(observedSlot(row, anchor));
       signal.throwIfAborted();
-      return advanced.length ? (expired ? "expired" : "inactive") : "contended";
+      return (advanced.rowCount ?? 0)
+        ? expired
+          ? "expired"
+          : "inactive"
+        : "contended";
     }
     const chatThreadId = await set(proactiveThread$, candidate, anchor, signal);
     if (!chatThreadId) {

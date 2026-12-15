@@ -247,7 +247,7 @@ const generateSummary$ = command(
       eq(activeAgentRuns.userId, identity.userId),
     );
     const claimId = randomUUID();
-    const [claimed] = await db
+    const claimed = await db
       .update(activeAgentRuns)
       .set({
         claimId,
@@ -266,10 +266,9 @@ const generateSummary$ = command(
             lte(activeAgentRuns.nextAttemptAt, activityClock),
           ),
         ),
-      )
-      .returning({ claimId: activeAgentRuns.claimId });
+      );
     signal.throwIfAborted();
-    if (!claimed) {
+    if (!claimed.rowCount) {
       // Another viewer holds the attempt, or it is cooling down. Show whatever
       // batch exists; the next poll picks up a fresh one.
       return {

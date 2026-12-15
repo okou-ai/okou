@@ -216,13 +216,7 @@ export function normalChatInputPublicationSql(
     ),
   );
   if (plan.relation) {
-    ctes.push(
-      chatEventRelationInsertCte(
-        "normal_send_relations",
-        plan.relation,
-        sql`id`,
-      ),
-    );
+    ctes.push(chatEventRelationInsertCte(plan.relation, sql`id`));
   }
   if (plan.threadLock) {
     ctes.push(sql`normal_send_thread_lock AS (${plan.threadLock})`);

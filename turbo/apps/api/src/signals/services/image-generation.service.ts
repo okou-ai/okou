@@ -527,8 +527,8 @@ function errorBody(message: string, code: string): ErrorBody {
   return { error: { message, code } };
 }
 
-function badRequest(message: string, code = "BAD_REQUEST") {
-  return { status: 400 as const, body: errorBody(message, code) };
+function badRequest(message: string) {
+  return { status: 400 as const, body: errorBody(message, "BAD_REQUEST") };
 }
 
 function badGateway(message: string, code: string) {
@@ -2065,12 +2065,10 @@ export const storeGeneratedImage$ = command(
         orgId: params.orgId,
         privateArtifacts: params.privateArtifacts,
         identity: { id: params.generationId, variant: "image" },
-        filenamePrefix: "image",
         extension: extensionForFormat(params.generation.outputFormat),
         body: params.generation.imageBytes,
         contentType: contentTypeForFormat(params.generation.outputFormat),
         runId: params.runId,
-        skipCatalogRegistration: true,
       },
       signal,
     );

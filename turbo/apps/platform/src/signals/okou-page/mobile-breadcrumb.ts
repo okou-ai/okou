@@ -17,13 +17,6 @@ interface MobileBreadcrumb {
 
 type Params = Record<string, unknown> | null;
 
-function getStringParam(params: Params, key: string): string | null {
-  if (params && key in params) {
-    return String(params[key]);
-  }
-  return null;
-}
-
 const CHAT_PATH = "/" as RoutePath;
 
 const workflowsBreadcrumb$ = computed(
@@ -33,7 +26,8 @@ const workflowsBreadcrumb$ = computed(
       return $.appShell.sidebar.navigation.workflows;
     });
     const params = get(pathParams$) as Params;
-    const workflowId = getStringParam(params, "workflowId");
+    const workflowId =
+      params && "workflowId" in params ? String(params.workflowId) : null;
     if (workflowId) {
       const detail = await get(currentWorkflowDetail$);
       if (detail) {

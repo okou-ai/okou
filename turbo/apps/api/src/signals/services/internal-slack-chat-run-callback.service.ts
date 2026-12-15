@@ -83,7 +83,6 @@ const prepareSlackPostTarget$ = command(
   async (
     { get, set },
     args: {
-      readonly orgId: string;
       readonly userId: string;
       readonly channelId: string;
       readonly routeThreadTs: string;
@@ -227,7 +226,6 @@ const deliverSlackChatReply$ = command(
     const { botToken, footerText } = await set(
       prepareSlackPostTarget$,
       {
-        orgId: run.orgId,
         userId: run.userId,
         channelId: args.target.channelId,
         routeThreadTs: args.target.routeThreadTs ?? args.target.threadTs,
@@ -305,7 +303,6 @@ export const deliverSlackChatAdmissionFailure$ = command(
     const { botToken, footerText } = await set(
       prepareSlackPostTarget$,
       {
-        orgId: args.orgId,
         userId: args.userId,
         channelId: args.channelId,
         routeThreadTs: args.routeThreadTs ?? args.threadTs,

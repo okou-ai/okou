@@ -199,12 +199,12 @@ export function activePaidConcurrencySlots(
 }
 
 export const loadActivePaidConcurrencySlots$ = command(
-  async ({ get }, orgId: string, at: Date = nowDate()): Promise<number> => {
+  async ({ get }, orgId: string): Promise<number> => {
     const db = get(db$);
     const [row] = await db
       .select(PAID_CONCURRENCY_SLOT_SELECTION)
       .from(orgConcurrencySubscriptions)
-      .where(activeConcurrencySubscriptionPredicate(orgId, at));
+      .where(activeConcurrencySubscriptionPredicate(orgId, nowDate()));
     return row?.slots ?? 0;
   },
 );

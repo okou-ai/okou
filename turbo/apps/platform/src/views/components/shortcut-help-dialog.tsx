@@ -22,7 +22,6 @@ interface ShortcutHelpDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   sections: () => readonly ShortcutSection[];
-  title?: string;
   description?: string;
 }
 
@@ -30,7 +29,6 @@ export function ShortcutHelpDialog({
   open,
   onOpenChange,
   sections,
-  title,
   description,
 }: ShortcutHelpDialogProps) {
   const { t } = useTranslation();
@@ -44,10 +42,9 @@ export function ShortcutHelpDialog({
       >
         <DialogHeader>
           <DialogTitle>
-            {title ??
-              t(($) => {
-                return $.appShell.shortcutHelp.title;
-              })}
+            {t(($) => {
+              return $.appShell.shortcutHelp.title;
+            })}
           </DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>

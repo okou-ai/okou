@@ -136,7 +136,6 @@ function legacyMorningBriefSettlementPlan(
     intervalSeconds: automation.intervalSeconds,
     timezone: automation.timezone,
     completedAt: settledAt,
-    shouldDisable: false,
   });
   const advance: InFlightScheduleAdvance = {
     automationId: args.automationId,

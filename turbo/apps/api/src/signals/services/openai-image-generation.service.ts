@@ -297,7 +297,7 @@ export const submitOpenAiImageJob$ = command(
     // Resolve authorized references before the irreversible submission boundary.
     // Preparation failures leave a queued job that the cron can safely resume.
     const writeDb = set(writeDb$);
-    const [started] = await writeDb
+    const started = await writeDb
       .update(builtInGenerationJobs)
       .set({ status: "running", startedAt: nowDate(), updatedAt: nowDate() })
       .where(
@@ -305,10 +305,9 @@ export const submitOpenAiImageJob$ = command(
           eq(builtInGenerationJobs.id, generationId),
           eq(builtInGenerationJobs.status, "queued"),
         ),
-      )
-      .returning({ id: builtInGenerationJobs.id });
+      );
     signal.throwIfAborted();
-    if (!started) {
+    if (!started.rowCount) {
       return null;
     }
     const submitted = await settle(

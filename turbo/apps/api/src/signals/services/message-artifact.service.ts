@@ -600,7 +600,6 @@ const resolveOwnedSiteForMessage$ = command(
     owner: Owner,
     target: {
       readonly siteId?: string;
-      readonly deploymentId?: string;
       readonly hasFile: boolean;
       readonly siteSlug?: string;
     },
@@ -665,7 +664,6 @@ export const ownedMessageArtifact$ = command(
       owner,
       {
         siteId,
-        deploymentId,
         hasFile: Boolean(file),
         siteSlug: address.siteSlug,
       },

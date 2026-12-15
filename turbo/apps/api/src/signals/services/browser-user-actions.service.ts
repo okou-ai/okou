@@ -475,7 +475,7 @@ const touchExactProvider$ = command(
       return false;
     }
     const leaseTime = nowDate();
-    const [touched] = await db
+    const touched = await db
       .update(browserChatSessions)
       .set({
         expiresAt: extendedLeaseExpiresAtSql(
@@ -484,10 +484,9 @@ const touchExactProvider$ = command(
         ),
         updatedAt: leaseTime,
       })
-      .where(inputWindowCondition(row, payload.target.window, leaseTime))
-      .returning({ id: browserChatSessions.chatThreadId });
+      .where(inputWindowCondition(row, payload.target.window, leaseTime));
     signal.throwIfAborted();
-    return touched !== undefined;
+    return Boolean(touched.rowCount);
   },
 );
 
@@ -686,15 +685,15 @@ const deleteExpiredBrowserUserActions$ = command(
 );
 
 export const reconcileBrowserUserActions$ = command(
-  async ({ set }, limit: number, signal: AbortSignal): Promise<number> => {
+  async ({ set }, signal: AbortSignal): Promise<number> => {
     const checkedForConversion = await set(
       convertClosedBrowserUserActions$,
-      limit,
+      20,
       signal,
     );
     const checkedForCleanup = await set(
       deleteExpiredBrowserUserActions$,
-      limit,
+      20,
       signal,
     );
     return checkedForConversion + checkedForCleanup;

@@ -1222,7 +1222,6 @@ function isTyping(doc: Document): boolean {
 interface AnnotationShortcutActions {
   readonly annotationOpenMarkId$: Computed<string | null>;
   readonly closeAnnotationEditor$: Command<void, []>;
-  readonly commitAnnotation$: Command<Promise<void>, [AbortSignal]>;
   readonly focusAnnotationPanel$: Command<void, []>;
   readonly nudgeAnnotationMark$: Command<void, [number, number]>;
   readonly redoAnnotation$: Command<void, []>;
@@ -1381,7 +1380,6 @@ export function createImageAnnotationSignals(
       ...history,
       ...content,
       ...geometry,
-      commitAnnotation$,
     }),
   };
 }

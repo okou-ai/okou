@@ -294,7 +294,6 @@ async function stopCalendarChannel(args: {
   readonly resourceId: string;
 }): Promise<boolean> {
   const result = await googleWatchFetchNoContent(
-    "Google Calendar",
     args.accessToken,
     calendarApiUrl("/channels/stop"),
     {
@@ -567,11 +566,10 @@ export const saveCalendarSyncProgress$ = command(
       readonly watchStateId: string;
       readonly events: readonly GoogleCalendarEvent[];
       readonly syncToken: string;
-      readonly currentTime?: Date;
     },
     signal: AbortSignal,
   ): Promise<void> => {
-    const currentTime = args.currentTime ?? nowDate();
+    const currentTime = nowDate();
     await set(
       upsertCalendarEventSnapshots$,
       {
@@ -1291,7 +1289,7 @@ const deleteInactiveCalendarWatch$ = command(
       .select({ id: workflowAutomations.id })
       .from(workflowAutomations)
       .where(enabledCalendarWatchConsumerCondition(args.state));
-    const [deleted] = await db
+    const deleted = await db
       .delete(googleCalendarWatchStates)
       .where(
         and(
@@ -1299,10 +1297,9 @@ const deleteInactiveCalendarWatch$ = command(
           eq(googleCalendarWatchStates.channelId, args.state.channelId),
           args.forceStop ? undefined : notExists(consumers),
         ),
-      )
-      .returning({ id: googleCalendarWatchStates.id });
+      );
     signal.throwIfAborted();
-    return deleted !== undefined;
+    return Boolean(deleted.rowCount);
   },
 );
 

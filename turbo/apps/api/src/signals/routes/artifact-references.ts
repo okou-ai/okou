@@ -144,7 +144,7 @@ const resolveFileReference$ = command(
           invited ??
           (await set(
             resolveArtifactTargetShare$,
-            { target: { kind: "file", id }, targetId: id, userId: auth.userId },
+            { target: { kind: "file", id }, userId: auth.userId },
             signal,
           ));
         return okOrUnavailable(shared);

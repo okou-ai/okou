@@ -82,7 +82,7 @@ export const connectSignInEmail$ = command(
     { set },
     args: { readonly user: ClerkUser; readonly orgId: string },
     signal: AbortSignal,
-  ) => {
+  ): Promise<void> => {
     const address = args.user.emailAddresses.find((entry) => {
       return (
         entry.id === args.user.primaryEmailAddressId &&
@@ -90,23 +90,19 @@ export const connectSignInEmail$ = command(
       );
     });
     if (args.user.banned || !address) {
-      return null;
+      return;
     }
     const emailAddress = address.emailAddress.toLowerCase();
     const [existing] = await set(writeDb$)
-      .select()
+      .select({ id: emailUserLinks.id })
       .from(emailUserLinks)
       .where(eq(emailUserLinks.emailAddress, emailAddress))
       .limit(1);
     signal.throwIfAborted();
     if (existing) {
-      return existing.userId === args.user.id &&
-        existing.orgId === args.orgId &&
-        !existing.disconnectedAt
-        ? existing
-        : null;
+      return;
     }
-    return await set(
+    await set(
       linkEmailIdentity$,
       {
         email: emailAddress,
@@ -226,7 +222,7 @@ export const createEmailConnectionCode$ = command(
       const code = randomInt(10 ** 8)
         .toString()
         .padStart(8, "0");
-      const [created] = await db
+      const created = await db
         .insert(emailConnectionCodes)
         .values({
           userId: owner.userId,
@@ -235,10 +231,9 @@ export const createEmailConnectionCode$ = command(
           createdAt,
           expiresAt,
         })
-        .onConflictDoNothing({ target: emailConnectionCodes.codeHash })
-        .returning({ codeHash: emailConnectionCodes.codeHash });
+        .onConflictDoNothing({ target: emailConnectionCodes.codeHash });
       signal.throwIfAborted();
-      if (created) {
+      if (created.rowCount) {
         return { code, expiresAt: expiresAt.toISOString() };
       }
     }
@@ -443,10 +438,9 @@ export const syncConnectedMailAccounts$ = command(
           return { emailAddress, userId: args.userId, orgId: args.orgId };
         }),
       )
-      .onConflictDoNothing({ target: emailUserLinks.emailAddress })
-      .returning({ id: emailUserLinks.id });
+      .onConflictDoNothing({ target: emailUserLinks.emailAddress });
     signal.throwIfAborted();
-    if (created.length > 0) {
+    if ((created.rowCount ?? 0) > 0) {
       await publishUserSignal([args.userId], "email:changed");
       signal.throwIfAborted();
     }

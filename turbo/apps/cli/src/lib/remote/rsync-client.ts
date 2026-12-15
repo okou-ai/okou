@@ -39,7 +39,6 @@ export interface RemoteRsyncOptions {
   readonly sourcePath: string;
   readonly destinationPath: string;
   readonly reason?: string;
-  readonly socketPath?: string;
 }
 
 /**
@@ -49,8 +48,7 @@ export interface RemoteRsyncOptions {
 export async function runDesktopRemoteRsync(
   options: RemoteRsyncOptions,
 ): Promise<void> {
-  const sockPath =
-    options.socketPath ?? (await ensureRemoteDaemon(options.connectionId));
+  const sockPath = await ensureRemoteDaemon(options.connectionId);
   const rshProgram = writeRshShim(options.connectionId);
 
   const remotePath =

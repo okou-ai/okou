@@ -109,7 +109,6 @@ interface StartConcurrencyPurchaseArgs {
   readonly orgId: string;
   readonly quantity: number;
   readonly priceId: string;
-  readonly hasScheduledConcurrencyChange: boolean;
   readonly successUrl: string;
   readonly paymentMethod?: BillingPurchasePaymentMethod;
 }
@@ -836,7 +835,7 @@ export const completeCheckoutSession$ = command(
     const alreadyPaidSubscription =
       org.stripeSubscriptionId === subscription.id && org.tier === tier;
 
-    const [published] = await set(writeDb$)
+    const published = await set(writeDb$)
       .update(orgMetadata)
       .set({
         stripeSubscriptionId: subscription.id,
@@ -850,10 +849,9 @@ export const completeCheckoutSession$ = command(
           eq(orgMetadata.stripeCustomerId, customerId),
           eq(sql`${orgMetadata}::text`, org.billingSnapshot),
         ),
-      )
-      .returning({ orgId: orgMetadata.orgId });
+      );
     signal.throwIfAborted();
-    if (!published) {
+    if (!published.rowCount) {
       // Checkout/provider reads happen outside the write. A newer billing
       // transition owns the binding; the client can retry from current state.
       return { status: "pending" };

@@ -11,7 +11,7 @@ import { cronRoute } from "./cron-auth";
 const reconcileBrowsersRoute$ = cronRoute(
   command(async ({ set }, signal: AbortSignal) => {
     const [userActions, browsers] = await joinAll([
-      set(reconcileBrowserUserActions$, 20, signal),
+      set(reconcileBrowserUserActions$, signal),
       set(reconcileBrowsers$, null, signal),
     ]);
     signal.throwIfAborted();

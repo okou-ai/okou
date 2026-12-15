@@ -737,14 +737,13 @@ function materializeConnectorRuntimeEntry(
   return connector;
 }
 
-function connectorRuntimeState(acceptedSnapshot: ConnectorCatalogView): {
-  readonly state: ConnectorRuntimeState;
-  readonly created: boolean;
-} {
+function connectorRuntimeState(
+  acceptedSnapshot: ConnectorCatalogView,
+): ConnectorRuntimeState {
   const key = runtimeCatalogKey(acceptedSnapshot.identity);
   const cache = runtimeCatalogCache();
   if (cache.key === key && cache.state !== undefined) {
-    return { state: cache.state, created: false };
+    return cache.state;
   }
   const connectors = new Map<ConnectorSlug, ConnectorRuntimeCatalogConnector>();
   const createServerFirewalls = (): ConnectorServerFirewallCatalog => {
@@ -772,7 +771,7 @@ function connectorRuntimeState(acceptedSnapshot: ConnectorCatalogView): {
   };
   cache.key = key;
   cache.state = state;
-  return { state, created: true };
+  return state;
 }
 
 function selectedRuntimeConnectors(
@@ -924,7 +923,7 @@ export function materializeConnectorRuntimeLookup<
 export function materializeConnectorRuntimeSnapshot(
   acceptedSnapshot: AcceptedConnectorCatalogSnapshot,
 ): ConnectorRuntimeSnapshot {
-  const { state } = connectorRuntimeState(acceptedSnapshot);
+  const state = connectorRuntimeState(acceptedSnapshot);
   if (state.snapshot !== undefined) {
     return state.snapshot;
   }

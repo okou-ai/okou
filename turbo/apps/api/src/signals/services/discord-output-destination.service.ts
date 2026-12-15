@@ -104,7 +104,7 @@ const recordDiscordOutputDestination$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const [published] = await set(writeDb$)
+    const published = await set(writeDb$)
       .update(discordChatThreadRoutes)
       .set({ destinationChannelId: args.channelId })
       .where(
@@ -117,10 +117,9 @@ const recordDiscordOutputDestination$ = command(
             eq(discordChatThreadRoutes.destinationChannelId, args.channelId),
           ),
         ),
-      )
-      .returning({ id: discordChatThreadRoutes.id });
+      );
     signal.throwIfAborted();
-    return published !== undefined;
+    return Boolean(published.rowCount);
   },
 );
 
