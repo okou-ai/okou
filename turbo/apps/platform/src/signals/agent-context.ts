@@ -9,6 +9,10 @@ import type {
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
 import { command, computed, state, type Computed } from "ccstate";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
+import type { ChatEventSignals } from "./chat-page/chat-event-signals.ts";
+import { monotonicNow } from "../lib/time.ts";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
@@ -16,6 +20,7 @@ import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
 async function readContext(
   issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
   signal: AbortSignal,
+  probe: ((ms: number) => void) | undefined,
   update: (snapshot: LiveRunDiagnostics) => void,
 ) {
   const session = await openRelayTunnel({
@@ -31,6 +36,13 @@ async function readContext(
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
     const stream = await session.openStream("svc:agent", { signal });
+    const start = monotonicNow();
+    if (probe) {
+      const writer = stream.writable.getWriter();
+      await writer.write(new TextEncoder().encode("?"));
+      writer.releaseLock();
+    }
+    let answered = false;
     const reader = stream.readable.getReader();
     const decoder = new TextDecoder();
     let pending = "";
@@ -48,6 +60,13 @@ async function readContext(
         throw new Error("Invalid context frame");
       }
       for (const line of lines) {
+        if (probe && line === '"pong"') {
+          if (!answered) {
+            answered = true;
+            probe(Math.round(monotonicNow() - start));
+          }
+          continue;
+        }
         const frame: unknown = JSON.parse(line);
         update(liveRunDiagnosticsSchema.parse(frame));
       }
@@ -59,7 +78,61 @@ async function readContext(
   });
 }
 
-export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
+function createLiveControls(
+  liveRunId$: Computed<string | null>,
+  sendEvent$: ChatEventSignals["sendEvent$"],
+) {
+  // The tunnel measures transport only. All mutations use the authenticated
+  // chat journal so that the normal admission and replay rules still apply.
+  const interrupt$ = command(
+    async ({ get, set }, runId: string, signal: AbortSignal) => {
+      if (get(liveRunId$) !== runId) {
+        return;
+      }
+      await set(
+        sendEvent$,
+        { kind: "interrupt", interruptsRunId: runId },
+        signal,
+      );
+    },
+  );
+  const steer$ = command(
+    async ({ get, set }, runId: string, text: string, signal: AbortSignal) => {
+      const prompt = text.trim();
+      if (!prompt) {
+        return;
+      }
+      const switches = await get(featureSwitches$);
+      signal.throwIfAborted();
+      if (get(liveRunId$) !== runId) {
+        return;
+      }
+      await set(
+        sendEvent$,
+        {
+          kind: "input",
+          delivery: "run",
+          prompt,
+          hasTextContent: true,
+          userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+          realAgentInPreview: switches[FeatureSwitchKey.RealAgentInPreview],
+        },
+        signal,
+      );
+    },
+  );
+  return { steer$, interrupt$ };
+}
+
+export function createLiveDiagnostics(
+  liveRunId$: Computed<string | null>,
+  sendEvent$: ChatEventSignals["sendEvent$"],
+) {
+  const reply$ = state<{ runId: string; ms: number } | null>(null);
+  const roundTrip$ = computed((get) => {
+    const reply = get(reply$);
+    return reply && reply.runId === get(liveRunId$) ? reply.ms : null;
+  });
   type Frame = LiveRunDiagnostics | null;
   const session$ = state<{
     runId: string;
@@ -73,6 +146,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
   const close$ = command(({ get, set }) => {
     if (get(session$)) {
       set(reset$);
+      set(reply$, null);
       set(session$, null);
     }
   });
@@ -123,18 +197,33 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           if (response.status !== 200) {
             return response.status;
           }
-          await readContext(response.body, signal, (value) => {
+          const enabled = (await get(featureSwitches$))[
+            FeatureSwitchKey.LiveAgentControl
+          ];
+          signal.throwIfAborted();
+          const acknowledge = (ms: number) => {
             if (!signal.aborted && get(liveRunId$) === runId) {
-              misses = 0;
-              publish(value);
+              set(reply$, { runId, ms });
             }
-          });
+          };
+          await readContext(
+            response.body,
+            signal,
+            enabled ? acknowledge : undefined,
+            (value) => {
+              if (!signal.aborted && get(liveRunId$) === runId) {
+                misses = 0;
+                publish(value);
+              }
+            },
+          );
           return 200;
         };
         const [outcome] = await Promise.allSettled([connect()]);
         if (signal.aborted) {
           return true;
         }
+        set(reply$, null);
         if (
           ++misses >= 40 ||
           (outcome.status === "fulfilled" &&
@@ -150,5 +239,13 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
       { testIntervalMs: 1500 },
     );
   });
-  return { liveRunId$, frame$, openChange$, close$, closeIfStale$ };
+  return {
+    liveRunId$,
+    roundTrip$,
+    ...createLiveControls(liveRunId$, sendEvent$),
+    frame$,
+    openChange$,
+    close$,
+    closeIfStale$,
+  };
 }
