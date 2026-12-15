@@ -40,6 +40,20 @@
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
     "statsForNerds": "Statistik untuk nerd",
+    "subagents": {
+      "agent": "Agen {{number}}",
+      "command": "Menjalankan perintah",
+      "completed": "Selesai",
+      "editing": "Mengedit file",
+      "failed": "Gagal",
+      "interrupted": "Terhenti",
+      "running": "Berjalan",
+      "search": "Mencari",
+      "thinking": "Berpikir",
+      "title": "Subagen",
+      "tool": "Menggunakan alat",
+      "writing": "Menulis"
+    },
     "title": "Konteks terpakai",
     "total": "Total token"
   },

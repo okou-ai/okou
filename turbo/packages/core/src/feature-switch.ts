@@ -95,6 +95,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open persistent local shells on computers you own or that are shared with you.",
     enabled: true,
   },
+  [FeatureSwitchKey.CodexSubagents]: {
+    maintainer: "ethan@okou.ai",
+    description: "Show live Codex subagents in the thinking popover.",
+    enabled: false,
+  },
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",
     description:

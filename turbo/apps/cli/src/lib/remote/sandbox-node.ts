@@ -1,3 +1,4 @@
+import { SUBAGENT_SNAPSHOT_REQUEST } from "@okouai/core/node-tunnel/agent-context";
 import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
 import { once } from "node:events";
 import { createConnection, createServer } from "node:net";
@@ -43,11 +44,21 @@ export async function publishSandbox(
         socket.on("close", () => {
           reader.abort();
         });
+        let subagents = false;
+        socket.once("data", (data: Buffer) => {
+          subagents = data[0] === SUBAGENT_SNAPSHOT_REQUEST;
+        });
         void source
-          .stream(streamSignal, async (data) => {
-            if (!socket.write(data))
-              await once(socket, "drain", { signal: streamSignal });
-          })
+          .stream(
+            streamSignal,
+            async (data) => {
+              if (!socket.write(data))
+                await once(socket, "drain", { signal: streamSignal });
+            },
+            () => {
+              return subagents;
+            },
+          )
           .catch(() => {
             if (!streamSignal.aborted) options.log("Context unavailable");
           })

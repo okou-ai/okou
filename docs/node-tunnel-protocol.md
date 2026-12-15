@@ -604,6 +604,13 @@ sends no messages, tool payloads or session files and stops with the turn.
 
 - Codex reports last input tokens and model window from the thread rollout.
   Replacement history resets the text counts after compaction.
+  On a context stream the viewer can send one byte (`0x53`) to request live
+  subagent snapshots. Without it the publisher preserves the original frame
+  shape. Each snapshot replaces the previous list and carries at most 32
+  entries with a local index, nickname, task label, status, activity category
+  and elapsed seconds. The relay can see these labels. Prompts, command text
+  and tool results stay in the Sandbox. The completion payload excludes this
+  live list.
 - Pi supplies an SDK estimate and window alongside its active messages.
   Usage can be unknown after compaction.
 - Claude Code adds input, cache reads and cache writes from the latest

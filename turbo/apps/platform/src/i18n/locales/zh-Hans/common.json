@@ -40,6 +40,20 @@
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
     "statsForNerds": "详细统计信息",
+    "subagents": {
+      "agent": "Agent {{number}}",
+      "command": "执行命令",
+      "completed": "已完成",
+      "editing": "编辑文件",
+      "failed": "失败",
+      "interrupted": "已中断",
+      "running": "运行中",
+      "search": "搜索中",
+      "thinking": "思考中",
+      "title": "子 Agent",
+      "tool": "调用工具",
+      "writing": "撰写中"
+    },
     "title": "上下文使用率",
     "total": "Token 总数"
   },

@@ -1,3 +1,6 @@
+import { SUBAGENT_SNAPSHOT_REQUEST } from "@okouai/core/node-tunnel/agent-context";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
@@ -13,9 +16,12 @@ import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
 
+const MAX_FRAME_LENGTH = 32 * 1024;
+
 async function readContext(
   issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
   signal: AbortSignal,
+  subagents: boolean,
   update: (snapshot: LiveRunDiagnostics) => void,
 ) {
   const session = await openRelayTunnel({
@@ -31,6 +37,14 @@ async function readContext(
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
     const stream = await session.openStream("svc:agent", { signal });
+    if (subagents) {
+      const writer = stream.writable.getWriter();
+      await writer
+        .write(Uint8Array.of(SUBAGENT_SNAPSHOT_REQUEST))
+        .finally(() => {
+          writer.releaseLock();
+        });
+    }
     const reader = stream.readable.getReader();
     const decoder = new TextDecoder();
     let pending = "";
@@ -44,12 +58,19 @@ async function readContext(
         "\n",
       );
       pending = lines.pop() ?? "";
-      if (pending.length > 2048) {
+      if (pending.length > MAX_FRAME_LENGTH) {
         throw new Error("Invalid context frame");
       }
       for (const line of lines) {
+        if (line.length > MAX_FRAME_LENGTH) {
+          throw new Error("Invalid context frame");
+        }
         const frame: unknown = JSON.parse(line);
-        update(liveRunDiagnosticsSchema.parse(frame));
+        const snapshot = liveRunDiagnosticsSchema.parse(frame);
+        if (!subagents) {
+          delete snapshot.subagents;
+        }
+        update(snapshot);
       }
     }
   };
@@ -123,12 +144,19 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           if (response.status !== 200) {
             return response.status;
           }
-          await readContext(response.body, signal, (value) => {
-            if (!signal.aborted && get(liveRunId$) === runId) {
-              misses = 0;
-              publish(value);
-            }
-          });
+          const flags = await get(featureSwitches$);
+          signal.throwIfAborted();
+          await readContext(
+            response.body,
+            signal,
+            flags[FeatureSwitchKey.CodexSubagents],
+            (value) => {
+              if (!signal.aborted && get(liveRunId$) === runId) {
+                misses = 0;
+                publish(value);
+              }
+            },
+          );
           return 200;
         };
         const [outcome] = await Promise.allSettled([connect()]);

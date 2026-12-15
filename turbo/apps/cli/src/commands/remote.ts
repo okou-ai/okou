@@ -958,7 +958,12 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             throw new Error("Sandbox publication is disabled");
           await publishSandbox(
             {
-              context: contextService(home, thread, options.claude),
+              context: contextService(
+                home,
+                thread,
+                options.claude,
+                process.stdin,
+              ),
               ports: [],
               log: console.error,
               ready: () => {

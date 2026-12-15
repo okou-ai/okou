@@ -220,3 +220,103 @@ async fn heartbeat_loss_cancels_startup_and_voice_download() {
     assert!(started.is_closed());
     assert!(download.is_closed());
 }
+
+#[tokio::test]
+async fn secondary_notifications_only_publish_related_live_metadata() {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let root = "11111111-1111-4111-8111-111111111111";
+    let child = "22222222-2222-4222-8222-222222222222";
+    let other = "33333333-3333-4333-8333-333333333333";
+    let mut echo = tokio::process::Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(echo.stdout.take().unwrap()).lines();
+    let mut state = CodexNotificationState {
+        subagents: subagents::LiveSubagents::new(echo),
+        ..Default::default()
+    };
+    let mut observe = |method: &str, params: Value| {
+        let prepared = prepare_notification_ingest(
+            ServerNotification {
+                method: method.to_owned(),
+                params: Some(params),
+            },
+            true,
+            root,
+            "root-turn",
+            &mut state,
+        )
+        .unwrap();
+        if prepared.events.is_empty() {
+            assert!(!prepared.active_input_ready);
+        } else {
+            assert_eq!(prepared.events.len(), 1);
+            assert_eq!(prepared.events[0]["item"]["type"], "sub_agent_activity");
+            assert_eq!(prepared.events[0]["thread_id"], root);
+        }
+        assert!(prepared.terminal_exit_code.is_none());
+        assert!(prepared.output_item_start.is_none());
+    };
+    observe(
+        "thread/started",
+        json!({"thread":{"id":other,"agentNickname":"Unrelated"}}),
+    );
+    observe(
+        "turn/started",
+        json!({"threadId":other,"turn":{"id":"other"}}),
+    );
+    observe("turn/started", json!({"threadId":child,"turn":{"id":"a"}}));
+    observe(
+        "thread/started",
+        json!({"thread":{"id":child,"parentThreadId":root,
+        "agentNickname":"Ada","agentRole":"reviewer","preview":"private"}}),
+    );
+    observe(
+        "item/started",
+        json!({"threadId":child,"turnId":"a","item":{
+        "id":"cmd","type":"commandExecution","command":"private"}}),
+    );
+    async fn next(lines: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>) -> Value {
+        let line = tokio::time::timeout(Duration::from_secs(3), lines.next_line())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+    let active = next(&mut lines).await;
+    assert_eq!(
+        active,
+        json!([{"id":0,"name":"Ada","task":"reviewer","status":"running",
+        "activity":"command","elapsed":active[0]["elapsed"]}])
+    );
+    observe(
+        "turn/completed",
+        json!({"threadId":child,"turn":{"id":"a","status":"failed"}}),
+    );
+    let failed = next(&mut lines).await;
+    assert_eq!(failed[0]["status"], "failed");
+    assert!(failed[0]["activity"].is_null());
+    observe("turn/started", json!({"threadId":child,"turn":{"id":"b"}}));
+    observe(
+        "turn/completed",
+        json!({"threadId":child,"turn":{"id":"a","status":"completed"}}),
+    );
+    let resumed = next(&mut lines).await;
+    assert_eq!(resumed[0]["status"], "running");
+    assert_eq!(resumed.as_array().unwrap().len(), 1);
+    observe(
+        "item/completed",
+        json!({"threadId":root,"turnId":"root-turn","completedAtMs":100,
+        "item":{"id":"spawn","type":"subAgentActivity","kind":"started",
+        "agentThreadId":other,"agentPath":"/root/inspect"}}),
+    );
+    let announced = next(&mut lines).await;
+    assert_eq!(announced[1]["task"], "inspect");
+    assert_eq!(announced[1]["name"], Value::Null);
+}
