@@ -13,6 +13,7 @@ from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.model_provider_flow_helpers import (
     make_model_provider_sse_flow,
     make_model_provider_usage_reporting_flow,
+    model_usage_source_entries,
 )
 
 
@@ -601,10 +602,29 @@ class TestReportModelProviderUsage:
         )
         flow.id = "flow-uuid-xyz-123"
 
+        admitted: set[str] = set()
         with usage_webhook_api() as webhook:
-            usage.report_model_provider_usage(flow, "run-websocket")
-            usage.report_model_provider_usage(flow, "run-websocket")
+            for _ in range(2):
+                reported = usage.report_model_provider_usage(
+                    flow, "run-websocket", transport="websocket", accepted_source_keys=admitted
+                )
+                assert reported is True
             usage.flush_usage_events(trigger="test")
+
+        entries = model_usage_source_entries(flow)
+        assert [
+            (entry["provider_response_id"], event["quantity"], event["buffer_accepted"])
+            for entry in entries
+            for event in entry["usage_events"]
+        ] == [
+            ("resp_ws_1", 10, True),
+            ("resp_ws_2", 3, True),
+            ("resp_ws_1", 10, False),
+            ("resp_ws_2", 3, False),
+        ]
+        assert {
+            event["source_idempotency_key"] for entry in entries for event in entry["usage_events"]
+        } == admitted
 
         assert webhook.request_count == 1
         assert webhook.requests[0].path == "/api/webhooks/run/usage-event"
