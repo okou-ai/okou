@@ -6841,7 +6841,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Connecter avec {{displayName}} via ces canaux",
       "title": "Où {{displayName}} travaille"
     },
     "slack": {

@@ -50,12 +50,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ChannelAppDownloads]: {
-    maintainer: "yuma@okou.ai",
-    description: "Show the iOS and macOS app download entries in Channels.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.OrgReverification]: {
     maintainer: "ethan@okou.ai",
     description:

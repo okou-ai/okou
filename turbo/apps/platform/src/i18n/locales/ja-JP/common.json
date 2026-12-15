@@ -6738,7 +6738,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "これらのチャネルを通じて {{displayName}} に接続します",
       "title": "{{displayName}}の連携先"
     },
     "slack": {

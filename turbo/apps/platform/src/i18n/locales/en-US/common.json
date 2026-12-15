@@ -6769,7 +6769,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Connect with {{displayName}} through these channels",
       "title": "Where {{displayName}} works"
     },
     "slack": {

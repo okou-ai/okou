@@ -6738,7 +6738,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "透過這些渠道與{{displayName}}協作",
       "title": "{{displayName}}的工作渠道"
     },
     "slack": {
