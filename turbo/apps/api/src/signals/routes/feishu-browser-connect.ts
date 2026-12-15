@@ -25,7 +25,7 @@ import {
 import {
   isFeishuInstallationEnabled$,
   feishuBotOpenUrl,
-  feishuOAuthAppCallbackUrl,
+  feishuAppCallbackUrl,
 } from "../services/feishu-config";
 import { verifyFeishuConnectToken } from "../services/feishu-connect-token";
 
@@ -161,7 +161,7 @@ const startFeishuAccountOAuth$ = command(
         orgId: args.orgId,
         userId: args.userId,
         connectorId,
-        redirectUri: feishuOAuthAppCallbackUrl(installation.platform),
+        redirectUri: feishuAppCallbackUrl(installation.platform),
         account,
         feishuContext: {
           installationId: args.installationId,

@@ -82,10 +82,8 @@ export function createFeishuThreadContext(
   orgId: string,
   featureSwitches$: Computed<Promise<FeatureSwitchContext>>,
 ): Computed<Promise<FeishuThreadContext>> {
-  return createFeishuLaunchContext(
-    createChannelLaunchSource(pickedEvent$, orgId, "feishu"),
-    featureSwitches$,
-  );
+  const source$ = createChannelLaunchSource(pickedEvent$, orgId, "feishu");
+  return createFeishuLaunchContext(source$, featureSwitches$);
 }
 
 export function createTeamsThreadContext(

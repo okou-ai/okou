@@ -15,10 +15,7 @@ import {
   verifyJsonToken,
 } from "../../lib/signed-token";
 import { now } from "../../lib/time";
-import {
-  feishuOAuthAppCallbackUrl,
-  feishuOAuthConnectUrl,
-} from "./feishu-config";
+import { feishuAppCallbackUrl, feishuOAuthConnectUrl } from "./feishu-config";
 
 const FEISHU_OAUTH_STATE_MAX_AGE_SECONDS = 10 * 60;
 
@@ -54,7 +51,7 @@ export function buildFeishuOAuthConnectUrl(args: {
   return feishuOAuthConnectUrl(
     signJsonToken({
       ...args,
-      redirectUri: feishuOAuthAppCallbackUrl(args.platform),
+      redirectUri: feishuAppCallbackUrl(args.platform),
       timestamp: Math.floor(now() / 1000),
     }),
   );

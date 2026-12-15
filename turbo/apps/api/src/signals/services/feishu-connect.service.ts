@@ -28,7 +28,7 @@ import {
   ensureManagedFeishuConnector$,
   feishuOAuthAccountId,
 } from "./feishu-custom-connector.service";
-import { feishuCallbackUrl, feishuOAuthAppCallbackUrl } from "./feishu-config";
+import { feishuCallbackUrl, feishuAppCallbackUrl } from "./feishu-config";
 import { buildFeishuOAuthConnectUrl } from "./feishu-oauth-state";
 
 const L = logger("FeishuConnect");
@@ -180,7 +180,7 @@ function feishuInstallationStatusFromRow(
     botName: installation.botName,
     botAvatarUrl: installation.botAvatarUrl,
     callbackUrl: feishuCallbackUrl(installation.id),
-    oauthRedirectUrl: feishuOAuthAppCallbackUrl(installation.platform),
+    oauthRedirectUrl: feishuAppCallbackUrl(installation.platform),
     oauthScopes: [...FEISHU_OAUTH_SCOPES],
     connectUrl: installation.setupCompletedAt
       ? buildFeishuOAuthConnectUrl({

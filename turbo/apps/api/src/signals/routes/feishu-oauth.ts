@@ -61,7 +61,7 @@ import {
   isFeishuInstallationEnabled$,
   loadFeishuInstallationConfig$,
   feishuBotOpenUrl,
-  feishuOAuthAppCallbackUrl,
+  feishuAppCallbackUrl,
   feishuOAuthCallbackUrl,
   legacyFeishuOAuthAppCallbackUrl,
 } from "../services/feishu-config";
@@ -135,14 +135,14 @@ function settingsUrl(
 }
 
 function callbackPlatform(redirectUri: string): FeishuPlatform {
-  return redirectUri === feishuOAuthAppCallbackUrl("lark") ? "lark" : "feishu";
+  return redirectUri === feishuAppCallbackUrl("lark") ? "lark" : "feishu";
 }
 
 function appCallbackUrl(
   query: FeishuOAuthCallbackQuery,
   platform: FeishuPlatform = "feishu",
 ): string {
-  const url = new URL(feishuOAuthAppCallbackUrl(platform));
+  const url = new URL(feishuAppCallbackUrl(platform));
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined) {
       url.searchParams.set(key, value);
