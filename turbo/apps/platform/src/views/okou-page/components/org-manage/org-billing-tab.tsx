@@ -94,6 +94,7 @@ import {
 import { billingPricingMode$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import {
   BillingPricingDialog,
+  PlanSelectionLoading,
   PricingStepContent,
   UsagePackMigrationContent,
   UsagePackPricingContent,
@@ -1843,6 +1844,9 @@ function UsagePackPricingFlowContent({
   const openMigrationPage = useSet(openBillingMigrationSubPage$);
   const dismissPlans = useSet(dismissBillingPlans$);
   const modeLoadable = useLastLoadable(billingPricingMode$);
+  if (modeLoadable.state === "loading") {
+    return <PlanSelectionLoading />;
+  }
   if (modeLoadable.state !== "hasData") {
     return (
       <PricingStepContent
@@ -1850,18 +1854,11 @@ function UsagePackPricingFlowContent({
           return $.settings.dialog.sections.billing.title;
         })}
       >
-        {modeLoadable.state === "loading" ? (
-          <div
-            role="status"
-            className="flex-1 animate-pulse rounded-xl bg-muted/40"
-          />
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            {i18n.t(($) => {
-              return $.billing.plans.loadError;
-            })}
-          </p>
-        )}
+        <p role="status" className="text-sm text-muted-foreground">
+          {i18n.t(($) => {
+            return $.billing.plans.loadError;
+          })}
+        </p>
       </PricingStepContent>
     );
   }

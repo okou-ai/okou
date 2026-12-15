@@ -1,3 +1,5 @@
+import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import userEvent from "@testing-library/user-event";
 import {
   billingUsagePackManagementContract,
@@ -64,6 +66,7 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
   packages(context, Promise.resolve(), 400);
   const chooser = await compare();
   const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
+  await action("Start with Pro", chooser);
   const team = within(chooser).getByRole("article", { name: "Team plan" });
   expect(pro).toHaveTextContent("3 cloud computers for you");
   expect(pro).toHaveTextContent(
@@ -171,9 +174,27 @@ test("org-billing-tab-010 Ending Atom Pro can configure its own package", async 
     };
   });
   packages(context);
+  const members = createDeferredPromise<void>(context.signal);
+  context.mocks.api(orgMembersContract.members, async ({ respond }) => {
+    await members.promise;
+    return respond(200, {
+      name: "Workspace",
+      role: "admin",
+      createdAt: april,
+      members: [],
+    });
+  });
   const chooser = await compare();
   const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
   click(await action("Manage", pro));
+  const configuration = await screen.findByRole("dialog", {
+    name: "Configure member packages",
+  });
+  expect(
+    within(configuration).getByRole("status", { busy: true }),
+  ).toHaveTextContent("Pro plan");
+  expect(within(configuration).queryByRole("combobox")).not.toBeInTheDocument();
+  members.resolve();
   await expect(
     screen.findByRole("combobox", { name: "Usage for Alex" }),
   ).resolves.toHaveTextContent("21,234 credits");

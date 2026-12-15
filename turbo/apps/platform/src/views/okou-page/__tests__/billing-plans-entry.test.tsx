@@ -83,10 +83,17 @@ test("billing-plans-entry-003 Plan selection precedes catalog availability and s
   );
   await openWorkspace(context, "/");
   click(await screen.findByText("Get Pro"));
-  const pending = await screen.findByRole("dialog", { name: "Billing" });
-  expect(within(pending).getByRole("status")).toBeInTheDocument();
-  eligibility.resolve();
   const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
+  expect(
+    within(chooser).getByRole("article", { name: "Pro plan" }),
+  ).toBeInTheDocument();
+  expect(
+    within(chooser).getByRole("article", { name: "Team plan" }),
+  ).toBeInTheDocument();
+  expect(findAction("Start with Pro", chooser)).toBeUndefined();
+  eligibility.resolve();
+  await within(chooser).findByText("Step 1 of 2");
+  expect(chooser).not.toHaveTextContent("$20/month");
   expect(findAction("Start with Pro", chooser)).toBeUndefined();
   catalog.resolve();
   click(await action("Start with Pro", chooser));
@@ -108,8 +115,14 @@ test("billing-plans-entry-005 Closing during eligibility leaves chat available f
     return respond(200, free);
   });
   await openWorkspace(context, plans);
-  const pending = await screen.findByRole("dialog", { name: "Billing" });
-  expect(within(pending).getByRole("status")).toBeInTheDocument();
+  const pending = await screen.findByRole("dialog", { name: "Choose a plan" });
+  expect(
+    within(pending).getByRole("article", { name: "Pro plan" }),
+  ).toBeInTheDocument();
+  expect(
+    within(pending).getByRole("article", { name: "Team plan" }),
+  ).toBeInTheDocument();
+  expect(findAction("Start with Pro", pending)).toBeUndefined();
   click(await action("Close", pending));
   await waitFor(() => {
     return expect(pending).not.toBeInTheDocument();
