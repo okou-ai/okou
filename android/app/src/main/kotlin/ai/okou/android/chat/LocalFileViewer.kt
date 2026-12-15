@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactActionFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
@@ -54,7 +55,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -151,7 +151,7 @@ internal fun LocalFileViewer(
         remember(contentType, filename) { normalizeLocalMediaType(contentType, filename) }
     val safeFilename = remember(filename) { sanitizeLocalFilename(filename) }
     var localReadable by remember(file) { mutableStateOf(file != null) }
-    LaunchedEffect(file) {
+    LaunchedWhenInteractive(file) {
         localReadable =
             file != null && withContext(Dispatchers.IO) { file.isFile && file.canRead() }
     }
@@ -555,10 +555,10 @@ private fun LocalDocumentPreviewPage(
                 else LocalDocumentLoadState.Loading,
             )
         }
-    LaunchedEffect(file, mediaType, filename, unavailable) {
+    LaunchedWhenInteractive(file, mediaType, filename, unavailable) {
         if (unavailable || file == null) {
             loadState = LocalDocumentLoadState.Unavailable
-            return@LaunchedEffect
+            return@LaunchedWhenInteractive
         }
         loadState = LocalDocumentLoadState.Loading
         val read = withContext(Dispatchers.IO) { readBoundedLocalText(file) }
