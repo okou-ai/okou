@@ -3324,6 +3324,10 @@ function prepareRunnerLaunch(input: {
     ),
     nativeContinuation: args.nativeContinuation,
     nodeAccess: input.nodeAccess,
+    piDelegation: isFeatureEnabled(
+      FeatureSwitchKey.PiDelegation,
+      args.featureSwitchContext,
+    ),
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
     ...(input.limitsPresentationSlides

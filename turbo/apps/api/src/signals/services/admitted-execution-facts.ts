@@ -28,6 +28,7 @@ export interface AdmittedExecutionFacts {
     readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
   };
   readonly nodeAccess: boolean;
+  readonly piDelegation: boolean;
   readonly okouToken: string;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];

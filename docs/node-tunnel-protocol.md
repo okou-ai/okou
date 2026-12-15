@@ -661,7 +661,8 @@ of the runtime's token usage. They exclude hidden reasoning and images.
 
 #### Pi control stream
 
-On Pi, send `0x44` (ASCII `D`) as the first byte instead of `0x53` to opt into
+For Pi Runs admitted with `piDelegation` enabled, send `0x44` (ASCII `D`)
+as the first byte instead of `0x53` to opt into
 delegation and results. Wait for a typed `subagents` snapshot before sending
 commands. Ignore any initial untyped diagnostics. An older publisher may
 continue sending diagnostics or close the stream. A client must treat a missing

@@ -30,6 +30,7 @@ export async function piControlFixture() {
       OKOU_RUN_ID: runId,
       OKOU_TOKEN: "vm0_sandbox_header." + payload + ".signature",
       OKOU_SANDBOX_NODE: "1",
+      OKOU_PI_DELEGATION: "1",
     },
     async register() {
       const socket: Socket = (await connected)[0];

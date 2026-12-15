@@ -830,6 +830,28 @@ describe("sandbox Pi agent loop", () => {
     }
   });
 
+  it("keeps Pi diagnostics available while delegation is disabled", async () => {
+    const node = await piControlFixture();
+    const host = await startSandboxHost({
+      root: launchPayloadDirectory,
+      providerBaseUrl: "http://127.0.0.1:1",
+      liveEnv: { ...node.env, OKOU_PI_DELEGATION: undefined },
+    });
+    try {
+      await node.register();
+      await host.state("ready");
+      const progress = node.connect("S");
+      expect(await progress.next(undefined)).toMatchObject({
+        context: { runtime: "pi" },
+      });
+      await expect(node.connect().next("subagents")).rejects.toThrow(
+        "Context stream closed",
+      );
+    } finally {
+      await host.terminate();
+    }
+  });
+
   it("admits authenticated svc:agent steering only during the active Pi turn", async () => {
     const node = await piControlFixture();
     const provider = await ProviderHarness.start();
