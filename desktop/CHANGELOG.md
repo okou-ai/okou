@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.21.0](https://github.com/okou-ai/okou/compare/desktop-v1.20.2...desktop-v1.21.0) (2026-12-15)
+
+
+### Features
+
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.20.2](https://github.com/okou-ai/okou/compare/desktop-v1.20.1...desktop-v1.20.2) (2026-12-15)
 
 

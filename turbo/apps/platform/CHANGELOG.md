@@ -14,6 +14,34 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1295.0](https://github.com/okou-ai/okou/compare/app-v0.1294.0...app-v0.1295.0) (2026-12-15)
+
+
+### Features
+
+* limit audit history to three recent events outside team plans ([#56569](https://github.com/okou-ai/okou/issues/56569)) ([cd24ee1](https://github.com/okou-ai/okou/commit/cd24ee123087bb67d26b098b1077eff1007a269b))
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+
+### Bug Fixes
+
+* **app:** make chat html preview backgrounds transparent by default ([#56563](https://github.com/okou-ai/okou/issues/56563)) ([63b46da](https://github.com/okou-ai/okou/commit/63b46da274bd19e1ec93cf07eef0c149ea5e4b87))
+* **app:** size credit expiry reminders to their content ([#56217](https://github.com/okou-ai/okou/issues/56217)) ([548d5e8](https://github.com/okou-ai/okou/commit/548d5e89291c294f5bb44835964c84bba4782600))
+
+
+### Refactoring
+
+* **platform:** keep the live usage popover read-only ([#56565](https://github.com/okou-ai/okou/issues/56565)) ([8a2e0e9](https://github.com/okou-ai/okou/commit/8a2e0e961e4ab4fe6d6b4ca2c167fd72a7e85786))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.45.0
+    * @okouai/core bumped to 8.969.0
+    * @okouai/ui bumped to 1.29.31
+
 ## [0.1294.0](https://github.com/okou-ai/okou/compare/app-v0.1293.0...app-v0.1294.0) (2026-12-15)
 
 

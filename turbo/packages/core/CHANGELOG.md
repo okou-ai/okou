@@ -17,6 +17,25 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.969.0](https://github.com/okou-ai/okou/compare/core-v8.968.0...core-v8.969.0) (2026-12-15)
+
+
+### Features
+
+* replace novnc with paired remote desktop video streaming ([#56568](https://github.com/okou-ai/okou/issues/56568)) ([7d1bf44](https://github.com/okou-ai/okou/commit/7d1bf445310c04f3c7b948b705977f872e484c4c))
+
+
+### Refactoring
+
+* **platform:** keep the live usage popover read-only ([#56565](https://github.com/okou-ai/okou/issues/56565)) ([8a2e0e9](https://github.com/okou-ai/okou/commit/8a2e0e961e4ab4fe6d6b4ca2c167fd72a7e85786))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.45.0
+
 ## [8.968.0](https://github.com/okou-ai/okou/compare/core-v8.967.0...core-v8.968.0) (2026-12-15)
 
 
