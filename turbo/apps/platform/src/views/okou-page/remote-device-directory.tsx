@@ -8,10 +8,7 @@ import {
   computersEnabled$,
 } from "../../signals/computers.ts";
 import { NodeActions } from "./remote-node-actions.tsx";
-import {
-  computerSidebarEnabled$,
-  dashboardConnection$,
-} from "../../signals/remote-node.ts";
+import { dashboardConnection$ } from "../../signals/remote-node.ts";
 import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
 import { terminalEnabled$ } from "../../signals/remote-terminal.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
@@ -660,7 +657,7 @@ function DeviceOptions({ device, row }: DeviceOptionsProps) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const policy = useDevicePolicy(device);
-  const sidebar = useLastResolved(computerSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   // Resolve terminal availability before the popup mounts so Base UI focuses the first visible action.
   const shortcuts = useDeviceLinks(device, true);
   const history = useDeviceHistoryItem(device);
@@ -1508,7 +1505,7 @@ function DeviceCardContent({
 }: DeviceOptionsProps & { readonly showMenu: boolean }) {
   const directoryPath =
     useLastResolved(computerDirectoryPath$) ?? "/connectors";
-  const sidebar = useLastResolved(computerSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const selected = useGet(dashboardConnection$);
   const paired =
     device.connections.find((c) => {
@@ -1633,7 +1630,7 @@ function DeviceEntry({
   readonly time: number;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(computerSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const allowed = deviceAccessAllowed(device, time);
   const summary = device.services
     ? serviceSummary(
@@ -1751,12 +1748,11 @@ export function ComputerGroups({
 export function RemoteDeviceDirectory() {
   const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
-  const sidebar = useLastResolved(computerSidebarEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(remoteDeviceDirectory$);
   const devices = useLastResolved(remoteDeviceDirectory$);
   const search = useGet(connectorsSearch$);
-  const term = sidebar && !computers ? "" : search.trim().toLocaleLowerCase();
+  const term = search.trim().toLocaleLowerCase();
   const visible = devices?.filter((d) => {
     return matchesRemoteDevice(d, term);
   });
@@ -1798,24 +1794,10 @@ export function RemoteDeviceDirectory() {
       ) : visible?.length ? (
         <div
           ref={hasDesktop ? monitor : undefined}
-          className={
-            sidebar
-              ? surfaceVariants({ className: "min-w-0 overflow-hidden p-2" })
-              : "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3"
-          }
+          className="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3"
         >
-          {visible.map((device, index) => {
-            const entry = (
-              <DeviceEntry key={device.id} device={device} time={time} />
-            );
-            return sidebar ? (
-              <div key={device.id}>
-                {index > 0 && <div className="mx-3 h-px bg-divider/50" />}
-                {entry}
-              </div>
-            ) : (
-              entry
-            );
+          {visible.map((device) => {
+            return <DeviceEntry key={device.id} device={device} time={time} />;
           })}
         </div>
       ) : (

@@ -91,14 +91,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.Computers]: {
     maintainer: "ethan@okou.ai",
     description:
-      "View active Okou Computers and manage personal and shared computers in one place.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.RemoteNodeSidebar]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "View node performance, terminals and remote desktops in one sidebar.",
+      "View active Okou Computers, manage personal and shared computers, and open connectors and computer controls in the chat sidebar.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -131,12 +124,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "lancy@okou.ai",
     description: "Internal cloud-controlled iOS device automation.",
     enabled: false,
-  },
-  [FeatureSwitchKey.ChatConnectionsSidebar]: {
-    maintainer: "ethan@okou.ai",
-    description: "Manage connectors and remote devices in the chat sidebar.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.MailBatchSend]: {
     maintainer: "bingjie@okou.ai",

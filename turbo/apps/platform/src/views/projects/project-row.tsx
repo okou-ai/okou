@@ -1,4 +1,4 @@
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { projectDevice } from "./composer-project.tsx";
@@ -365,7 +365,7 @@ function ProjectActions({
   // The state glyph stands where the menu dots would, so it keeps the menu
   // visible at rest and only the other actions wait for hover or focus.
   const resting = indicator !== null;
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const Menu =
     sidebar && project.connectionId && project.path
       ? LocalProjectMenu
@@ -442,7 +442,7 @@ function ProjectTrigger({
   const toggle = useSet(toggleProjectWithMotion$);
   const signal = useGet(pageSignal$);
   const titleReveal = useTitleReveal();
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const FolderIcon = expanded ? FolderOpen : Folder;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   const stateId = `project-state-${layout}-${project.id}`;

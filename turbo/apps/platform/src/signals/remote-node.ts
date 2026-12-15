@@ -1,22 +1,10 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { command, computed, state } from "ccstate";
 import { uuid } from "zod";
-import { featureSwitches$ } from "./external/feature-switch.ts";
 import { createDesktopSignals } from "./remote-desktop.ts";
 import { createTerminalSignals } from "./remote-terminal.ts";
 import { searchParams$ } from "./route.ts";
 import { onRef } from "./utils.ts";
 
-export const nodeSidebarEnabled$ = computed(async (get) => {
-  return (await get(featureSwitches$))[FeatureSwitchKey.RemoteNodeSidebar];
-});
-export const computerSidebarEnabled$ = computed(async (get) => {
-  const features = await get(featureSwitches$);
-  return (
-    features[FeatureSwitchKey.RemoteNodeSidebar] ||
-    features[FeatureSwitchKey.Computers]
-  );
-});
 export const dashboardConnection$ = computed((get) => {
   return uuid().safeParse(get(searchParams$).get("node")).data;
 });

@@ -735,7 +735,7 @@ test.each(["ask", "deny"] as const)(
   "browses project folders when Agent file access is set to %s",
   async (action) => {
     context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-      return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
+      return respond(200, { enabled: [FeatureSwitchKey.Computers] });
     });
     context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
       return respond(200, {
@@ -804,7 +804,7 @@ test.each(["project", "chat"])(
     context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
       return respond(200, {
         enabled: [
-          FeatureSwitchKey.RemoteNodeSidebar,
+          FeatureSwitchKey.Computers,
           FeatureSwitchKey.ComposerProjectPicker,
         ],
       });
@@ -864,7 +864,7 @@ test("the project menu manages this user's permissions on the bound shared compu
     path: "/Users/dev/site",
   };
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, { enabled: [FeatureSwitchKey.RemoteNodeSidebar] });
+    return respond(200, { enabled: [FeatureSwitchKey.Computers] });
   });
   context.mocks.api(
     remoteDevicesContract.setServiceAccess,

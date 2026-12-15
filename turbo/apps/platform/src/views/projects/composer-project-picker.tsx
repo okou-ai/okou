@@ -1,6 +1,6 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { ProjectComputer } from "../okou-page/remote-device-directory.tsx";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { FolderDeviceMenu } from "./folder-device-menu.tsx";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { folderBasename, projectDevice } from "./composer-project.tsx";
@@ -355,7 +355,7 @@ export function ComposerProjectRow({
   signals: ComposerSignals;
 }) {
   const picker = signals.project;
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   if (sidebar && project?.connectionId && project.path) {
     return (
       <div className="flex h-8 min-w-0 items-center gap-1 text-sm">
