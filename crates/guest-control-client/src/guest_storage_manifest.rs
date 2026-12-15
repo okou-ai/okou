@@ -268,9 +268,16 @@ impl GuestControlClient {
         result
     }
 
-    /// Apply a sequence of bounded storage manifests in order using bounded
-    /// 1-deep pipelining (`0x18` for the first batch, `0x2A` for serial
-    /// successors, and `0x2B` for successors opting into concurrent execution).
+    /// Apply bounded storage manifests using 1-deep pipelining.
+    ///
+    /// The first batch uses `0x18`. A serial successor (`0x2A`) runs only after
+    /// its predecessor succeeds in Guest. With `allow_concurrent_with_predecessor`
+    /// (`0x2B`), Guest may run an eligible successor concurrently after verifying
+    /// that the batches have disjoint mounts, or fall back to serial execution.
+    ///
+    /// Returns outcomes in request order through the first failed batch,
+    /// regardless of reply order. An omitted concurrent successor may already
+    /// have run. The pipeline does not roll back its effects.
     ///
     /// At most two batches are in flight at any time (`active = i`,
     /// `followup = i + 1`). Each returned outcome anchors `duration` right
@@ -293,8 +300,11 @@ impl GuestControlClient {
             .outcomes
     }
 
-    /// Apply a sequence of bounded storage manifests with an optional
-    /// readiness gate before transmitting `gate.batch_index`.
+    /// Apply storage manifests with an optional gate. No batch at or beyond
+    /// `gate.batch_index` is transmitted until `gate.ready` resolves to `true`.
+    ///
+    /// Once admitted, the suffix follows the same execution and reporting
+    /// rules as [`Self::guest_storage_manifest_pipeline`].
     ///
     /// When `gate.ready` resolves to `true` while batch `gate.batch_index - 1`
     /// is still in flight, batch `gate.batch_index` is transmitted immediately
