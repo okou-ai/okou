@@ -9,6 +9,8 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
+import signal
 import subprocess
 import time
 
@@ -19,6 +21,19 @@ GPU = "swiftshader_indirect"
 MAX_BYTES = 4 * 1024**3
 MAX_EXPANDED = 16 * 1024**3
 DAY = 86400
+
+
+def terminate(signum, _frame):
+    # timeout --foreground signals only Python. Unwind subprocess.run and
+    # cleanup handlers so the child exits before the cold path can proceed.
+    raise SystemExit(128 + signum)
+
+
+def device_home(root, name):
+    # Only a disposable device below this job's root may be removed on failure.
+    if not re.fullmatch("okou-release-smoke-[a-z0-9_]+", name):
+        raise ValueError("invalid AVD name")
+    return root / name
 
 
 def fingerprint(root):
@@ -70,10 +85,12 @@ def restore(root):
     expected, inputs, created, name = receipt.read_text(encoding="ascii").split()
     age = time.time() - int(created)
     if (not re.fullmatch("[a-f0-9]{64}", expected) or inputs != fingerprint(root)
-            or not 0 <= age < 14 * DAY or not re.fullmatch("okou-release-smoke-[a-z0-9_]+", name)):
+            or not 0 <= age < 14 * DAY):
         print("Release AVD is incompatible or expired")
         return
     archive = root / "avd.tar.zst"
+    home = device_home(root, name)
+    home.mkdir()
     try:
         # Keep the signed URL out of argv, logs and the Gradle environment.
         with request.open("rb") as config:
@@ -85,8 +102,6 @@ def restore(root):
         downloaded = time.monotonic()
         if archive.stat().st_size > MAX_BYTES or digest(archive) != expected:
             raise ValueError("bad AVD digest")
-        home = root / name
-        home.mkdir()
         # Only extract the exact bytes checked and packed by the main producer.
         subprocess.run(
             ["tar", "--zstd", "--no-same-owner", "-xf", archive, "-C", home],
@@ -102,9 +117,12 @@ def restore(root):
         staged.rename(root / "ready")
     finally:
         archive.unlink(missing_ok=True)
+        if not (root / "ready").is_file():
+            shutil.rmtree(home)
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, terminate)
     try:
         restore(Path(os.environ["OKOU_AVD_ROOT"]))
     except (OSError, ValueError, subprocess.SubprocessError) as error:

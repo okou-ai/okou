@@ -270,7 +270,7 @@ else:
         for fault in ("none", "different boot", "installed"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                home = root / "restored"
+                home = root / "okou-release-smoke-restored"
                 home.mkdir()
                 (root / "ready").write_text(home.name)
                 (home / "boot-id").write_text("old" if fault == "different boot" else boot_id)
@@ -280,6 +280,8 @@ else:
                 def start(argv, **_options):
                     if boots:
                         self.assertTrue(boots[-1].terminate.called)
+                        self.assertFalse(home.exists())
+                        self.assertFalse((root / "ready").exists())
                     process = mock.Mock()
                     process.name = argv[argv.index("-avd") + 1]
                     process.poll.return_value = None
@@ -315,7 +317,7 @@ else:
                         smoke(root / "test.apk", root, "0.36.0", root)
                 self.assertEqual(len(boots), 1 if fault == "none" else 2)
                 self.assertEqual(installs, [boots[-1].name])
-                self.assertEqual(installs[0] == "restored", fault == "none")
+                self.assertEqual(installs[0] == home.name, fault == "none")
                 self.assertTrue(boots[-1].terminate.called)
 
     def test_native_gate_rejects_incomplete_failed_and_skipped_results(self):

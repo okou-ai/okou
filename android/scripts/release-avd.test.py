@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import select
 import shutil
 import subprocess
 import sys
@@ -47,9 +48,12 @@ shutil.copyfile('remote', sys.argv[sys.argv.index('-o') + 1])
         shutil.rmtree(self.home)
         (self.root / "adbkey").unlink()
 
+    def restore_env(self):
+        return dict(os.environ, OKOU_AVD_ROOT=str(self.root), PATH=f"{self.runner}:{os.environ['PATH']}")
+
     def restore(self):
-        env = dict(os.environ, OKOU_AVD_ROOT=str(self.root), PATH=f"{self.runner}:{os.environ['PATH']}")
-        subprocess.run([sys.executable, release_avd.__file__], cwd=self.runner, env=env, check=True, timeout=10)
+        subprocess.run([sys.executable, release_avd.__file__], cwd=self.runner, env=self.restore_env(),
+                       check=True, timeout=10)
         self.assertFalse((self.root / "avd.tar.zst").exists())
         return (self.root / "ready").is_file()
 
@@ -65,11 +69,54 @@ shutil.copyfile('remote', sys.argv[sys.argv.index('-o') + 1])
 
     def test_untrusted_bytes_are_never_extracted(self):
         self.publish()
+        # Cleanup also removes partial output. Observe the extraction boundary directly.
+        tar = self.runner / "tar"
+        tar.write_text("#!/bin/sh\ntouch unpacked\n")
+        tar.chmod(0o755)
         with (self.runner / "remote").open("ab") as blob:
             blob.write(b"tampered")
         self.assertFalse(self.restore())
         self.assertTrue((self.runner / "requested").exists())
+        self.assertFalse((self.runner / "unpacked").exists())
         self.assertFalse(self.home.exists())
+
+    def test_restore_does_not_reclaim_an_existing_directory(self):
+        self.publish()
+        self.home.mkdir()
+        other = self.home / "owned-elsewhere"
+        other.touch()
+        self.assertFalse(self.restore())
+        self.assertTrue(other.exists())
+
+    def test_restore_deadline_stops_extraction_and_reclaims_the_partial_device(self):
+        self.publish()
+        tar = self.runner / "tar"
+        tar.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+(Path(sys.argv[sys.argv.index("-C") + 1]) / "partial").touch()
+print("extracting", flush=True)
+sys.stdin.read()
+""")
+        tar.chmod(0o755)
+        with subprocess.Popen([sys.executable, release_avd.__file__], cwd=self.runner, env=self.restore_env(),
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as helper:
+            try:
+                self.assertTrue(select.select([helper.stdout], [], [], 5)[0])
+                self.assertEqual(helper.stdout.readline(), "extracting\n")
+                # timeout --foreground signals only the helper. A surviving tar keeps stdout open.
+                helper.terminate()
+                helper.wait(timeout=5)
+                self.assertTrue(select.select([helper.stdout], [], [], 5)[0], "tar still running")
+                self.assertEqual(helper.stdout.readline(), "")
+                self.assertEqual(helper.returncode, 143)
+            finally:
+                if helper.poll() is None:
+                    helper.kill()
+        self.assertFalse((self.root / "ready").exists())
+        self.assertFalse((self.root / "avd.tar.zst").exists())
+        self.assertFalse(self.home.exists())
+        self.assertTrue(self.image.exists())
 
     def test_changed_sdk_skips_transfer(self):
         self.publish()

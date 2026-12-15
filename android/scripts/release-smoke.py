@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -327,12 +328,15 @@ def run(apk, artifacts, avd_home, version, *, seed=False, resume=False):
 def smoke(apk, artifacts, version, root):
     restored = False
     if root and (root / "ready").is_file():
-        home = root / (root / "ready").read_text()
+        home = release_avd.device_home(root, (root / "ready").read_text())
         try:
             run(apk, artifacts, home, version, resume=True)
             restored = True
         except SnapshotUnavailable as error:
             print(f"::warning::Quick Boot unavailable, using a fresh AVD ({error})", flush=True)
+            # The owned emulator has stopped. Reclaim its disk before creating another AVD.
+            (root / "ready").unlink()
+            shutil.rmtree(home)
     if not restored:
         with tempfile.TemporaryDirectory(prefix="okou-release-smoke-") as temporary:
             run(apk, artifacts, Path(temporary), version)
@@ -341,12 +345,8 @@ def smoke(apk, artifacts, version, root):
             print("refresh-avd=true", file=output)
 
 
-def terminate(_signum, _frame):
-    raise SystemExit(143)
-
-
 if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, terminate)
+    signal.signal(signal.SIGTERM, release_avd.terminate)
     root = Path(os.environ["OKOU_AVD_ROOT"]) if "OKOU_AVD_ROOT" in os.environ else None
     if sys.argv[1:] == ["--save-quick-boot"] and root:
         home = Path(tempfile.mkdtemp(prefix="okou-release-smoke-", dir=root))

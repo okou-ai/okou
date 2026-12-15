@@ -659,8 +659,9 @@ Only eligible jobs get a short-lived URL for the exact archive. Fork and
 Dependabot PRs cold boot. Restore checks the script key, SDK revisions, image,
 device profile, paths, age and SHA-256. Each job uses a disposable copy with
 snapshot saving disabled. The harness checks that the boot ID survived resume,
-the package service is ready and Okou is absent. On a cache miss or failed
-resume it starts one fresh AVD. Network isolation, installation and launch
+the package service is ready and Okou is absent. A miss starts one fresh
+AVD. A failed restore or resume releases the unusable device's disk space
+before starting a fresh one. Network isolation, installation and launch
 failures still fail smoke. Local runs always use a fresh AVD.
 
 Compare the `Release AVD` transfer and restore time with the assembly finish,
