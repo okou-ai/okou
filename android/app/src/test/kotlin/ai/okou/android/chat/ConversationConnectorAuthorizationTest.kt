@@ -76,8 +76,8 @@ class ConversationConnectorAuthorizationTest {
                             store
                                 .addCards("connector") { scope ->
                                     ConversationActionCardStores(
-                                        connectorConversation =
-                                            ConnectorConversationModel(
+                                        connectors =
+                                            ConnectorCardStores(
                                                 fixture.service,
                                                 TestChatComposerService(),
                                                 overlay,
@@ -87,7 +87,8 @@ class ConversationConnectorAuthorizationTest {
                                             ),
                                     )
                                 }
-                                .connectorConversation,
+                                .connectors
+                                ?.authorization,
                         )
                     val draft =
                         mailDraft()
@@ -111,13 +112,13 @@ class ConversationConnectorAuthorizationTest {
                     connectorModel.activate(cardId, request)
                     val ready =
                         connectorModel.observe(cardId).first {
-                            it.entry?.phase == ConnectorConversationModel.Phase.Ready
+                            it.entry?.phase == ConnectorCardPhase.Ready
                         }
                     mailModel.activate(listOf("draft-1"))
                     mailModel.state.first { it["draft-1"]?.draft == draft }
 
                     connectorModel.openAuthorization(cardId, ready.entry?.account)
-                    connectorModel.state.first { it.authorizing?.presented == true }
+                    connectorModel.authorizing.first { it?.presented == true }
                     sharedConnector.uiState.first {
                         it.slug == "gmail" && it.detail.data != null && it.accounts.data != null
                     }
@@ -136,7 +137,7 @@ class ConversationConnectorAuthorizationTest {
                         }
                         checkStarted.complete(Unit)
                         connectorModel.hideAuthorizationForNavigation()
-                        assertEquals(false, connectorModel.state.value.authorizing?.presented)
+                        assertEquals(false, connectorModel.authorizing.value?.presented)
                         assertEquals(
                             ConversationAuthorizationOwner.ConnectorCard,
                             overlay.owner.value,
@@ -153,10 +154,8 @@ class ConversationConnectorAuthorizationTest {
                     }
                     checkStarted.await()
 
-                    connectorModel.state.first {
-                        it.authorizing == null &&
-                            it.entries[cardId]?.phase == ConnectorConversationModel.Phase.Applied
-                    }
+                    connectorModel.entries.first { it[cardId]?.phase == ConnectorCardPhase.Applied }
+                    assertNull(connectorModel.authorizing.value)
                     assertNull(overlay.owner.value)
                     assertNull(sharedConnector.uiState.value.slug)
                     assertNull(sharedConnector.uiState.value.action)
@@ -196,8 +195,8 @@ class ConversationConnectorAuthorizationTest {
                             store
                                 .addCards("connector") { scope ->
                                     ConversationActionCardStores(
-                                        connectorConversation =
-                                            ConnectorConversationModel(
+                                        connectors =
+                                            ConnectorCardStores(
                                                 fixture.service,
                                                 TestChatComposerService(),
                                                 overlay,
@@ -207,7 +206,8 @@ class ConversationConnectorAuthorizationTest {
                                             ),
                                     )
                                 }
-                                .connectorConversation,
+                                .connectors
+                                ?.authorization,
                         )
                     val draft =
                         mailDraft()
@@ -229,7 +229,7 @@ class ConversationConnectorAuthorizationTest {
                     connectorModel.activate(cardId, request)
                     val ready =
                         connectorModel.observe(cardId).first {
-                            it.entry?.phase == ConnectorConversationModel.Phase.Ready
+                            it.entry?.phase == ConnectorCardPhase.Ready
                         }
                     mailModel.activate(listOf("draft-1"))
                     mailModel.state.first { it["draft-1"]?.draft == draft }
@@ -256,7 +256,7 @@ class ConversationConnectorAuthorizationTest {
                         assertFalse(connectorModel.currentCard(cardId).canOpenAuthorization)
 
                         connectorModel.openAuthorization(cardId, ready.entry?.account)
-                        assertNull(connectorModel.state.value.authorizing)
+                        assertNull(connectorModel.authorizing.value)
                         assertEquals("gmail", sharedConnector.uiState.value.slug)
 
                         fixture.authorizeGmail()
@@ -274,7 +274,7 @@ class ConversationConnectorAuthorizationTest {
                             .canOpenAuthorization,
                     )
                     connectorModel.openAuthorization(cardId, ready.entry?.account)
-                    connectorModel.state.first { it.authorizing?.presented == true }
+                    connectorModel.authorizing.first { it?.presented == true }
                     assertEquals(CONNECTOR_CALENDAR, sharedConnector.uiState.value.slug)
                 } finally {
                     store.close()
@@ -310,8 +310,8 @@ class ConversationConnectorAuthorizationTest {
                             store
                                 .addCards("connector") { scope ->
                                     ConversationActionCardStores(
-                                        connectorConversation =
-                                            ConnectorConversationModel(
+                                        connectors =
+                                            ConnectorCardStores(
                                                 fixture.service,
                                                 composer,
                                                 ConversationConnectorAuthorization(auth),
@@ -322,7 +322,8 @@ class ConversationConnectorAuthorizationTest {
                                             ),
                                     )
                                 }
-                                .connectorConversation,
+                                .connectors
+                                ?.authorization,
                         )
                     val cardA = "30000000-0000-4000-8000-000000000031"
                     val cardB = "30000000-0000-4000-8000-000000000032"
@@ -340,17 +341,17 @@ class ConversationConnectorAuthorizationTest {
                         )
                     model.activate(cardA, requestA)
                     model.observe(cardA).first {
-                        it.entry?.phase == ConnectorConversationModel.Phase.Ready
+                        it.entry?.phase == ConnectorCardPhase.Ready
                     }
 
-                    val emissions = mutableListOf<ConnectorConversationModel.CardState>()
+                    val emissions = mutableListOf<ConnectorAuthorizationCardStore.CardState>()
                     val collector = launch { model.observe(cardA).collect { emissions += it } }
                     runCurrent()
                     val beforeUnrelated = emissions.size
 
                     model.activate(cardB, requestB)
                     model.observe(cardB).first {
-                        it.entry?.phase == ConnectorConversationModel.Phase.Ready
+                        it.entry?.phase == ConnectorCardPhase.Ready
                     }
                     runCurrent()
                     assertEquals(beforeUnrelated, emissions.size)
@@ -368,7 +369,7 @@ class ConversationConnectorAuthorizationTest {
                     history.value = historyWithInput(threadId, cardA, FollowupDelivery.Revoked)
                     val settled =
                         model.observe(cardA).first { it.entry?.followup == FollowupState.Revoked }
-                    assertEquals(ConnectorConversationModel.Phase.Applied, settled.entry?.phase)
+                    assertEquals(ConnectorCardPhase.Applied, settled.entry?.phase)
                     assertEquals(FollowupState.Revoked, model.currentCard(cardA).entry?.followup)
                     collector.cancel()
                 } finally {

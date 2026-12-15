@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.jsonResponse
@@ -10,8 +11,10 @@ import ai.okou.android.requireRequest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
@@ -371,6 +374,40 @@ class ChatActionContinuationTest {
                     false
                 },
             )
+            assertTrue(api.inputs.isEmpty())
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun recordedRevocationSurvivesLeavingChatAndAFailedPrerequisiteCheck() = runTest {
+        ComposerApiFixture().use { api ->
+            val history = MutableStateFlow(ConversationUiState())
+            val visible = VisibleConversationCards<String>()
+            visible.enter("card")
+            val checking = CompletableDeferred<Unit>()
+            val reply = CompletableDeferred<Unit>()
+            val delivery = async {
+                ChatActionContinuation(api.service, history).sendAutomatically(
+                    CHAT_PERSONAL,
+                    BANK_ACCOUNT,
+                    "Continue",
+                    visible,
+                    "card",
+                    recheck = true,
+                ) {
+                    checking.complete(Unit)
+                    reply.await()
+                    throw ApiFailure.Http(404, null, null, null)
+                }
+            }
+            checking.await()
+            history.value = historyWithInput(CHAT_PERSONAL, BANK_ACCOUNT, FollowupDelivery.Revoked)
+            runCurrent()
+            visible.leave("card")
+            history.value = ConversationUiState()
+            reply.complete(Unit)
+            assertEquals(FollowupDelivery.Revoked, delivery.await())
             assertTrue(api.inputs.isEmpty())
         }
     }

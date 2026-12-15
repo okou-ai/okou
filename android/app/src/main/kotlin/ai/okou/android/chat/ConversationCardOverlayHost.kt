@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
-import ai.okou.android.chat.ConnectorConversationModel.Phase
+import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConversationCardOverlay.Banking
 import ai.okou.android.chat.ConversationCardOverlay.Browser
 import ai.okou.android.chat.ConversationCardOverlay.Form
@@ -31,7 +31,7 @@ internal fun ConversationCardOverlayHost(
     onBrowserUnavailable: ((String) -> Unit)? = null,
 ) {
     // Hidden verification still needs the authorization hosts' resume/stop callbacks.
-    cards.connectorConversation?.let { ConnectorConversationAuthorizationHost(it) }
+    cards.connectors?.authorization?.let { ConnectorConversationAuthorizationHost(it) }
     cards.mailDrafts?.let { MailReconnectAuthorizationHost(it) }
 
     val active by cards.overlay.collectAsStateWithLifecycle()
@@ -79,9 +79,12 @@ internal fun ConversationCardOverlayHost(
 
 @Composable
 private fun PermissionReview(cards: ConversationActionCards, target: Permissions) {
-    val model = checkNotNull(cards.connectorConversation)
-    val entry = model.activeCard(target.id, target.request).entry
+    val model = checkNotNull(cards.connectors).policy
     val action = target.request.action
+    val entry =
+        if (action is ConnectorConversationAction.Permissions)
+            model.activeEntry(target.id, target.request)
+        else null
     if (
         action !is ConnectorConversationAction.Permissions ||
             entry == null ||
