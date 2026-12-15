@@ -84,7 +84,6 @@ from .providers.connectors import (
 from .providers.model_provider import (
     is_model_provider_usage_billable,
     log_ignored_model_provider_usage_source,
-    log_terminal_model_provider_usage_sources,
     release_model_provider_usage_tiers,
     report_model_provider_usage,
     report_model_provider_usage_source,
@@ -123,7 +122,6 @@ __all__ = [
     "inspect_openai_responses_server_event_steps",
     "is_model_provider_usage_billable",
     "log_ignored_model_provider_usage_source",
-    "log_terminal_model_provider_usage_sources",
     "merge_openai_responses_usage_result",
     "needs_connector_request_body_inspection",
     "needs_connector_response_buffer_fallback",
