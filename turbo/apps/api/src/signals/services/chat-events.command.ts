@@ -1,3 +1,4 @@
+import { sandboxNodeSources } from "./run-execution-defaults";
 import {
   workflowTaskQueuedEventInsert,
   workflowTaskSourceEventId,
@@ -442,6 +443,7 @@ const resolveChatRunSourceById$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly annotation: ChatRunSourceAnnotation | null;
+    readonly nodeAccess: boolean;
     readonly autonomyBudget: number;
   } | null> => {
     const db = get(db$);
@@ -450,6 +452,7 @@ const resolveChatRunSourceById$ = command(
         runId: activeAgentRuns.runId,
         threadId: chatThreads.id,
         title: chatThreads.title,
+        triggerSource: activeAgentRuns.triggerSource,
         autonomyBudget: activeAgentRuns.autonomyBudget,
       })
       .from(activeAgentRuns)
@@ -485,7 +488,13 @@ const resolveChatRunSourceById$ = command(
             threadId: source.threadId,
             titleSnapshot: chatRunSourceTitleSnapshot(source.title),
           };
-    return { annotation, autonomyBudget: source.autonomyBudget };
+    // Older Runs can still carry publication capability on a background token.
+    const nodeAccess =
+      auth.tokenType === "agent" &&
+      auth.capabilities.includes("sandbox-node:publish") &&
+      source.triggerSource !== null &&
+      sandboxNodeSources.includes(source.triggerSource);
+    return { annotation, nodeAccess, autonomyBudget: source.autonomyBudget };
   },
 );
 const resolveNormalSendChatRunSource$ = command(
@@ -502,6 +511,7 @@ const resolveNormalSendChatRunSource$ = command(
   ): Promise<
     | {
         readonly source: ChatRunSourceAnnotation | null;
+        readonly sourceNodeAccess: boolean;
         readonly sourceAutonomyBudget: number | null;
       }
     | {
@@ -542,10 +552,14 @@ const resolveNormalSendChatRunSource$ = command(
       if (source === null) {
         return { response: badRequestMessage("Forward source run not found") };
       }
-      return { source, sourceAutonomyBudget: null };
+      return { source, sourceAutonomyBudget: null, sourceNodeAccess: false };
     }
     if (params.auth.tokenType !== "agent") {
-      return { source: null, sourceAutonomyBudget: null };
+      return {
+        source: null,
+        sourceAutonomyBudget: null,
+        sourceNodeAccess: false,
+      };
     }
     const resolved = await set(
       resolveChatRunSourceById$,
@@ -566,6 +580,7 @@ const resolveNormalSendChatRunSource$ = command(
     }
     return {
       source: resolved.annotation,
+      sourceNodeAccess: resolved.nodeAccess,
       sourceAutonomyBudget: resolved.autonomyBudget,
     };
   },
@@ -1134,7 +1149,10 @@ type SendThread = ExistingSendThread | NewSendThread;
 function normalSendInputFacts(
   args: NormalSendArgs,
   chatThreadId: string,
-  event: Pick<EnqueuedChatInputFacts, "id" | "userMessage" | "modelSelection">,
+  event: Pick<
+    EnqueuedChatInputFacts,
+    "id" | "userMessage" | "modelSelection" | "sourceNodeAccess"
+  >,
   sourceAutonomyBudget: number | null,
 ): EnqueuedChatInputFacts {
   return {
@@ -1149,6 +1167,9 @@ function normalSendInputFacts(
     ...(args.projectReferences?.length
       ? { projectReferences: args.projectReferences }
       : {}),
+    ...(event.sourceNodeAccess === undefined
+      ? {}
+      : { sourceNodeAccess: event.sourceNodeAccess }),
     ...(sourceAutonomyBudget === null ? {} : { sourceAutonomyBudget }),
     ...(args.requestReceivedAt === undefined
       ? {}
@@ -1419,6 +1440,7 @@ function normalSendEvent(params: {
   readonly id: string;
   readonly threadId: string;
   readonly userMessage: UserMessageDocument;
+  readonly sourceNodeAccess: boolean;
   readonly triggerSource: "web" | "agent";
   readonly chatRunSource: ChatRunSourceAnnotation | null;
   readonly sourceAutonomyBudget: number | null;
@@ -1452,6 +1474,7 @@ function normalSendEvent(params: {
       : {}),
     ...(params.triggerSource === "agent" && params.chatRunSource
       ? {
+          sourceNodeAccess: params.sourceNodeAccess,
           ...(params.sourceAutonomyBudget === null
             ? {}
             : { autonomyBudget: params.sourceAutonomyBudget }),
@@ -2453,6 +2476,7 @@ function preparedNormalSendEvent(
   prepared: {
     readonly inputId: string;
     readonly modelBootstrap: ModelSelectionBootstrap;
+    readonly sourceNodeAccess: boolean;
     readonly sourceAutonomyBudget: number | null;
   },
 ) {
@@ -2465,6 +2489,7 @@ function preparedNormalSendEvent(
       format:
         modelBootstrap.memberMetadata.preferences?.presentationFormat ?? null,
     }),
+    sourceNodeAccess: prepared.sourceNodeAccess,
     triggerSource: normalSendTriggerSource(args.auth),
     chatRunSource,
     sourceAutonomyBudget,
@@ -2583,6 +2608,7 @@ const prepareNormalSendAuthorization$ = command(
       }
       return {
         chatRunSource: source.source,
+        sourceNodeAccess: source.sourceNodeAccess,
         sourceAutonomyBudget: source.sourceAutonomyBudget,
       };
     });

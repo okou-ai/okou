@@ -49,6 +49,7 @@ export enum FeatureSwitchKey {
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
   RemoteNodeSidebar = "remoteNodeSidebar",
+  SandboxPeerPipes = "sandboxPeerPipes",
   NodeTrickleIce = "nodeTrickleIce",
   WebTerminal = "webTerminal",
   RunEstimate = "runEstimate",

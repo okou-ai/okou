@@ -25,7 +25,11 @@ import { getPlatformOrigin } from "../lib/platform-url";
 import { runRemoteDaemonProcess } from "../lib/remote/daemon";
 import { contextService, acpContextService } from "../lib/remote/agent-context";
 import { publishSandbox } from "../lib/remote/sandbox-node";
-import { openCliTunnel, type CliTunnel } from "../lib/remote/tunnel";
+import {
+  openCliTunnel,
+  openSandboxTunnel,
+  type CliTunnel,
+} from "../lib/remote/tunnel";
 import { serveTunnelForward } from "../lib/remote/tunnel-forward";
 import { runDesktopRemoteExec } from "../lib/remote/exec-client";
 import {
@@ -272,6 +276,7 @@ async function readStdinCommand(): Promise<string> {
 
 async function runTunnelForward(
   tunnel: CliTunnel,
+  destination: "computer" | "sandbox",
   port: number,
   address: string,
   log: (message: string) => void,
@@ -285,7 +290,7 @@ async function runTunnelForward(
     throw error;
   }
   log(
-    `forwarding 127.0.0.1:${port} -> computer ${address}; press Ctrl+C to stop`,
+    `forwarding 127.0.0.1:${port} -> ${destination} ${address}; press Ctrl+C to stop`,
   );
   const stop = () => {
     tunnel.close("Forward stopped");
@@ -824,9 +829,13 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
   remote
     .command("pipe")
     .description(
-      "Forward a sandbox loopback port to a TCP destination reachable from a Desktop or Node",
+      "Forward a loopback port via --connection-id (Desktop/Node) or --run-id (published Sandbox port)",
     )
-    .requiredOption(
+    .option(
+      "--run-id <id>",
+      "Another active Run of yours in this organization. The target must use okou remote publish --port.",
+    )
+    .option(
       "--connection-id <id>",
       "Exact Desktop connection ID from okou remote list --json",
     )
@@ -852,12 +861,40 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
         async (
           port: number,
           options: {
-            readonly connectionId: string;
+            readonly connectionId?: string;
+            readonly runId?: string;
             readonly reason: string;
             readonly remoteHost: string;
             readonly remotePort?: number;
           },
         ) => {
+          const address = `${options.remoteHost}:${options.remotePort ?? port}`;
+          const log = (message: string) => {
+            console.error(`okou remote pipe: ${message}`);
+          };
+          if (options.runId !== undefined) {
+            if (options.connectionId !== undefined)
+              throw new Error("Choose either --run-id or --connection-id.");
+            if (options.remoteHost !== "127.0.0.1")
+              throw new Error("Sandbox pipes only support 127.0.0.1.");
+            if (!uuid().safeParse(options.runId).success)
+              throw new Error("Expected a Run UUID for --run-id.");
+            assertCapability("sandbox-node:publish", "Sandbox pipe");
+            const peer = await openSandboxTunnel(
+              options.runId,
+              options.remotePort ?? port,
+            );
+            return runTunnelForward(
+              peer,
+              "sandbox",
+              port,
+              address,
+              log,
+              options.reason,
+            );
+          }
+          if (!options.connectionId)
+            throw new Error("Specify --run-id or --connection-id.");
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "forward");
           if (resolved.kind !== "desktop") {
@@ -866,16 +903,19 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             );
           }
           assertCapability("computer-use:shell:write", "Desktop remote pipe");
-          const address = `${options.remoteHost}:${options.remotePort ?? port}`;
-          const log = (message: string) => {
-            console.error(`okou remote pipe: ${message}`);
-          };
           const tunnel = await openCliTunnel({
             connectionId: resolved.id,
             services: ["tcp"],
             log,
           });
-          await runTunnelForward(tunnel, port, address, log, options.reason);
+          await runTunnelForward(
+            tunnel,
+            "computer",
+            port,
+            address,
+            log,
+            options.reason,
+          );
         },
       ),
     );

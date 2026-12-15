@@ -76,7 +76,7 @@ export function createHostPipeGrant(identity: PipeGrantIdentity) {
   return { ...grant, hostSig: signRoleGrant(grant, "host") };
 }
 
-export function contextClientGrant(
+export function sandboxClientGrant(
   orgId: string,
   userId: string,
   pipeId: string,
