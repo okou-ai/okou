@@ -26,7 +26,6 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createRunnerDispatchTransport } from "../../../runner-dispatch-transport.node";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { withRunnerDispatchTransport } from "../../external/runner-dispatch-transport";
 import { settleIncludingAbort } from "../../utils";
@@ -648,14 +647,16 @@ async function addPersonalCodexProvider(actor: ApiTestUser): Promise<void> {
 }
 
 function withFailedTlsWarmup<T>(origins: Set<string>, send: () => Promise<T>) {
-  const transport = createRunnerDispatchTransport({
-    warmOrigin(origin) {
-      origins.add(origin);
-      throw new Error("TLS preconnect unavailable");
+  return withRunnerDispatchTransport(
+    {
+      request: fetch,
+      warmOrigin(origin) {
+        origins.add(origin);
+        throw new Error("TLS preconnect unavailable");
+      },
     },
-    observe() {},
-  });
-  return withRunnerDispatchTransport(transport, send);
+    send,
+  );
 }
 
 describe("Independent finalizing resource dispatch", () => {
