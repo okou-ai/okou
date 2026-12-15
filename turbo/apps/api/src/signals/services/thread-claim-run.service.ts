@@ -567,6 +567,61 @@ interface RunResourcePreparation {
   readonly candidateSnapshot: Promise<Awaited<DirectRunCandidateSnapshotRead> | null>;
 }
 
+const PENDING_PREPARATION = Symbol("pending-preparation");
+
+async function settledPreparationValue<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+): Promise<T | typeof PENDING_PREPARATION> {
+  const settled = await settle(
+    Promise.race([promise, Promise.resolve(PENDING_PREPARATION)]),
+    signal,
+  );
+  return settled.ok ? settled.value : PENDING_PREPARATION;
+}
+
+async function resolveFoldedInitialOwner(
+  args: {
+    readonly sendOwned: boolean;
+    readonly candidateSnapshot: RunResourcePreparation["candidateSnapshot"];
+    readonly memoryArchive: RunResourcePreparation["memoryArchive"];
+    readonly memoryEmpty: boolean;
+    readonly bundleUrls: ExecutionBundleUrlsRead;
+  },
+  signal: AbortSignal,
+): Promise<DirectRunTarget | null> {
+  if (!args.sendOwned) {
+    return null;
+  }
+  const [earlyCandidates, settledBundleUrls, settledMemoryArchive] =
+    await Promise.all([
+      args.candidateSnapshot,
+      settledPreparationValue(args.bundleUrls, signal),
+      args.memoryEmpty
+        ? null
+        : settledPreparationValue(args.memoryArchive, signal),
+    ]);
+  signal.throwIfAborted();
+  // Only fold initial ownership when execution preparation has no pending
+  // external URL signing, so pre-dispatch cancel/delete still sees pending.
+  const executionResourcesReady =
+    settledBundleUrls !== PENDING_PREPARATION &&
+    settledBundleUrls !== null &&
+    (args.memoryEmpty ||
+      (settledMemoryArchive !== PENDING_PREPARATION &&
+        settledMemoryArchive !== null));
+  const initialCandidate = executionResourcesReady
+    ? earlyCandidates?.initialCandidate
+    : undefined;
+  return initialCandidate
+    ? {
+        runnerId: initialCandidate.runnerId,
+        heartbeatGeneration: initialCandidate.heartbeatGeneration,
+        hostname: initialCandidate.hostname,
+      }
+    : null;
+}
+
 /** Bind prepared launch facts to this admission's pending persistence. */
 function finalizeClaimRunContext(
   context: Omit<ThreadRunContext, "persistence">,
@@ -2398,13 +2453,13 @@ export function createThreadClaimRunObjects(
         context,
         timing,
         dispatchInput,
-        candidateSnapshot,
+        initialOwner: initialOwnerPromise,
       }: {
         readonly claim: ThreadClaim;
         readonly context: ThreadRunContext;
         readonly timing: ClaimRunTiming;
         readonly dispatchInput: DirectRunInput;
-        readonly candidateSnapshot: RunResourcePreparation["candidateSnapshot"];
+        readonly initialOwner: Promise<DirectRunTarget | null>;
       },
       signal: AbortSignal,
     ): Promise<PendingClaimRun | OrgAtCapacity | null> => {
@@ -2433,19 +2488,11 @@ export function createThreadClaimRunObjects(
       if (context.head.contextType === "proactive" && !proactive) {
         return null;
       }
-      const [{ enqueueCapacityLimit }, earlyCandidates] = await Promise.all([
+      const [{ enqueueCapacityLimit }, initialOwner] = await Promise.all([
         get(preparation$),
-        requestInput?.id === context.head.id ? candidateSnapshot : null,
+        initialOwnerPromise,
       ]);
       signal.throwIfAborted();
-      const initialCandidate = earlyCandidates?.initialCandidate;
-      const initialOwner: DirectRunTarget | null = initialCandidate
-        ? {
-            runnerId: initialCandidate.runnerId,
-            heartbeatGeneration: initialCandidate.heartbeatGeneration,
-            hostname: initialCandidate.hostname,
-          }
-        : null;
       const preparedCommit: PreparedThreadLaunchCommit = {
         ...commit,
         persistence: context.persistence,
@@ -2777,7 +2824,16 @@ export function createThreadClaimRunObjects(
               context,
               timing: get(claimRunTiming$),
               dispatchInput,
-              candidateSnapshot,
+              initialOwner: resolveFoldedInitialOwner(
+                {
+                  sendOwned: requestInput?.id === context.head.id,
+                  candidateSnapshot,
+                  memoryArchive,
+                  memoryEmpty: context.launch.memoryMount.head.isEmpty,
+                  bundleUrls,
+                },
+                signal,
+              ),
             },
             signal,
           ),

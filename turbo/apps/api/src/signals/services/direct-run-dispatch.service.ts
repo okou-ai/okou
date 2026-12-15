@@ -166,6 +166,7 @@ interface PreparedPreCommitOffer {
   readonly target: DirectRunTarget;
   readonly isFirstRun: boolean;
   readonly threadHidden: boolean;
+  readonly preparedBeforeMs: number;
   readonly window: DeliveryWindow;
   readonly completion: CompletedDirectRunPreparation;
   readonly offer: PreEncodedFirstOffer | undefined;
@@ -181,15 +182,22 @@ function isSameTarget(a: DirectRunTarget, b: DirectRunTarget): boolean {
   );
 }
 
-function networkPolicyRefreshesStillValid(
-  refreshes: ExecutionContext["networkPolicyRefreshes"],
+function networkPolicyGrantsUnchanged(
+  networkPolicyInputs: PreparedDirectRunContext["prepared"]["networkPolicyInputs"],
+  preparedBeforeMs: number,
   checkedAtMs: number,
 ): boolean {
-  if (!refreshes) {
+  if (!networkPolicyInputs) {
     return true;
   }
-  return Object.values(refreshes).every(({ nextRefreshAt }) => {
-    return Date.parse(nextRefreshAt) > checkedAtMs;
+  const low = Math.min(preparedBeforeMs, checkedAtMs);
+  const high = Math.max(preparedBeforeMs, checkedAtMs);
+  return networkPolicyInputs.grants.every(({ expiresAt }) => {
+    if (expiresAt === null) {
+      return true;
+    }
+    const expiresAtMs = expiresAt.getTime();
+    return expiresAtMs <= low || expiresAtMs > high;
   });
 }
 
@@ -227,6 +235,7 @@ function startPreCommitOffer(
         return null;
       }
       const threadHidden = false;
+      const preparedBeforeMs = now();
       const completion = completeDirectRunPreparation(
         {
           ...args.input,
@@ -253,6 +262,7 @@ function startPreCommitOffer(
           target,
           isFirstRun: args.optimisticIsFirstRun,
           threadHidden,
+          preparedBeforeMs,
           window,
           completion,
           offer: undefined,
@@ -267,6 +277,7 @@ function startPreCommitOffer(
           target,
           isFirstRun: args.optimisticIsFirstRun,
           threadHidden,
+          preparedBeforeMs,
           window,
           completion,
           offer: {
@@ -291,6 +302,7 @@ function startPreCommitOffer(
         target,
         isFirstRun: args.optimisticIsFirstRun,
         threadHidden,
+        preparedBeforeMs,
         window,
         completion,
         offer: {
@@ -402,8 +414,9 @@ export const prepareDirectRunDispatch$ = command(
         preEncoded !== null &&
         preEncoded.isFirstRun === input.run.isFirstRun &&
         preEncoded.threadHidden === input.run.threadHidden &&
-        networkPolicyRefreshesStillValid(
-          preEncoded.completion.executionContext.networkPolicyRefreshes,
+        networkPolicyGrantsUnchanged(
+          context.value.prepared.networkPolicyInputs,
+          preEncoded.preparedBeforeMs,
           now(),
         );
       const completion = completionValid
