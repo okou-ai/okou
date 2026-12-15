@@ -101,6 +101,23 @@ fn log_job_execution_failed(
                     .map(|kind| kind.as_str()),
                 codex_http_status = diagnostic.and_then(|diagnostic| diagnostic.codex_failure)
                     .and_then(|evidence| evidence.http_status),
+                antigravity_failure_source_kind = diagnostic
+                    .and_then(|diagnostic| diagnostic.antigravity_failure)
+                    .map(|evidence| evidence.source_kind.as_str()),
+                antigravity_rpc_method = diagnostic
+                    .and_then(|diagnostic| diagnostic.antigravity_failure)
+                    .and_then(|evidence| evidence.rpc_method)
+                    .map(|method| method.as_str()),
+                antigravity_rpc_code = diagnostic
+                    .and_then(|diagnostic| diagnostic.antigravity_failure)
+                    .and_then(|evidence| evidence.rpc_code),
+                antigravity_notice_kind = diagnostic
+                    .and_then(|diagnostic| diagnostic.antigravity_failure)
+                    .and_then(|evidence| evidence.notice_kind)
+                    .map(|kind| kind.as_str()),
+                antigravity_http_status = diagnostic
+                    .and_then(|diagnostic| diagnostic.antigravity_failure)
+                    .and_then(|evidence| evidence.http_status),
                 model_transport_attempts = diagnostic.and_then(|diagnostic| diagnostic.model_request)
                     .map(|request| request.transport_attempts),
                 model_retry_attempts = diagnostic.and_then(|diagnostic| diagnostic.model_request)

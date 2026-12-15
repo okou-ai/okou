@@ -331,6 +331,90 @@ fn codex_native_response_evidence_logs_observed_status_without_inventing_attempt
     assert_field_eq(&event, "codex_http_status", "200");
     assert!(!event.fields.contains_key("model_transport_attempts"));
     assert!(!event.fields.contains_key("model_retry_attempts"));
+    for field in [
+        "antigravity_failure_source_kind",
+        "antigravity_rpc_method",
+        "antigravity_rpc_code",
+        "antigravity_notice_kind",
+        "antigravity_http_status",
+    ] {
+        assert!(!event.fields.contains_key(field), "{field}");
+    }
+}
+
+#[test]
+fn antigravity_failure_evidence_projects_classified_rpc_at_info_and_unclassified_notice_at_error() {
+    use guest_contracts::antigravity_failure::{
+        AntigravityFailureEvidence, AntigravityFailureSourceKind, AntigravityNoticeKind,
+        AntigravityRpcMethod,
+    };
+
+    let mut rpc_diagnostic = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("plain prompt"),
+    )
+    .with_cli_exit_code(1)
+    .with_failure_detail_source(FailureDetailSource::AntigravityResult)
+    .with_failure_reason(FailureReason::UnsupportedModel)
+    .with_session_history_status(SessionHistoryStatus::NotApplicable);
+    rpc_diagnostic.antigravity_failure = Some(AntigravityFailureEvidence {
+        source_kind: AntigravityFailureSourceKind::RpcError,
+        rpc_method: Some(AntigravityRpcMethod::SessionSetConfigOption),
+        rpc_code: Some(-32602),
+        notice_kind: None,
+        http_status: None,
+    });
+    let rpc_failure = executor::ExecutionFailure::new(
+        1,
+        "Antigravity reported that the selected model is unavailable",
+        Some(rpc_diagnostic),
+    );
+    let rpc_event = capture_job_failure_log(&rpc_failure);
+    assert_eq!(rpc_event.level, Level::INFO);
+    assert_field_eq(&rpc_event, "failure_reason", "unsupported_model");
+    assert_field_eq(&rpc_event, "antigravity_failure_source_kind", "rpc_error");
+    assert_field_eq(
+        &rpc_event,
+        "antigravity_rpc_method",
+        "session_set_config_option",
+    );
+    assert_field_eq(&rpc_event, "antigravity_rpc_code", "-32602");
+    assert!(!rpc_event.fields.contains_key("antigravity_notice_kind"));
+    assert!(!rpc_event.fields.contains_key("antigravity_http_status"));
+
+    let mut notice_diagnostic = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("plain prompt"),
+    )
+    .with_cli_exit_code(1)
+    .with_failure_detail_source(FailureDetailSource::AntigravityResult)
+    .with_session_history_status(SessionHistoryStatus::NotApplicable);
+    notice_diagnostic.antigravity_failure = Some(AntigravityFailureEvidence {
+        source_kind: AntigravityFailureSourceKind::FramedNotice,
+        rpc_method: None,
+        rpc_code: None,
+        notice_kind: Some(AntigravityNoticeKind::HttpError),
+        http_status: Some(403),
+    });
+    let notice_failure = executor::ExecutionFailure::new(
+        1,
+        "Antigravity reported an execution error",
+        Some(notice_diagnostic),
+    );
+    let notice_event = capture_job_failure_log(&notice_failure);
+    assert_eq!(notice_event.level, Level::ERROR);
+    assert!(!notice_event.fields.contains_key("failure_reason"));
+    assert_field_eq(
+        &notice_event,
+        "antigravity_failure_source_kind",
+        "framed_notice",
+    );
+    assert_field_eq(&notice_event, "antigravity_notice_kind", "http_error");
+    assert_field_eq(&notice_event, "antigravity_http_status", "403");
+    assert!(!notice_event.fields.contains_key("antigravity_rpc_method"));
+    assert!(!notice_event.fields.contains_key("antigravity_rpc_code"));
 }
 
 #[test]
