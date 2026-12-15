@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { semanticChatEventsFromChatEvents } from "../chat-event-semantics";
+import {
+  groupSemanticChatEvents,
+  semanticChatEventsFromChatEvents,
+} from "../chat-event-semantics";
 import {
   CHAT_EVENT_TYPES,
   foldChatRunStates,
@@ -404,6 +407,75 @@ describe("ChatEvent folds", () => {
 });
 
 describe("ChatEvent semantic projection", () => {
+  it("uses submission sequence to place only earlier follow-ups before the final answer", () => {
+    const runId = "run-1";
+    const prompt = (id: string, seqId: number): ChatEvent => {
+      return {
+        id,
+        seqId,
+        threadId: THREAD_ID,
+        createdAt: CREATED_AT,
+        eventType: "input.prompt",
+        content: null,
+        userMessage: { version: 1, parts: [{ type: "text", text: id }] },
+      };
+    };
+    const reply = {
+      id: "answer",
+      seqId: 4,
+      runId,
+      threadId: THREAD_ID,
+      createdAt: CREATED_AT,
+      eventType: "output.message",
+      content: "Done",
+    } satisfies ChatEvent;
+    const completed = {
+      ...reply,
+      id: "done",
+      seqId: 10,
+      eventType: "run.completed",
+      content: null,
+      runLifecycleEvent: "completed",
+    } satisfies ChatEvent;
+    const history = [
+      { ...prompt("start", 1), runId },
+      prompt("first", 2),
+      prompt("second", 3),
+      reply,
+      prompt("later", 5),
+      { ...prompt("a", 6), runId, revokesEventId: "first" },
+      { ...prompt("b", 7), runId, revokesEventId: "second" },
+      { ...prompt("c", 8), runId, revokesEventId: "later" },
+    ];
+    const visibleIds = (events: ChatEvent[]) => {
+      const semantic = semanticChatEventsFromChatEvents(events);
+      return groupSemanticChatEvents(semantic).activeGroups.flatMap((group) => {
+        return group.events.map(({ event }) => {
+          return event.id;
+        });
+      });
+    };
+    expect(visibleIds(history)).toEqual(["start", "answer", "a", "b", "c"]);
+    expect(visibleIds([...history, completed])).toEqual([
+      "start",
+      "a",
+      "b",
+      "answer",
+      "c",
+      "done",
+    ]);
+    expect(
+      visibleIds([...history, { ...reply, id: "next", seqId: 9 }, completed]),
+    ).toEqual(["start", "answer", "a", "b", "c", "next", "done"]);
+    expect(
+      visibleIds([
+        ...history,
+        { ...prompt("other", 9), runId: "run-2" },
+        completed,
+      ]),
+    ).toEqual(["start", "a", "b", "answer", "c", "done", "other"]);
+  });
+
   it("preserves independent origins and submission times through interleaved replacement chains", () => {
     const prompt = {
       id: "prompt-origin",
@@ -482,12 +554,14 @@ describe("ChatEvent semantic projection", () => {
         isQueued: false,
         inputCreatedAt: prompt.createdAt,
         inputOriginId: prompt.id,
+        inputOriginSeqId: prompt.seqId,
       },
       {
         event: rejectedAutomation,
         isQueued: false,
         inputCreatedAt: automation.createdAt,
         inputOriginId: automation.id,
+        inputOriginSeqId: automation.seqId,
       },
     ]);
   });
@@ -594,12 +668,14 @@ describe("ChatEvent semantic projection", () => {
         isQueued: true,
         inputCreatedAt: queuedAutomation.createdAt,
         inputOriginId: queuedAutomation.id,
+        inputOriginSeqId: queuedAutomation.seqId,
       },
       {
         event: pendingPrompt,
         isQueued: false,
         inputCreatedAt: pendingPrompt.createdAt,
         inputOriginId: pendingPrompt.id,
+        inputOriginSeqId: pendingPrompt.seqId,
       },
       {
         event: {
@@ -619,18 +695,21 @@ describe("ChatEvent semantic projection", () => {
         isQueued: false,
         inputCreatedAt: runningAutomation.createdAt,
         inputOriginId: runningAutomation.id,
+        inputOriginSeqId: runningAutomation.seqId,
       },
       {
         event: otherCancellation,
         isQueued: false,
         inputCreatedAt: undefined,
         inputOriginId: undefined,
+        inputOriginSeqId: undefined,
       },
       {
         event: optimisticAutomation,
         isQueued: false,
         inputCreatedAt: optimisticAutomation.createdAt,
         inputOriginId: optimisticAutomation.id,
+        inputOriginSeqId: undefined,
       },
     ]);
   });

@@ -9,6 +9,7 @@ import {
   assistantEvent,
   completedEvent,
   createChatRunFixtures,
+  expectTextOrder,
   findEnabledButton,
   promptEvent,
   publishRunUpdate,
@@ -104,6 +105,48 @@ test("chat-run-steer-005 interrupts the active run while its queued follow-up re
   expect(screen.getByText(followup)).toBeVisible();
   expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
 });
+
+test.each(["history", "live"])(
+  "shows the final reply below a follow-up confirmed after the reply (%s)",
+  async (mode) => {
+    const request = "Review the launch plan.";
+    const followup = "Include the release date.";
+    const answer = "Launch is scheduled for Friday.";
+    const pending = promptEvent({ id: "pending", text: followup, seqId: 2 });
+    const events = [
+      promptEvent({ id: runId, runId, text: request, seqId: 1 }),
+      pending,
+    ];
+    const finish = [
+      assistantEvent({ id: "reply", runId, text: answer, seqId: 3 }),
+      {
+        ...pending,
+        id: "delivered",
+        runId,
+        revokesEventId: pending.id,
+        seqId: 4,
+        createdAt: "2026-08-01T10:00:04.000Z",
+      },
+      completedEvent({ id: "done-1", runId, seqId: 5 }),
+    ];
+    if (mode === "history") {
+      events.push(...finish);
+    }
+    installRunChat({ chatEvents: events });
+    await setupPage({ context, path: RUN_PATH });
+    if (mode === "live") {
+      await screen.findByText(followup);
+      events.push(...finish);
+      publishRunUpdate();
+    }
+
+    const done = await screen.findByText(/^All done/);
+    expectTextOrder(request, followup, answer);
+    expect(done.closest('[data-role="assistant"]')).toContainElement(
+      screen.getByText(answer),
+    );
+  },
+);
 
 test("An unclaimed steer shows Thinking before delivery and keeps both timed results when claimed", async () => {
   const at = (sec: number) => {

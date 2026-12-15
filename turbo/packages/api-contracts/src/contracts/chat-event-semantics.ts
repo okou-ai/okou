@@ -67,6 +67,7 @@ export interface SemanticChatEventState<TEvent extends ChatEvent = ChatEvent> {
   readonly inputCreatedAt?: string;
   /** The first input a delivery replacement chain started from. */
   readonly inputOriginId?: string;
+  readonly inputOriginSeqId?: number;
 }
 
 export interface SemanticChatEventGroup<
@@ -173,9 +174,40 @@ export function semanticChatEventsFromChatEvents(
         isQueued,
         inputCreatedAt: origin?.createdAt,
         inputOriginId: origin?.id,
+        inputOriginSeqId: origin?.seqId,
       },
     ];
   });
+}
+
+// Delivery can be confirmed after the answer is persisted. Only completion
+// tells us that no later answer will follow those trailing prompts. Keep the
+// earlier phases intact and move the answer only past prompts submitted first.
+function placeFinalReplyAfterSteers<T extends SemanticChatEventState>(
+  turn: T[],
+) {
+  let index = turn.length - 1;
+  while (turn[index]?.event.eventType === "input.prompt") {
+    index--;
+  }
+  const reply = turn[index];
+  if (
+    reply?.event.eventType !== "output.message" ||
+    reply.event.seqId === undefined
+  ) {
+    return;
+  }
+  for (let i = index + 1; i < turn.length; i++) {
+    const prompt = turn[i]!;
+    if (
+      prompt.inputOriginSeqId === undefined ||
+      prompt.inputOriginSeqId >= reply.event.seqId
+    ) {
+      break;
+    }
+    turn[i - 1] = prompt;
+    turn[i] = reply;
+  }
 }
 
 export function orderSemanticEventsByRunTurn<T extends SemanticChatEventState>(
@@ -187,6 +219,9 @@ export function orderSemanticEventsByRunTurn<T extends SemanticChatEventState>(
     const runId = item.event.runId;
     const turn = runId === undefined ? undefined : byRun.get(runId);
     if (turn) {
+      if (item.event.eventType === "run.completed") {
+        placeFinalReplyAfterSteers(turn);
+      }
       turn.push(item);
     } else {
       const next = [item];
