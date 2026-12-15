@@ -64,10 +64,6 @@ _COUNT_ENDPOINTS = frozenset(
 )
 
 
-def _is_count_path(path: str) -> bool:
-    return path in _COUNT_ENDPOINTS
-
-
 def _strip_request_target_query(request_target: str) -> str:
     query_start = request_target.find("?")
     path_or_url = request_target if query_start == -1 else request_target[:query_start]
@@ -190,23 +186,6 @@ def _empty_request_query_fallback_hints() -> dict:
     return {"request_ids_count": None, "max_results": None}
 
 
-def _parse_request_metadata(original_url: str) -> dict:
-    """Extract path-level request metadata from an X API request.
-
-    Returns a dict with:
-      - ``is_count_endpoint``: bool - True when the request path is an X Post
-        Counts endpoint whose ``data`` array contains time buckets instead of
-        returned posts.
-
-    Query-derived fallback hints are handled separately by
-    :func:`_parse_request_query_fallback_hints`.
-
-    Parses the dispatcher-required original URL rather than ``pretty_url`` to
-    stay consistent with the rest of the addon.
-    """
-    return {"is_count_endpoint": _is_count_path(runtime_url_path(original_url))}
-
-
 def _decode_request_query_hint_key(raw_key: str) -> str | None:
     if len(raw_key) > _REQUEST_QUERY_HINT_KEY_MAX_CHARS:
         return None
@@ -285,7 +264,7 @@ def _get_bounded_original_request_query(original_url: str) -> str | None:
     return original_url[value_start:fragment_start]
 
 
-def _parse_request_query_fallback_hints(original_url: str) -> dict:
+def _parse_request_query_fallback_hints(original_url: str, *, original_path: str) -> dict:
     """Extract endpoint-scoped count hints for unparseable non-count GETs.
 
     This intentionally does not call ``parse_qs``.  Successful X responses
@@ -298,7 +277,7 @@ def _parse_request_query_fallback_hints(original_url: str) -> dict:
 
     Returns ``request_ids_count`` and ``max_results``.
     """
-    policy = _request_fallback_hint_policy_for_path(runtime_url_path(original_url))
+    policy = _request_fallback_hint_policy_for_path(original_path)
     if policy is None:
         return _empty_request_query_fallback_hints()
 
@@ -645,16 +624,25 @@ def create_response_parser(
     flow: http.HTTPFlow, original_url: str, buffered_response: bool
 ) -> ConnectorResponseParser | None:
     """Compose validated stream observations with the existing X billing policy."""
-    if is_stream_path(runtime_url_path(original_url)):
+    original_path = runtime_url_path(original_url)
+    is_stream = is_stream_path(original_path)
+    if is_stream:
         flow.metadata[metadata_keys.X_RESOURCE_STREAM_REPORTED] = True
 
     def report_row(response: dict, ordinal: int) -> None:
         run_id = flow_metadata.run_id(flow.metadata)
         if run_id:
-            _report_usage(flow, run_id, original_url, response=response, row=ordinal)
+            _report_usage(
+                flow,
+                run_id,
+                original_url,
+                original_path=original_path,
+                response=response,
+                row=ordinal,
+            )
 
     return create_x_response_parser(
-        flow, original_url, buffered_response=buffered_response, on_row=report_row
+        flow, is_stream=is_stream, buffered_response=buffered_response, on_row=report_row
     )
 
 
@@ -675,6 +663,7 @@ def _report_usage(
     run_id: str,
     original_url: str,
     *,
+    original_path: str | None = None,
     response: dict | None = None,
     row: int | None = None,
     report_events: bool = True,
@@ -722,19 +711,20 @@ def _report_usage(
             request_body,
         )
 
-    req_meta = _parse_request_metadata(original_url)
+    # Rows share the parser's original path. A standalone report has only the URL.
+    # The current request target above has different parameter handling.
+    if original_path is None:
+        original_path = runtime_url_path(original_url)
+    is_count_endpoint = original_path in _COUNT_ENDPOINTS
     resp_meta = response if response is not None else _parse_response_metadata(flow)
     # Query-derived request hints are not general request metadata.  They are
     # merged only when billing lost response visibility for a non-count GET.
-    req_meta.update(
-        _parse_request_query_fallback_hints(original_url)
-        if (
-            method == "GET"
-            and not req_meta["is_count_endpoint"]
-            and not resp_meta.get("body_parsed")
-        )
+    req_meta = (
+        _parse_request_query_fallback_hints(original_url, original_path=original_path)
+        if method == "GET" and not is_count_endpoint and not resp_meta.get("body_parsed")
         else _empty_request_query_fallback_hints()
     )
+    req_meta["is_count_endpoint"] = is_count_endpoint
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
 
     # Structured context common to every billing-side proxy log entry
@@ -776,7 +766,7 @@ def _report_usage(
     # no reliable count source.  We deliberately emit nothing rather than
     # blind-guess a quantity — the error log carries enough context for ops
     # to audit and, if needed, back-charge manually.
-    missing_count_visibility = bool(req_meta.get("is_count_endpoint")) or (
+    missing_count_visibility = is_count_endpoint or (
         req_meta.get("request_ids_count") is None and req_meta.get("max_results") is None
     )
     if method == "GET" and not resp_meta.get("body_parsed") and missing_count_visibility:
@@ -790,7 +780,7 @@ def _report_usage(
             proxy_log_path,
             (
                 "X count endpoint response unparseable — skipping billing"
-                if req_meta.get("is_count_endpoint")
+                if is_count_endpoint
                 else "X response unparseable and request carries no count hints — skipping billing"
             ),
             "unparseable_usage_response",
@@ -801,7 +791,7 @@ def _report_usage(
 
     if (
         method == "GET"
-        and req_meta.get("is_count_endpoint")
+        and is_count_endpoint
         and resp_meta.get("body_parsed")
         and as_non_negative_response_count(resp_meta.get("response_total_tweet_count")) is None
     ):
@@ -849,9 +839,9 @@ def _report_usage(
                 event,
                 resp_meta,
                 endpoint_bucket=endpoint_bucket,
-                path=runtime_url_path(original_url),
+                path=original_path,
                 observation_time=observation_time,
-                count_endpoint=req_meta["is_count_endpoint"],
+                count_endpoint=is_count_endpoint,
             )
         events.append(event)
     buffer_source_usage_events(
