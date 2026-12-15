@@ -45,6 +45,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "adler32furious"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
+
+[[package]]
 name = "aead"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2041,7 +2047,6 @@ dependencies = [
  "hex",
  "httpmock",
  "libc",
- "libdeflater",
  "linux-mountinfo",
  "nix 0.32.0",
  "proptest",
@@ -2050,6 +2055,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "sirocco",
  "tar",
  "tempfile",
  "ureq",
@@ -2675,24 +2681,6 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
-
-[[package]]
-name = "libdeflate-sys"
-version = "1.27.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1be553e65dd566bc924b53a099b6ada959e724965b3599d4414f8e472ef393a0"
-dependencies = [
- "cc",
-]
-
-[[package]]
-name = "libdeflater"
-version = "1.27.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5820a4ffd7233da18345b0e2e3566baaf126e05ca6a373036dd21299427ef6c9"
-dependencies = [
- "libdeflate-sys",
-]
 
 [[package]]
 name = "linux-mountinfo"
@@ -5018,6 +5006,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2bfe70f49889649adf3570fc2c89c7c8a858f05539d5b5befe3707c66483f24e"
 dependencies = [
  "bstr",
+]
+
+[[package]]
+name = "sirocco"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "444375b554f6d8b8ab1cdd0df013dc5840b74027c33247e5b89e5c2fb3a0c7b2"
+dependencies = [
+ "adler32furious",
+ "crc32fast",
 ]
 
 [[package]]

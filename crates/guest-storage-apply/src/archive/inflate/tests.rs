@@ -49,13 +49,60 @@ fn skill_output_budget_is_shared_and_released_after_success_and_tar_failure() {
 }
 
 #[test]
+fn skill_gzip_matches_streaming_validation_of_dynamic_block_headers() {
+    let content = vec![7; MIN_COMPRESSED_BYTES as usize];
+    let mut bytes = archive_with_compression("file", &content, Compression::none());
+    // Prepend an empty dynamic block and an empty stored block for byte alignment.
+    // Only symbols 0, 256 (end of block) and the last distance have code length 1.
+    // The 286 literal/length and 2 distance codes are valid. No output changes,
+    // so the gzip CRC and size still describe the original tar.
+    let prefix = [
+        0xec, 0xc1, 0x81, 0, 0, 0, 0, 0, 0x10, 0xff, 0xd5, 0x4e, 4, 0, 0, 0xff, 0xff,
+    ];
+    bytes.splice(10..10, prefix);
+    let used = AtomicUsize::new(0);
+    let valid = tempfile::tempdir().unwrap();
+    skill::try_extract(&bytes, valid.path(), 1, &used)
+        .unwrap()
+        .unwrap();
+    assert_eq!(fs::read(valid.path().join("file")).unwrap(), content);
+
+    // Change only the split to 287/1 or 257/31. A free output budget must
+    // never turn a stream rejected by the normal extractor into a success.
+    for header in [[0xf4, 0xc0], [0x04, 0xde]] {
+        bytes.splice(10..12, header);
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            crate::archive::extract_tar_gz(
+                crate::source::ArchiveSource::inline(&bytes),
+                dir.path(),
+                1,
+            )
+            .is_err()
+        );
+        assert!(skill::try_extract(&bytes, dir.path(), 1, &used).is_none());
+        assert_eq!(used.load(Relaxed), 0);
+        assert!(skill::extract(&bytes, dir.path(), 1).is_err());
+        assert!(!dir.path().join("file").exists());
+    }
+}
+
+#[test]
 fn invalid_skill_gzip_preserves_streamed_partial_output_and_retry() {
     let content = vec![7; MIN_COMPRESSED_BYTES as usize];
     let bytes = archive_with_compression("file", &content, Compression::none());
     let mut corrupt = bytes.clone();
     *corrupt.last_chunk_mut::<8>().unwrap().first_mut().unwrap() ^= 1;
+    // Filling the entire hinted buffer does not mean the member ended.
+    let mut short_hint = bytes.clone();
+    let size = inline_expanded_bytes(&bytes).unwrap();
+    *short_hint.last_chunk_mut::<4>().unwrap() = (size - 1).to_le_bytes();
     let used = AtomicUsize::new(0);
-    for invalid in [corrupt.as_slice(), bytes.split_at(bytes.len() - 3).0] {
+    for invalid in [
+        corrupt.as_slice(),
+        short_hint.as_slice(),
+        bytes.split_at(bytes.len() - 3).0,
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("file");
         assert!(skill::try_extract(invalid, dir.path(), 1, &used).is_none());
@@ -83,7 +130,6 @@ fn skill_fast_path_skips_small_inputs_optional_headers_and_oversized_hints() {
         Compression::none(),
     );
     // Keep the deflate stream valid and insert an incorrect header CRC.
-    // libdeflate skips these two bytes, but flate2 must reject the member.
     let mut header_crc = bytes.clone();
     *header_crc.get_mut(3).unwrap() = 2;
     header_crc.splice(10..10, [0, 0]);

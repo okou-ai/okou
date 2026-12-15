@@ -119,7 +119,6 @@ hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", default-features = false }
 idna = { version = "1", default-features = false }
 libc = { version = "0.2", default-features = false }
-libdeflater = { version = "1.27", default-features = false }
 log = { version = "0.4", default-features = false }
 nix = { version = "0.32", default-features = false }
 pin-project-lite = { version = "0.2", default-features = false }
@@ -140,6 +139,7 @@ serde_path_to_error = { version = "0.1", default-features = false }
 serde_yaml_ng = { version = "0.10", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 sigstore-verify = { version = "0.18", default-features = false, features = ["rustls", "aws-lc-rs"] }
+sirocco = { version = "0.4.2", default-features = false }
 subtle = { version = "2.6", default-features = false }
 tar = { version = "0.4", default-features = false }
 tempfile = { version = "3", default-features = false }

@@ -23,9 +23,9 @@ guest-telemetry.workspace = true
 nix = { workspace = true, features = ["fs", "time"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libdeflater.workspace = true
 nix = { workspace = true, features = ["resource"] }
 rustix = { workspace = true, features = ["event", "fs", "std", "thread"] }
+sirocco = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 cli-test-support = { workspace = true, features = ["test-support"] }

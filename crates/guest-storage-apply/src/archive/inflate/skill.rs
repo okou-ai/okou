@@ -5,6 +5,7 @@ use super::{MIN_COMPRESSED_BYTES, inline_expanded_bytes};
 use crate::archive::{extract_tar, extract_tar_gz};
 use crate::error::DownloadError;
 use crate::source::{ArchiveSource, HttpBodyReadFailure};
+use sirocco::{Format, inflate::Decoder};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -42,13 +43,13 @@ pub(super) fn try_extract(
     concurrency: usize,
     used: &AtomicUsize,
 ) -> Option<Result<(), DownloadError>> {
-    // Leave optional headers (especially FHCRC, ignored by libdeflate) to flate2.
+    // Leave optional gzip headers to the existing streaming parser.
     if !(MIN_COMPRESSED_BYTES as usize..=MAX_BYTES).contains(&bytes.len())
         || !bytes.starts_with(&[0x1f, 0x8b, 8, 0])
     {
         return None;
     }
-    // ISIZE is an untrusted hint. libdeflate checks the CRC and actual length.
+    // ISIZE is only a hint. Require a complete, checksum-verified member.
     let size = inline_expanded_bytes(bytes)? as usize;
     if !(1..=MAX_BYTES).contains(&size) {
         return None;
@@ -62,14 +63,14 @@ pub(super) fn try_extract(
     let mut decoded = Vec::new();
     decoded.try_reserve_exact(size).ok()?;
     decoded.resize(size, 0);
-    let written = libdeflater::Decompressor::new()
-        .gzip_decompress(bytes, &mut decoded)
+    let member = Decoder::new(Format::Gzip)
+        .decompress(bytes, &mut decoded, true)
         .ok()?;
-    if written != size {
+    if !member.done || member.output.len() != size {
         return None;
     }
     Some(extract_tar(
-        decoded.as_slice(),
+        member.output,
         HttpBodyReadFailure::disabled(),
         target,
         concurrency,
