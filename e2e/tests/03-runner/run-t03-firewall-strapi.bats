@@ -71,18 +71,7 @@ EOF
         "$RUN_ID" \
         strapi \
         "$strapi_host" \
-        '["STRAPI_TOKEN"]'
-    echo "$output"
+        '["STRAPI_TOKEN"]' \
+        ignore 90 GET "${strapi_base_url}/api/e2e"
     assert_success
-
-    jq -e --arg host "$strapi_host" --arg url "${strapi_base_url}/api/e2e" '
-        any(.[];
-            .firewall_name == "strapi" and
-            .host == $host and
-            .method == "GET" and
-            .url == $url and
-            .action == "ALLOW" and
-            (.firewall_error // null) == null and
-            .auth_resolved_secrets == ["STRAPI_TOKEN"])
-    ' <<<"$output"
 }
