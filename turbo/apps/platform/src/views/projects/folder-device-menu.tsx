@@ -41,6 +41,8 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ServiceDialogContent,
+  consistent,
+  serviceGroups,
   serviceLabel,
   serviceSummary,
 } from "../okou-page/remote-service-permissions.tsx";
@@ -342,35 +344,23 @@ function AccessChoices({
     accessOnly,
     pending,
   );
+  const groups = serviceGroups(device.services ?? []);
   if (pane === "services") {
     return (
       <>
         {back}
-        {device.batchAccess && (
-          <PopoverItem
-            onClick={(event) => {
-              focusAccessPopup(event.currentTarget);
-              show("all");
-            }}
-          >
-            {t(($) => {
-              return $.remoteDevices.allServices;
-            })}
-            <ChevronRight />
-          </PopoverItem>
-        )}
-        {device.services?.map((policy) => {
+        {groups.map(({ service, label, policies }) => {
           return (
             <PopoverItem
-              key={policy.service}
+              key={service}
               onClick={(event) => {
                 focusAccessPopup(event.currentTarget);
-                show(policy.service);
+                show(service);
               }}
             >
-              {serviceLabel(policy.service)}
+              {label}
               <span className="ml-auto text-xs text-muted-foreground">
-                {serviceSummary([policy], time, true)}
+                {serviceSummary(policies, time, true)}
               </span>
               <ChevronRight />
             </PopoverItem>
@@ -382,21 +372,24 @@ function AccessChoices({
   if (pane === "actions") {
     return null;
   }
-  const policy = device.services?.find((item) => {
-    return pane === "mac" || item.service === pane;
+  const group = groups.find((item) => {
+    return item.service === pane;
   });
-  if (
-    pane === "device"
-      ? device.services
-      : pane === "all"
-        ? !device.batchAccess
-        : !policy || Boolean(device.unifiedAccess) !== (pane === "mac")
-  ) {
+  const policies =
+    pane === "mac" && device.unifiedAccess ? device.services : group?.policies;
+  if (pane === "device" ? device.services : !policies?.length) {
     return back;
   }
-  const allowed = policy
-    ? currentServiceAction(policy, time) === "allow"
+  const allowed = policies
+    ? policies.some((policy) => {
+        return currentServiceAction(policy, time) === "allow";
+      })
     : deviceAccessAllowed(device, time);
+  const expiresAt = policies
+    ? consistent(policies, time)
+      ? policies[0]?.expiresAt
+      : null
+    : device.accessExpiresAt;
   const target = pane;
   async function change(
     duration: (typeof durations)[number] | "always" | "revoke",
@@ -409,13 +402,9 @@ function AccessChoices({
   return (
     <>
       {back}
-      <AccessScope device={device} pane={pane} />
+      <AccessScope group={group} mac={pane === "mac"} />
       <DurationOptions
-        extendFrom={
-          accessOnly && allowed
-            ? (policy?.expiresAt ?? device.accessExpiresAt)
-            : null
-        }
+        extendFrom={accessOnly && allowed ? expiresAt : null}
         time={time}
         pending={pending}
         allowed={allowed}
@@ -433,29 +422,31 @@ function AccessChoices({
 }
 
 function AccessScope({
-  device,
-  pane,
-}: Pick<Props, "device"> & {
-  readonly pane: RemoteServiceChange["service"] | "device";
+  group,
+  mac,
+}: {
+  readonly group: ReturnType<typeof serviceGroups>[number] | undefined;
+  readonly mac: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <>
       <div className="mb-1 border-b border-divider px-2 pb-1.5 text-xs text-muted-foreground">
-        {pane === "device" || pane === "mac" || pane === "all"
-          ? t(($) => {
-              return $.remoteDevices.allServices;
-            })
-          : serviceLabel(pane)}
-      </div>
-      {device.batchAccess && (pane === "exec" || pane === "fs") && (
-        <p className="px-2 py-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.remoteDevices.fileAccessWarning;
+        {group?.label ??
+          t(($) => {
+            return $.remoteDevices.allServices;
           })}
+      </div>
+      {group && (
+        <p className="px-2 py-1 text-xs text-muted-foreground">
+          {group.policies
+            .map((policy) => {
+              return serviceLabel(policy.service);
+            })
+            .join(" · ")}
         </p>
       )}
-      {pane === "mac" && (
+      {mac && (
         <p className="px-2 py-1 text-xs text-muted-foreground">
           {t(($) => {
             return $.remoteDevices.macAccessScope;

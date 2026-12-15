@@ -2939,6 +2939,7 @@ function ComposerInputSlot({
         const target = event.target;
         if (
           target instanceof Node &&
+          event.currentTarget.contains(target) &&
           !signals.editor.editor.view.dom.contains(target)
         ) {
           focusEditor();

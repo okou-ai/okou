@@ -5119,6 +5119,7 @@
     "revoke": "撤銷存取權",
     "save": "儲存",
     "saveFailed": "無法儲存裝置變更。",
+    "serviceControl": "控制",
     "serviceCount": "已允許 {{allowed}}/{{total}}",
     "serviceHelp": "允許後預設有效 1 小時。執行命令也能透過 rsync 傳輸檔案、存取這台電腦所在的網路。",
     "serviceLabels": {

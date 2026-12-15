@@ -45,6 +45,17 @@ export function computerAccessAllowed() {
   return sql`(${hasActiveServiceGrant()} OR (${remoteDeviceAllowed(hosts)} AND NOT ${hasServiceGrants()}))`;
 }
 
+export function availableServices(desktop: boolean, resources: boolean) {
+  const services: RemoteService[] = ["exec", "fs", "forward"];
+  if (desktop) {
+    services.push("desktop");
+  }
+  if (resources) {
+    services.push("resources");
+  }
+  return services;
+}
+
 type Grant = typeof grants.$inferSelect;
 export function servicePolicies(
   desktop: boolean,
@@ -53,14 +64,7 @@ export function servicePolicies(
   now: Date,
   { resources }: { resources?: boolean } = {},
 ): RemoteServicePolicy[] {
-  const services: RemoteService[] = ["exec", "fs", "forward"];
-  if (desktop) {
-    services.push("desktop");
-  }
-  if (resources) {
-    services.push("resources");
-  }
-  return services.map((service) => {
+  return availableServices(desktop, resources ?? false).map((service) => {
     const grant = saved.find((item) => {
       return item.service === service;
     });

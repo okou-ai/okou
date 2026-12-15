@@ -5119,6 +5119,7 @@
     "revoke": "撤销访问权限",
     "save": "保存",
     "saveFailed": "无法保存设备更改。",
+    "serviceControl": "控制",
     "serviceCount": "{{allowed}}/{{total}} 已允许",
     "serviceHelp": "允许后默认有效 1 小时。执行命令也能通过 rsync 传输文件、访问这台电脑所在的网络。",
     "serviceLabels": {

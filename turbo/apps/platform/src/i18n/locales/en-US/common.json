@@ -5148,6 +5148,7 @@
     "revoke": "Revoke access",
     "save": "Save",
     "saveFailed": "Could not save the device change.",
+    "serviceControl": "Control",
     "serviceCount": "{{allowed}}/{{total}} allowed",
     "serviceHelp": "Access lasts 1 hour by default. Running commands also permits rsync file transfers and access to the computer’s network.",
     "serviceLabels": {

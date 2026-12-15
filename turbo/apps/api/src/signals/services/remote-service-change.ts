@@ -30,6 +30,7 @@ import {
   remoteDeviceStatementTime,
   type RemoteDeviceOwner,
 } from "./remote-device-access";
+import { availableServices } from "./remote-service-access";
 import { ownedConnection } from "./remote-device-directory";
 import { remoteServiceSchema } from "@okouai/api-contracts/validators/remote-device-approval";
 
@@ -56,6 +57,7 @@ function servicePolicyChange(
   deviceId: string,
   change: ServiceChange,
   includeDesktop: boolean,
+  includeResources: boolean,
 ) {
   const approval = change.action === "approve";
   const action = approval ? "allow" : change.action;
@@ -79,7 +81,13 @@ function servicePolicyChange(
     ? remoteServiceSchema.options
     : legacyNode
       ? ["exec", "fs", "forward", ...(includeDesktop ? ["desktop"] : [])]
-      : [change.service];
+      : change.service === "control"
+        ? availableServices(includeDesktop, includeResources).filter(
+            (service) => {
+              return service !== "forward";
+            },
+          )
+        : [change.service];
   const selected = sql.join(
     targets.map((service) => {
       return sql`(${service}::text)`;
@@ -100,7 +108,7 @@ function servicePolicyChange(
       permissions: sql`(SELECT jsonb_agg(jsonb_build_object(
           'permission', service, 'action', 'allow',
           'expiresAt', to_char(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-        ) ORDER BY service) FROM changed WHERE ${batch || legacyNode} OR service=${change.service})`,
+        ) ORDER BY service) FROM changed WHERE service IN (VALUES ${selected}))`,
       allowed: action === "allow",
       expiresAt: expiry,
     }),
@@ -123,7 +131,7 @@ function servicePolicyChange(
           (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, cutoff)})
         )
         FROM ${grants}
-        WHERE ${grants.connectionId}=saved.id AND (${batch} OR ${grants.service}=${change.service})),
+        WHERE ${grants.connectionId}=saved.id AND ${grants.service} IN (VALUES ${selected})),
       saved.access_allowed AND
         (saved.access_expires_at IS NULL OR saved.access_expires_at > ${cutoff}),
       false)`;
@@ -139,6 +147,7 @@ function servicePolicyChange(
     revoked,
     batch,
     selected,
+    targets,
     mayApprove,
     legacyNode,
     // Renew shorter Node grants only for the one-hour connection confirmation.
@@ -147,7 +156,7 @@ function servicePolicyChange(
     changed:
       legacyNode || batch
         ? sql`EXISTS (SELECT 1 FROM changed)`
-        : sql`(SELECT count(*) FROM changed WHERE changed.service=${change.service})=${targets.length}`,
+        : sql`(SELECT count(*) FROM changed WHERE changed.service IN (VALUES ${selected}))=${targets.length}`,
   };
 }
 
@@ -209,25 +218,21 @@ export const changeRemoteService$ = command(
         ? { ...requested, service: "mac" as const }
         : requested;
     const desktop = host.capabilities.includes(NODE_SCREEN_CAPABILITY);
+    const own = host.userId === owner.userId;
     const policy = servicePolicyChange(
       owner,
       deviceId,
       change,
-      desktop && host.userId === owner.userId,
+      desktop && own,
+      own && host.capabilities.includes(NODE_RESOURCES_CAPABILITY),
     );
     const { approval, action, timestamp, expiry, batch, legacyNode } = policy;
     if (
-      !supportsTarget(
-        change.service,
-        host.capabilities,
-        desktop,
-        node,
-        host.userId === owner.userId,
-      )
+      !supportsTarget(change.service, host.capabilities, desktop, node, own)
     ) {
       return undefined;
     }
-    if (host.userId !== owner.userId) {
+    if (!own) {
       if (
         change.service === "resources" ||
         change.service === "desktop" ||
@@ -257,7 +262,12 @@ export const changeRemoteService$ = command(
       `),
       );
       return rows[0]
-        ? { ...rows[0], service: change.service, revoked: false, managed: true }
+        ? {
+            ...rows[0],
+            services: policy.targets,
+            revoked: false,
+            managed: true,
+          }
         : undefined;
     }
     const managed = node && host.capabilities.includes(REMOTE_SHARE_CAPABILITY);
@@ -284,10 +294,10 @@ export const changeRemoteService$ = command(
       SELECT id,other.service,'allow',access_expires_at FROM saved
       CROSS JOIN (VALUES ('exec'),('fs'),('forward'),('desktop')) AS other(service)
       WHERE ${node && !legacyNode} AND access_allowed AND (access_expires_at IS NULL OR access_expires_at > ${timestamp})
-        AND other.service <> ${change.service} AND (other.service <> 'desktop' OR desktop)
+        AND other.service NOT IN (VALUES ${policy.selected}) AND (other.service <> 'desktop' OR desktop)
       ON CONFLICT (connection_id,service) DO UPDATE
         SET action=excluded.action,expires_at=excluded.expires_at
-        WHERE (${batch || legacyNode} OR excluded.service=${change.service}) AND
+        WHERE excluded.service IN (VALUES ${policy.selected}) AND
           (NOT ${approval} OR ${grants.action}='ask' OR ${grants.expiresAt} <= ${policy.replaceThrough})
           AND (NOT ${batch && action === "allow"} OR ${grants.action}<>'deny'
             OR (NOT ${approval} AND (
@@ -300,7 +310,7 @@ export const changeRemoteService$ = command(
     );
     signal.throwIfAborted();
     return rows[0]
-      ? { ...rows[0], service: change.service, managed }
+      ? { ...rows[0], services: policy.targets, managed }
       : undefined;
   },
 );

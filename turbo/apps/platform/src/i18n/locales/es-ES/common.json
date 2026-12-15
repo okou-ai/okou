@@ -5210,6 +5210,7 @@
     "revoke": "Revocar acceso",
     "save": "Guardar",
     "saveFailed": "No se pudo guardar el cambio del dispositivo.",
+    "serviceControl": "Control",
     "serviceCount": "{{allowed}}/{{total}} permitidos",
     "serviceHelp": "El permiso dura 1 hora por defecto. Los comandos también permiten transferir archivos con rsync y acceder a la red del equipo.",
     "serviceLabels": {

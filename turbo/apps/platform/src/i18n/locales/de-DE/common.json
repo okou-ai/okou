@@ -5150,6 +5150,7 @@
     "revoke": "Zugriff entziehen",
     "save": "Speichern",
     "saveFailed": "Die Änderung am Gerät konnte nicht gespeichert werden.",
+    "serviceControl": "Steuerung",
     "serviceCount": "{{allowed}}/{{total}} erlaubt",
     "serviceHelp": "Standardmäßig gilt die Erlaubnis für 1 Stunde. Befehle ermöglichen auch Dateiübertragungen per rsync und Zugriff auf das Netzwerk des Computers.",
     "serviceLabels": {

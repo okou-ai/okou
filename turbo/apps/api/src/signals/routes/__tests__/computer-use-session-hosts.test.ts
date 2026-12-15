@@ -1504,7 +1504,29 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    await allow();
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "control", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    await expect(list()).resolves.toMatchObject({
+      services: [
+        { service: "exec", action: "allow" },
+        { service: "fs", action: "allow" },
+        { service: "forward", action: "ask" },
+      ],
+    });
+    await accept(
+      node.openDesktop({
+        query: { screen: "native" },
+        headers: agentHeaders,
+        body: { connectionId },
+      }),
+      [403],
+    );
     expect((await accept(ticket(agentHeaders), [200])).body).toMatchObject({
       managed: true,
       localPort: null,

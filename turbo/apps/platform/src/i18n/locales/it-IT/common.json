@@ -5210,6 +5210,7 @@
     "revoke": "Revoca accesso",
     "save": "Salva",
     "saveFailed": "Impossibile salvare la modifica al dispositivo.",
+    "serviceControl": "Controllo",
     "serviceCount": "{{allowed}}/{{total}} consentiti",
     "serviceHelp": "La durata predefinita è di 1 ora. I comandi consentono anche il trasferimento di file con rsync e l’accesso alla rete del computer.",
     "serviceLabels": {

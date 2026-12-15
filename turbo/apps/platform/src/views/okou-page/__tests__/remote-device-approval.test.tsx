@@ -942,7 +942,7 @@ test("a computer row opens permissions directly and edits one grant without enab
   const permissions = await screen.findByLabelText(
     "Manage Build Mac permissions",
   );
-  expect(permissions).toHaveAccessibleDescription("1/4 allowed");
+  expect(permissions).toHaveAccessibleDescription("Mixed");
   await user.click(screen.getByLabelText("More options for Build Mac"));
   await expect(screen.findByText("Terminal")).resolves.toHaveAttribute(
     "href",
@@ -951,11 +951,11 @@ test("a computer row opens permissions directly and edits one grant without enab
   expect(screen.queryByText("Desktop")).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(permissions);
+  await user.click(await findFastControl("button", "Control"));
   const group = await screen.findByRole("group", { name: "Run commands" });
   await user.click(await findFastControl("button", "Allow", group));
-  await waitFor(() => {
-    expect(permissions).toHaveAccessibleDescription("2/4 allowed");
-  });
+  await within(group).findByText("1 hour");
+  expect(permissions).toHaveAccessibleDescription("Mixed");
   await user.click(
     await findFastControl("button", "Run commands allow options", group),
   );
@@ -1013,19 +1013,22 @@ test.each([true, false])(
     permissions.focus();
     await user.keyboard("{Enter}");
     const group = await screen.findByRole("group", {
-      name: "Agent permissions",
+      name: batchAccess ? "Control" : "Agent permissions",
     });
-    await screen.findByText(/Across all your chats/);
+    if (!batchAccess) {
+      await screen.findByText(/Across all your chats/);
+    }
     await user.click(await findFastControl("button", "Deny", group));
     if (batchAccess) {
       await screen.findByText(/Commands can still read and write files/);
+      await user.click(await findFastControl("button", "Control", group));
       const files = await screen.findByRole("group", { name: "Access files" });
       await user.click(await findFastControl("button", "Deny", files));
     }
     expect(changes).toStrictEqual(
       batchAccess
         ? [
-            { service: "all", action: "deny" },
+            { service: "control", action: "deny" },
             { service: "fs", action: "deny" },
           ]
         : [{ service: "mac", action: "deny" }],
@@ -1239,6 +1242,7 @@ test("a recipient can edit permissions without an empty options menu", async () 
   await user.hover(button);
   await screen.findByText("Manage permissions");
   await user.click(button);
+  await user.click(await findFastControl("button", "Control"));
   await screen.findByRole("group", { name: "Run commands" });
 });
 
@@ -2074,7 +2078,9 @@ test("sending from Computers opens the new thread without clearing the workspace
   expect(screen.queryByText("Remove reference")).toBeNull();
 });
 
-test("a saved computer reference reopens as a chip and plain text stays literal", async () => {
+async function openSavedComputerReference(
+  access: Pick<RemoteDeviceWireItem, "services" | "resourcePolicy"> = {},
+) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -2083,6 +2089,7 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
           displayName: "Build Mac",
           accessAllowed: false,
           accessExpiresAt: null,
+          ...access,
           connections: [
             {
               id: deviceId,
@@ -2115,6 +2122,49 @@ test("a saved computer reference reopens as a chip and plain text stays literal"
   });
   const editor = await screen.findByRole("textbox", { name: "Message" });
   click(await findFastControl("button", "Build Mac", editor));
+  return editor;
+}
+
+test("a composer reference keeps focus in the access menu while granting control independently of the network", async () => {
+  const changes: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(204);
+    },
+  );
+  const editor = await openSavedComputerReference({
+    services: [
+      { service: "exec", action: "ask", expiresAt: null },
+      { service: "fs", action: "ask", expiresAt: null },
+      { service: "desktop", action: "ask", expiresAt: null },
+      { service: "forward", action: "ask", expiresAt: null },
+    ],
+    resourcePolicy: { action: "ask", expiresAt: null },
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByText("Agent access"));
+  const popup = await screen.findByRole("dialog");
+  expect(popup).toHaveFocus();
+  const menu = within(popup);
+  await menu.findByText("Network");
+  await user.click(await menu.findByText("Control"));
+  await user.click(await menu.findByText("Allow 2h"));
+  await user.click(await menu.findByText("0/2 allowed"));
+  await user.click(await menu.findByText("Network"));
+  await menu.findByText("Forward any reachable TCP port");
+  await user.click(await menu.findByText("Allow 1h"));
+  await menu.findByText("0/2 allowed");
+  expect(changes).toStrictEqual([
+    { service: "control", action: "allow", expiresIn: "2h" },
+    { service: "forward", action: "allow", expiresIn: "1h" },
+  ]);
+  expect(editor).toHaveTextContent("compare with @Build Mac");
+});
+
+test("a saved computer reference reopens as a chip and plain text stays literal", async () => {
+  const editor = await openSavedComputerReference();
   click(await screen.findByText("Remove reference"));
   await waitFor(() => {
     expect(editor).toHaveTextContent(/^compare with @Build Mac$/);

@@ -618,7 +618,7 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
     ({ respond, body, params }) => {
       if (
         params.deviceId === DEVICE_ID &&
-        body.service === "all" &&
+        body.service === "control" &&
         body.action === "allow" &&
         body.expiresIn === "2h"
       ) {
@@ -647,7 +647,7 @@ test("a local folder opens the bound terminal and desktop and grants two hours o
   const menu = within(await screen.findByRole("dialog"));
   expect(menu.getByText("Build Mac")).toBeInTheDocument();
   click(await menu.findByText("Agent access"));
-  click(await menu.findByText("All services"));
+  click(await menu.findByText("Control"));
   click(await menu.findByText("Allow 2h"));
   await menu.findByText("2 hours");
   click(await menu.findByText("Terminal"));
@@ -883,6 +883,7 @@ test("the project menu manages this user's permissions on the bound shared compu
   const dialog = await screen.findByRole("dialog", {
     name: "Ethan's MacBook Pro",
   });
+  await user.click(await findFastControl("button", "Control", dialog));
   const group = await within(dialog).findByRole("group", {
     name: "Access files",
   });
