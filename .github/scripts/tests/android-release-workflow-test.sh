@@ -121,6 +121,51 @@ credentials = {
 cache_drivers = set()
 ci_restores = set()
 checksums = []
+avd_steps = android['release-smoke']['steps']
+authorize, = (s for s in avd_steps if s.get('id') == 'authorize-avd')
+assert authorize['env'] == credentials
+assert 'github.event.pull_request.head.repo.full_name == github.repository' in authorize['if']
+assert 'dependabot[bot]' in authorize['if']
+assert avd_steps.index(authorize) < avd_steps.index(smoke)
+avd_job = android['release-avd']
+assert avd_job['needs'] == 'release-smoke'
+assert 'release-avd' not in android['ci-gate-android']['needs']
+assert avd_job['if'].startswith("github.event_name == 'push' && github.ref == 'refs/heads/main' && ")
+publish_avd, = (s for s in avd_job['steps'] if 'secrets.R2_' in str(s))
+assert credentials.items() <= publish_avd['env'].items()
+save_avd, = (s for s in avd_job['steps'] if s.get('uses', '').startswith('actions/cache/save@'))
+restore_avd, = (s for s in avd_steps if s.get('id') == 'avd-receipt')
+assert avd_job['steps'].index(publish_avd) < avd_job['steps'].index(save_avd)
+assert not publish_avd.get('continue-on-error', False)
+assert save_avd['with']['path'] == restore_avd['with']['path']
+assert save_avd['with']['key'].startswith(restore_avd['with']['restore-keys'])
+with tempfile.TemporaryDirectory() as temp:
+    runner = Path(temp)
+    receipt = runner / 'avd-receipt'
+    sha = 'b' * 64
+    key = f'android-gradle-dependencies/avd-v1/{sha}.tar.zst'
+    aws = runner / 'aws'
+    aws.write_text('#!/bin/bash\necho "$@" > "$RUNNER_TEMP/request"\necho https://example.org/snapshot\n')
+    aws.chmod(0o755)
+    for step in (authorize, publish_avd):
+        for bucket, digest, allowed in [('cache-dev', sha, True), ('cache-prod', sha, False),
+                                        ('cache-dev', '../other', False)]:
+            receipt.write_text(f'{digest} inputs time device\n')
+            request = runner / 'request'
+            request.unlink(missing_ok=True)
+            env = dict(PATH=f'{runner}:/usr/bin:/bin', RUNNER_TEMP=temp, R2_BUCKET_NAME=bucket,
+                       R2_ACCOUNT_ID='a' * 32, AWS_ACCESS_KEY_ID='sample', AWS_SECRET_ACCESS_KEY='sample')
+            result = subprocess.run(['bash', '-c', step['run']], env=env, capture_output=True, text=True)
+            assert (result.returncode == 0) == allowed, result.stderr
+            assert request.exists() == allowed
+            if allowed:
+                args = shlex.split(request.read_text())
+                if step is authorize:
+                    assert args[:3] == ['s3', 'presign', f's3://{bucket}/{key}']
+                    assert args[args.index('--expires-in') + 1] == '600'
+                else:
+                    assert args[:2] == ['s3api', 'put-object']
+                    assert args[args.index('--key') + 1] == key
 for consumer in (android['build-test'], android['build'], android['instrumentation'],
                  android['release-smoke'], screenshots, job, manual_job):
     steps = consumer['steps']
@@ -192,7 +237,7 @@ for consumer in (android['build-test'], android['build'], android['instrumentati
     else:
         assert not saves and not writers
     for step in steps:
-        if step is not reader and step not in writers + build_writers:
+        if step is not reader and step is not authorize and step not in writers + build_writers:
             assert 'secrets.R2_' not in str(step)
 assert len(cache_drivers) == 1
 assert len(ci_restores) == 1
@@ -545,7 +590,7 @@ assert download['with']['artifact-ids'] == '${{ needs.release-smoke.outputs.retr
 
 # Run the real workflow command and APK builder. Neither tool can finish until
 # both have started. A surviving child would also keep the output pipe open.
-for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143)]:
+for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143)]:
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         sdk = work / 'sdk'
@@ -554,6 +599,10 @@ for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143)]:
             (work / filename).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(root / filename, work / filename)
         (work / 'android/version.txt').write_text('1.2.3')
+        (work / 'android/scripts/release_avd.py').write_text(
+            'import os, pathlib, subprocess\n'
+            'pathlib.Path(os.environ["FIXTURE"], "restore.ready").touch()\n'
+            'subprocess.run(["sleep", "30"], check=True)\n')
         git(work, 'init', '-q')
         git(work, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.com',
             '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'fixture')
@@ -578,18 +627,20 @@ fi
 touch "$FIXTURE/$name.ready"
 until [[ -e $FIXTURE/gradlew.ready && -e $FIXTURE/sdkmanager.ready ]]; do sleep 0.01; done
 if [[ $FAILURE == "$name" ]]; then exit "$code"; fi
+if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
 exec sleep 30
 ''')
             tool.chmod(0o755)
         env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", ANDROID_HOME=str(sdk),
                    ANDROID_SDK_ROOT=str(sdk), FIXTURE=str(work), FAILURE=failure,
-                   GITHUB_OUTPUT=str(work / 'output'))
+                   GITHUB_OUTPUT=str(work / 'output'), OKOU_AVD_ROOT=str(work / 'device'))
         with subprocess.Popen(['bash', '-ec', smoke['run']], cwd=work, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
             try:
-                if failure == 'cancel':
+                if failure.startswith('cancel'):
                     deadline = time.monotonic() + 5
-                    while not all((work / f'{name}.ready').exists() for name in ('gradlew', 'sdkmanager')):
+                    ready = 'restore' if failure == 'cancel-restore' else 'sdkmanager'
+                    while not all((work / f'{name}.ready').exists() for name in ('gradlew', ready)):
                         assert process.poll() is None and time.monotonic() < deadline
                         time.sleep(0.01)
                     process.terminate()
@@ -599,6 +650,7 @@ exec sleep 30
                 if process.poll() is None:
                     process.terminate()
         assert not Path((work / 'device-sdk').read_text().strip()).exists()
+        assert not (work / 'device').exists()
         assert not (work / 'output').exists()
 
 with tempfile.TemporaryDirectory() as temp:
@@ -1186,3 +1238,4 @@ print('Android release selection, publication and failure propagation: ok')
 PY
 python3 "$root/.github/scripts/tests/android-update-publication.test.py"
 python3 "$root/android/scripts/gradle-cache.test.py"
+python3 "$root/android/scripts/release-avd.test.py"

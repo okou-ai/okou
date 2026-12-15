@@ -646,6 +646,28 @@ the emulator and API 35 Google APIs image in a temporary SDK while Gradle
 assembles the Release APK. The build and signing tools keep their original SDK.
 Both operations must succeed before the signed APK checks and emulator startup.
 
+The CI device setup can restore a clean Pixel 2 [Quick Boot snapshot](https://developer.android.com/studio/run/emulator-snapshots)
+during assembly. A separate job on a successful main Release smoke run creates
+the snapshot when missing, unusable or seven days old. This job never installs
+Okou. It saves only the stopped AVD, excluding host ADB keys and signing files.
+It publishes to the development bucket under
+`android-gradle-dependencies/avd-v1/<sha256>.tar.zst` (14-day expiry), then
+saves the receipt in Actions cache. This is separate from the Gradle archives.
+The Android gate does not wait for snapshot maintenance.
+
+Only eligible jobs get a short-lived URL for the exact archive. Fork and
+Dependabot PRs cold boot. Restore checks the script key, SDK revisions, image,
+device profile, paths, age and SHA-256. Each job uses a disposable copy with
+snapshot saving disabled. The harness checks that the boot ID survived resume,
+the package service is ready and Okou is absent. On a cache miss or failed
+resume it starts one fresh AVD. Network isolation, installation and launch
+failures still fail smoke. Local runs always use a fresh AVD.
+
+Compare the `Release AVD` transfer and restore time with the assembly finish,
+then check the reported boot time, all three outcomes and the Android gate.
+Revert the CI snapshot integration to restore cold-only operation. No object
+cleanup is needed for rollback.
+
 Only the CI smoke step skips the automatic R8 Configuration Analyzer report.
 Local and publishing builds keep the AGP default.
 
