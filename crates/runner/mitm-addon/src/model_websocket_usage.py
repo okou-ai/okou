@@ -325,7 +325,7 @@ def feed_usage(
                 or prewarm_state.active_response.intent != "prewarm"
             )
         ):
-            run_usage.mark_websocket_pending(flow)
+            run_usage.mark_websocket_pending(flow, response_id=lifecycle.response_id)
 
     usage_result = inspection.usage
     inspection_error = inspection.usage_error
@@ -435,9 +435,7 @@ def feed_usage(
             usage.merge_openai_responses_usage_result(usage_target, usage_result)
 
     if lifecycle is not None and lifecycle.is_terminal and not suppressed:
-        # A duplicate prewarm terminal can arrive during a different response.
-        # It owns no inference observation and cannot settle that active work.
-        run_usage.terminal_response(flow)
+        run_usage.terminal_response(flow, response_id=lifecycle.response_id)
     elif lifecycle is not None and lifecycle.is_error:
         run_usage.mark(flow, "interrupted")
         run_usage.terminal_response(flow)

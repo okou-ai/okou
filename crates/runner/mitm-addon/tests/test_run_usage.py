@@ -399,6 +399,65 @@ async def test_duplicate_prewarm_terminal_does_not_finish_active_inference(
     assert result["totals"]["total"] == 70
 
 
+@pytest.mark.parametrize("diagnostics", [False, True])
+@pytest.mark.parametrize("complete", [False, True], ids=["disconnect", "complete"])
+async def test_late_websocket_terminal_preserves_active_inference(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, diagnostics, complete
+):
+    path = write_registration(tmp_path, diagnostics=diagnostics)
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = make_openai_responses_websocket_request_flow(real_flow)
+        await mitm_addon.request(flow)
+        flow.response = tutils.tresp(
+            status_code=101, headers=make_openai_responses_websocket_response_headers()
+        )
+        mitm_addon.responseheaders(flow)
+        mitm_addon.response(flow)
+
+        async def start(response_id: str):
+            await deliver(flow, b'{"type":"response.create","generate":true}', from_client=True)
+            await deliver(
+                flow,
+                json.dumps({"type": "response.created", "response": {"id": response_id}}).encode(),
+            )
+
+        async def terminal(response_id: str, kind: str):
+            await deliver(
+                flow, json.dumps({"type": kind, "response": payload(response_id)}).encode()
+            )
+
+        await start("A")
+        await terminal("A", "response.completed")
+        await start("B")
+        assert read_usage(control)["outstandingResponses"] == 1
+
+        # The second replay arrives after prewarm correlation is already ambiguous.
+        for kind in ("response.completed", "response.done"):
+            await terminal("A", kind)
+            pending = read_usage(control)
+            assert pending["outstandingResponses"] == 1
+            assert pending["reasons"] == ["ambiguous_response", "in_flight"]
+            assert pending["totals"]["total"] == 70
+        await deliver(flow, b'{"type":"response.output_text.delta","response_id":"B","delta":"x"}')
+        assert read_usage(control)["outstandingResponses"] == 1
+        if complete:
+            await terminal("B", "response.completed")
+            assert read_usage(control)["outstandingResponses"] == 0
+        mitm_addon.websocket_end(flow)
+
+    result = read_usage(control)
+    assert result["outstandingResponses"] == 0
+    assert result["observedResponses"] == (2 if complete else 1)
+    assert result["totals"]["total"] == (140 if complete else 70)
+    assert result["reasons"] == (
+        ["ambiguous_response"]
+        if complete
+        else ["ambiguous_response", "interrupted", "missing_usage"]
+    )
+    if diagnostics:
+        assert result["timing"]["generated"] == (40 if complete else 20)
+
+
 async def test_response_capacity_never_forgets_duplicate_identity(
     tmp_path,
     control,
