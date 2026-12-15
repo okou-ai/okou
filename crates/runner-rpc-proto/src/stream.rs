@@ -44,7 +44,7 @@ impl State {
         }
     }
 
-    fn binary(&self, size: usize, end: bool) -> io::Result<()> {
+    fn observe_binary(&mut self, size: usize, end: bool) -> io::Result<()> {
         if self.control.terminal
             || self.ended
             || self.data_frames >= MAX_STREAM_FRAMES - u32::from(!end)
@@ -54,44 +54,34 @@ impl State {
         {
             return Err(invalid("invalid RPC binary stream"));
         }
+        self.data_bytes += size as u64;
+        self.data_frames += 1;
+        self.ended = end;
         Ok(())
     }
 
-    fn observe(&mut self, frame: &Frame, size: usize) -> io::Result<()> {
-        if self.control.terminal {
-            return Err(invalid("RPC frame after terminal"));
-        }
-        match frame {
-            Frame::Data(data) => {
-                self.binary(data.len(), false)?;
-                self.data_bytes += data.len() as u64;
-                self.data_frames += 1;
-            }
-            Frame::End => {
-                self.binary(0, true)?;
-                self.ended = true;
-                self.data_frames += 1;
-            }
-            Frame::Control(response) => {
-                if !self.responses
-                    || matches!(response, Response::Result { .. })
-                        && self.data_frames > 0
-                        && !self.ended
-                    || matches!(
-                        response,
-                        Response::Error {
-                            delivery: Delivery::NotDispatched,
-                            ..
-                        }
-                    ) && self.data_frames > 0
-                {
-                    return Err(invalid("invalid RPC stream control order"));
+    fn observe_control(&mut self, response: &Response, size: usize) -> io::Result<()> {
+        if !self.responses
+            || matches!(response, Response::Result { .. }) && self.data_frames > 0 && !self.ended
+            || matches!(
+                response,
+                Response::Error {
+                    delivery: Delivery::NotDispatched,
+                    ..
                 }
-                self.control.observe(response, size + HEADER_BYTES)?;
-            }
+            ) && self.data_frames > 0
+        {
+            return Err(invalid("invalid RPC stream control order"));
         }
-        Ok(())
+        self.control.observe(response, size + HEADER_BYTES)
     }
+}
+
+// Data has already been appended to the caller's buffer.
+enum Received {
+    Data,
+    End,
+    Control(Response),
 }
 
 /// Cancellation or failure poisons this reader. Drop it instead of resuming.
@@ -122,6 +112,31 @@ impl<R: AsyncRead + Unpin> Reader<R> {
     }
 
     pub async fn next(&mut self) -> io::Result<Option<Frame>> {
+        let mut data = Vec::new();
+        Ok(match self.next_into(&mut data, MAX_DATA_BYTES).await? {
+            Some(Received::Data) => Some(Frame::Data(data)),
+            Some(Received::End) => Some(Frame::End),
+            Some(Received::Control(response)) => Some(Frame::Control(response)),
+            None => None,
+        })
+    }
+
+    pub(super) async fn read_input(mut self, limit: usize) -> io::Result<Vec<u8>> {
+        let mut data = Vec::new();
+        loop {
+            match self.next_into(&mut data, limit).await? {
+                Some(Received::Data) => (),
+                Some(Received::End) => return Ok(data),
+                _ => return Err(invalid("invalid RPC input stream")),
+            }
+        }
+    }
+
+    async fn next_into(
+        &mut self,
+        data: &mut Vec<u8>,
+        limit: usize,
+    ) -> io::Result<Option<Received>> {
         if self.failed {
             return Err(invalid("RPC stream reader failed"));
         }
@@ -142,17 +157,23 @@ impl<R: AsyncRead + Unpin> Reader<R> {
         let tag = self.reader.read_u8().await?;
         let frame = match tag {
             0 => {
-                self.state.binary(size - 1, false)?;
-                let mut data = vec![0; size - 1];
-                self.reader.read_exact(&mut data).await?;
-                Frame::Data(data)
+                let len = size - 1;
+                self.state.observe_binary(len, false)?;
+                let start = data.len();
+                if len > limit - start {
+                    return Err(invalid("RPC input too large"));
+                }
+                data.resize(start + len, 0);
+                let (_, tail) = data.split_at_mut(start);
+                self.reader.read_exact(tail).await?;
+                Received::Data
             }
             1 => {
                 if size != 1 {
                     return Err(invalid("invalid RPC stream End"));
                 }
-                self.state.binary(0, true)?;
-                Frame::End
+                self.state.observe_binary(0, true)?;
+                Received::End
             }
             _ => {
                 if !self.state.responses
@@ -165,13 +186,20 @@ impl<R: AsyncRead + Unpin> Reader<R> {
                 bytes.resize(size, 0);
                 let (_, rest) = bytes.split_at_mut(1);
                 self.reader.read_exact(rest).await?;
-                Frame::Control(parse(&bytes)?)
+                let response = parse(&bytes)?;
+                self.state.observe_control(&response, size)?;
+                Received::Control(response)
             }
         };
-        self.state.observe(&frame, size)?;
         self.failed = false;
         Ok(Some(frame))
     }
+}
+
+enum Outgoing<'a> {
+    Data(&'a [u8]),
+    End,
+    Control(&'a Response),
 }
 
 /// Bounded writer retaining its stream/reservation after End or terminal. The
@@ -206,20 +234,45 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
 
     pub async fn send(&mut self, frame: &Frame) -> io::Result<()> {
+        self.send_borrowed(match frame {
+            Frame::Data(data) => Outgoing::Data(data),
+            Frame::End => Outgoing::End,
+            Frame::Control(response) => Outgoing::Control(response),
+        })
+        .await
+    }
+
+    pub(super) async fn write_input(mut self, data: &[u8]) -> io::Result<()> {
+        for chunk in data.chunks(MAX_DATA_BYTES) {
+            self.send_borrowed(Outgoing::Data(chunk)).await?;
+        }
+        self.send_borrowed(Outgoing::End).await
+    }
+
+    async fn send_borrowed(&mut self, frame: Outgoing<'_>) -> io::Result<()> {
         if !self.is_usable() {
             return Err(invalid("RPC stream writer unavailable"));
         }
+        let mut next = self.state.clone();
         let (tag, payload): (Option<u8>, Cow<'_, [u8]>) = match frame {
-            Frame::Data(data) => (Some(0), Cow::Borrowed(data)),
-            Frame::End => (Some(1), Cow::Borrowed(&[])),
-            Frame::Control(response) => (None, Cow::Owned(encode(response, MAX_RESPONSE_BYTES)?)),
+            Outgoing::Data(data) => {
+                next.observe_binary(data.len(), false)?;
+                (Some(0), Cow::Borrowed(data))
+            }
+            Outgoing::End => {
+                next.observe_binary(0, true)?;
+                (Some(1), Cow::Borrowed(&[]))
+            }
+            Outgoing::Control(response) => {
+                let payload = encode(response, MAX_RESPONSE_BYTES)?;
+                next.observe_control(response, payload.len())?;
+                (None, Cow::Owned(payload))
+            }
         };
         let size = payload
             .len()
             .checked_add(usize::from(tag.is_some()))
             .ok_or_else(|| invalid("RPC frame too large"))?;
-        let mut next = self.state.clone();
-        next.observe(frame, size)?;
         let size = u32::try_from(size).map_err(|_| invalid("RPC frame too large"))?;
         self.failed = true;
         self.writer.write_all(&size.to_be_bytes()).await?;
