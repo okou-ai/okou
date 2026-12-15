@@ -644,7 +644,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertEquals(ComposerContext.Ready, remaining.uiState.value.context)
             retiring.edit(target, "Shared input survives its fetching window")
             runCurrent()
-            create(true, identity)
+            val _ = create(true, identity)
             advanceUntilIdle()
             assertEquals(ComposerContext.Ready, remaining.uiState.value.context)
             assertTrue(remaining.uiState.value.canSend(target))

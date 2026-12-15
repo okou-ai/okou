@@ -136,7 +136,7 @@ class WorkspaceSearchDirectoryTest {
                             )
                             .assertIsDisplayed()
                     text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                        it(layouts)
+                        assertTrue(it(layouts))
                     }
                     val layout = layouts.single()
                     // String text can reconstruct a semantics paragraph wider than its measured

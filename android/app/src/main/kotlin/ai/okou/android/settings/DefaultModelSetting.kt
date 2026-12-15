@@ -414,7 +414,9 @@ private fun EffortControl(
             LaunchedEffect(slider) {
                 interactionSource.interactions.collect { interaction ->
                     when (interaction) {
-                        is DragInteraction.Stop -> dragPreview?.let(latestCommit)
+                        is DragInteraction.Stop -> {
+                            val _ = dragPreview?.let(latestCommit)
+                        }
                         is DragInteraction.Cancel -> dragPreview = null
                     }
                 }

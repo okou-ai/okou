@@ -111,7 +111,7 @@ class ConnectorSheetLayoutTest {
                         val text = compose.onNodeWithText(label, useUnmergedTree = true)
                         val layouts = mutableListOf<TextLayoutResult>()
                         text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                            it(layouts)
+                            assertTrue(it(layouts))
                         }
                         val layout = layouts.single()
                         assertEquals(1, layout.lineCount)

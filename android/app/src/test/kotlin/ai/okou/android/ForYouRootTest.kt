@@ -450,11 +450,11 @@ class ForYouRootTest : ForYouRootFixture() {
         val rows = bounds.groupBy { it.top }.values.toList()
         assertTrue(rows.size > 1)
         val gap = with(compose.density) { 8.dp.toPx() }
-        rows.zipWithNext { upper, lower ->
+        for ((upper, lower) in rows.zipWithNext()) {
             assertEquals(gap, lower.first().top - upper.maxOf { it.bottom })
         }
         rows.forEach { row ->
-            row.zipWithNext { left, right -> assertEquals(gap, right.left - left.right) }
+            for ((left, right) in row.zipWithNext()) assertEquals(gap, right.left - left.right)
         }
     }
 

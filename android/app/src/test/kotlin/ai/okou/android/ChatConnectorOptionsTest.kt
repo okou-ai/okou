@@ -46,7 +46,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -469,7 +469,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
             compose.onNodeWithText(message).assertIsDisplayed().performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult,
             ) {
-                it(layouts)
+                assertTrue(it(layouts))
             }
             val layout = layouts.single()
             assertTrue(layout.lineCount > 2)

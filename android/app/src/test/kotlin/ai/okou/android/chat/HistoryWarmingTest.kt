@@ -1077,7 +1077,7 @@ class HistoryCatchUpCodecTest {
             listOf("""[["$CHAT_IN_PROJECT"]]""", """[["$CHAT_IN_PROJECT",37,99]]""")) assertThrows(
             SerializationException::class.java,
         ) {
-            historyJson.decodeFromString<HistoryCatchUpRequest>(invalid)
+            val _ = historyJson.decodeFromString<HistoryCatchUpRequest>(invalid)
         }
     }
 }

@@ -992,7 +992,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             listOf("First line\nSecond line", "The message wraps onto a second visible line.")) {
             input.performTextReplacement(draft)
             val layouts = mutableListOf<TextLayoutResult>()
-            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             val text = layouts.single()
             assertEquals(draft, text.layoutInput.text.text)
             assertEquals(draft, 2, text.lineCount)
@@ -1270,7 +1272,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             awaitConversation {
                 val state = editor?.uiState?.value
                 state?.entry(ComposerTarget())?.createdThreadId == pending.threadId &&
-                    state?.persistence == ComposerPersistence.Durable
+                    state.persistence == ComposerPersistence.Durable
             }
             compose.activityRule.scenario.close()
             compose.waitUntil(10_000) {

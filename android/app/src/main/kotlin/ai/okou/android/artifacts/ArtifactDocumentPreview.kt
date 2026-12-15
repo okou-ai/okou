@@ -380,7 +380,7 @@ private fun DocumentCodePage(
     back: () -> Unit,
 ) {
     var expanded by rememberImageViewerExpanded(initiallyExpanded)
-    val state = rememberFullCodePageState()
+    val state = rememberFullCodePageState(source)
     ImageViewerSurface(
         wide,
         expanded,

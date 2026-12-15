@@ -234,7 +234,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
 
     private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         return layouts.single()
     }
 

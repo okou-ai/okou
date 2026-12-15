@@ -155,7 +155,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                     hasAnyAncestor(hasTestTag("composer_destination")),
                 useUnmergedTree = true,
             )
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
         assertEquals(1, layouts.single().lineCount)
         assertTrue(layouts.single().isLineEllipsized(0))
 

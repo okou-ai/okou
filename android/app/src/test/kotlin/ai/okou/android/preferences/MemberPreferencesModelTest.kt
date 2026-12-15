@@ -270,7 +270,7 @@ class MemberPreferencesModelTest {
     fun rejectedTimezonePreservesThePreviousScheduleRepair() = check { model, api, _ ->
         val save = api.write
         api.write = { update ->
-            save(update)
+            val _ = save(update)
             throw ApiFailure.Http(409, "CONFLICT", null, null)
         }
         model.selectTimezone("Asia/Tokyo")
@@ -389,7 +389,7 @@ class MemberPreferencesModelTest {
         val service = Service()
         val save = service.write
         service.write = { request ->
-            save(request)
+            val _ = save(request)
             throw ApiFailure.Http(409, "CONFLICT", null, null)
         }
         check(service) { model, api, _ ->
@@ -441,7 +441,7 @@ class MemberPreferencesModelTest {
         api.write = { update ->
             if (update.timezone == "Asia/Tokyo") {
                 release.await()
-                save(update)
+                val _ = save(update)
                 throw ApiFailure.Http(409, "CONFLICT", null, null)
             }
             save(update)
@@ -472,7 +472,7 @@ class MemberPreferencesModelTest {
             api.write = { update ->
                 if (update.timezone == "Asia/Tokyo") {
                     release.await()
-                    save(update)
+                    val _ = save(update)
                     throw ApiFailure.Http(409, "CONFLICT", null, null)
                 }
                 save(update)
@@ -507,7 +507,7 @@ class MemberPreferencesModelTest {
     fun appearanceEditCanProceedAfterAnOlderScheduleRepairIsThrottled() = check { model, api, _ ->
         val save = api.write
         api.write = { update ->
-            save(update)
+            val _ = save(update)
             throw ApiFailure.Http(409, "CONFLICT", null, null)
         }
         model.selectTimezone("Asia/Tokyo")
@@ -543,7 +543,7 @@ class MemberPreferencesModelTest {
         val service = Service()
         val save = service.write
         service.write = { request ->
-            save(request)
+            val _ = save(request)
             throw ApiFailure.Http(409, "CONFLICT", null, null)
         }
         check(service) { model, api, _ ->
@@ -571,7 +571,7 @@ class MemberPreferencesModelTest {
             var reads = 0
             api.load = { api.stored.also { reads++ } }
             api.write = { request ->
-                commit(request)
+                val _ = commit(request)
                 throw IOException("response lost")
             }
             model.selectTimezone("Asia/Tokyo")
@@ -788,7 +788,7 @@ class MemberPreferencesRefreshTest {
         check { model, service, _ ->
             val commit = service.write
             service.write = { request ->
-                commit(request)
+                val _ = commit(request)
                 throw ApiFailure.Http(409, "CONFLICT", null, null)
             }
             model.selectTimezone("Asia/Tokyo")
@@ -825,7 +825,7 @@ class MemberPreferencesRefreshTest {
             service.write = { request ->
                 if (request.locale == UpdatePreferencesRequestLocale.JA_JP) {
                     firstWrite.await()
-                    commit(request)
+                    val _ = commit(request)
                     throw IOException("response lost")
                 }
                 commit(request)
@@ -1008,7 +1008,7 @@ class MemberPreferencesRefreshTest {
         check { model, service, _ ->
             val save = service.write
             service.write = {
-                save(it)
+                val _ = save(it)
                 throw IOException("response lost")
             }
             var reads = 0
@@ -1040,7 +1040,7 @@ class MemberPreferencesRefreshTest {
         check { model, service, _ ->
             val save = service.write
             service.write = { update ->
-                save(update)
+                val _ = save(update)
                 throw ApiFailure.Http(409, "CONFLICT", null, null)
             }
             model.foreground(true)
@@ -1085,7 +1085,7 @@ class MemberPreferencesRefreshTest {
         runCurrent()
 
         api.write = { update ->
-            save(update)
+            val _ = save(update)
             throw ApiFailure.Http(409, "CONFLICT", null, null)
         }
         model.selectTimezone("Asia/Tokyo")
@@ -1115,7 +1115,7 @@ class MemberPreferencesRefreshTest {
     fun cancelledRefreshKeepsTimezoneScheduleRepairAvailableToRetry() = check { model, service, _ ->
         val save = service.write
         service.write = { update ->
-            save(update)
+            val _ = save(update)
             throw ApiFailure.Http(409, "CONFLICT", null, null)
         }
         model.foreground(true)

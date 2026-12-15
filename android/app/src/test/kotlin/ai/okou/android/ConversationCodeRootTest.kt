@@ -143,7 +143,14 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
 
             val preview = compose.onNodeWithTag("conversation_code_source")
             val layouts = mutableListOf<TextLayoutResult>()
-            preview.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            compose.waitUntil(5_000) {
+                layouts.clear()
+                preview.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                    assertTrue(it(layouts))
+                }
+                val text = layouts.single().layoutInput.text
+                text.spanStyles.any { text.text.substring(it.start, it.end) == "val" }
+            }
             assertEquals(12, layouts.single().lineCount)
             val width = with(compose.density) { layouts.single().size.width.toDp() }
             assertTrue(
@@ -307,7 +314,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         document.performSemanticsAction(SemanticsActions.SetSelection) {
             assertTrue(it(selection.start, selection.start, false))
         }
-        scrolling.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -400f) }
+        scrolling.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, -400f)) }
         compose.waitUntil(10_000) { axis().value() < axis().maxValue() }
         compose.waitForIdle()
         val offset = axis().value()
@@ -451,7 +458,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         )
 
     private fun scrollCodeHorizontally(scroller: SemanticsNodeInteraction): Float {
-        scroller.performSemanticsAction(SemanticsActions.ScrollBy) { it(180f, 0f) }
+        scroller.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(180f, 0f)) }
         compose.waitUntil(10_000) { scroller.horizontalOffset() > 0f }
         compose.waitForIdle()
         return scroller.horizontalOffset()

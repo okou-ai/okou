@@ -77,7 +77,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -546,7 +546,7 @@ class OkouAppTest {
         compose.onNodeWithText(percent, useUnmergedTree = true).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(layouts)
+            assertTrue(it(layouts))
         }
         val layout = layouts.single()
         assertEquals(1, layout.lineCount)
@@ -949,7 +949,9 @@ class OkouAppTest {
         resize(479)
         input.assertHeightIsEqualTo(48.dp).assertIsFocused()
         val compactLayouts = mutableListOf<TextLayoutResult>()
-        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(compactLayouts) }
+        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(compactLayouts))
+        }
         val compactLayout = compactLayouts.single()
         assertEquals(1, compactLayout.lineCount)
         assertEquals(draft.length, compactLayout.getLineEnd(0))
@@ -990,7 +992,9 @@ class OkouAppTest {
         val scaledLineHeight = with(Density(density, fontScale = 2f)) { 24.sp.toDp() }
         input.assertHeightIsEqualTo(scaledLineHeight + 16.dp)
         val layouts = mutableListOf<TextLayoutResult>()
-        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        input.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val layout = layouts.single()
         assertEquals(1, layout.lineCount)
         assertEquals("First line Second line".length, layout.getLineEnd(0))
@@ -1116,7 +1120,7 @@ class OkouAppTest {
         compose.onNodeWithText(backToInbox, useUnmergedTree = true).performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(labelLayouts)
+            assertTrue(it(labelLayouts))
         }
         val labelLayout = labelLayouts.single()
         assertTrue(labelLayout.lineCount > 1)

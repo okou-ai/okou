@@ -11,7 +11,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,7 +48,7 @@ class MainActivityTest {
         compose.onNodeWithText(email).performScrollTo().assertIsDisplayed().performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(layouts)
+            assertTrue(it(layouts))
         }
         assertTrue(layouts.single().lineCount == 1)
         val signOut = compose.onNodeWithText("Sign out")
@@ -116,7 +116,9 @@ class MainActivityTest {
             val layouts = mutableListOf<TextLayoutResult>()
             val node = compose.onNodeWithText(value, useUnmergedTree = true)
             node.performScrollTo()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             val foreground = layouts.single().layoutInput.style.color
             val surface = colors.surface
             assertTrue("$value exposes its rendered text color", foreground != Color.Unspecified)

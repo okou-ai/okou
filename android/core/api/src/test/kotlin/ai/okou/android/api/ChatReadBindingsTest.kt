@@ -201,5 +201,7 @@ class ChatReadBindingsTest {
     private fun wire(name: String): JsonElement = wires.getValue(name)
 
     private inline fun <reified T> assertDecodeFails(value: JsonElement): SerializationException =
-        assertThrows(SerializationException::class.java) { json.decodeFromJsonElement<T>(value) }
+        assertThrows(SerializationException::class.java) {
+            val _ = json.decodeFromJsonElement<T>(value)
+        }
 }
