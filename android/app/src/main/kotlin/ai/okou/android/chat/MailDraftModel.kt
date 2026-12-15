@@ -10,10 +10,9 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,7 +21,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
@@ -37,10 +35,10 @@ internal constructor(
     private val service: MailDraftService,
     private val featureSwitches: WorkspaceFeatureSwitches,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    private val scope: CoroutineScope,
     private val overlayAuthorization: ConversationConnectorAuthorization? = null,
     private val providerMark: suspend (MailDraftProvider) -> ConnectorBrandIcon? = { null },
-    changes: Flow<ChatChanges> = emptyFlow(),
-) : ViewModel() {
+) {
     internal val authorization: ConnectorModel?
         get() = overlayAuthorization?.connector
 
@@ -172,12 +170,10 @@ internal constructor(
     private val marks = MutableStateFlow<Map<MailDraftProvider, ConnectorBrandIcon?>>(emptyMap())
     internal val icons = marks.asStateFlow()
     private val loadingMarks = mutableSetOf<MailDraftProvider>()
-    private val visible = VisibleConversationCards<String>()
+    private val drafts = ConversationCardTracker<String>(scope)
     private val visibleBatches = VisibleConversationCards<String>()
     private val permits = Semaphore(4)
     private val partPermits = Semaphore(2)
-    private val reads = mutableMapOf<String, Job>()
-    private val pending = mutableSetOf<String>()
     private val batchReads = mutableMapOf<String, BatchRead>()
     private val unconfirmedWrites = mutableMapOf<String, PendingWrite>()
     private var mountedSwitchObservers = 0
@@ -188,7 +184,7 @@ internal constructor(
 
     init {
         if (overlayAuthorization != null) {
-            viewModelScope.launch {
+            scope.launch {
                 overlayAuthorization.connector.uiState.collect { state ->
                     val pending = reconnecting.value ?: return@collect
                     if (!overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.MailDraft)) {
@@ -209,7 +205,7 @@ internal constructor(
                 }
             }
         }
-        viewModelScope.launch {
+        scope.launch {
             featureSwitches.snapshot
                 .map { it["mailBatchSend"] to it["mailBounceStatus"] }
                 .distinctUntilChanged()
@@ -229,36 +225,41 @@ internal constructor(
                         )
                 }
         }
-        viewModelScope.launch {
-            changes.collect { change ->
-                if (change.resync) refreshSwitches()
-                visibleBatches.keys.toList().forEach { id ->
-                    val members = batchEntries.value[id]?.batch?.drafts.orEmpty()
-                    if (
-                        change.resync ||
-                            members.any {
-                                it.mailDraftId in change.mailDraftIds ||
-                                    it.draftProvider?.connectorSlug?.let { slug ->
-                                        slug in change.mailConnectorSlugs
-                                    } == true
-                            }
-                    ) {
-                        refreshBatch(id)
-                    } else if (members.isEmpty()) {
-                        // The first summary will tell us which changes belong to this batch.
-                        batchReads[id]?.changedDraftIds?.addAll(change.mailDraftIds)
+    }
+
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (
+            !changes.resync &&
+                changes.mailDraftIds.isEmpty() &&
+                changes.mailConnectorSlugs.isEmpty()
+        )
+            return
+        if (changes.resync) refreshSwitches()
+        visibleBatches.keys.toList().forEach { id ->
+            val members = batchEntries.value[id]?.batch?.drafts.orEmpty()
+            if (
+                changes.resync ||
+                    members.any {
+                        it.mailDraftId in changes.mailDraftIds ||
+                            it.draftProvider?.connectorSlug?.let { slug ->
+                                slug in changes.mailConnectorSlugs
+                            } == true
                     }
-                }
-                visible.keys.toList().forEach { id ->
-                    val provider = mutable.value[id]?.draft?.provider?.connectorSlug
-                    if (
-                        change.resync ||
-                            id in change.mailDraftIds ||
-                            provider != null && provider in change.mailConnectorSlugs
-                    )
-                        refresh(id)
-                }
+            ) {
+                refreshBatch(id)
+            } else if (members.isEmpty()) {
+                // The first summary will tell us which changes belong to this batch.
+                batchReads[id]?.changedDraftIds?.addAll(changes.mailDraftIds)
             }
+        }
+        drafts.visibleKeys.toList().forEach { id ->
+            val provider = mutable.value[id]?.draft?.provider?.connectorSlug
+            if (
+                changes.resync ||
+                    id in changes.mailDraftIds ||
+                    provider != null && provider in changes.mailConnectorSlugs
+            )
+                refresh(id)
         }
     }
 
@@ -367,7 +368,7 @@ internal constructor(
             return
         }
         val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
+            scope.launch(start = CoroutineStart.LAZY) {
                 mutableSwitches.value = mutableSwitches.value.copy(failed = false)
                 try {
                     val enabled =
@@ -457,7 +458,7 @@ internal constructor(
             return
         }
         val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
+            scope.launch(start = CoroutineStart.LAZY) {
                 val read = batchReads.getValue(id)
                 val latest = batchEntries.value[id]
                 try {
@@ -550,7 +551,7 @@ internal constructor(
 
     internal fun activate(ids: List<String>, reviewing: Boolean = false) {
         for (id in ids) {
-            if (visible.enter(id)) refresh(id) else if (reviewing) refreshOnReviewEntry(id)
+            if (drafts.activate(id)) refresh(id) else if (reviewing) refreshOnReviewEntry(id)
         }
     }
 
@@ -558,7 +559,7 @@ internal constructor(
         val entry = mutable.value[id] ?: return
         if (
             !entry.busy &&
-                id !in reads &&
+                !drafts.hasJob(id) &&
                 (entry.error == Error.ReadFailed ||
                     entry.error == Error.RateLimited ||
                     entry.error == Error.SendTemporarilyRejected ||
@@ -569,51 +570,41 @@ internal constructor(
     }
 
     internal fun resumeDrafts(ids: List<String>) {
-        ids.forEach { if (it !in reads) refresh(it) }
+        ids.forEach { if (!drafts.hasJob(it)) refresh(it) }
     }
 
     internal fun deactivate(ids: List<String>) {
         for (id in ids) {
-            visible.leave(id)
-            if (id in visible.keys) continue
-            pending.remove(id)
-            cancelRead(id)
+            if (!drafts.deactivate(id)) continue
+            drafts.cancel(id)
             if (mutable.value[id]?.busy != true) mutable.value = mutable.value - id
         }
     }
 
     internal fun refresh(id: String) {
-        if (id !in visible.keys) return
-        if (reads.containsKey(id) || mutable.value[id]?.busy == true) {
-            pending.add(id)
-            return
-        }
-        val job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    val draft =
-                        readWithBoundedRetry({ id in visible.keys }) {
-                            permits.withPermit { service.get(id) }
-                        }
-                    currentCoroutineContext().ensureActive()
-                    acceptRead(id, draft)
-                } catch (error: ApiFailure) {
-                    currentCoroutineContext().ensureActive()
-                    readFailure(id, error)
-                } finally {
-                    if (reads[id] === currentCoroutineContext()[Job]) {
-                        reads.remove(id)
-                        if (pending.remove(id)) refresh(id)
+        if (!drafts.isVisible(id)) return
+        drafts.launchCoalesced(
+            key = id,
+            busy = mutable.value[id]?.busy == true,
+            shouldContinue = { drafts.isVisible(id) && mutable.value[id]?.busy != true },
+        ) {
+            try {
+                val draft =
+                    readWithBoundedRetry({ isActive && drafts.isVisible(id) }) {
+                        permits.withPermit { service.get(id) }
                     }
-                }
+                ensureActive()
+                acceptRead(id, draft)
+            } catch (error: ApiFailure) {
+                ensureActive()
+                readFailure(id, error)
             }
-        reads[id] = job
-        job.start()
+        }
     }
 
     private fun cancelRead(id: String) {
-        // A job cancelled before its body runs cannot release its own entry.
-        reads.remove(id)?.cancel()
+        // Keep queued invalidations so writes can still trigger a trailing refresh.
+        drafts.cancel(id, clearPending = false)
     }
 
     private fun acceptRead(id: String, draft: MailDraft) {
@@ -677,7 +668,7 @@ internal constructor(
             }
         // acceptBatch can refresh a loaded draft, but the first read may still be in flight
         // when the batch learns about a bounce. Recheck once if that read missed it.
-        if (missingBounce && mutable.value[id]?.draft == null) pending.add(id)
+        if (missingBounce && mutable.value[id]?.draft == null) drafts.requestPending(id)
     }
 
     private fun applyBatchMemberStatus(
@@ -699,7 +690,7 @@ internal constructor(
 
     private fun readProviderMark(provider: MailDraftProvider) {
         if (marks.value.containsKey(provider) || !loadingMarks.add(provider)) return
-        viewModelScope.launch {
+        scope.launch {
             try {
                 marks.value = marks.value + (provider to providerMark(provider))
             } catch (_: ApiFailure) {
@@ -788,7 +779,7 @@ internal constructor(
             mutableBatchActions.value +
                 (batchId to
                     BatchActionState(active = Write.Send, completed = 0, total = activeIds.size))
-        viewModelScope.launch {
+        scope.launch {
             var sent = 0
             var queued = 0
             var deleted = 0
@@ -960,7 +951,7 @@ internal constructor(
                 )
                 if (!rateLimited && !authFailed && currentCoroutineContext().isActive) {
                     for (id in refreshIds) {
-                        if (id in visible.keys) refresh(id)
+                        if (drafts.isVisible(id)) refresh(id)
                     }
                     if (
                         queued == 0 && awaitingConfirmation == 0 && batchId in visibleBatches.keys
@@ -1035,7 +1026,7 @@ internal constructor(
                         completed = 0,
                         total = activeIds.size,
                     ))
-        viewModelScope.launch {
+        scope.launch {
             var discarded = 0
             var failed = 0
             var awaitingConfirmation = 0
@@ -1204,7 +1195,7 @@ internal constructor(
                 )
                 if (!rateLimited && !authStopped && currentCoroutineContext().isActive) {
                     for (id in refreshIds) {
-                        if (id in visible.keys) refresh(id)
+                        if (drafts.isVisible(id)) refresh(id)
                     }
                     if (batchId in visibleBatches.keys) refreshBatch(batchId)
                 }
@@ -1232,7 +1223,7 @@ internal constructor(
     private fun finishWrite(id: String, allowPendingRefresh: Boolean = true) {
         val updated = mutable.value[id]
         val unconfirmed = unconfirmedWrites[id]
-        if (id !in visible.keys) mutable.value = mutable.value - id
+        if (!drafts.isVisible(id)) mutable.value = mutable.value - id
         else if (updated != null)
             put(
                 id,
@@ -1241,7 +1232,7 @@ internal constructor(
                     error = unconfirmed?.unconfirmedError ?: updated.error,
                 ),
             )
-        if (pending.remove(id) && allowPendingRefresh) refresh(id)
+        if (drafts.takePending(id) && allowPendingRefresh) refresh(id)
     }
 
     private fun mutate(id: String, reviewed: MailDraft, sending: Boolean) {
@@ -1251,7 +1242,7 @@ internal constructor(
         val writing = if (sending) Write.Send else Write.Delete
         put(id, current.copy(writing = writing, error = null))
         cancelRead(id)
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val fresh =
                     try {
@@ -1318,7 +1309,8 @@ internal constructor(
                 put(id, latest.copy(error = message))
                 report(error)
                 // A confirmed temporary provider failure doesn't need its own readback.
-                if (temporaryFailure == null && !error.isWorkspaceSessionFailure()) pending.add(id)
+                if (temporaryFailure == null && !error.isWorkspaceSessionFailure())
+                    drafts.requestPending(id)
             } finally {
                 finishWrite(id)
             }

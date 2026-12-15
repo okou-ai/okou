@@ -1,4 +1,3 @@
-import { chatRelations } from "@okouai/db/schema/chat-relation";
 import { chatThreadEventSequences } from "@okouai/db/schema/chat-thread-event";
 import {
   count,
@@ -10,8 +9,8 @@ import {
 import { PgDialect, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
 import {
   canonicalChatEventAppendCtes,
+  chatEventRelationInsertCte,
   type PreparedChatEventRow,
-  type ChatEventAppendConflict,
   type ChatEventRelationSource,
 } from "./chat-event-append.service";
 
@@ -145,8 +144,7 @@ export interface NormalChatInputPublication {
     readonly event: SQL;
   };
   readonly newThread?: SQL;
-  readonly row?: PreparedChatEventRow;
-  readonly conflict: ChatEventAppendConflict;
+  readonly row: PreparedChatEventRow;
   readonly relation?: ChatEventRelationSource;
   readonly threadLock?: SQL;
   readonly threadWrite?: SQL;
@@ -186,23 +184,6 @@ function listEventCtes(plan: NormalChatInputPublication): SQL[] {
   ];
 }
 
-function relationCte(source: ChatEventRelationSource): SQL {
-  return sql`normal_send_relations AS (
-    INSERT INTO ${chatRelations} (
-      org_id, user_id, type, source_chat_thread_id, target_chat_thread_id,
-      source_run_id, message_event_id, created_at
-    ) SELECT ${source.orgId}, ${source.userId}, action.type,
-      ${source.threadId}, input."chatThreadId", ${source.runId},
-      CASE WHEN action.type = 'message' THEN inserted.id ELSE NULL END,
-      inserted.created_at
-    FROM input JOIN inserted ON inserted.id = input.id
-    CROSS JOIN (VALUES ('message'), ('created')) AS action(type)
-    WHERE input."chatThreadId" <> ${source.threadId}::uuid
-      AND (action.type = 'message' OR ${source.createsThread})
-    RETURNING id
-  )`;
-}
-
 /** The normal send's existing counters, input and dependent writes commit once. */
 export function normalChatInputPublicationSql(
   plan: NormalChatInputPublication,
@@ -229,13 +210,19 @@ export function normalChatInputPublicationSql(
     : undefined;
   ctes.push(
     canonicalChatEventAppendCtes(
-      plan.row ? [{ ...plan.row, userId: plan.userId, orgId: plan.orgId }] : [],
-      plan.conflict,
+      [{ ...plan.row, userId: plan.userId, orgId: plan.orgId }],
+      "id",
       eligible,
     ),
   );
   if (plan.relation) {
-    ctes.push(relationCte(plan.relation));
+    ctes.push(
+      chatEventRelationInsertCte(
+        "normal_send_relations",
+        plan.relation,
+        sql`id`,
+      ),
+    );
   }
   if (plan.threadLock) {
     ctes.push(sql`normal_send_thread_lock AS (${plan.threadLock})`);

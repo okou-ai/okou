@@ -480,10 +480,13 @@ pub enum RestoreReservedIdleResult {
 /// Result of an explicit sandbox destroy attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DestroyOutcome {
-    /// `SandboxFactory::destroy` returned normally and no panic was observed.
-    /// A non-panic `stop()` error is logged, then destroy still proves teardown.
+    /// `SandboxFactory::destroy` returned normally and cleanup caught no panic.
+    /// Ordinary idle cleanup can complete even after logging a `kill()` error.
+    /// [Exit-confirming cleanup](IdleDestroyJob::run_retaining_lease_with_confirmed_exit)
+    /// additionally requires proof that the backing process exited.
     Completed,
-    /// Cleanup fell back to panic/drop behavior, so process teardown is not proven.
+    /// Cleanup caught a panic (for example, in `kill()` or factory destruction)
+    /// or could not confirm a required backing process exit.
     Uncertain,
 }
 
@@ -787,8 +790,8 @@ impl PreparedIdleDestroy {
     }
 }
 
-/// Idle-owned destroy state. The budget lease is released when this job is
-/// consumed after physical cleanup.
+/// Idle cleanup and its budget lease. [`Self::run_with_context`] releases the
+/// lease after cleanup. Both retaining methods return it to the caller.
 #[must_use = "dropping IdleDestroyJob releases budget without destroying the sandbox"]
 pub struct IdleDestroyJob {
     pub(super) payload: IdleDestroyPayload,
@@ -809,6 +812,8 @@ impl IdleDestroyJob {
         result.home_cache_promoted
     }
 
+    /// Return the lease with either cleanup outcome. A normal factory return
+    /// alone does not confirm that the backing process exited.
     pub async fn run_retaining_lease(self, context: &'static str) -> RetainedIdleDestroyResult {
         let Self {
             payload,
@@ -824,8 +829,13 @@ impl IdleDestroyJob {
         }
     }
 
-    /// Retain capacity until this exact backing's exit is positively observed.
-    /// A normal factory return alone does not prove physical retirement.
+    /// Run [`Self::run_retaining_lease`] and return [`DestroyOutcome::Completed`]
+    /// only if the provider also confirms exit of the original backing process
+    /// through a successful child wait.
+    ///
+    /// A missing wait handle, failed wait, lost wait producer, timeout or panic
+    /// leaves exit unconfirmed and yields [`DestroyOutcome::Uncertain`].
+    /// The caller owns the returned lease in either case.
     pub async fn run_retaining_lease_with_confirmed_exit(
         self,
         context: &'static str,

@@ -34,9 +34,11 @@
     "averageRate": "Durchschnittliche Geschwindigkeit",
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
+    "instruction": "Anweisung",
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Sandbox-Latenz",
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
     "title": "Genutzter Kontext",
@@ -663,7 +665,13 @@
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
     },
-    "title": "Sicherheitsauditprotokoll"
+    "title": "Sicherheitsauditprotokoll",
+    "upgrade": {
+      "action": "Auf Team upgraden",
+      "description": "Dein Tarif zeigt nur die letzten 3 Ereignisse.",
+      "memberHint": "Bitte einen Workspace-Admin um ein Upgrade auf Team.",
+      "title": "Vollständiges Auditprotokoll ansehen"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5119,15 +5127,21 @@
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Internetzugang des Computers",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU-Auslastung",
+      "direct": "Direkt",
       "diskUsed": "Belegter Speicherplatz",
       "download": "↓ Download",
       "load": "Last",
       "memoryUsage": "Speicherauslastung",
       "memoryUsed": "Belegter Arbeitsspeicher",
       "network": "Netzwerk",
+      "relay": "Relay",
+      "relayNode": "Relay-Standort",
       "unavailable": "Ressourcen nicht verfügbar",
+      "unknownLocation": "Unbekannt",
       "upload": "↑ Upload"
     },
     "wholeOrganization": "Gesamte Organisation"
@@ -6648,9 +6662,9 @@
     "apps": {
       "description": "Nutze die {{displayName}}-Apps oder verbinde dich über deine bevorzugten Kanäle",
       "desktop": {
-        "description": "Apps bedienen, Befehle ausführen und lokale Dateien bearbeiten",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Befehle ausführen und lokale Dateien bearbeiten",
+        "macos": "macOS",
+        "title": "{{brandName}} für Computer"
       },
       "ios": {
         "beta": "TestFlight",

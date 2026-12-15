@@ -372,11 +372,6 @@ internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberS
 }
 
 @Composable
-internal fun rememberDraftImageSaveTarget(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
 internal fun rememberLocalFileSaveTarget(): MutableState<String?> = rememberSaveable {
     mutableStateOf(null)
 }

@@ -8,7 +8,9 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -21,9 +23,29 @@ import org.junit.Test
 class BankingActionModelTest {
     private val jobs = mutableListOf<Job>()
 
-    private fun track(store: ViewModelStore, model: BankingActionModel) {
-        jobs += checkNotNull(model.viewModelScope.coroutineContext[Job])
-        store.put("bank", model)
+    private fun createModel(
+        store: ViewModelStore,
+        api: BankingApiFixture,
+        changes: Flow<ChatChanges> = emptyFlow(),
+        onAccepted: (String) -> Unit = {},
+        onSessionFailure: (ApiFailure) -> Unit = { throw it },
+    ): BankingActionModel {
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                ConversationActionCardStores(
+                    bankingActions =
+                        BankingActionModel(
+                            api.service,
+                            api.composer.service,
+                            onAccepted,
+                            onSessionFailure,
+                            scope,
+                        ),
+                )
+            }
+        jobs += checkNotNull(cards.viewModelScope.coroutineContext[Job])
+        store.put("cards", cards)
+        return checkNotNull(cards.bankingActions)
     }
 
     private val key = BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
@@ -35,15 +57,7 @@ class BankingActionModelTest {
         try {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(granted = true)
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 assertTrue(model.state.value.matches(bankingRequest))
@@ -74,15 +88,7 @@ class BankingActionModelTest {
         try {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(granted = true)
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 api.status = api.status.copy(grant = null)
@@ -109,15 +115,7 @@ class BankingActionModelTest {
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 for (status in listOf(400, 409)) {
@@ -155,16 +153,7 @@ class BankingActionModelTest {
         try {
             BankingApiFixture().use { api ->
                 val accepted = AtomicInteger()
-                val changes = MutableSharedFlow<Unit>()
-                fun model() =
-                    BankingActionModel(
-                            api.service,
-                            api.composer.service,
-                            changes,
-                            { accepted.incrementAndGet() },
-                            { throw it },
-                        )
-                        .also { track(store, it) }
+                fun model() = createModel(store, api, onAccepted = { accepted.incrementAndGet() })
                 val model = model()
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
@@ -218,15 +207,7 @@ class BankingActionModelTest {
             BankingApiFixture().use { api ->
                 api.mutationStatus = 502
                 api.applyBeforeFailure = true
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 model.saveGrant(
@@ -267,15 +248,7 @@ class BankingActionModelTest {
                             ),
                     )
                 api.mutationStatus = 502
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 // Reordered account IDs with the same deadline must not confirm an unapplied save.
@@ -341,15 +314,7 @@ class BankingActionModelTest {
                 api.status = bankingStatusFixture(granted = true)
                 api.mutationStatus = 502
                 api.applyBeforeFailure = true
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 val before = model.state.first { !it.reading }
                 val previous = before.choices.getValue(BANK_ACCOUNT)
@@ -384,15 +349,7 @@ class BankingActionModelTest {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(granted = true)
                 api.mutationStatus = 502
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
                 model.revokeGrant(grant)
@@ -423,15 +380,7 @@ class BankingActionModelTest {
         try {
             BankingApiFixture().use { api ->
                 val errors = mutableListOf<ApiFailure>()
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        errors::add,
-                    )
-                track(store, model)
+                val model = createModel(store, api, onSessionFailure = errors::add)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 api.readStatus = 403
@@ -466,15 +415,7 @@ class BankingActionModelTest {
                 val accounts = broken.connection!!.accounts.map { it.copy(repairRequired = false) }
                 api.status =
                     api.status.copy(connection = api.status.connection!!.copy(accounts = accounts))
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 val reviewed =
                     model.state.first { !it.reading }.choices.getValue(BANK_REPAIR_ACCOUNT)
@@ -522,16 +463,9 @@ class BankingActionModelTest {
                 api.status = bankingStatusFixture(granted = true)
                 api.failFollowupWithUnavailable()
                 val accepted = AtomicInteger()
-                val changes = MutableSharedFlow<Unit>()
+                val changes = MutableSharedFlow<ChatChanges>()
                 val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        changes,
-                        { accepted.incrementAndGet() },
-                        { throw it },
-                    )
-                track(store, model)
+                    createModel(store, api, changes, onAccepted = { accepted.incrementAndGet() })
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 model.continueRequest(key, bankingRequest)
@@ -542,7 +476,7 @@ class BankingActionModelTest {
                 )
                 val passiveRead = kotlinx.coroutines.CompletableDeferred<Unit>()
                 api.beforeRead = { passiveRead.complete(Unit) }
-                changes.emit(Unit)
+                changes.emit(ChatChanges(bankingAccess = true))
                 passiveRead.await()
                 api.beforeRead = {}
                 model.state.first { !it.reading }
@@ -588,15 +522,7 @@ class BankingActionModelTest {
         try {
             BankingApiFixture().use { api ->
                 val sessionErrors = mutableListOf<ApiFailure>()
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        sessionErrors::add,
-                    )
-                track(store, model)
+                val model = createModel(store, api, onSessionFailure = sessionErrors::add)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 val readsBefore = api.requests.count { it.method == "GET" }
@@ -669,15 +595,7 @@ class BankingActionModelTest {
                             .setResponseCode(403)
                     else previousHandler(request)
                 }
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 assertFalse(model.state.value.disabled)
@@ -702,16 +620,8 @@ class BankingActionModelTest {
         val store = ViewModelStore()
         try {
             BankingApiFixture().use { api ->
-                val changes = MutableSharedFlow<Unit>()
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        changes,
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val changes = MutableSharedFlow<ChatChanges>()
+                val model = createModel(store, api, changes)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 val readsAfterInit = api.requests.count { it.method == "GET" }
@@ -734,7 +644,7 @@ class BankingActionModelTest {
                 assertTrue(model.state.value.writeFailed)
 
                 api.mutationStatus = 200
-                changes.emit(Unit)
+                changes.emit(ChatChanges(bankingAccess = true))
                 model.state.first { !it.writeFailed && !it.reading }
                 assertFalse(model.state.value.writeFailed)
                 store.clear()
@@ -785,15 +695,7 @@ class BankingActionModelTest {
                         else -> previousHandler(request)
                     }
                 }
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 gateSecond = true
@@ -845,15 +747,7 @@ class BankingActionModelTest {
                         previousHandler(request)
                     }
                 }
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 // Let the pre-submit receipt check succeed, then fail send + post-send receipt.
@@ -893,15 +787,7 @@ class BankingActionModelTest {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(connected = false)
                 api.mutationStatus = 503
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 model.startConnect(key)
@@ -925,15 +811,7 @@ class BankingActionModelTest {
                 api.status = bankingStatusFixture(connected = false)
                 api.mutationStatus = 503
                 api.applyBeforeFailure = true
-                val model =
-                    BankingActionModel(
-                        api.service,
-                        api.composer.service,
-                        MutableSharedFlow(),
-                        {},
-                        { throw it },
-                    )
-                track(store, model)
+                val model = createModel(store, api)
                 model.activate(key, bankingRequest)
                 model.state.first { !it.reading }
                 model.startConnect(key)

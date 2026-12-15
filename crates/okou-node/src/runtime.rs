@@ -199,6 +199,7 @@ pub async fn run_node_service(
     // Ably failed to connect initially.
     let heartbeat_handle = if !uses_presence || ably_sub.is_none() {
         let api_hb = api.clone();
+        let node_hb = node.clone();
         let host_id_hb = host_id.clone();
         let installation_id_hb = options.installation_id.clone();
         let host_name_hb = options.host_name.clone();
@@ -217,7 +218,7 @@ pub async fn run_node_service(
                             installation_id: installation_id_hb.clone(),
                             connection_generation: generation,
                             host_name: host_name_hb.clone(),
-                            app_version: NODE_VERSION.to_string(),
+                            app_version: node_hb.node_version(),
                             os_version: os_version_hb.clone(),
                             supported_capabilities: caps_hb.clone(),
                             permissions: perms_hb.clone(),

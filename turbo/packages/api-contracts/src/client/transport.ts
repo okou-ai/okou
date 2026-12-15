@@ -95,7 +95,10 @@ function mergeHeaders(
   return headers;
 }
 
-function parseResponseBody(response: Response): Promise<unknown> | undefined {
+function parseResponseBody(
+  response: Response,
+  headers: ApiFetcherArgs["headers"],
+): Promise<unknown> | undefined {
   if (
     response.status === 204 ||
     response.status === 205 ||
@@ -105,6 +108,13 @@ function parseResponseBody(response: Response): Promise<unknown> | undefined {
   }
 
   const contentType = response.headers.get("content-type") ?? "";
+  // Only opt-in readers consume the stream. NDJSON file downloads stay blobs.
+  if (
+    contentType.split(";")[0] === "application/x-ndjson" &&
+    new Headers(headers).get("accept") === "application/x-ndjson"
+  ) {
+    return Promise.resolve(response.body);
+  }
   if (contentType.includes("application/json")) {
     return response.json();
   }
@@ -132,7 +142,7 @@ export async function trpcRestFetchApi(
     body:
       options.parseResponseBody === false
         ? undefined
-        : await parseResponseBody(response),
+        : await parseResponseBody(response, args.headers),
     headers: response.headers,
   };
 }

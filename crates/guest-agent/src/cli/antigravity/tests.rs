@@ -5,6 +5,10 @@ use super::backend::{
 };
 use super::events::{EventProjector, TurnActivity, UsageTotals};
 use super::*;
+use guest_contracts::antigravity_failure::{
+    AntigravityFailureEvidence, AntigravityFailureSourceKind, AntigravityNoticeKind,
+    AntigravityRpcMethod,
+};
 use guest_contracts::diagnostics::FailureReason;
 use guest_contracts::env::NativeContinuation;
 use serde_json::json;
@@ -495,62 +499,125 @@ fn usage_accumulates_across_steered_prompt_responses() {
 #[test]
 fn rpc_error_classification_maps_auth_and_rate_limit() {
     let mut projector = EventProjector::new(MODEL, None);
-    let (events, diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32000,
-        message: "Authentication required".into(),
-        data: None,
-    });
+    let (events, diag) = projector.finish_rpc_error(
+        "session/new",
+        &JsonRpcError {
+            code: -32000,
+            message: "Authentication required".into(),
+            data: None,
+        },
+    );
     assert_eq!(events.len(), 1);
     assert_eq!(events[0]["type"], "result");
     assert_eq!(events[0]["subtype"], "error");
     assert_eq!(diag.failure_reason, Some(FailureReason::InvalidCredentials));
+    assert_eq!(
+        diag.antigravity_failure,
+        Some(AntigravityFailureEvidence {
+            source_kind: AntigravityFailureSourceKind::RpcError,
+            rpc_method: Some(AntigravityRpcMethod::SessionNew),
+            rpc_code: Some(-32000),
+            notice_kind: None,
+            http_status: None,
+        })
+    );
 
-    let (_events, expired_diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32000,
-        message: "Authentication expired. Please sign in again.".into(),
-        data: None,
-    });
+    let (_events, expired_diag) = projector.finish_rpc_error(
+        "session/new",
+        &JsonRpcError {
+            code: -32000,
+            message: "Authentication expired. Please sign in again.".into(),
+            data: None,
+        },
+    );
     assert_eq!(
         expired_diag.failure_reason,
         Some(FailureReason::ReconnectRequired)
     );
     assert!(expired_diag.message.contains("signed-in Google account"));
 
-    let (_events, unknown_model_diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32602,
-        message: "Unknown model ID: gemini-4-neon".into(),
-        data: None,
-    });
-    assert_eq!(unknown_model_diag.failure_reason, None);
+    let (unknown_model_events, unknown_model_diag) = projector.finish_rpc_error(
+        "session/set_config_option",
+        &JsonRpcError {
+            code: -32602,
+            message: "Unknown model ID: gemini-4-neon".into(),
+            data: None,
+        },
+    );
+    assert_eq!(
+        unknown_model_diag.failure_reason,
+        Some(FailureReason::UnsupportedModel)
+    );
+    assert_eq!(
+        unknown_model_diag.message,
+        "Antigravity reported that the selected model is unavailable"
+    );
+    assert_eq!(
+        unknown_model_events[0]["failureReason"],
+        "unsupported_model"
+    );
+    assert!(
+        !serde_json::to_string(&unknown_model_events)
+            .unwrap()
+            .contains("gemini-4-neon")
+    );
+    assert_eq!(
+        unknown_model_diag.antigravity_failure,
+        Some(AntigravityFailureEvidence {
+            source_kind: AntigravityFailureSourceKind::RpcError,
+            rpc_method: Some(AntigravityRpcMethod::SessionSetConfigOption),
+            rpc_code: Some(-32602),
+            notice_kind: None,
+            http_status: None,
+        })
+    );
 
-    let (_events, rate_diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32000,
-        message: "RESOURCE_EXHAUSTED: quota".into(),
-        data: None,
-    });
+    let (_events, rate_diag) = projector.finish_rpc_error(
+        "session/prompt",
+        &JsonRpcError {
+            code: -32000,
+            message: "RESOURCE_EXHAUSTED: quota".into(),
+            data: None,
+        },
+    );
     assert_eq!(
         rate_diag.failure_reason,
         Some(FailureReason::ProviderRateLimited)
     );
     assert_eq!(rate_diag.message, "Google rate-limited Antigravity");
+    assert_eq!(
+        rate_diag.antigravity_failure.unwrap().http_status,
+        None,
+        "bare RESOURCE_EXHAUSTED carries no explicit HTTP status"
+    );
 
-    let (_events, http_429_diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32000,
-        message: "429 Too Many Requests".into(),
-        data: None,
-    });
+    let (_events, http_429_diag) = projector.finish_rpc_error(
+        "session/prompt",
+        &JsonRpcError {
+            code: -32000,
+            message: "429 Too Many Requests".into(),
+            data: None,
+        },
+    );
     assert_eq!(
         http_429_diag.failure_reason,
         Some(FailureReason::ProviderRateLimited)
     );
     assert_eq!(http_429_diag.message, "Google rate-limited Antigravity");
+    assert_eq!(
+        http_429_diag.antigravity_failure.unwrap().http_status,
+        Some(429)
+    );
 
-    let (_events, quota_rpc_diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32000,
-        message: "RESOURCE_EXHAUSTED (code 429): You have exhausted your quota on this model."
-            .into(),
-        data: None,
-    });
+    let (_events, quota_rpc_diag) = projector.finish_rpc_error(
+        "session/prompt",
+        &JsonRpcError {
+            code: -32000,
+            message: "RESOURCE_EXHAUSTED (code 429): You have exhausted your quota on this model."
+                .into(),
+            data: None,
+        },
+    );
     assert_eq!(
         quota_rpc_diag.failure_reason,
         Some(FailureReason::UsageLimit)
@@ -559,12 +626,19 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
         quota_rpc_diag.message,
         "Google reported an Antigravity usage limit"
     );
+    assert_eq!(
+        quota_rpc_diag.antigravity_failure.unwrap().http_status,
+        Some(429)
+    );
 
-    let (_events, credits_rpc_diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32000,
-        message: "RESOURCE_EXHAUSTED: Your AI credits balance is too low to continue.".into(),
-        data: None,
-    });
+    let (_events, credits_rpc_diag) = projector.finish_rpc_error(
+        "session/prompt",
+        &JsonRpcError {
+            code: -32000,
+            message: "RESOURCE_EXHAUSTED: Your AI credits balance is too low to continue.".into(),
+            data: None,
+        },
+    );
     assert_eq!(
         credits_rpc_diag.failure_reason,
         Some(FailureReason::ProviderInsufficientCredits)
@@ -574,11 +648,14 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
         "Google reported insufficient Antigravity credits"
     );
 
-    let (_events, overloaded_rpc_diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32000,
-        message: "RESOURCE_EXHAUSTED (code 429): No capacity available for model".into(),
-        data: None,
-    });
+    let (_events, overloaded_rpc_diag) = projector.finish_rpc_error(
+        "session/prompt",
+        &JsonRpcError {
+            code: -32000,
+            message: "RESOURCE_EXHAUSTED (code 429): No capacity available for model".into(),
+            data: None,
+        },
+    );
     assert_eq!(
         overloaded_rpc_diag.failure_reason,
         Some(FailureReason::ProviderOverloaded)
@@ -587,12 +664,19 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
         overloaded_rpc_diag.message,
         "Antigravity's model provider is overloaded"
     );
+    assert_eq!(
+        overloaded_rpc_diag.antigravity_failure.unwrap().http_status,
+        Some(429)
+    );
 
-    let (_events, bare_quota_rpc_diag) = projector.finish_rpc_error(&JsonRpcError {
-        code: -32000,
-        message: "You have exhausted your quota on this model.".into(),
-        data: None,
-    });
+    let (_events, bare_quota_rpc_diag) = projector.finish_rpc_error(
+        "session/prompt",
+        &JsonRpcError {
+            code: -32000,
+            message: "You have exhausted your quota on this model.".into(),
+            data: None,
+        },
+    );
     assert_eq!(
         bare_quota_rpc_diag.failure_reason,
         Some(FailureReason::UsageLimit)
@@ -601,6 +685,349 @@ fn rpc_error_classification_maps_auth_and_rate_limit() {
         bare_quota_rpc_diag.message,
         "Google reported an Antigravity usage limit"
     );
+    assert_eq!(
+        bare_quota_rpc_diag.antigravity_failure.unwrap().http_status,
+        None
+    );
+}
+
+#[test]
+fn rpc_unknown_model_and_wrapped_http_error_classification_respects_boundaries() {
+    let mut projector = EventProjector::new(MODEL, None);
+
+    // Non-model -32602 rejections, empty/multiline IDs, wrong methods, and wrong
+    // codes must stay unclassified while retaining bounded RPC evidence.
+    for (label, method, code, message, expected_method) in [
+        (
+            "unknown-config-option",
+            "session/set_config_option",
+            -32602,
+            "Unknown config option: reasoning",
+            AntigravityRpcMethod::SessionSetConfigOption,
+        ),
+        (
+            "unsupported-thought-level",
+            "session/set_config_option",
+            -32602,
+            "Thinking level \"high\" is not supported for model \"gemini-4-carbon\"",
+            AntigravityRpcMethod::SessionSetConfigOption,
+        ),
+        (
+            "empty-model-id",
+            "session/set_config_option",
+            -32602,
+            "Unknown model ID:   ",
+            AntigravityRpcMethod::SessionSetConfigOption,
+        ),
+        (
+            "multiline-model-id",
+            "session/set_config_option",
+            -32602,
+            "Unknown model ID: gemini-4-neon\nextra line",
+            AntigravityRpcMethod::SessionSetConfigOption,
+        ),
+        (
+            "wrong-method-prompt",
+            "session/prompt",
+            -32602,
+            "Unknown model ID: gemini-4-neon",
+            AntigravityRpcMethod::SessionPrompt,
+        ),
+        (
+            "wrong-method-set-mode",
+            "session/set_mode",
+            -32602,
+            "Unknown model ID: gemini-4-neon",
+            AntigravityRpcMethod::SessionSetMode,
+        ),
+        (
+            "wrong-code-internal",
+            "session/set_config_option",
+            -32603,
+            "Unknown model ID: gemini-4-neon",
+            AntigravityRpcMethod::SessionSetConfigOption,
+        ),
+        (
+            "invalid-params-echoed-http-error",
+            "session/prompt",
+            -32602,
+            "Error 500, Message: echoed caller input, Status: INTERNAL, Details: []",
+            AntigravityRpcMethod::SessionPrompt,
+        ),
+    ] {
+        let rpc_error = JsonRpcError {
+            code,
+            message: message.into(),
+            data: None,
+        };
+        let (_events, diag) = projector.finish_rpc_error(method, &rpc_error);
+        assert_eq!(diag.failure_reason, None, "{label}");
+        assert_eq!(
+            diag.message, "Antigravity reported an execution error",
+            "{label}"
+        );
+        assert_eq!(
+            diag.antigravity_failure,
+            Some(AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::RpcError,
+                rpc_method: Some(expected_method),
+                rpc_code: Some(code),
+                notice_kind: None,
+                http_status: None,
+            }),
+            "{label}"
+        );
+    }
+
+    // Non-request-rejection RPC errors wrapping structured upstream HTTP errors
+    // reuse the HTTP classifier, record http_status, and keep CliDiskProbe::Never.
+    for (label, message, expected_reason, expected_status) in [
+        (
+            "rpc-http-404-not-found",
+            "NOT_FOUND (code 404): Requested entity was not found.",
+            Some(FailureReason::ProviderBadRequest),
+            404,
+        ),
+        (
+            "rpc-http-403-permission-denied",
+            "PERMISSION_DENIED (code 403): account suspended",
+            None,
+            403,
+        ),
+        (
+            "rpc-http-503-overloaded",
+            "Error 503, Message: No capacity available, Status: UNAVAILABLE, Details: [MODEL_CAPACITY_EXHAUSTED]",
+            Some(FailureReason::ProviderOverloaded),
+            503,
+        ),
+        (
+            "rpc-http-500-with-disk-token",
+            "Error 500, Message: SQLITE_FULL upstream, Status: INTERNAL, Details: []",
+            Some(FailureReason::ProviderServerError),
+            500,
+        ),
+    ] {
+        let rpc_error = JsonRpcError {
+            code: -32603,
+            message: message.into(),
+            data: None,
+        };
+        let (_events, diag) = projector.finish_rpc_error("session/prompt", &rpc_error);
+        assert_eq!(diag.failure_reason, expected_reason, "{label}");
+        assert!(!projector.settled_disk_full_signal(&[]), "{label}");
+        assert_eq!(
+            diag.antigravity_failure,
+            Some(AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::RpcError,
+                rpc_method: Some(AntigravityRpcMethod::SessionPrompt),
+                rpc_code: Some(-32603),
+                notice_kind: None,
+                http_status: Some(expected_status),
+            }),
+            "{label}"
+        );
+        let mut converted = crate::error::AgentError::from(super::acp::AntigravityAcpError::Rpc {
+            method: "session/prompt".into(),
+            error: Box::new(rpc_error),
+        });
+        converted.apply_stderr_disk_evidence(&["SQLITE_FULL".into()]);
+        assert!(!converted.warrants_disk_probe(), "{label}");
+    }
+}
+
+#[test]
+fn notice_failure_evidence_retains_allowlisted_shapes_and_clears_on_recovery() {
+    for (label, text, expected_reason, expected_evidence) in [
+        (
+            "framed-http-403",
+            "\n⚠ PERMISSION_DENIED (code 403): account suspended\n",
+            None,
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::HttpError),
+                http_status: Some(403),
+            },
+        ),
+        (
+            "framed-http-404",
+            "\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n",
+            Some(FailureReason::ProviderBadRequest),
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::HttpError),
+                http_status: Some(404),
+            },
+        ),
+        (
+            "framed-failed-to",
+            "\n⚠ failed to construct executor: plan model not specified\n",
+            None,
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::FailedTo),
+                http_status: None,
+            },
+        ),
+        (
+            "framed-response-discarded-unclassified",
+            "\n⚠ agent executor error: generating and executing: A response attempt was discarded due to an experimental guard\n",
+            None,
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::ResponseDiscarded),
+                http_status: None,
+            },
+        ),
+        (
+            "framed-response-blocked-unclassified",
+            "\n⚠ A response attempt was blocked by an experimental filter\n",
+            None,
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::ResponseBlocked),
+                http_status: None,
+            },
+        ),
+        (
+            "framed-pre-invocation-hook-direct",
+            "\n⚠ A pre-invocation hook stopped the run: blocked by policy\n",
+            None,
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::PreInvocationHook),
+                http_status: None,
+            },
+        ),
+        (
+            "framed-pre-invocation-hook-wrapped-multiline",
+            "\n⚠ agent executor error: hook runner: A pre-invocation hook stopped the run:\nblocked by policy\n",
+            None,
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::PreInvocationHook),
+                http_status: None,
+            },
+        ),
+        (
+            "framed-executor-not-idle",
+            "\n⚠ executor is not idle\n",
+            None,
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::ExecutorNotIdle),
+                http_status: None,
+            },
+        ),
+        (
+            "framed-verification-required",
+            "\n⚠ Verification Required\n",
+            Some(FailureReason::GoogleAccountVerificationRequired),
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::VerificationRequired),
+                http_status: None,
+            },
+        ),
+        (
+            "framed-high-traffic-bare",
+            "\n⚠ Our servers are experiencing high traffic right now, please try again in a minute.\n",
+            Some(FailureReason::ProviderOverloaded),
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::HighTraffic),
+                http_status: None,
+            },
+        ),
+        (
+            "framed-high-traffic-inner-503",
+            "\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (UNAVAILABLE (code 503): overloaded)\n",
+            Some(FailureReason::ProviderOverloaded),
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::HighTraffic),
+                http_status: Some(503),
+            },
+        ),
+        (
+            "framed-high-traffic-inner-429-quota",
+            "\n⚠ Our servers are experiencing high traffic right now, please try again in a minute. (RESOURCE_EXHAUSTED (code 429): You have exhausted your quota on this model.)\n",
+            Some(FailureReason::UsageLimit),
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::HighTraffic),
+                http_status: Some(429),
+            },
+        ),
+        (
+            "framed-executor-error-opaque",
+            "\n⚠ agent executor error: generating and executing: unexpected internal fault\n",
+            None,
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::FramedNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::ExecutorError),
+                http_status: None,
+            },
+        ),
+        (
+            "standalone-quota-notice",
+            "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h.",
+            Some(FailureReason::UsageLimit),
+            AntigravityFailureEvidence {
+                source_kind: AntigravityFailureSourceKind::StandaloneNotice,
+                rpc_method: None,
+                rpc_code: None,
+                notice_kind: Some(AntigravityNoticeKind::QuotaOrCredit),
+                http_status: None,
+            },
+        ),
+    ] {
+        let mut projector = EventProjector::new(MODEL, None);
+        projector.begin_session(SESSION_ID.into());
+        projector.project_notification(&agent_text(text)).unwrap();
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let (_events, diagnostic) = projector.finish_settled();
+        let diagnostic = diagnostic.unwrap_or_else(|| panic!("{label}: expected failure"));
+        assert_eq!(diagnostic.failure_reason, expected_reason, "{label}");
+        assert_eq!(
+            diagnostic.antigravity_failure,
+            Some(expected_evidence),
+            "{label}"
+        );
+
+        // A later non-error reply clears both the latched failure and its evidence.
+        projector
+            .project_notification(&agent_text("Recovered answer."))
+            .unwrap();
+        projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
+        let (_events, recovered) = projector.finish_settled();
+        assert!(recovered.is_none(), "{label}: recovery must clear failure");
+    }
 }
 
 const QUOTA_NOTICE: &str = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 68h12m36s.\n";
@@ -1204,11 +1631,14 @@ fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_err
             "Partial answer.\n⚠ agent executor error: private-provider-detail\n",
         ))
         .unwrap();
-    let (events, _diag) = rpc_err_projector.finish_rpc_error(&JsonRpcError {
-        code: -32603,
-        message: "internal".into(),
-        data: None,
-    });
+    let (events, _diag) = rpc_err_projector.finish_rpc_error(
+        "session/prompt",
+        &JsonRpcError {
+            code: -32603,
+            message: "internal".into(),
+            data: None,
+        },
+    );
     assert_eq!(events.len(), 2);
     assert_eq!(
         events[0]["message"]["content"][0]["text"],
@@ -1221,11 +1651,14 @@ fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_err
     rpc_prose_projector
         .project_notification(&agent_text("Partial line.\n"))
         .unwrap();
-    let (events, _diag) = rpc_prose_projector.finish_rpc_error(&JsonRpcError {
-        code: -32603,
-        message: "internal".into(),
-        data: None,
-    });
+    let (events, _diag) = rpc_prose_projector.finish_rpc_error(
+        "session/prompt",
+        &JsonRpcError {
+            code: -32603,
+            message: "internal".into(),
+            data: None,
+        },
+    );
     assert_eq!(events.len(), 2);
     assert_eq!(
         events[0]["message"]["content"][0]["text"],
@@ -3225,7 +3658,7 @@ fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_ra
         ),
     ] {
         let mut projector = EventProjector::new(MODEL, None);
-        let (events, diagnostic) = projector.finish_rpc_error(&rpc_error);
+        let (events, diagnostic) = projector.finish_rpc_error("session/prompt", &rpc_error);
         let disk_full = projector.settled_disk_full_signal(&[]);
         assert!(disk_full, "{label}");
         assert_eq!(diagnostic.failure_reason, None, "{label}");
@@ -3239,9 +3672,10 @@ fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_ra
         assert!(!serialized.contains("database or disk is full"), "{label}");
     }
 
-    for (label, rpc_error, expected_reason) in [
+    for (label, method, rpc_error, expected_reason) in [
         (
             "classified-rate-limit",
+            "session/prompt",
             JsonRpcError {
                 code: -32000,
                 message: "429 Too Many Requests: no space left on device".into(),
@@ -3251,6 +3685,7 @@ fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_ra
         ),
         (
             "classified-auth",
+            "session/new",
             JsonRpcError {
                 code: -32000,
                 message: "Authentication required: ENOSPC".into(),
@@ -3260,6 +3695,7 @@ fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_ra
         ),
         (
             "unclassified-non-disk",
+            "session/cancel",
             JsonRpcError {
                 code: -32603,
                 message: "Internal error".into(),
@@ -3271,6 +3707,7 @@ fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_ra
         ),
         (
             "invalid-params-echo",
+            "session/cancel",
             JsonRpcError {
                 code: -32602,
                 message: "Unknown model ID: SQLITE_FULL".into(),
@@ -3278,15 +3715,25 @@ fn rpc_error_disk_full_signal_tracks_unclassified_disk_errors_without_leaking_ra
             },
             None,
         ),
+        (
+            "unknown-model-config-echo",
+            "session/set_config_option",
+            JsonRpcError {
+                code: -32602,
+                message: "Unknown model ID: SQLITE_FULL".into(),
+                data: None,
+            },
+            Some(FailureReason::UnsupportedModel),
+        ),
     ] {
         let mut projector = EventProjector::new(MODEL, None);
-        let (_events, diagnostic) = projector.finish_rpc_error(&rpc_error);
+        let (_events, diagnostic) = projector.finish_rpc_error(method, &rpc_error);
         let disk_full = projector.settled_disk_full_signal(&[]);
         assert!(!disk_full, "{label}");
         assert_eq!(diagnostic.failure_reason, expected_reason, "{label}");
 
         let mut converted = crate::error::AgentError::from(super::acp::AntigravityAcpError::Rpc {
-            method: "session/cancel".into(),
+            method: method.into(),
             error: Box::new(rpc_error),
         });
         if label == "unclassified-non-disk" {

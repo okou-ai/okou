@@ -35,9 +35,11 @@
     "averageRate": "Velocidad media",
     "averageTtft": "TTFT medio",
     "calls": "Llamadas a herramientas",
+    "instruction": "Instrucción",
     "now": "Ahora",
     "peak": "Pico {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Latencia del entorno",
     "secondsAgo": "Hace 30 s",
     "speedHistory": "Velocidad de salida",
     "title": "Contexto usado",
@@ -667,7 +669,13 @@
       "tryAgain": "Reintentar",
       "viewConnectors": "Ver conectores"
     },
-    "title": "Registro de auditoría de seguridad"
+    "title": "Registro de auditoría de seguridad",
+    "upgrade": {
+      "action": "Mejorar a Team",
+      "description": "Tu plan solo muestra los 3 eventos más recientes.",
+      "memberHint": "Pide a un administrador del espacio de trabajo que cambie al plan Team.",
+      "title": "Ver el registro de auditoría completo"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5179,15 +5187,21 @@
     "unavailable": "Este dispositivo no está disponible.",
     "usage": {
       "browser": "Navegador",
+      "computer": "Computer",
+      "computerEgress": "Salida a Internet del equipo",
       "cpuLabel": "CPU",
       "cpuUsage": "Uso de CPU",
+      "direct": "Directa",
       "diskUsed": "Disco usado",
       "download": "↓ Bajada",
       "load": "Carga",
       "memoryUsage": "Uso de memoria",
       "memoryUsed": "Memoria usada",
       "network": "Red",
+      "relay": "Retransmisión",
+      "relayNode": "Nodo de retransmisión",
       "unavailable": "Recursos no disponibles",
+      "unknownLocation": "Desconocido",
       "upload": "↑ Subida"
     },
     "wholeOrganization": "Toda la organización"
@@ -6718,9 +6732,9 @@
     "apps": {
       "description": "Usa las aplicaciones de {{displayName}} o tus canales favoritos",
       "desktop": {
-        "description": "Usa aplicaciones, ejecuta comandos y gestiona archivos locales",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Ejecuta comandos y trabaja con archivos locales",
+        "macos": "macOS",
+        "title": "{{brandName}} para ordenador"
       },
       "ios": {
         "beta": "TestFlight",

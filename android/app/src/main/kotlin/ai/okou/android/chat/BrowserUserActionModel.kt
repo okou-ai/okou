@@ -10,11 +10,8 @@ import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionSta
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import android.net.Uri
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import java.io.IOException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -23,7 +20,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 
 internal enum class BrowserActionOperation {
     Reading,
@@ -112,27 +108,25 @@ class BrowserUserActionModel
 internal constructor(
     private val service: BrowserUserActionService,
     composer: ChatComposerService,
-    changes: Flow<ChatChanges>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    scope: CoroutineScope,
     private val history: StateFlow<ConversationUiState>? = null,
-) : ViewModel() {
+) {
     private val continuation = ChatActionContinuation(composer, history)
     private val mounted = VisibleConversationCards<BrowserUserActionRequest>()
     private val visible = VisibleConversationCards<BrowserUserActionRequest>()
     private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())
-    private val jobs = mutableMapOf<String, Job>()
+    private val jobs = ConversationCardTracker<String>(scope)
     private val invalidated = mutableMapOf<String, Boolean>()
     private val returnedFiles = mutableMapOf<String, Pair<String, List<Uri>>>()
     private var retired = false
 
-    init {
-        viewModelScope.launch {
-            changes.collect { change ->
-                for (request in visible.keys) {
-                    if (change.resync || request.threadId in change.browserUserActionThreads)
-                        refresh(request)
-                }
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (retired || (!changes.resync && changes.browserUserActionThreads.isEmpty())) return
+        for (request in visible.keys) {
+            if (changes.resync || request.threadId in changes.browserUserActionThreads) {
+                refresh(request)
             }
         }
     }
@@ -190,17 +184,17 @@ internal constructor(
         }
     }
 
-    internal fun resume(request: BrowserUserActionRequest) {
+    internal fun activate(request: BrowserUserActionRequest) {
         if (visible.enter(request)) refresh(request)
     }
 
-    internal fun pause(request: BrowserUserActionRequest) {
+    internal fun deactivate(request: BrowserUserActionRequest) {
         visible.leave(request)
         if (
             request !in visible.keys &&
                 current(request)?.operation == BrowserActionOperation.Reading
         ) {
-            jobs.remove(request.token)?.cancel()
+            jobs.cancel(request.token)
             invalidated.remove(request.token)
             update(request) { it.copy(operation = null) }
             prune(request)
@@ -420,7 +414,7 @@ internal constructor(
     private fun prune(request: BrowserUserActionRequest) {
         if (
             request !in mounted.keys &&
-                request.token !in jobs &&
+                !jobs.hasJob(request.token) &&
                 current(request)?.editor == null &&
                 current(request) != null
         ) {
@@ -439,7 +433,7 @@ internal constructor(
                 operation != BrowserActionOperation.PickingFiles
         )
             return false
-        jobs.remove(request.token)?.cancel()
+        jobs.cancel(request.token)
         return true
     }
 
@@ -451,29 +445,24 @@ internal constructor(
     private fun run(
         request: BrowserUserActionRequest,
         operation: BrowserActionOperation,
-        action: suspend () -> Unit,
+        action: suspend CoroutineScope.() -> Unit,
     ) {
-        if (retired || current(request) == null || request.token in jobs) return
-        update(request) { it.copy(operation = operation) }
-        lateinit var job: Job
-        job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    action()
-                } finally {
-                    if (jobs[request.token] === job) {
-                        jobs.remove(request.token)
-                        update(request) { it.copy(operation = null) }
-                        returnedFiles.remove(request.token)?.let { (key, uris) ->
-                            pickFiles(request, key, uris)
-                        }
-                        prune(request)
-                        drainInvalidation(request)
+        if (retired || current(request) == null) return
+        jobs.launchExclusive(
+            key = request.token,
+            onStarted = { update(request) { it.copy(operation = operation) } },
+            onFinally = {
+                if (!retired) {
+                    update(request) { it.copy(operation = null) }
+                    returnedFiles.remove(request.token)?.let { (key, uris) ->
+                        pickFiles(request, key, uris)
                     }
+                    prune(request)
+                    drainInvalidation(request)
                 }
-            }
-        jobs[request.token] = job
-        job.start()
+            },
+            work = action,
+        )
     }
 
     private fun refresh(request: BrowserUserActionRequest, explicit: Boolean = false) {
@@ -484,7 +473,7 @@ internal constructor(
         } else if (current.request != request) {
             return
         }
-        if (request.token in jobs) {
+        if (jobs.hasJob(request.token)) {
             markInvalidated(request.token, explicit)
             return
         }
@@ -772,8 +761,9 @@ internal constructor(
         }
     }
 
-    override fun onCleared() {
+    internal fun clear() {
         retired = true
+        jobs.clear()
         entries.value = emptyMap()
         invalidated.clear()
         returnedFiles.clear()

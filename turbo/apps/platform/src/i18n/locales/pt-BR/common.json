@@ -35,9 +35,11 @@
     "averageRate": "Velocidade média",
     "averageTtft": "TTFT médio",
     "calls": "Chamadas de ferramentas",
+    "instruction": "Instrução",
     "now": "Agora",
     "peak": "Pico {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Latência do sandbox",
     "secondsAgo": "Há 30 s",
     "speedHistory": "Velocidade de saída",
     "title": "Contexto usado",
@@ -667,7 +669,13 @@
       "tryAgain": "Tentar novamente",
       "viewConnectors": "Ver conectores"
     },
-    "title": "Log de auditoria de segurança"
+    "title": "Log de auditoria de segurança",
+    "upgrade": {
+      "action": "Fazer upgrade para o Team",
+      "description": "Seu plano mostra apenas os 3 eventos mais recentes.",
+      "memberHint": "Peça a um administrador do espaço de trabalho para fazer upgrade para o Team.",
+      "title": "Ver o registro de auditoria completo"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5179,15 +5187,21 @@
     "unavailable": "Este dispositivo está indisponível.",
     "usage": {
       "browser": "Navegador",
+      "computer": "Computer",
+      "computerEgress": "Saída de internet do computador",
       "cpuLabel": "CPU",
       "cpuUsage": "Uso da CPU",
+      "direct": "Direta",
       "diskUsed": "Disco usado",
       "download": "↓ Recebimento",
       "load": "Carga",
       "memoryUsage": "Uso de memória",
       "memoryUsed": "Memória usada",
       "network": "Rede",
+      "relay": "Retransmissão",
+      "relayNode": "Nó de retransmissão",
       "unavailable": "Recursos indisponíveis",
+      "unknownLocation": "Desconhecido",
       "upload": "↑ Envio"
     },
     "wholeOrganization": "Toda a organização"
@@ -6718,9 +6732,9 @@
     "apps": {
       "description": "Use os aplicativos do {{displayName}} ou seus canais favoritos",
       "desktop": {
-        "description": "Use aplicativos, execute comandos e gerencie arquivos locais",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Execute comandos e gerencie arquivos locais",
+        "macos": "macOS",
+        "title": "{{brandName}} para computador"
       },
       "ios": {
         "beta": "TestFlight",

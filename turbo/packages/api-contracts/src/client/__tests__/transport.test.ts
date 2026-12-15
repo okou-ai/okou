@@ -312,6 +312,17 @@ describe("native fetch transport", () => {
     },
   );
 
+  it("streams NDJSON only when requested and keeps file downloads as blobs", async () => {
+    const request = dataRequest("data:application/x-ndjson,%7B%7D%0A");
+    const file = await trpcRestFetchApi(request);
+    expect(file.body).toBeInstanceOf(Blob);
+    const streamed = await trpcRestFetchApi({
+      ...request,
+      headers: { Accept: "application/x-ndjson" },
+    });
+    expect(streamed.body).toBeInstanceOf(ReadableStream);
+  });
+
   it("returns binary responses as Blobs", async () => {
     const response = await trpcRestFetchApi(
       dataRequest("data:application/octet-stream;base64,AQID"),

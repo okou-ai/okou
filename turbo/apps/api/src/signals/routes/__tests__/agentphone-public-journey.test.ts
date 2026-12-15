@@ -432,7 +432,11 @@ async function privateGroupLink(command: string, handle: string) {
   await flow.redeem(direct && byLink(direct));
   const followup = await flow.group("@Okou help me now");
   const run = await flow.next();
-  expect(run.prompt).toBe("@Okou help me now");
+  expect(run.prompt.split("# Current message\n")).toStrictEqual([
+    expect.stringContaining(original),
+    "@Okou help me now",
+  ]);
+  expect(run.prompt).not.toContain("/settings/agentphone?");
   await complete(run, "Task completed successfully.");
   expect(flow.capture.messages).toContainEqual(
     expect.objectContaining({
@@ -506,7 +510,11 @@ test(
     await flow.redeem(privateLink && byLink(privateLink));
     const followup = await flow.group("@Okou help me now");
     const run = await flow.next();
-    expect(run.prompt).toBe("@Okou help me now");
+    expect(run.prompt.split("# Current message\n")).toStrictEqual([
+      expect.stringContaining(original),
+      "@Okou help me now",
+    ]);
+    expect(run.prompt).not.toContain("/settings/agentphone?");
     await complete(run, "Task completed successfully.");
     expect(flow.capture.messages).toContainEqual(
       expect.objectContaining({

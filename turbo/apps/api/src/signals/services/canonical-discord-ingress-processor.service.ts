@@ -38,13 +38,9 @@ import { DiscordIngressFailure } from "../../lib/discord-ingress-failure";
 import { discordMessageUrl } from "../../lib/discord-message";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
 import { publishThreadListChanged } from "../external/realtime";
-import {
-  projectCommittedChatThreadSearch$,
-  publishChatThreadMessageCreated$,
-} from "./chat-event-publication.service";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import {
   discordClient,
   type DiscordApiResult,
@@ -1194,11 +1190,8 @@ const finishRecordedIngressFailure$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     if (recorded?.notification) {
-      waitUntil(
-        set(projectCommittedChatThreadSearch$, recorded.notification, signal),
-      );
       await set(
-        publishChatThreadMessageCreated$,
+        publishCommittedChatThreadEvents$,
         recorded.notification,
         signal,
       );

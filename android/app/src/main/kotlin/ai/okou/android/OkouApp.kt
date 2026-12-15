@@ -1159,8 +1159,7 @@ internal fun OkouApp(
         returnToCard: Boolean = false,
         preservePage: Boolean = false,
     ) {
-        composer?.showDraftImages(null)
-        composer?.showDraftFile(null)
+        composer?.showDraftPreview(null)
         if (navigation.chatArtifactLink != null) {
             val pageKey = navigation.inlineArtifactPageKey()
             val savedFocus = navigation.chatArtifactFocusKey.takeIf { returnToCard }
@@ -1925,8 +1924,7 @@ internal fun OkouApp(
         restoreSettingsFocus = false
         focus.clearFocus()
         keyboard?.hide()
-        composer?.showDraftImages(null)
-        composer?.showDraftFile(null)
+        composer?.showDraftPreview(null)
         composer?.replyFork?.let(composer::closeFork)
         shareEpoch++
         composerOverlayDismiss++

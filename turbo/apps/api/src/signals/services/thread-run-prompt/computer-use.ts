@@ -2,6 +2,9 @@ import { computed, type Computed } from "ccstate";
 import type { RunPrompt } from "../run-prompt-and-skills";
 import type { PickedThreadInputEvent } from "./types";
 
+export const COMPUTER_USE_INSTRUCTION =
+  "Mac GUI: okou remote guide and computer-use. Respect requested device.";
+
 export function createComputerUsePrompt(
   event$: Computed<Promise<PickedThreadInputEvent | null>>,
 ): Computed<Promise<RunPrompt>> {
@@ -10,9 +13,7 @@ export function createComputerUsePrompt(
     const automation =
       event?.contextType === "automation" || event?.contextType === "proactive";
     const computerUseContext =
-      event && !automation
-        ? "For Mac GUI actions read `okou remote guide` and use the computer-use skill. Respect the requested device."
-        : "";
+      event && !automation ? COMPUTER_USE_INSTRUCTION : "";
     return {
       systemPromptVariables: { computerUseContext },
       userPromptVariables: {},

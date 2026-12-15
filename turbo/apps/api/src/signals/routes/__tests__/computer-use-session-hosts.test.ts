@@ -1282,6 +1282,7 @@ describe("Native Computer Use session authentication", () => {
     const connectionId = await registerShareableNode(oauthHeaders);
     const chat = await publicChatActor(context, {
       actor: recipient,
+      tier: "team",
       skipPersonalModel: true,
     });
     await chat.requestSendEvent(

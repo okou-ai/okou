@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.20.2](https://github.com/okou-ai/okou/compare/desktop-v1.20.1...desktop-v1.20.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **desktop:** keep restored sessions pending during account verification timeouts ([#56557](https://github.com/okou-ai/okou/issues/56557)) ([3a9ab38](https://github.com/okou-ai/okou/commit/3a9ab3803fb9069b2409747a94e09f654a1efb1c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.20.1](https://github.com/okou-ai/okou/compare/desktop-v1.20.0...desktop-v1.20.1) (2026-12-14)
 
 

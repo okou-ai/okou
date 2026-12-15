@@ -9,6 +9,8 @@ import ai.okou.android.api.generated.LabFeatureSwitches
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItem
 import ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ConversationActionCardStores
+import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
@@ -333,8 +335,8 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             runCurrent()
             val ready = checkNotNull(model.uiState.value.ready)
             val settings = ready.settings
-            val mail = checkNotNull(ready.mailDrafts)
-            val elicitation = checkNotNull(ready.elicitationActions)
+            val mail = checkNotNull(ready.actionCards?.mailDrafts)
+            val elicitation = checkNotNull(ready.actionCards?.elicitationActions)
             assertEquals(0, reads.get())
 
             val request = elicitationFixtureRequest()
@@ -342,7 +344,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             mail.mountSwitches()
             mail.observeSwitches()
             elicitation.mount(request)
-            elicitation.resume(request)
+            elicitation.activate(request)
             firstReadEntered.await()
             runCurrent()
             assertEquals(1, reads.get())
@@ -407,8 +409,13 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
 
                     override suspend fun delete(id: String) = error("unused")
                 }
-            val mail = MailDraftModel(mailService, switches, { throw it })
-            store.put("mail", mail)
+            val cards = ConversationActionCards.forTesting { scope ->
+                ConversationActionCardStores(
+                    mailDrafts = MailDraftModel(mailService, switches, { throw it }, scope),
+                )
+            }
+            store.put("cards", cards)
+            val mail = checkNotNull(cards.mailDrafts)
 
             mail.mountSwitches()
             mail.observeSwitches()
@@ -480,8 +487,13 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
 
                         override suspend fun delete(id: String) = error("unused")
                     }
-                val mail = MailDraftModel(mailService, switches, { throw it })
-                store.put("mail", mail)
+                val cards = ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        mailDrafts = MailDraftModel(mailService, switches, { throw it }, scope),
+                    )
+                }
+                store.put("cards", cards)
+                val mail = checkNotNull(cards.mailDrafts)
                 val defaultModelStore =
                     DefaultModelStore(
                         PreferenceDataStoreFactory.create(scope = backgroundScope) {

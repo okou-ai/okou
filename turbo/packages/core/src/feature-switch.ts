@@ -310,6 +310,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Enable the Zoom connector (OAuth 2.0) for meetings, past participants, and cloud recordings access",
     enabled: false,
   },
+  [FeatureSwitchKey.LiveAgentControl]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Probe the active sandbox and send live instructions from the run panel.",
+    enabled: false,
+  },
   [FeatureSwitchKey.RealAgentInPreview]: {
     maintainer: "ethan@okou.ai",
     description:

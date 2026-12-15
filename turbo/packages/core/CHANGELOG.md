@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.968.0](https://github.com/okou-ai/okou/compare/core-v8.967.0...core-v8.968.0) (2026-12-15)
+
+
+### Features
+
+* probe the live sandbox and control the current run from the usage panel ([#56433](https://github.com/okou-ai/okou/issues/56433)) ([c93d337](https://github.com/okou-ai/okou/commit/c93d337cfa487d532e5887fd03c84e302f1f20b6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.44.0
+
 ## [8.967.0](https://github.com/okou-ai/okou/compare/core-v8.966.0...core-v8.967.0) (2026-12-15)
 
 

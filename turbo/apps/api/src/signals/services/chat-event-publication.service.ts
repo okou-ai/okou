@@ -1,6 +1,7 @@
 import { command } from "ccstate";
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
+import { waitUntil } from "../context/wait-until";
 import { publishChatThreadMessageCreatedSafely } from "../external/realtime";
 import { isAbortError, onRejection } from "../utils";
 import { projectChatThreadSearch$ } from "./cron-project-chat-event-search.service";
@@ -43,6 +44,25 @@ export const publishChatThreadMessageCreated$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     await publishChatThreadMessageCreatedSafely(args);
+    signal.throwIfAborted();
+  },
+);
+
+/** Schedule background search projection and publish realtime notification. */
+export const publishCommittedChatThreadEvents$ = command(
+  async (
+    { set },
+    args: ChatEventPublicationScope & { readonly syncThroughSeqId?: number },
+    signal: AbortSignal,
+  ): Promise<void> => {
+    waitUntil(
+      set(
+        projectCommittedChatThreadSearch$,
+        { userId: args.userId, orgId: args.orgId, threadId: args.threadId },
+        signal,
+      ),
+    );
+    await set(publishChatThreadMessageCreated$, args, signal);
     signal.throwIfAborted();
   },
 );

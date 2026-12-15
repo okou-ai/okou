@@ -9,7 +9,8 @@ import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatDraftImageVisit
+import ai.okou.android.chat.ChatDraftPreviewTarget
+import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.ServerDraftTarget
@@ -485,7 +486,14 @@ class MainActivityShareTest {
                             ?.composer,
                     )
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
-                composer.showDraftImages(ChatDraftImageVisit("new:", "new:", listOf(key), 0, false))
+                composer.showDraftPreview(
+                    ChatDraftPreviewVisit(
+                        "new:",
+                        "new:",
+                        ChatDraftPreviewTarget.Images(listOf(key), 0),
+                        false,
+                    ),
+                )
             }
 
             app.incomingShares.submit(IncomingShare(text = "Second wide share"))
@@ -514,7 +522,7 @@ class MainActivityShareTest {
                             .ready
                             ?.composer,
                     )
-                assertNull(composer.draftImageVisit)
+                assertNull(composer.draftPreviewVisit)
             }
         } finally {
             scenario.close()

@@ -702,7 +702,9 @@ describe("Antigravity execution", () => {
           "active integration's `upload-file`",
         );
         expect(overridesSection).not.toContain("okou web upload-file");
-        expect(slackPrompt).toContain("okou slack upload-file");
+        expect(slackExecution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+          "okou slack upload-file",
+        );
         expect(slackPrompt).not.toContain(
           CODEX_WEB_IMAGE_UPLOAD_PROMPT_SNIPPET,
         );

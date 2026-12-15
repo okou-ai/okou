@@ -511,16 +511,23 @@ class CustomConnectorConversationCardTest {
             val auth = viewModel {
                 ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
             }
-            val model = viewModel {
-                ConnectorConversationModel(
-                    service,
-                    composer,
-                    ConversationConnectorAuthorization(auth),
-                    {},
-                    { throw it },
-                )
+            val cards = viewModel {
+                ConversationActionCards.forTesting { scope ->
+                    ConversationActionCardStores(
+                        connectorConversation =
+                            ConnectorConversationModel(
+                                service,
+                                composer,
+                                ConversationConnectorAuthorization(auth),
+                                {},
+                                { throw it },
+                                scope,
+                            ),
+                    )
+                }
             }
-            CompositionLocalProvider(LocalConnectorConversation provides model) {
+            val model = checkNotNull(cards.connectorConversation)
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = dark) {
                     content()
                     ConnectorConversationAuthorizationHost(model)

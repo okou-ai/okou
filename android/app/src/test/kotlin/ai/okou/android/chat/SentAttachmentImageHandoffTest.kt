@@ -371,7 +371,7 @@ internal class SentAttachmentImageHandoffTest {
                                     openUploaded = {},
                                     remoteImages = images,
                                     threadId = CHAT_PERSONAL,
-                                    openLocalImages = { _, _ -> },
+                                    openLocalPreview = {},
                                     restoreImage = null,
                                     onImageFocusRestored = {},
                                 )

@@ -14,6 +14,30 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1294.0](https://github.com/okou-ai/okou/compare/app-v0.1293.0...app-v0.1294.0) (2026-12-15)
+
+
+### Features
+
+* **app:** offer macos and linux setup on the channels computer card ([#56547](https://github.com/okou-ai/okou/issues/56547)) ([05d6bda](https://github.com/okou-ai/okou/commit/05d6bda70a8808d9a61aed8c5083947923c5ce3d))
+* **app:** show direct and relay connections in computer network details ([#56552](https://github.com/okou-ai/okou/issues/56552)) ([1d67337](https://github.com/okou-ai/okou/commit/1d67337ff0a4accc9399ead1941251cc687380ab))
+* probe the live sandbox and control the current run from the usage panel ([#56433](https://github.com/okou-ai/okou/issues/56433)) ([c93d337](https://github.com/okou-ai/okou/commit/c93d337cfa487d532e5887fd03c84e302f1f20b6))
+
+
+### Bug Fixes
+
+* **app:** show only the latest recap for each workflow in a chat run ([#56446](https://github.com/okou-ai/okou/issues/56446)) ([0cb429d](https://github.com/okou-ai/okou/commit/0cb429d02e25e9922232b49bd89be8a25e7e8b81))
+* **mail:** stream draft reviews by batch id ([#56442](https://github.com/okou-ai/okou/issues/56442)) ([4b2b29e](https://github.com/okou-ai/okou/commit/4b2b29ec44d4d5d6a10f97b8142f506b4ed5f230))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.44.0
+    * @okouai/core bumped to 8.968.0
+    * @okouai/ui bumped to 1.29.30
+
 ## [0.1293.0](https://github.com/okou-ai/okou/compare/app-v0.1292.0...app-v0.1293.0) (2026-12-15)
 
 

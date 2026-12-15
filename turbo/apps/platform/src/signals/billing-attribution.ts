@@ -5,6 +5,7 @@ import { authenticatedSessionKey$ } from "./auth.ts";
 
 const entryPointSchema = enum_([
   "sidebar_upgrade",
+  "audit_upgrade",
   "pwa_me_upgrade",
   "queue_upgrade",
   "billing_settings",

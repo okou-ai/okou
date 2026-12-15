@@ -41,6 +41,9 @@ import {
   setAuditPageSize$,
   type AuditPageData,
 } from "../../signals/audit-page/audit-page-signals.ts";
+import { org$ } from "../../signals/org.ts";
+import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { planTeamImg } from "../okou-page/platform-assets.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
@@ -225,6 +228,7 @@ function AuditStateSurface({
 
 function AuditPageBody({
   pageData,
+  preview,
   isError,
   filtered,
   selectedEventId,
@@ -234,6 +238,7 @@ function AuditPageBody({
   onClearFilters,
 }: {
   readonly pageData: AuditPageData | null;
+  readonly preview: boolean;
   readonly isError: boolean;
   readonly filtered: boolean;
   readonly selectedEventId: string | null;
@@ -273,11 +278,64 @@ function AuditPageBody({
 
   return (
     <AuditResourceView
+      fadeBelow={preview && pageData.events.length === 3}
       events={pageData.events}
       formatters={formatters}
       activeRowId={selectedEventId}
       onSelectEvent={onSelectEvent}
     />
+  );
+}
+
+function AuditUpgradeCard({ isAdmin }: { readonly isAdmin: boolean }) {
+  const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
+  const openPlans = useSet(openSettingsBillingPlansDialog$);
+  return (
+    <div className="@container mt-4">
+      <div
+        className={surfaceVariants({
+          className: "flex flex-col gap-3 p-4 @lg:flex-row @lg:items-center",
+        })}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <img
+            src={planTeamImg}
+            alt=""
+            width={56}
+            height={56}
+            className="size-14 shrink-0 object-contain"
+          />
+          <div>
+            <h2 className="text-sm font-medium">
+              {t(($) => {
+                return $.auditHistory.upgrade.title;
+              })}
+            </h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              {t(($) => {
+                return isAdmin
+                  ? $.auditHistory.upgrade.description
+                  : $.auditHistory.upgrade.memberHint;
+              })}
+            </p>
+          </div>
+        </div>
+        {isAdmin && (
+          <Button
+            type="button"
+            className="bg-foreground text-background hover:bg-foreground-hover active:bg-foreground-pressed"
+            onClick={() => {
+              runAuditCommand(openPlans("audit_upgrade", pageSignal));
+            }}
+          >
+            {t(($) => {
+              return $.auditHistory.upgrade.action;
+            })}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -352,8 +410,10 @@ export function AuditHistoryPage() {
     runAuditCommand(clearFilters(pageSignal));
   };
   const filtered = hasActiveAuditFilters(filters);
-  const showPinnedPagination =
-    !isError && pageData !== null && pageData.events.length > 0;
+  const org = useLastResolved(org$);
+  const preview = org?.tier === "limited-free-1" || org?.tier === "pro";
+  const hasEvents = pageData !== null && pageData.events.length > 0;
+  const showPinnedPagination = hasEvents && org?.tier === "team";
 
   return (
     <PageLayout
@@ -383,7 +443,7 @@ export function AuditHistoryPage() {
             }
           >
             <div className="mx-auto w-full min-w-0 max-w-[1000px]">
-              {filtered && showPinnedPagination && (
+              {filtered && hasEvents && (
                 <Button
                   type="button"
                   variant="quiet"
@@ -397,6 +457,7 @@ export function AuditHistoryPage() {
                 </Button>
               )}
               <AuditPageBody
+                preview={preview}
                 pageData={pageData}
                 isError={isError}
                 filtered={filtered}
@@ -408,6 +469,9 @@ export function AuditHistoryPage() {
                 }}
                 onClearFilters={showAllEvents}
               />
+              {hasEvents && preview && (
+                <AuditUpgradeCard isAdmin={org.role === "admin"} />
+              )}
             </div>
           </PageScrollArea>
           {showPinnedPagination && (

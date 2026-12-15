@@ -34,9 +34,11 @@
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗時",
     "calls": "工具呼叫",
+    "instruction": "補充指令",
     "now": "現在",
     "peak": "峰值 {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "沙箱往返延遲",
     "secondsAgo": "30 秒前",
     "speedHistory": "輸出速度",
     "title": "上下文使用率",
@@ -662,7 +664,13 @@
       "tryAgain": "重試",
       "viewConnectors": "檢視連接器"
     },
-    "title": "安全稽核日誌"
+    "title": "安全稽核日誌",
+    "upgrade": {
+      "action": "升級至 Team",
+      "description": "目前方案僅顯示最近 3 筆記錄。",
+      "memberHint": "請聯絡工作區管理員升級至 Team。",
+      "title": "查看完整稽核記錄"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5088,15 +5096,21 @@
     "unavailable": "此裝置無法使用。",
     "usage": {
       "browser": "瀏覽器",
+      "computer": "Computer",
+      "computerEgress": "Computer 公網出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
+      "direct": "直連",
       "diskUsed": "已用磁碟",
       "download": "↓ 下載",
       "load": "負載",
       "memoryUsage": "記憶體使用率",
       "memoryUsed": "已用記憶體",
       "network": "網路",
+      "relay": "中繼",
+      "relayNode": "中繼節點",
       "unavailable": "暫時無法取得資源資訊",
+      "unknownLocation": "未知",
       "upload": "↑ 上傳"
     },
     "wholeOrganization": "整個組織"
@@ -6615,9 +6629,9 @@
     "apps": {
       "description": "使用 {{displayName}} 應用程式，或透過常用管道連線",
       "desktop": {
-        "description": "操作應用程式、執行命令、處理本機檔案",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} macOS 版"
+        "description": "執行指令，處理本機檔案",
+        "macos": "macOS",
+        "title": "{{brandName}} 電腦版"
       },
       "ios": {
         "beta": "TestFlight",

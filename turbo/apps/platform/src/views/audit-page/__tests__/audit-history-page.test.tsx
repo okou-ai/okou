@@ -606,7 +606,49 @@ test("distinguishes a default account change from a temporary access grant", asy
   expect(within(details).getByText(/Until.*2026/u)).toBeInTheDocument();
 });
 
+test.each(["limited-free-1", "pro"] as const)(
+  "opens the plan chooser from the %s audit preview",
+  async (tier) => {
+    context.mocks.data.org({ tier, role: "admin" });
+    context.mocks.api(auditEventsContract.list, ({ respond }) => {
+      return respond(200, {
+        events: SAMPLE_EVENTS.slice(0, 3),
+        nextCursor: null,
+      });
+    });
+    await setupPage({
+      context,
+      path: "/audit",
+      featureSwitches: AUDIT_ENABLED,
+    });
+    const upgrade = await findControl("button", "Upgrade to Team");
+    expect(queryAllByRoleFast("button").map(controlLabel)).not.toContain(
+      "Next",
+    );
+    click(upgrade);
+    await expect(
+      screen.findByRole("dialog", { name: "Choose a plan" }),
+    ).resolves.toBeInTheDocument();
+  },
+);
+
+test("directs members to an admin for full audit history", async () => {
+  context.mocks.data.org({ tier: "pro", role: "member" });
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, {
+      events: SAMPLE_EVENTS.slice(0, 3),
+      nextCursor: null,
+    });
+  });
+  await setupPage({ context, path: "/audit", featureSwitches: AUDIT_ENABLED });
+  await screen.findByText("Ask a workspace admin to upgrade to Team.");
+  expect(queryAllByRoleFast("button").map(controlLabel)).not.toContain(
+    "Upgrade to Team",
+  );
+});
+
 test("opens the device audit log and returns to all security events", async () => {
+  context.mocks.data.org({ tier: "team" });
   context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
     const events = SAMPLE_EVENTS.filter((event) => {
       return !query.deviceId || event.deviceId === query.deviceId;
@@ -624,7 +666,8 @@ test("opens the device audit log and returns to all security events", async () =
   expect(window.location.search).toBe("");
 });
 
-test("supports cursor pagination and error retry recovery", async () => {
+test("supports Team cursor pagination and error retry recovery", async () => {
+  context.mocks.data.org({ tier: "team" });
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
 
   const cursorTwo = "0196d2e4-89b2-7000-8123-4a5a0a90d335";

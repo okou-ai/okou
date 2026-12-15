@@ -284,7 +284,10 @@ function redactedValueEntries(
   secrets: ReadonlySet<string>,
 ): RunContextValueEntry[] {
   return Object.entries(values).map(([name, value]) => {
-    return { name, value: secrets.has(value) ? "***" : value };
+    return {
+      name,
+      value: name === "OKOU_RUN_CONTEXT" || secrets.has(value) ? "***" : value,
+    };
   });
 }
 

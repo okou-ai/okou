@@ -299,16 +299,22 @@ class ConnectorConversationModelTest {
                             sessionFailure = { throw it },
                         )
                     store.put("authorization", authorization)
-                    val model =
-                        ConnectorConversationModel(
-                            fixture.service,
-                            TestChatComposerService(),
-                            ConversationConnectorAuthorization(authorization),
-                            {},
-                            { throw it },
-                            permissionInvalidations = changes,
+                    val cards = ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            connectorConversation =
+                                ConnectorConversationModel(
+                                    fixture.service,
+                                    TestChatComposerService(),
+                                    ConversationConnectorAuthorization(authorization),
+                                    {},
+                                    { throw it },
+                                    scope = scope,
+                                    permissionInvalidations = changes,
+                                ),
                         )
-                    store.put("conversation", model)
+                    }
+                    store.put("conversation", cards)
+                    val model = checkNotNull(cards.connectorConversation)
                     model.activate(id, request)
                     val first = model.state.first { it.entries[id]?.phase == Phase.Ready }
                     assertTrue(first.entries.getValue(id).needsPolicyChange)
@@ -374,21 +380,33 @@ class ConnectorConversationModelTest {
                             sessionFailure = { throw it },
                         )
                     store.put("authorization", authorization)
-                    val model =
-                        ConnectorConversationModel(
-                            fixture.service,
-                            TestChatComposerService(),
-                            ConversationConnectorAuthorization(authorization),
-                            {},
-                            { if (it !is ApiFailure.Http || it.status != 503) throw it },
-                            invalidations = realtime,
-                            permissionInvalidations = changes,
-                            onPermissionsChanged = {
-                                changes.tryEmit(ConnectorPermissionInvalidation.CardApplied(it))
-                                realtime.tryEmit(ChatChanges(connectorPermissions = true))
-                            },
-                        )
-                    store.put("conversation", model)
+                    val cards =
+                        ConversationActionCards.forTesting(realtime) { scope ->
+                            ConversationActionCardStores(
+                                connectorConversation =
+                                    ConnectorConversationModel(
+                                        fixture.service,
+                                        TestChatComposerService(),
+                                        ConversationConnectorAuthorization(authorization),
+                                        {},
+                                        {
+                                            if (it !is ApiFailure.Http || it.status != 503) throw it
+                                        },
+                                        scope = scope,
+                                        permissionInvalidations = changes,
+                                        onPermissionsChanged = {
+                                            changes.tryEmit(
+                                                ConnectorPermissionInvalidation.CardApplied(it),
+                                            )
+                                            realtime.tryEmit(
+                                                ChatChanges(connectorPermissions = true),
+                                            )
+                                        },
+                                    ),
+                            )
+                        }
+                    store.put("conversation", cards)
+                    val model = checkNotNull(cards.connectorConversation)
                     model.activate(firstId, batchRequest)
                     model.activate(siblingId, siblingRequest)
                     val ready =
@@ -1048,16 +1066,22 @@ class ConnectorConversationModelTest {
                             sessionFailure = { throw it },
                         )
                     store.put("auth", auth)
-                    val model =
-                        ConnectorConversationModel(
-                            fixture.service,
-                            composer,
-                            ConversationConnectorAuthorization(auth),
-                            {},
-                            { throw it },
-                            history = history,
+                    val cards = ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            connectorConversation =
+                                ConnectorConversationModel(
+                                    fixture.service,
+                                    composer,
+                                    ConversationConnectorAuthorization(auth),
+                                    {},
+                                    { throw it },
+                                    scope = scope,
+                                    history = history,
+                                ),
                         )
-                    store.put("conversation", model)
+                    }
+                    store.put("conversation", cards)
+                    val model = checkNotNull(cards.connectorConversation)
                     model.activate(requestId, request)
                     val review =
                         model.state
@@ -1292,19 +1316,24 @@ class ConnectorConversationModelTest {
                     sessionFailure = { throw it },
                 )
             store.put("auth", auth)
-            val model =
-                ConnectorConversationModel(
-                    service,
-                    composer,
-                    ConversationConnectorAuthorization(auth),
-                    {},
-                    { throw it },
-                    invalidations = invalidations,
-                    history = history,
-                    clock = clock,
-                )
-            store.put("conversation", model)
-            verify(model)
+            val cards =
+                ConversationActionCards.forTesting(invalidations) { scope ->
+                    ConversationActionCardStores(
+                        connectorConversation =
+                            ConnectorConversationModel(
+                                service,
+                                composer,
+                                ConversationConnectorAuthorization(auth),
+                                {},
+                                { throw it },
+                                scope = scope,
+                                history = history,
+                                clock = clock,
+                            ),
+                    )
+                }
+            store.put("conversation", cards)
+            verify(checkNotNull(cards.connectorConversation))
         } finally {
             store.close()
         }

@@ -368,18 +368,23 @@ class ConversationHandoffCardTest {
         dark: Boolean = false,
     ) {
         compose.setContent {
-            val model = viewModel {
-                ConversationHandoffModel(
-                    fixture.service.conversationActions::handoff,
-                    composer,
-                    {},
-                    {},
-                    invalidations = invalidations,
-                    history = history,
-                )
+            val cards = viewModel {
+                ConversationActionCards.forTesting(invalidations) { scope ->
+                    ConversationActionCardStores(
+                        conversationHandoffs =
+                            ConversationHandoffModel(
+                                fixture.service.conversationActions::handoff,
+                                composer,
+                                {},
+                                {},
+                                scope = scope,
+                                history = history,
+                            ),
+                    )
+                }
             }
             CompositionLocalProvider(
-                LocalConversationHandoffs provides model,
+                LocalConversationActionCards provides cards,
                 LocalDensity provides Density(1f, fontScale),
             ) {
                 OkouTheme(dark = dark) {

@@ -90,9 +90,9 @@ impl From<AntigravityAcpError> for AgentError {
                 disk_probe: crate::error::CliDiskProbe::Always,
             },
             AntigravityAcpError::Io(error) => AgentError::from_cli_io(message, &error),
-            AntigravityAcpError::Rpc { error, .. } => AgentError::NativeCliFailure {
+            AntigravityAcpError::Rpc { method, error } => AgentError::NativeCliFailure {
                 message,
-                disk_probe: super::events::rpc_disk_probe_policy(&error),
+                disk_probe: super::events::rpc_disk_probe_policy(&method, &error),
             },
             AntigravityAcpError::Protocol(_) | AntigravityAcpError::Json(_) => {
                 AgentError::NativeCliFailure {

@@ -44,6 +44,9 @@ pub struct FailureDiagnostic {
     /// Available native evidence from the selected direct Codex terminal error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codex_failure: Option<crate::codex_failure::CodexFailureEvidence>,
+    /// Content-free evidence from the selected Antigravity terminal failure, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub antigravity_failure: Option<crate::antigravity_failure::AntigravityFailureEvidence>,
     /// Conservative session-history target status recorded during failure handling.
     pub session_history_status: SessionHistoryStatus,
     /// Content-safe shape classification for the submitted prompt.
@@ -125,6 +128,7 @@ impl FailureDiagnostic {
             failure_reason: None,
             model_request: None,
             codex_failure: None,
+            antigravity_failure: None,
             session_history_status: SessionHistoryStatus::Unknown,
             prompt_shape: prompt.prompt_shape,
             prompt_bytes: prompt.prompt_bytes,

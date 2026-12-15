@@ -205,7 +205,8 @@ internal fun ConversationRoute(
         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
             val state by
                 remember(model, threadId) { model.observe(threadId) }.collectAsStateWithLifecycle()
-            val mailModel = LocalMailDrafts.current.takeIf { historyAvailable }
+            val mailModel =
+                LocalConversationActionCards.current?.mailDrafts.takeIf { historyAvailable }
             var mailReview by
                 remember(threadId, mailModel, overlayDismissEpoch) {
                     mutableStateOf<ConversationMailVisit?>(null)

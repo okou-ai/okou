@@ -46,6 +46,21 @@ function decodeSegment(segment: string | undefined): unknown {
 }
 
 describe("node tunnel routes", () => {
+  it.each([
+    ["SIN", "zh-Hans", "新加坡"],
+    ["SEA", "en-US", "Seattle"],
+    ["TPE", "zh-Hant", "臺北"],
+    ["ZZZ", "en-US", null],
+  ])("returns the relay city for %s in %s", async (colo, locale, city) => {
+    const owner = member();
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const result = await accept(
+      nodeTunnelApi.relayCity({ headers, query: { colo, locale } }),
+      [200],
+    );
+    expect(result.body.city).toBe(city);
+  });
+
   it("revokes every delegated agent pipe on a Mac", async () => {
     const owner = member();
     const { hostId: connectionId } = await createComputerUseBddApi(

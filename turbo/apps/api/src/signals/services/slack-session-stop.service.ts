@@ -1,8 +1,4 @@
-import { waitUntil } from "../context/wait-until";
-import {
-  projectCommittedChatThreadSearch$,
-  publishChatThreadMessageCreated$,
-} from "./chat-event-publication.service";
+import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatEvents } from "@okouai/db/schema/chat-event";
@@ -379,13 +375,15 @@ export const stopSlackSession$ = command(
       stopped = inputsStopped || runsCancelled;
       if (stopped) {
         for (const route of scope.routes) {
-          const target = {
-            userId: scope.userId,
-            orgId: scope.orgId,
-            threadId: route.chatThreadId,
-          };
-          waitUntil(set(projectCommittedChatThreadSearch$, target, signal));
-          await set(publishChatThreadMessageCreated$, target, signal);
+          await set(
+            publishCommittedChatThreadEvents$,
+            {
+              userId: scope.userId,
+              orgId: scope.orgId,
+              threadId: route.chatThreadId,
+            },
+            signal,
+          );
           signal.throwIfAborted();
         }
       }

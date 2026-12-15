@@ -124,7 +124,11 @@ pub(in crate::executor) async fn enrich_provider_oauth_reconnect(
         AgentFramework::Antigravity
             if matches!(
                 diagnostic.failure_reason,
-                None | Some(FailureReason::InvalidCredentials | FailureReason::ProviderServerError)
+                None | Some(
+                    FailureReason::InvalidCredentials
+                        | FailureReason::ProviderServerError
+                        | FailureReason::UnsupportedModel
+                )
             ) =>
         {
             ProviderReconnectKind::Antigravity

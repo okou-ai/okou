@@ -593,16 +593,22 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       const execution = await inbox.receive(
         inbox.mention("", 2, "C_SLACK_ARTICLE", inbox.ts(1)),
       );
-      expect(execution.prompt).toBe(`@Slack User (${inbox.home.botUserId})`);
-      expect(execution.appendSystemPrompt).toContain("# Slack Thread Context");
-      expect(execution.appendSystemPrompt).toContain("RELATIVE_INDEX: -1");
-      expect(execution.appendSystemPrompt).toContain(original);
-      expect(execution.appendSystemPrompt).toContain(inbox.slackUserId);
-      expect(execution.appendSystemPrompt).toContain(inbox.owner.actor.email);
-      expect(execution.appendSystemPrompt).toContain(
-        "[ID] F_ARTICLE_SCREENSHOT",
+      expect(
+        execution.prompt.endsWith(`@Slack User (${inbox.home.botUserId})`),
+      ).toBeTruthy();
+      expect(execution.prompt).toContain("# Slack Thread Context");
+      expect(execution.prompt).toContain("RELATIVE_INDEX: -1");
+      expect(execution.prompt).toContain(original);
+      expect(execution.appendSystemPrompt).not.toContain(original);
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
+        original,
       );
-      expect(execution.appendSystemPrompt).toContain(
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        inbox.slackUserId,
+      );
+      expect(execution.prompt).toContain(inbox.owner.actor.email);
+      expect(execution.prompt).toContain("[ID] F_ARTICLE_SCREENSHOT");
+      expect(execution.prompt).toContain(
         "[Slack file] article.png (image/png)",
       );
       await reply(execution, "I found the broken article");
@@ -1032,7 +1038,9 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       expect(executionEnvironment(execution)).toMatchObject({
         OKOU_CURRENT_INTEGRATION: "slack",
       });
-      expect(execution.appendSystemPrompt).toContain("Slack User");
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "Slack User",
+      );
       const sessionId = await reply(
         execution,
         "Here is the original Slack summary",

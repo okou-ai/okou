@@ -2,6 +2,7 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
+import { mailReviewDraftSchema } from "@okouai/api-contracts/validators/mail";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
@@ -24,7 +25,7 @@ import {
   installBatchRefApi,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
-  mailResponse,
+  mockMailReviews,
   scrollBatchList,
 } from "../../okou-page/__tests__/mail-batch-test-helpers.ts";
 
@@ -219,6 +220,133 @@ test("Sending the last appended draft keeps the remaining rows visible in the Dr
   await findBatchSendButton(panel, "Send 20 emails");
 });
 
+test("A hundred distinct recipients use one progressive review and fetch a body only on expansion", async () => {
+  const ids = Array.from({ length: 100 }, (_, index) => {
+    return batchMailId(index + 1);
+  });
+  const mailbox = installBatchMailApi(
+    context,
+    ids.map((id, index) => {
+      return [
+        id,
+        batchGmailDraft(index + 1, { to: [`person-${index + 1}@example.com`] }),
+      ] as const;
+    }),
+  );
+  const path = batchMailPath(context, ids);
+  const batchId = new URL(path, "https://app.okou.ai").searchParams.get(
+    "batch",
+  );
+  const requests: Request[] = [];
+  const release = context.mocks.deferred<void>();
+  const first = context.mocks.deferred<void>();
+  context.mocks.api(mailContract.reviewBatch, ({ request, respond }) => {
+    requests.push(request);
+    const encoder = new TextEncoder();
+    return respond(
+      200,
+      new ReadableStream<Uint8Array>({
+        async start(controller) {
+          await first.promise;
+          for (const [index, mailDraftId] of ids.entries()) {
+            if (index === 1) {
+              await release.promise;
+            }
+            const draft = mailReviewDraftSchema.parse(
+              mailbox.drafts.get(mailDraftId),
+            );
+            const item =
+              index === 98
+                ? { mailDraftId, draft: null, failed: true }
+                : index === 99
+                  ? { mailDraftId, draft: null }
+                  : { mailDraftId, draft };
+            const bytes = encoder.encode(JSON.stringify(item) + "\n");
+            controller.enqueue(bytes.slice(0, 12));
+            controller.enqueue(bytes.slice(12));
+          }
+          controller.close();
+        },
+      }),
+    );
+  });
+  const page = await startPage({
+    context,
+    path,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  try {
+    await page.content;
+    const panel = await screen.findByTestId("mail-draft-batch-panel");
+    await waitFor(() => {
+      expect(requests).toHaveLength(1);
+    });
+    const request = requests[0]!;
+    const url = new URL(request.url);
+    expect(request.method).toBe("GET");
+    expect(url.pathname).toBe(`/api/mail/batches/${batchId}/review`);
+    expect(url.search).toBe("");
+    expect(request.body).toBeNull();
+    expect(within(panel).queryByText("person-1@example.com")).toBeNull();
+    await expect(findBatchSendButton(panel, "Send")).resolves.toBeDisabled();
+    first.resolve();
+    await within(panel).findByText("Proposal 1");
+    expect(within(panel).getByText("person-1@example.com")).toBeInTheDocument();
+    expect(within(panel).queryByText("Proposal 2")).toBeNull();
+    expect(mailbox.reads).toStrictEqual([]);
+    expect(requests).toHaveLength(1);
+    click(
+      await findMailButton("Expand person-1@example.com · Proposal 1", panel),
+    );
+    await within(panel).findByText("Message contents 1");
+    expect(mailbox.reads).toStrictEqual([ids[0]]);
+  } finally {
+    if (!first.settled()) {
+      first.resolve();
+    }
+    release.resolve();
+  }
+  await page.ready;
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await expect(
+    findBatchSendButton(panel, "Send 98 emails"),
+  ).resolves.toBeEnabled();
+  expect(requests).toHaveLength(1);
+  expect(mailbox.sends).toStrictEqual([]);
+});
+
+test("A truncated review never enables the missing or unverified members", async () => {
+  const ids = [batchMailId(1), batchMailId(2)];
+  installBatchMailApi(context, [
+    [ids[0]!, batchGmailDraft(1)],
+    [ids[1]!, batchGmailDraft(2)],
+  ]);
+  context.mocks.api(mailContract.reviewBatch, ({ respond }) => {
+    return respond(
+      200,
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              JSON.stringify({
+                mailDraftId: ids[0],
+                draft: batchGmailDraft(1),
+              }) + "\n{",
+            ),
+          );
+          controller.close();
+        },
+      }),
+    );
+  });
+  const panel = await openPage(batchMailPath(context, ids));
+  await expect(
+    findBatchSendButton(panel, "Send 1 email"),
+  ).resolves.toBeEnabled();
+  expect(renderedIds(panel)).toStrictEqual(ids);
+});
+
 test("The first twenty drafts stay available while a later draft is still loading", async () => {
   const ids = Array.from({ length: 21 }, (_, i) => {
     return batchMailId(i + 1);
@@ -230,14 +358,11 @@ test("The first twenty drafts stay available while a later draft is still loadin
     }),
   );
   const release = context.mocks.deferred<void>();
-  context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
-    if (params.mailDraftId === ids[20]) {
+  mockMailReviews(context, async (id) => {
+    if (id === ids[20]) {
       await release.promise;
     }
-    return respond(
-      200,
-      mailResponse(params.mailDraftId, mailbox.drafts.get(params.mailDraftId)!),
-    );
+    return mailbox.drafts.get(id);
   });
   const page = await startPage({
     context,
@@ -278,14 +403,13 @@ test.each([
     ]);
     const second = context.mocks.deferred<void>();
     const rest = context.mocks.deferred<void>();
-    context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
-      const id = params.mailDraftId;
+    mockMailReviews(context, async (id) => {
       if (id === ids[1]) {
         await second.promise;
       } else if (id !== ids[0]) {
         await rest.promise;
       }
-      return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
+      return mailbox.drafts.get(id);
     });
     const page = await startPage({
       context,
@@ -340,55 +464,8 @@ test.each([
   },
 );
 
-test("Leaving a loading batch retires its mailbox reads and Back restores the full review", async () => {
-  const ids = Array.from({ length: 90 }, (_, index) => {
-    return batchMailId(index + 1);
-  });
-  installBatchRefApi(context, []);
-  const release = context.mocks.deferred<void>();
-  const reads: Request[] = [];
-  context.mocks.api(
-    mailContract.getDraft,
-    async ({ params, request, respond }) => {
-      reads.push(request);
-      await release.promise;
-      return respond(200, mailResponse(params.mailDraftId, batchGmailDraft(1)));
-    },
-  );
-  const page = await startPage({
-    context,
-    path: batchMailPath(context, ids),
-    host: "app.okou.ai",
-    ...batchMailPageFixture(),
-  });
-  try {
-    await page.content;
-    await waitFor(() => {
-      expect(reads).toHaveLength(8);
-    });
-    click(screen.getByAltText("Okou"));
-    await waitFor(() => {
-      expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
-    });
-  } finally {
-    release.resolve();
-  }
-  await page.ready;
-  expect(reads).toHaveLength(8);
-  for (const request of reads) {
-    expect(request.signal.aborted).toBeTruthy();
-  }
-
-  window.history.back();
-  const panel = await screen.findByTestId("mail-draft-batch-panel");
-  await expect(
-    findBatchSendButton(panel, "Send 90 emails"),
-  ).resolves.toBeEnabled();
-  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
-});
-
-test("A short link opens the ordered members and title of its stored batch", async () => {
-  const ids = Array.from({ length: 90 }, (_, i) => {
+test("One short link reviews more than 100 members in stored order with one request", async () => {
+  const ids = Array.from({ length: 101 }, (_, i) => {
     return batchMailId(i + 1);
   });
   const mailbox = installBatchMailApi(
@@ -404,7 +481,9 @@ test("A short link opens the ordered members and title of its stored batch", asy
 
   const panel = await openPage(batchMailRefPath(batchId.toUpperCase()));
 
-  await findBatchSendButton(panel, "Send 90 emails");
+  await findBatchSendButton(panel, "Send 101 emails");
+  expect(mailbox.reviews).toStrictEqual([batchId]);
+  expect(mailbox.reads).toStrictEqual([]);
   expect(panel).toHaveAttribute("aria-label", "Stored outreach");
   expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
   expect(stored.reads).toStrictEqual([batchId]);
@@ -429,6 +508,7 @@ test("A short link to an unavailable batch exposes no mail actions", async () =>
   expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
   expect(stored.reads).toStrictEqual([batchId]);
   expect(mailbox.reads).toStrictEqual([]);
+  expect(mailbox.reviews).toStrictEqual([]);
 });
 
 test("An absent title uses the Batch email fallback", async () => {
@@ -525,6 +605,7 @@ test("With MailBatchSend disabled a direct batch link cannot expose review or se
   expect(screen.queryByTestId("mail-draft-batch-panel")).toBeNull();
   expect(screen.queryByText("Proposal 1")).toBeNull();
   expect(mailbox.reads).toStrictEqual([]);
+  expect(mailbox.reviews).toStrictEqual([]);
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
 });
@@ -796,17 +877,22 @@ test("A known 400 failure can be retried only after another human confirmation w
   expectSelectionBlocked(unknown, "Proposal 3");
   expect(mailbox.sends).toStrictEqual([sentId, failedId, unknownId]);
 
+  // The first body read now happens on expansion.
+  expect(mailbox.reads).toStrictEqual([]);
+  click(
+    await findMailButton("Expand partner@example.com · Proposal 3", unknown),
+  );
+  await within(panel).findByText("Message contents 3");
+  expect(mailbox.reads).toStrictEqual([unknownId]);
+
   // Even readback saying draft is not proof that Outlook did not send it.
   mailbox.drafts.set(
     unknownId,
     batchOutlookDraft(3, { body: "Readback still reports a draft" }),
   );
-  click(
-    await findMailButton("Expand partner@example.com · Proposal 3", unknown),
-  );
-  await within(panel).findByText("Message contents 3");
   click(await findMailButton("Refresh status", unknown));
   await within(panel).findByText("Readback still reports a draft");
+  expect(mailbox.reads).toStrictEqual([unknownId, unknownId]);
   unknown = batchRow(panel, unknownId);
   failed = batchRow(panel, failedId);
   expect(within(unknown).getByRole("status")).toHaveTextContent(

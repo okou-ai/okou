@@ -34,9 +34,11 @@
     "averageRate": "平均速度",
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
+    "instruction": "追加指示",
     "now": "現在",
     "peak": "最大 {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "サンドボックス往復時間",
     "secondsAgo": "30 秒前",
     "speedHistory": "出力速度",
     "title": "コンテキスト使用率",
@@ -662,7 +664,13 @@
       "tryAgain": "再試行",
       "viewConnectors": "コネクターを表示"
     },
-    "title": "セキュリティ監査ログ"
+    "title": "セキュリティ監査ログ",
+    "upgrade": {
+      "action": "Team にアップグレード",
+      "description": "現在のプランでは直近の 3 件のみ表示されます。",
+      "memberHint": "ワークスペース管理者に Team へのアップグレードを依頼してください。",
+      "title": "監査ログをすべて表示"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5088,15 +5096,21 @@
     "unavailable": "このデバイスは利用できません。",
     "usage": {
       "browser": "ブラウザ",
+      "computer": "Computer",
+      "computerEgress": "コンピューターの接続元",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
+      "direct": "直接接続",
       "diskUsed": "ディスク使用量",
       "download": "↓ ダウンロード",
       "load": "負荷",
       "memoryUsage": "メモリ使用率",
       "memoryUsed": "メモリ使用量",
       "network": "ネットワーク",
+      "relay": "中継",
+      "relayNode": "中継ノード",
       "unavailable": "リソース情報を取得できません",
+      "unknownLocation": "不明",
       "upload": "↑ アップロード"
     },
     "wholeOrganization": "組織全体"
@@ -6615,9 +6629,9 @@
     "apps": {
       "description": "{{displayName}} アプリや使い慣れたチャンネルでつながる",
       "desktop": {
-        "description": "アプリの操作、コマンドの実行、ローカルファイルの処理",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} macOS 版"
+        "description": "コマンドを実行し、ローカルファイルを操作",
+        "macos": "macOS",
+        "title": "パソコン版 {{brandName}}"
       },
       "ios": {
         "beta": "TestFlight",

@@ -40,7 +40,12 @@ struct DesktopView: View {
           VStack(spacing: 18) {
             BrandImage(name: "symbol").frame(width: 92, height: 92)
             ProgressView().controlSize(.small)
-            Text("Preparing").font(.system(size: 18, weight: .semibold))
+            if let notice = model.connectionNotice {
+              Text(notice).multilineTextAlignment(.center).frame(maxWidth: 320)
+              Button("Details") { model.showDiagnostics = true }
+            } else {
+              Text("Preparing").font(.system(size: 18, weight: .semibold))
+            }
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.ready && model.windowMode == .logs {
           VStack(spacing: 0) {
@@ -61,7 +66,7 @@ struct DesktopView: View {
                   accountCard
                   permissionCard
                 }
-                if let error = model.error ?? model.runtime.lastError {
+                if let error = model.connectionNotice ?? model.error ?? model.runtime.lastError {
                   HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.circle")
                     Text(error).frame(maxWidth: .infinity, alignment: .leading)

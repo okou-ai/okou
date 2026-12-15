@@ -34,9 +34,11 @@
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
+    "instruction": "Instruksi",
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Latensi sandbox",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
     "title": "Konteks terpakai",
@@ -662,7 +664,13 @@
       "tryAgain": "Coba lagi",
       "viewConnectors": "Lihat konektor"
     },
-    "title": "Log audit keamanan"
+    "title": "Log audit keamanan",
+    "upgrade": {
+      "action": "Tingkatkan ke Team",
+      "description": "Paket Anda hanya menampilkan 3 peristiwa terbaru.",
+      "memberHint": "Minta admin ruang kerja untuk meningkatkan paket ke Team.",
+      "title": "Lihat log audit lengkap"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5088,15 +5096,21 @@
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Akses internet komputer",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
+      "direct": "Langsung",
       "diskUsed": "Disk terpakai",
       "download": "↓ Unduh",
       "load": "Beban",
       "memoryUsage": "Penggunaan memori",
       "memoryUsed": "Memori terpakai",
       "network": "Jaringan",
+      "relay": "Relai",
+      "relayNode": "Simpul relai",
       "unavailable": "Sumber daya tidak tersedia",
+      "unknownLocation": "Tidak diketahui",
       "upload": "↑ Unggah"
     },
     "wholeOrganization": "Seluruh organisasi"
@@ -6615,9 +6629,9 @@
     "apps": {
       "description": "Gunakan aplikasi {{displayName}} atau hubungkan melalui saluran favorit Anda",
       "desktop": {
-        "description": "Gunakan aplikasi, jalankan perintah, dan kelola file lokal",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Jalankan perintah dan kelola file lokal",
+        "macos": "macOS",
+        "title": "{{brandName}} untuk komputer"
       },
       "ios": {
         "beta": "TestFlight",

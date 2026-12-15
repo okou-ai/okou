@@ -35,9 +35,11 @@
     "averageRate": "Velocità media",
     "averageTtft": "TTFT medio",
     "calls": "Chiamate agli strumenti",
+    "instruction": "Istruzione",
     "now": "Ora",
     "peak": "Picco {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Latenza sandbox",
     "secondsAgo": "30 s fa",
     "speedHistory": "Velocità di output",
     "title": "Contesto utilizzato",
@@ -667,7 +669,13 @@
       "tryAgain": "Riprova",
       "viewConnectors": "Visualizza connettori"
     },
-    "title": "Registro di audit della sicurezza"
+    "title": "Registro di audit della sicurezza",
+    "upgrade": {
+      "action": "Passa a Team",
+      "description": "Il tuo piano mostra solo gli ultimi 3 eventi.",
+      "memberHint": "Chiedi a un amministratore dello spazio di lavoro di passare a Team.",
+      "title": "Visualizza il registro di controllo completo"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5179,15 +5187,21 @@
     "unavailable": "Questo dispositivo non è disponibile.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Uscita Internet del computer",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilizzo CPU",
+      "direct": "Diretta",
       "diskUsed": "Disco utilizzato",
       "download": "↓ Download",
       "load": "Carico",
       "memoryUsage": "Utilizzo memoria",
       "memoryUsed": "Memoria utilizzata",
       "network": "Rete",
+      "relay": "Relay",
+      "relayNode": "Nodo relay",
       "unavailable": "Risorse non disponibili",
+      "unknownLocation": "Sconosciuto",
       "upload": "↑ Caricamento"
     },
     "wholeOrganization": "Intera organizzazione"
@@ -6718,9 +6732,9 @@
     "apps": {
       "description": "Usa le app {{displayName}} o i tuoi canali preferiti",
       "desktop": {
-        "description": "Usa le app, esegui comandi e gestisci i file locali",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "Esegui comandi e gestisci i file locali",
+        "macos": "macOS",
+        "title": "{{brandName}} per computer"
       },
       "ios": {
         "beta": "TestFlight",

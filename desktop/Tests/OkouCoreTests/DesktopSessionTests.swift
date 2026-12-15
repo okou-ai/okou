@@ -279,6 +279,42 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   }
 
   @MainActor
+  func testRestoredSessionWaitsForVerificationAfterTimeoutAndRecoversWithoutSignIn() async throws {
+    SessionURLProtocol.boundary.set { connection in
+      if connection.request.url?.path == "/api/auth/me",
+        SessionURLProtocol.boundary.count("/api/auth/me") == 1
+      {
+        connection.client?.urlProtocol(connection, didFailWithError: URLError(.timedOut))
+      } else {
+        replySessionRequest(connection)
+      }
+    }
+    let view = SessionView()
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let coordinator = DesktopSessionCoordinator(
+      source: SessionBoundary(), api: api, stopHost: {}, onChange: { state in
+        XCTAssertTrue(state.preparing || state.signedIn, "Do not offer sign-in during recovery")
+        view.apply(state)
+      })
+    await coordinator.start()
+    XCTAssertTrue(view.state.preparing)
+    XCTAssertTrue(view.state.retryingConnection)
+    XCTAssertNotNil(view.state.error)
+    XCTAssertFalse(view.state.canAuthenticateHost)
+    let recovered = expectation(description: "Retry verifies the restored account")
+    view.conditions = [
+      ("verified", { $0.signedIn && $0.canAuthenticateHost && !$0.preparing }, recovered)
+    ]
+    await fulfillment(of: [recovered], timeout: 4)
+    XCTAssertFalse(view.state.retryingConnection)
+    XCTAssertNil(view.state.error)
+    let token = try await coordinator.token(forceRefresh: false)
+    XCTAssertEqual(token, "token-a")
+    await coordinator.stop()
+  }
+
+  @MainActor
   func testIdentityHTMLFailureKeepsTheVerifiedAccountAndRecovers() async throws {
     SessionURLProtocol.boundary.set { connection in
       if connection.request.url!.path == "/api/auth/me",
@@ -303,6 +339,8 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.synchronize()
     XCTAssertTrue(view.state.signedIn)
     XCTAssertTrue(view.state.canAuthenticateHost)
+    XCTAssertTrue(view.state.retryingConnection)
+    XCTAssertFalse(view.state.preparing)
     XCTAssertEqual(view.state.error, "Unable to verify Desktop account")
     let recovered = expectation(description: "The existing retry re-verifies the account")
     view.conditions = [
@@ -334,6 +372,8 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     let coordinator = DesktopSessionCoordinator(
       source: source, api: api, stopHost: {}, onChange: view.apply)
     await coordinator.start()
+    XCTAssertFalse(view.state.preparing)
+    XCTAssertFalse(view.state.retryingConnection)
     XCTAssertEqual(forcedRefreshes, 1)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 2)
     XCTAssertFalse(view.state.signedIn)

@@ -34,9 +34,11 @@
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
+    "instruction": "निर्देश",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "सैंडबॉक्स विलंब",
     "secondsAgo": "30 से. पहले",
     "speedHistory": "आउटपुट गति",
     "title": "इस्तेमाल किया गया संदर्भ",
@@ -663,7 +665,13 @@
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"
     },
-    "title": "सुरक्षा ऑडिट लॉग"
+    "title": "सुरक्षा ऑडिट लॉग",
+    "upgrade": {
+      "action": "Team पर अपग्रेड करें",
+      "description": "आपके प्लान में सिर्फ़ हाल के 3 इवेंट दिखते हैं।",
+      "memberHint": "वर्कस्पेस एडमिन से Team पर अपग्रेड करने के लिए कहें।",
+      "title": "पूरा ऑडिट लॉग देखें"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5119,15 +5127,21 @@
     "unavailable": "यह डिवाइस उपलब्ध नहीं है।",
     "usage": {
       "browser": "ब्राउज़र",
+      "computer": "Computer",
+      "computerEgress": "कंप्यूटर का इंटरनेट निकास",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU उपयोग",
+      "direct": "सीधा",
       "diskUsed": "इस्तेमाल की गई डिस्क",
       "download": "↓ डाउनलोड",
       "load": "लोड",
       "memoryUsage": "मेमोरी उपयोग",
       "memoryUsed": "इस्तेमाल की गई मेमोरी",
       "network": "नेटवर्क",
+      "relay": "रिले",
+      "relayNode": "रिले नोड",
       "unavailable": "संसाधन उपलब्ध नहीं हैं",
+      "unknownLocation": "अज्ञात",
       "upload": "↑ अपलोड"
     },
     "wholeOrganization": "पूरा संगठन"
@@ -6648,9 +6662,9 @@
     "apps": {
       "description": "{{displayName}} ऐप्स का उपयोग करें या अपने पसंदीदा चैनलों से जुड़ें",
       "desktop": {
-        "description": "ऐप्स चलाएँ, कमांड चलाएँ और स्थानीय फ़ाइलों पर काम करें",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} · macOS"
+        "description": "कमांड चलाएँ और स्थानीय फ़ाइलों पर काम करें",
+        "macos": "macOS",
+        "title": "कंप्यूटर के लिए {{brandName}}"
       },
       "ios": {
         "beta": "TestFlight",

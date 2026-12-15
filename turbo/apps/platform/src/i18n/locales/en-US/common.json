@@ -34,9 +34,11 @@
     "averageRate": "Average speed",
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",
+    "instruction": "Follow-up",
     "now": "Now",
     "peak": "Peak {{rate}}",
     "rate": "{{rate}} t/s",
+    "roundTrip": "Sandbox round trip",
     "secondsAgo": "30s ago",
     "speedHistory": "Output speed",
     "title": "Context used",
@@ -663,7 +665,13 @@
       "tryAgain": "Try again",
       "viewConnectors": "View connectors"
     },
-    "title": "Security audit log"
+    "title": "Security audit log",
+    "upgrade": {
+      "action": "Upgrade to Team",
+      "description": "Your plan shows only the 3 most recent events.",
+      "memberHint": "Ask a workspace admin to upgrade to Team.",
+      "title": "See the full audit log"
+    }
   },
   "auth": {
     "documentTitles": {
@@ -5117,15 +5125,21 @@
     "unavailable": "This device is unavailable.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Computer egress",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU usage",
+      "direct": "Direct",
       "diskUsed": "Disk used",
       "download": "↓ Download",
       "load": "Load",
       "memoryUsage": "Memory usage",
       "memoryUsed": "Memory used",
       "network": "Network",
+      "relay": "Relay",
+      "relayNode": "Relay node",
       "unavailable": "Resources unavailable",
+      "unknownLocation": "Unknown",
       "upload": "↑ Upload"
     },
     "wholeOrganization": "Entire organization"
@@ -6646,9 +6660,9 @@
     "apps": {
       "description": "Use the {{displayName}} apps or connect through your favorite channels",
       "desktop": {
-        "description": "Use apps, run commands, and handle local files",
-        "requirement": "Apple silicon · macOS 14+",
-        "title": "{{brandName}} for macOS"
+        "description": "Run commands and work with local files",
+        "macos": "macOS",
+        "title": "{{brandName}} for computer"
       },
       "ios": {
         "beta": "TestFlight",

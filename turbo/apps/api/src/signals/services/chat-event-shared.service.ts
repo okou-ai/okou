@@ -121,6 +121,19 @@ interface ChatThreadTouchOptions {
   };
 }
 
+async function runReportedSideEffect<T>(
+  operation: Parameters<typeof reportChatEventSideEffect>[0],
+  threadId: string,
+  work: Promise<T>,
+  signal: AbortSignal,
+) {
+  const startedAt = performance.now();
+  const result = await settleIncludingAbort(work);
+  signal.throwIfAborted();
+  reportChatEventSideEffect(operation, threadId, startedAt, result);
+  return result;
+}
+
 const appendThreadTouchEvent$ = command(
   async (
     { set },
@@ -154,20 +167,15 @@ const appendThreadSortTouch$ = command(
     if (thread.hidden) {
       return;
     }
-    const startedAt = performance.now();
-    const write = await settleIncludingAbort(
+    await runReportedSideEffect(
+      "sort_touched",
+      touch.chatThreadId,
       set(
         appendThreadTouchEvent$,
         { kind: "sort_touched", userId: thread.userId, ...touch },
         signal,
       ),
-    );
-    signal.throwIfAborted();
-    reportChatEventSideEffect(
-      "sort_touched",
-      touch.chatThreadId,
-      startedAt,
-      write,
+      signal,
     );
   },
 );
@@ -252,9 +260,10 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
     // A concurrent re-archive between the read and this write loses, which is
     // acceptable for a best-effort sidebar state.
     const unarchive = options.unarchive === true && thread.archived;
-    const timestampStartedAt = performance.now();
     const previousThread = alias(chatThreads, "previous_chat_thread");
-    const timestampWrite = await settleIncludingAbort(
+    const timestampWrite = await runReportedSideEffect(
+      "last_message_at",
+      threadId,
       set(writeDb$)
         .update(chatThreads)
         .set(chatThreadTouchSetValues(touchedAt, options, unarchive))
@@ -272,13 +281,7 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
           prevLastReadAt: previousThread.lastReadAt,
           prevLastMessageAt: previousThread.lastMessageAt,
         }),
-    );
-    signal.throwIfAborted();
-    reportChatEventSideEffect(
-      "last_message_at",
-      threadId,
-      timestampStartedAt,
-      timestampWrite,
+      signal,
     );
     const updatedRow = timestampWrite.ok ? timestampWrite.value[0] : undefined;
     const hadUnread =
@@ -308,8 +311,9 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
     if (!unarchive || updatedRow?.archived !== false) {
       return;
     }
-    const unarchiveStartedAt = performance.now();
-    const unarchiveWrite = await settleIncludingAbort(
+    await runReportedSideEffect(
+      "unarchived",
+      threadId,
       set(
         appendThreadTouchEvent$,
         {
@@ -320,13 +324,7 @@ export const touchChatThreadLastMessageAtIndependently$ = command(
         },
         signal,
       ),
-    );
-    signal.throwIfAborted();
-    reportChatEventSideEffect(
-      "unarchived",
-      threadId,
-      unarchiveStartedAt,
-      unarchiveWrite,
+      signal,
     );
   },
 );
@@ -349,44 +347,27 @@ export const touchSentChatThreadSort$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    const database = set(writeDb$);
-    const timestampStartedAt = performance.now();
-    const timestampWrite = await settleIncludingAbort(
-      database
+    await runReportedSideEffect(
+      "last_message_at",
+      args.threadId,
+      set(writeDb$)
         .update(chatThreads)
         .set({
           lastMessageAt: sql`GREATEST(${chatThreads.lastMessageAt}, ${args.touchedAt.toISOString()}::timestamp)`,
         })
         .where(eq(chatThreads.id, args.threadId)),
+      signal,
     );
-    signal.throwIfAborted();
-    reportChatEventSideEffect(
-      "last_message_at",
-      args.threadId,
-      timestampStartedAt,
-      timestampWrite,
-    );
-    const sortStartedAt = performance.now();
-    const sortWrite = await settleIncludingAbort(
-      set(
-        appendThreadTouchEvent$,
-        {
-          kind: "sort_touched",
-          userId: args.userId,
-          orgId: args.orgId,
-          chatThreadId: args.threadId,
-          eventId: args.eventId,
-          createdAt: args.touchedAt,
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    reportChatEventSideEffect(
-      "sort_touched",
-      args.threadId,
-      sortStartedAt,
-      sortWrite,
+    await set(
+      appendThreadSortTouch$,
+      { userId: args.userId, hidden: false },
+      {
+        orgId: args.orgId,
+        chatThreadId: args.threadId,
+        eventId: args.eventId,
+        createdAt: args.touchedAt,
+      },
+      signal,
     );
   },
 );
