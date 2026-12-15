@@ -997,20 +997,25 @@ class CustomConnectorConversationModelTest {
                             override suspend fun sendInput(request: SendRequestVariant1) =
                                 send(request)
                         }
-                    val model =
-                        ConnectorConversationModel(
-                            service,
-                            composer,
-                            overlay,
-                            {},
-                            { throw it },
-                            invalidations = invalidations,
-                            history = history,
-                            clock = Clock.System,
-                            monotonicClock = testTimeSource,
-                        )
-                    store.put("conversation", model)
-                    verify(model, overlay)
+                    val cards =
+                        ConversationActionCards.forTesting(invalidations) { scope ->
+                            ConversationActionCardStores(
+                                connectorConversation =
+                                    ConnectorConversationModel(
+                                        service,
+                                        composer,
+                                        overlay,
+                                        {},
+                                        { throw it },
+                                        scope = scope,
+                                        history = history,
+                                        clock = Clock.System,
+                                        monotonicClock = testTimeSource,
+                                    ),
+                            )
+                        }
+                    store.put("conversation", cards)
+                    verify(checkNotNull(cards.connectorConversation), overlay)
                 } finally {
                     store.close()
                 }

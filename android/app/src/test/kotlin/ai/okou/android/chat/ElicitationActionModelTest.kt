@@ -273,9 +273,9 @@ class ElicitationActionModelTest {
                 ElicitationProblem.ReadFailed,
                 model.observe(confirmation).first().entry.problem,
             )
-            model.pause(confirmation)
+            model.deactivate(confirmation)
             api.read = { throw ApiFailure.Http(404, null, null, null) }
-            model.resume(confirmation)
+            model.activate(confirmation)
             runCurrent()
             assertEquals(
                 ElicitationReceipt.Unavailable,
@@ -475,7 +475,7 @@ class ElicitationActionModelTest {
 
     private fun TestScope.show(model: ElicitationActionModel, request: ElicitationActionRequest) {
         model.mount(request)
-        model.resume(request)
+        model.activate(request)
         runCurrent()
     }
 
@@ -502,20 +502,26 @@ class ElicitationActionModelTest {
                 if (enabled()) setOf("mcpFormElicitation") else emptySet()
             })
         store.put("switches", switches)
-        val model =
-            ElicitationActionModel(
-                api,
-                switches,
-                history,
-                { accepted.add(it) },
-                onSessionFailure,
-                changes,
-            )
-        store.put("elicitation", model)
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                ConversationActionCardStores(
+                    elicitationActions =
+                        ElicitationActionModel(
+                            api,
+                            switches,
+                            history,
+                            { accepted.add(it) },
+                            onSessionFailure,
+                            scope = scope,
+                        ),
+                )
+            }
+        store.put("elicitation", cards)
+        val model = checkNotNull(cards.elicitationActions)
         try {
             block(api, model, history, changes, accepted)
         } finally {
-            val owner = model.viewModelScope.coroutineContext[Job]
+            val owner = cards.viewModelScope.coroutineContext[Job]
             store.clear()
             runCurrent()
             owner?.join()

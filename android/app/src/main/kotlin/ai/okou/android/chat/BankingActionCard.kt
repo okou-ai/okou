@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -27,15 +26,13 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal val LocalBankingActions = staticCompositionLocalOf<BankingActionModel?> { null }
-
 @Composable
 internal fun BankingActionCard(
     block: ConversationActionBlock.Banking,
     messageKey: String,
     modifier: Modifier = Modifier,
 ) {
-    val model = LocalBankingActions.current
+    val model = LocalConversationActionCards.current?.bankingActions
     if (model == null) {
         ConversationActionWithoutModel(modifier)
         return

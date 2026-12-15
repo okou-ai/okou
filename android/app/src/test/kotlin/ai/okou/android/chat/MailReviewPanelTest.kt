@@ -1611,7 +1611,7 @@ abstract class MailReviewPanelFixture {
                 var open by remember { mutableStateOf<TestMailVisit?>(null) }
                 var restoreKey by remember { mutableStateOf<String?>(null) }
                 val providers = buildList {
-                    add(LocalMailDrafts provides fixture.model)
+                    add(LocalConversationActionCards provides fixture.cards)
                     if (keyboard) add(LocalInputModeManager provides KeyboardInput)
                     addAll(extraProviders)
                 }
@@ -1785,15 +1785,21 @@ abstract class MailReviewPanelFixture {
                     }
                 })
                 .also { owners.put("switches", it) }
-        val model =
-            MailDraftModel(
-                    this,
-                    featureSwitches,
-                    { throw AssertionError(it) },
-                    authorization?.let(::ConversationConnectorAuthorization),
-                    changes = changes,
-                )
-                .also { owners.put("mail", it) }
+        val cards =
+            ConversationActionCards.forTesting(changes) { scope ->
+                    ConversationActionCardStores(
+                        mailDrafts =
+                            MailDraftModel(
+                                this,
+                                featureSwitches,
+                                { throw AssertionError(it) },
+                                scope,
+                                authorization?.let(::ConversationConnectorAuthorization),
+                            ),
+                    )
+                }
+                .also { owners.put("cards", it) }
+        val model = checkNotNull(cards.mailDrafts)
 
         init {
             authorization?.let { owners.put("authorization", it) }

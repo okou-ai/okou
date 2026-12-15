@@ -401,7 +401,7 @@ class BrowserUserActionCardTest {
             val history = MutableStateFlow(ConversationUiState())
             val settled = CountDownLatch(1)
             render(api, history = history) {
-                val model = checkNotNull(LocalBrowserUserActions.current)
+                val model = checkNotNull(LocalConversationActionCards.current?.browserUserActions)
                 LaunchedEffect(model) {
                     model.observe(browserInputRequest).first {
                         it?.followup == FollowupState.Revoked && it.operation == null
@@ -591,7 +591,7 @@ class BrowserUserActionCardTest {
                 BrowserUserActionSheet(
                     entry.value,
                     checkNotNull(entry.value.editor),
-                    checkNotNull(LocalBrowserUserActions.current),
+                    checkNotNull(LocalConversationActionCards.current?.browserUserActions),
                 )
             }
 
@@ -658,24 +658,32 @@ class BrowserUserActionCardTest {
             },
         )
         compose.setContent {
-            val model =
-                androidx.lifecycle.viewmodel.compose.viewModel<BrowserUserActionModel>(
+            val cards =
+                androidx.lifecycle.viewmodel.compose.viewModel<ConversationActionCards>(
                     viewModelStoreOwner =
                         object : androidx.lifecycle.ViewModelStoreOwner {
                             override val viewModelStore = owner
                         },
                 ) {
-                    BrowserUserActionModel(
-                        api.service,
-                        api.composer.service,
-                        changes,
-                        {},
-                        { throw it },
-                        history = history,
-                    )
+                    ConversationActionCards.forTesting(changes) { scope ->
+                        ConversationActionCardStores(
+                            browserUserActions =
+                                BrowserUserActionModel(
+                                    api.service,
+                                    api.composer.service,
+                                    {},
+                                    { throw it },
+                                    scope,
+                                    history = history,
+                                ),
+                        )
+                    }
                 }
             OkouTheme(dark = dark.value) {
-                CompositionLocalProvider(LocalBrowserUserActions provides model, content = content)
+                CompositionLocalProvider(
+                    LocalConversationActionCards provides cards,
+                    content = content,
+                )
             }
         }
     }

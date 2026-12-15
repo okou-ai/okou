@@ -1,0 +1,649 @@
+package ai.okou.android.chat
+
+import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RemoteDeviceAccessTarget
+import ai.okou.android.api.generated.BrowserAuthorizationRequest
+import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
+import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
+import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
+import ai.okou.android.api.generated.MailDraftBatch
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
+import ai.okou.android.api.generated.RemoteDevice
+import ai.okou.android.api.generated.RemoteDeviceDirectory
+import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItem
+import ai.okou.android.api.generated.ResetSubscriptionResult
+import ai.okou.android.api.generated.SendMailDraftsResponse
+import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.connectors.ConnectorModel
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import java.io.File
+import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ConversationActionCardsTest {
+    private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
+    private val deviceId = "11111111-1111-4111-8111-111111111111"
+    private val actionId = "22222222-2222-4222-8222-222222222222"
+    private val browserId = "33333333-3333-4333-8333-333333333333"
+
+    @Test
+    fun chatChangesRoutesTargetedFlagsToMatchingVisibleStoresOnly() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        var ownerJob: Job? = null
+        try {
+            val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 8)
+            val history = MutableStateFlow(ConversationUiState())
+            val switches =
+                WorkspaceFeatureSwitches({ setOf("mailBatchSend", "mcpFormElicitation") }).also {
+                    store.put("switches", it)
+                }
+
+            var remoteReads = 0
+            var codexReads = 0
+            var browserAuthReads = 0
+            var handoffReads = 0
+            var mailReads = 0
+
+            val remoteService =
+                object : RemoteDeviceActionService {
+                    override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectory {
+                        remoteReads++
+                        return RemoteDeviceDirectory(
+                            listOf(
+                                RemoteDeviceDirectoryDevicesItem(
+                                    deviceId,
+                                    "Desktop",
+                                    false,
+                                    null,
+                                    emptyList(),
+                                ),
+                            ),
+                        )
+                    }
+
+                    override suspend fun approveRemoteConnection(
+                        threadId: String,
+                        deviceId: String,
+                    ): RemoteDevice = error("Unexpected grant")
+
+                    override suspend fun approveRemoteDeviceService(
+                        deviceId: String,
+                        target: RemoteDeviceAccessTarget,
+                        threadId: String,
+                    ) = error("Unexpected service grant")
+                }
+            val codexService =
+                object : CodexResetService {
+                    override suspend fun subscription(accountId: String) =
+                        RecoverySubscriptionsSubscriptionsItem(
+                                id = accountId,
+                                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                                accountEmail = "$accountId@example.test",
+                                createdAt = "2026-12-07T00:00:00Z",
+                                updatedAt = "2026-12-07T00:00:00Z",
+                                needsReconnect = false,
+                                lastRefreshErrorCode = null,
+                                subscriptionResetSupported = true,
+                                subscriptionResetCredits = 1,
+                            )
+                            .also { codexReads++ }
+
+                    override suspend fun resetSubscription(
+                        accountId: String,
+                        idempotencyKey: String,
+                    ): ResetSubscriptionResult = error("Unexpected reset")
+                }
+            val browserAuthService =
+                object : BrowserAuthorizationService {
+                    override suspend fun browserRequest(
+                        token: String,
+                    ): BrowserAuthorizationRequest {
+                        browserAuthReads++
+                        return BrowserAuthorizationRequest(
+                            id = browserId,
+                            chatThreadId = threadId,
+                            expiresAt = "2026-12-08T01:00:00Z",
+                            completedAt = null,
+                            cloudBrowserEnabled = false,
+                        )
+                    }
+
+                    override suspend fun allowBrowser(token: String) = error("Unexpected allow")
+                }
+            val mailService =
+                object : MailDraftService {
+                    override suspend fun get(id: String): MailDraft {
+                        mailReads++
+                        return mailDraft()
+                    }
+
+                    override suspend fun getBatch(id: String): MailDraftBatch =
+                        error("Unexpected batch")
+
+                    override suspend fun send(id: String): MailDraft = error("Unexpected send")
+
+                    override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+                        error("Unexpected sendBatch")
+
+                    override suspend fun delete(id: String) = error("Unexpected delete")
+
+                    override suspend fun part(id: String, partId: String, maxBytes: Long) =
+                        error("Unexpected part")
+
+                    override suspend fun downloadPart(
+                        id: String,
+                        partId: String,
+                        file: File,
+                        maxBytes: Long,
+                    ) = error("Unexpected download")
+                }
+            val elicitationComposer = ElicitationTestComposer()
+
+            val cards =
+                ConversationActionCards.forTesting(changes) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                remoteService,
+                                TestChatComposerService(),
+                                scope,
+                                onContinuationAccepted = {},
+                                onSessionFailure = { throw it },
+                            ),
+                        codexResets = CodexResetModel(codexService, { throw it }, scope = scope),
+                        browserAuthorizations =
+                            BrowserAuthorizationModel(
+                                browserAuthService,
+                                TestChatComposerService(),
+                                {},
+                                { throw it },
+                                scope = scope,
+                            ),
+                        conversationHandoffs =
+                            ConversationHandoffModel(
+                                read = {
+                                    handoffReads++
+                                    HandoffResult(HandoffStatus.Open)
+                                },
+                                composer = TestChatComposerService(),
+                                onAccepted = {},
+                                onFailure = { throw it },
+                                scope = scope,
+                            ),
+                        mailDrafts =
+                            MailDraftModel(
+                                mailService,
+                                featureSwitches = switches,
+                                onSessionFailure = { throw it },
+                                scope = scope,
+                            ),
+                        elicitationActions =
+                            ElicitationActionModel(
+                                elicitationComposer,
+                                switches,
+                                history,
+                                {},
+                                { throw it },
+                                scope = scope,
+                            ),
+                    )
+                }
+            ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+            store.put("cards", cards)
+
+            val remoteReq = RemoteDeviceRequest(threadId, deviceId, actionId, "Check build", null)
+            val codexReq = ConversationWorkspaceRequest.Reset("account-1", "op-1")
+            val browserReq = ConversationWorkspaceRequest.Browser("browser-token", threadId, null)
+            val handoffReq =
+                ConversationHandoff.Spend(
+                    "https://app.link.com/activity/approve/example?signature=a%2Bb_",
+                    threadId,
+                )
+            val elicitationReq = elicitationFixtureRequest()
+
+            checkNotNull(cards.remoteDeviceActions).activate(remoteReq)
+            checkNotNull(cards.codexResets).activate(codexReq)
+            checkNotNull(cards.browserAuthorizations).activate(browserReq)
+            checkNotNull(cards.conversationHandoffs).activate(handoffReq)
+            checkNotNull(cards.mailDrafts).activate(listOf(firstMailId))
+            checkNotNull(cards.elicitationActions).apply {
+                mount(elicitationReq)
+                activate(elicitationReq)
+            }
+            runCurrent()
+            fun readCounts() =
+                listOf(
+                    remoteReads,
+                    codexReads,
+                    browserAuthReads,
+                    handoffReads,
+                    mailReads,
+                    elicitationComposer.reads,
+                )
+
+            assertEquals(listOf(1, 1, 1, 1, 1, 1), readCounts())
+
+            // Remote device invalidation refreshes only remote devices.
+            changes.emit(ChatChanges(remoteDevices = true))
+            runCurrent()
+            assertEquals(listOf(2, 1, 1, 1, 1, 1), readCounts())
+
+            // Model invalidation refreshes only Codex resets.
+            changes.emit(ChatChanges(runModels = true))
+            runCurrent()
+            assertEquals(listOf(2, 2, 1, 1, 1, 1), readCounts())
+
+            // Wallet invalidation refreshes only conversation handoffs.
+            changes.emit(ChatChanges(wallet = true))
+            runCurrent()
+            assertEquals(listOf(2, 2, 1, 2, 1, 1), readCounts())
+
+            // Mail draft invalidation refreshes only matching mail drafts.
+            changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
+            runCurrent()
+            assertEquals(listOf(2, 2, 1, 2, 2, 1), readCounts())
+
+            // Unconfirmed elicitation submission refreshes on messageThreads for its thread only.
+            elicitationComposer.send = { throw ApiFailure.Network(IOException("lost receipt")) }
+            checkNotNull(cards.elicitationActions).submit(elicitationReq, "card")
+            advanceUntilIdle()
+            val readsAfterUnconfirmed = elicitationComposer.reads
+            changes.emit(ChatChanges(messageThreads = setOf(elicitationReq.threadId)))
+            runCurrent()
+            assertEquals(listOf(2, 2, 1, 2, 2, readsAfterUnconfirmed + 1), readCounts())
+
+            // Resync fans out to all visible card stores, including browser authorizations.
+            changes.emit(ChatChanges(resync = true))
+            runCurrent()
+            assertEquals(listOf(3, 3, 2, 3, 3, readsAfterUnconfirmed + 2), readCounts())
+        } finally {
+            store.clear()
+            runCurrent()
+            ownerJob?.join()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun dismissHostOverlaysClosesActiveElicitationAndBrowserUserActionEditors() =
+        runTest(timeout = 5.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val store = ViewModelStore()
+            var ownerJob: Job? = null
+            try {
+                BrowserUserActionFixture().use { browserApi ->
+                    browserApi.response =
+                        browserInputResponse(
+                            state = ActionState.PENDING,
+                            fields =
+                                listOf(
+                                    browserInputField(
+                                        "password",
+                                        FieldKind.PASSWORD,
+                                        InputType.PASSWORD,
+                                    ),
+                                ),
+                        )
+                    val history = MutableStateFlow(ConversationUiState())
+                    val switches =
+                        WorkspaceFeatureSwitches({ setOf("mcpFormElicitation") }).also {
+                            store.put("switches", it)
+                        }
+                    val cards = ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            browserUserActions =
+                                BrowserUserActionModel(
+                                    browserApi.service,
+                                    browserApi.composer.service,
+                                    {},
+                                    { throw it },
+                                    scope = scope,
+                                ),
+                            elicitationActions =
+                                ElicitationActionModel(
+                                    ElicitationTestComposer(),
+                                    switches,
+                                    history,
+                                    {},
+                                    { throw it },
+                                    scope = scope,
+                                ),
+                        )
+                    }
+                    ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+                    store.put("cards", cards)
+
+                    val browserModel = checkNotNull(cards.browserUserActions)
+                    browserModel.mount(browserInputRequest)
+                    browserModel.activate(browserInputRequest)
+                    browserModel.observe(browserInputRequest).first {
+                        it != null && it.operation == null && it.action != null
+                    }
+                    browserModel.open(browserInputRequest, "card")
+                    browserModel.observe(browserInputRequest).first { it?.editor?.form != null }
+
+                    val form =
+                        elicitationFixtureRequest(
+                            """"name":{"type":"string","title":"Display name"}""",
+                            """"name"""",
+                        )
+                    val elicitationModel = checkNotNull(cards.elicitationActions)
+                    elicitationModel.mount(form)
+                    elicitationModel.activate(form)
+                    runCurrent()
+                    assertTrue(elicitationModel.open(form, "card"))
+                    assertNotNull(elicitationModel.observe(form).first().editor)
+
+                    cards.dismissHostOverlays()
+
+                    assertNull(browserModel.observe(browserInputRequest).first()?.editor)
+                    assertNull(elicitationModel.observe(form).first().editor)
+                }
+            } finally {
+                store.clear()
+                runCurrent()
+                withContext(NonCancellable) { ownerJob?.join() }
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun dismissHostOverlaysHidesConnectorAuthorizationAndMailReconnect() =
+        runTest(timeout = 5.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val store = ViewModelStore()
+            val jobs = mutableListOf<Job>()
+            try {
+                ConnectorApiFixture().use { connectorApi ->
+                    val connectorModel =
+                        ConnectorModel(
+                                connectorApi.service,
+                                authorized = { true },
+                                snapshotClock = TimeSource.Monotonic,
+                                sessionFailure = { throw it },
+                            )
+                            .also {
+                                store.put("connectors", it)
+                                jobs += checkNotNull(it.viewModelScope.coroutineContext[Job])
+                            }
+                    val overlay = ConversationConnectorAuthorization(connectorModel)
+                    val switches =
+                        WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
+                            store.put("switches", it)
+                        }
+                    val draft = mailDraft()
+                    val mailService =
+                        object : MailDraftService {
+                            override suspend fun get(id: String): MailDraft = draft
+
+                            override suspend fun getBatch(id: String): MailDraftBatch =
+                                error("Unexpected batch")
+
+                            override suspend fun send(id: String): MailDraft =
+                                error("Unexpected send")
+
+                            override suspend fun sendBatch(
+                                ids: List<String>,
+                            ): SendMailDraftsResponse = error("Unexpected sendBatch")
+
+                            override suspend fun delete(id: String) = error("Unexpected delete")
+
+                            override suspend fun part(
+                                id: String,
+                                partId: String,
+                                maxBytes: Long,
+                            ) = error("Unexpected part")
+
+                            override suspend fun downloadPart(
+                                id: String,
+                                partId: String,
+                                file: File,
+                                maxBytes: Long,
+                            ) = error("Unexpected download")
+                        }
+
+                    val cards = ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            connectorConversation =
+                                ConnectorConversationModel(
+                                    connectorApi.service,
+                                    TestChatComposerService(),
+                                    overlay,
+                                    {},
+                                    { throw it },
+                                    scope = scope,
+                                ),
+                            mailDrafts =
+                                MailDraftModel(
+                                    mailService,
+                                    featureSwitches = switches,
+                                    onSessionFailure = { throw it },
+                                    scope = scope,
+                                    overlayAuthorization = overlay,
+                                ),
+                        )
+                    }
+                    store.put("cards", cards)
+                    jobs += checkNotNull(cards.viewModelScope.coroutineContext[Job])
+
+                    val connectorCards = checkNotNull(cards.connectorConversation)
+                    val authId = "auth-card"
+                    connectorCards.activate(
+                        authId,
+                        ConnectorConversationRequest(
+                            threadId,
+                            null,
+                            ConnectorConversationAction.Authorize("gmail", null),
+                        ),
+                    )
+                    val ready =
+                        connectorCards.state.first {
+                            it.entries[authId]?.phase == ConnectorConversationModel.Phase.Ready
+                        }
+                    connectorCards.openAuthorization(
+                        authId,
+                        ready.entries.getValue(authId).account,
+                    )
+                    connectorCards.state.first { it.authorizing?.entryId == authId }
+
+                    cards.dismissHostOverlays()
+                    assertNull(connectorCards.state.value.authorizing)
+
+                    val mailDrafts = checkNotNull(cards.mailDrafts)
+                    mailDrafts.activate(listOf(firstMailId))
+                    mailDrafts.state.first { it[firstMailId]?.draft == draft }
+                    mailDrafts.openReconnect(firstMailId, draft)
+                    assertNotNull(mailDrafts.reconnect.value)
+
+                    cards.dismissHostOverlays()
+                    assertNull(mailDrafts.reconnect.value)
+                }
+            } finally {
+                store.clear()
+                runCurrent()
+                withContext(NonCancellable) { jobs.joinAll() }
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun clearingViewModelStoreCancelsSharedScopeAndClearsStatefulStores() =
+        runTest(timeout = 5.seconds) {
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val store = ViewModelStore()
+            var ownerJob: Job? = null
+            try {
+                BrowserUserActionFixture().use { browserApi ->
+                    browserApi.response =
+                        browserInputResponse(
+                            state = ActionState.PENDING,
+                            fields =
+                                listOf(
+                                    browserInputField(
+                                        "password",
+                                        FieldKind.PASSWORD,
+                                        InputType.PASSWORD,
+                                    ),
+                                ),
+                        )
+                    val holdRead = CompletableDeferred<Unit>()
+                    val composer =
+                        ElicitationTestComposer().apply {
+                            read = {
+                                holdRead.await()
+                                null
+                            }
+                        }
+                    val history = MutableStateFlow(ConversationUiState())
+                    val switches =
+                        WorkspaceFeatureSwitches({ setOf("mcpFormElicitation") }).also {
+                            store.put("switches", it)
+                        }
+                    val cards = ConversationActionCards.forTesting { scope ->
+                        ConversationActionCardStores(
+                            browserUserActions =
+                                BrowserUserActionModel(
+                                    browserApi.service,
+                                    browserApi.composer.service,
+                                    {},
+                                    { throw it },
+                                    scope = scope,
+                                ),
+                            elicitationActions =
+                                ElicitationActionModel(
+                                    composer,
+                                    switches,
+                                    history,
+                                    {},
+                                    { throw it },
+                                    scope = scope,
+                                ),
+                        )
+                    }
+                    ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+                    store.put("cards", cards)
+
+                    val browserModel = checkNotNull(cards.browserUserActions)
+                    browserModel.mount(browserInputRequest)
+                    browserModel.activate(browserInputRequest)
+                    browserModel.observe(browserInputRequest).first { it?.action != null }
+
+                    val elicitationModel = checkNotNull(cards.elicitationActions)
+                    val request = elicitationFixtureRequest()
+                    elicitationModel.mount(request)
+                    elicitationModel.activate(request)
+                    runCurrent()
+                    assertEquals(
+                        ElicitationOperation.Reading,
+                        elicitationModel.observe(request).first().entry.operation,
+                    )
+
+                    store.clear()
+                    runCurrent()
+                    withContext(NonCancellable) { ownerJob.join() }
+
+                    assertTrue(ownerJob.isCancelled)
+                    assertEquals(
+                        ElicitationEntry(),
+                        elicitationModel.observe(request).first().entry,
+                    )
+                    assertNull(elicitationModel.observe(request).first().editor)
+                    assertNull(browserModel.observe(browserInputRequest).first())
+                }
+            } finally {
+                store.clear()
+                runCurrent()
+                withContext(NonCancellable) { ownerJob?.join() }
+                Dispatchers.resetMain()
+            }
+        }
+
+    @Test
+    fun directStoresFactoryDispatchesChatChangesWhenOtherSlotsAreNull() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        var ownerJob: Job? = null
+        try {
+            var reads = 0
+            val codexService =
+                object : CodexResetService {
+                    override suspend fun subscription(accountId: String) =
+                        RecoverySubscriptionsSubscriptionsItem(
+                                id = accountId,
+                                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
+                                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                                accountEmail = "$accountId@example.test",
+                                createdAt = "2026-12-07T00:00:00Z",
+                                updatedAt = "2026-12-07T00:00:00Z",
+                                needsReconnect = false,
+                                lastRefreshErrorCode = null,
+                                subscriptionResetSupported = true,
+                                subscriptionResetCredits = 1,
+                            )
+                            .also { reads++ }
+
+                    override suspend fun resetSubscription(
+                        accountId: String,
+                        idempotencyKey: String,
+                    ): ResetSubscriptionResult = error("Unexpected reset")
+                }
+            val codex = CodexResetModel(codexService, { throw it }, scope = scope)
+            val cards =
+                ConversationActionCards.forTesting(
+                    ConversationActionCardStores(codexResets = codex),
+                )
+            ownerJob = checkNotNull(cards.viewModelScope.coroutineContext[Job])
+            store.put("cards", cards)
+
+            val request = ConversationWorkspaceRequest.Reset("account-1", "op-1")
+            codex.activate(request)
+            runCurrent()
+            assertEquals(1, reads)
+
+            cards.onChatChanges(ChatChanges(runModels = true))
+            runCurrent()
+            assertEquals(2, reads)
+            cards.dismissHostOverlays()
+        } finally {
+            scope.cancel()
+            store.clear()
+            runCurrent()
+            ownerJob?.join()
+            Dispatchers.resetMain()
+        }
+    }
+}

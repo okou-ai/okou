@@ -135,12 +135,18 @@ internal class CodexResetModelTest {
     ) {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
-        val model = CodexResetModel(service = service, onFailure = onFailure)
-        store.put("codex-resets", model)
+        val cards = ConversationActionCards.forTesting { scope ->
+            ConversationActionCardStores(
+                codexResets =
+                    CodexResetModel(service = service, onFailure = onFailure, scope = scope),
+            )
+        }
+        store.put("cards", cards)
+        val model = checkNotNull(cards.codexResets)
         try {
             block(model)
         } finally {
-            val owner = model.viewModelScope.coroutineContext[Job]
+            val owner = cards.viewModelScope.coroutineContext[Job]
             store.clear()
             runCurrent()
             owner?.join()

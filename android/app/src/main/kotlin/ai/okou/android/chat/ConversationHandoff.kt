@@ -10,15 +10,13 @@ import ai.okou.android.api.generated.WalletSpendStatusRequest
 import ai.okou.android.api.generated.WalletSpendStatusStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -115,9 +113,9 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onFailure: (ApiFailure) -> Unit,
     private val onPlanChanged: () -> Unit = {},
-    invalidations: Flow<ChatChanges> = emptyFlow(),
+    private val scope: CoroutineScope,
     private val history: StateFlow<ConversationUiState>? = null,
-) : ViewModel() {
+) {
     internal data class Entry(
         val result: HandoffResult? = null,
         val busy: Boolean = false,
@@ -137,17 +135,11 @@ internal constructor(
     private val continuation = ChatActionContinuation(composer, history)
     private val mutable = MutableStateFlow<Map<ConversationHandoff, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
-    private val refreshAgain = mutableSetOf<ConversationHandoff>()
-    private val visible = VisibleConversationCards<ConversationHandoff>()
-    private val recent = RecentConversationEntries<ConversationHandoff>()
+    private val cards = ConversationCardTracker<ConversationHandoff>(scope)
 
-    init {
-        viewModelScope.launch {
-            invalidations.collect { change ->
-                if (change.resync || change.wallet) refreshWallet()
-                if (change.resync || change.billing) refreshPlans()
-            }
-        }
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (changes.resync || changes.wallet) refreshWallet()
+        if (changes.resync || changes.billing) refreshPlans()
     }
 
     internal fun currentEntry(request: ConversationHandoff): Entry =
@@ -159,18 +151,16 @@ internal constructor(
         }
 
     internal fun activate(request: ConversationHandoff) {
-        if (!visible.enter(request)) return
-        recent.remove(request)
+        if (!cards.activate(request)) return
         refresh(request)
     }
 
     internal fun deactivate(request: ConversationHandoff) {
-        visible.leave(request)
-        pruneInactive(request)
+        if (cards.deactivate(request)) pruneInactive(request)
     }
 
     internal fun refreshWallet() {
-        for (request in visible.keys) {
+        for (request in cards.visibleKeys) {
             val entry = mutable.value[request] ?: continue
             if (request !is ConversationHandoff.Consent && request !is ConversationHandoff.Spend)
                 continue
@@ -186,22 +176,22 @@ internal constructor(
     }
 
     internal fun refreshPlans() {
-        for (request in visible.keys) if (request is ConversationHandoff.Plan) refresh(request)
+        for (request in cards.visibleKeys) if (request is ConversationHandoff.Plan) refresh(request)
     }
 
     private fun refresh(request: ConversationHandoff) {
-        if (!viewModelScope.isActive || request !in visible.keys) return
+        if (!scope.isActive || !cards.isVisible(request)) return
         val entry = mutable.value[request] ?: Entry()
         if (entry.isSettled) return
         if (entry.busy) {
-            refreshAgain.add(request)
+            cards.requestPending(request)
             return
         }
         put(request, entry.copy(busy = true, failed = false))
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val next =
-                    readWithBoundedRetry({ viewModelScope.isActive && request in visible.keys }) {
+                    readWithBoundedRetry({ scope.isActive && cards.isVisible(request) }) {
                         readEntry(request, entry)
                     }
                 put(request, next)
@@ -223,7 +213,7 @@ internal constructor(
             } catch (failure: ApiFailure) {
                 fail(request, entry, failure)
             } finally {
-                if (refreshAgain.remove(request)) refresh(request)
+                if (cards.takePending(request)) refresh(request)
                 pruneInactive(request)
             }
         }
@@ -254,7 +244,7 @@ internal constructor(
         val authorized = entry.result ?: return
         val id = authorized.authorizationId ?: return
         if (
-            !viewModelScope.isActive ||
+            !scope.isActive ||
                 entry.busy ||
                 entry.isSettled ||
                 authorized.status != HandoffStatus.Authorized
@@ -262,13 +252,12 @@ internal constructor(
             return
         val followupPrompt = entry.pendingPrompt ?: prompt
         put(request, entry.copy(busy = true, failed = false))
-        viewModelScope.launch {
+        scope.launch {
             var pendingSubmission: Entry? = null
             try {
                 val delivery =
                     continuation.sendIfAllowed(request.threadId, id, followupPrompt) {
-                        val verified =
-                            readWithBoundedRetry({ viewModelScope.isActive }) { read(request) }
+                        val verified = readWithBoundedRetry({ scope.isActive }) { read(request) }
                         val allowed =
                             verified.authorizationId == id &&
                                 verified.status == HandoffStatus.Authorized
@@ -308,7 +297,7 @@ internal constructor(
                     if (failure.isWorkspaceSessionFailure()) onFailure(failure)
                 }
             } finally {
-                if (refreshAgain.remove(request)) refresh(request)
+                if (cards.takePending(request)) refresh(request)
                 pruneInactive(request)
             }
         }
@@ -352,7 +341,7 @@ internal constructor(
     }
 
     private fun put(request: ConversationHandoff, entry: Entry) {
-        recent.remove(request)
+        cards.markActive(request)
         mutable.update { it + (request to entry) }
     }
 
@@ -360,8 +349,8 @@ internal constructor(
         val entries = mutable.value
         val entry = entries[request] ?: return
         if (
-            request in visible.keys ||
-                request in refreshAgain ||
+            cards.isVisible(request) ||
+                cards.hasPending(request) ||
                 entry.busy ||
                 entry.followup.isPending
         )
@@ -378,7 +367,7 @@ internal constructor(
                     HandoffStatus.Unavailable -> true
                     else -> false
                 }
-        val evicted = recent.keyToEvict(request, retain) ?: return
+        val evicted = cards.keyToEvict(request, retain) ?: return
         mutable.value = entries - evicted
     }
 }

@@ -383,17 +383,22 @@ class BrowserAuthorizationCardTest {
         dark: Boolean = false,
     ) {
         compose.setContent {
-            val model = viewModel {
-                BrowserAuthorizationModel(
-                    fixture.service.conversationActions,
-                    composer,
-                    {},
-                    {},
-                    invalidations = invalidations,
-                    history = history,
-                )
+            val cards = viewModel {
+                ConversationActionCards.forTesting(invalidations) { scope ->
+                    ConversationActionCardStores(
+                        browserAuthorizations =
+                            BrowserAuthorizationModel(
+                                fixture.service.conversationActions,
+                                composer,
+                                {},
+                                {},
+                                scope,
+                                history = history,
+                            ),
+                    )
+                }
             }
-            CompositionLocalProvider(LocalBrowserAuthorizations provides model) {
+            CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = dark) {
                     Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                         HistoryMarkdown(

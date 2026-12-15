@@ -23,13 +23,12 @@ import ai.okou.android.connectors.CustomConnectorAccountReview
 import ai.okou.android.connectors.CustomConnectorAuthorization
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.MemberApprovalReview
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import java.util.Locale
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -67,19 +66,19 @@ internal constructor(
     private val overlayAuthorization: ConversationConnectorAuthorization,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    private val scope: CoroutineScope,
     private val onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
-    invalidations: Flow<ChatChanges> = emptyFlow(),
     private val history: StateFlow<ConversationUiState>? = null,
     private val clock: Clock = Clock.System,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
     private val onPermissionsChanged: (String) -> Unit = {},
     monotonicClock: TimeSource = TimeSource.Monotonic,
-) : ViewModel() {
+) {
     internal val authorization: ConnectorModel
         get() = overlayAuthorization.connector
 
     internal val customAuthorization =
-        CustomConnectorAuthorization(service, viewModelScope, ::report, monotonicClock)
+        CustomConnectorAuthorization(service, scope, ::report, monotonicClock)
 
     internal enum class Phase {
         Initial,
@@ -163,11 +162,9 @@ internal constructor(
     internal val state = mutable.asStateFlow()
     private val actions: ConnectorConversationService = service.conversation
     private val continuation = ChatActionContinuation(composer, history)
-    private val visible = VisibleConversationCards<String>()
-    private val refreshAgain = mutableSetOf<String>()
+    private val cards = ConversationCardTracker<String>(scope)
     private val followups = mutableSetOf<String>()
     private val permissionExpiries = mutableMapOf<String, Job>()
-    private val recent = RecentConversationEntries<String>()
     private var authorizationNavigationEpoch = 0
 
     internal fun currentCard(id: String): CardState {
@@ -218,44 +215,11 @@ internal constructor(
     }
 
     init {
-        viewModelScope.launch {
-            invalidations.collect { change ->
-                for (id in visible.keys) {
-                    val entry = mutable.value.entries[id] ?: continue
-                    val matches =
-                        when (val action = entry.request.action) {
-                            is Authorize -> action.slug in change.connectorSlugs
-                            is CustomConnect ->
-                                change.connectorAccountAccess ||
-                                    action.slug in change.connectorSlugs ||
-                                    entry.customConnector?.id?.let {
-                                        "custom:${it.lowercase(Locale.ROOT)}" in
-                                            change.connectorSlugs
-                                    } == true
-                            is CustomReconnect ->
-                                change.connectorAccountAccess ||
-                                    "custom:${action.customConnectorId}" in change.connectorSlugs ||
-                                    entry.customConnector?.slug?.let {
-                                        it in change.connectorSlugs
-                                    } == true
-                            is MemberApproval ->
-                                change.connectorAccountAccess ||
-                                    if (action.custom)
-                                        "custom:${action.connector}" in change.connectorSlugs
-                                    else action.connector in change.connectorSlugs
-                            is Permissions ->
-                                change.connectorPermissions ||
-                                    action.items.any { it.slug in change.connectorSlugs }
-                        }
-                    if (change.resync || matches) prepare(id, entry.request)
-                }
-            }
-        }
-        viewModelScope.launch {
+        scope.launch {
             permissionInvalidations.collect { change ->
                 if (change == ConnectorPermissionInvalidation.Refresh) return@collect
                 val sourceCardId = (change as? ConnectorPermissionInvalidation.CardApplied)?.cardId
-                for (id in visible.keys) {
+                for (id in cards.visibleKeys) {
                     if (id == sourceCardId) continue
                     val entry = mutable.value.entries[id] ?: continue
                     if (entry.request.action is Permissions) prepare(id, entry.request)
@@ -263,13 +227,13 @@ internal constructor(
             }
         }
         if (history != null) {
-            viewModelScope.launch {
+            scope.launch {
                 history
                     .map { it.thread?.id to it.transcript?.inputReceipts }
                     .distinctUntilChanged()
                     .collect { (threadId, receipts) ->
                         if (threadId == null || receipts.isNullOrEmpty()) return@collect
-                        for (id in visible.keys) {
+                        for (id in cards.visibleKeys) {
                             val entry = mutable.value.entries[id] ?: continue
                             if (entry.request.threadId != threadId) continue
                             val reconciled = reconcileEntry(entry, receipts[id])
@@ -278,7 +242,7 @@ internal constructor(
                     }
             }
         }
-        viewModelScope.launch {
+        scope.launch {
             authorization.uiState.collect { snapshot ->
                 if (!overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard)) {
                     return@collect
@@ -308,7 +272,7 @@ internal constructor(
                 }
             }
         }
-        viewModelScope.launch {
+        scope.launch {
             customAuthorization.state.collect { snapshot ->
                 if (!overlayAuthorization.isOwnedBy(ConversationAuthorizationOwner.ConnectorCard)) {
                     return@collect
@@ -346,9 +310,46 @@ internal constructor(
         }
     }
 
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (
+            !changes.resync &&
+                !changes.connectorAccountAccess &&
+                !changes.connectorPermissions &&
+                changes.connectorSlugs.isEmpty()
+        ) {
+            return
+        }
+        for (id in cards.visibleKeys) {
+            val entry = mutable.value.entries[id] ?: continue
+            val matches =
+                when (val action = entry.request.action) {
+                    is Authorize -> action.slug in changes.connectorSlugs
+                    is CustomConnect ->
+                        changes.connectorAccountAccess ||
+                            action.slug in changes.connectorSlugs ||
+                            entry.customConnector?.id?.let {
+                                "custom:${it.lowercase(Locale.ROOT)}" in changes.connectorSlugs
+                            } == true
+                    is CustomReconnect ->
+                        changes.connectorAccountAccess ||
+                            "custom:${action.customConnectorId}" in changes.connectorSlugs ||
+                            entry.customConnector?.slug?.let { it in changes.connectorSlugs } ==
+                                true
+                    is MemberApproval ->
+                        changes.connectorAccountAccess ||
+                            if (action.custom)
+                                "custom:${action.connector}" in changes.connectorSlugs
+                            else action.connector in changes.connectorSlugs
+                    is Permissions ->
+                        changes.connectorPermissions ||
+                            action.items.any { it.slug in changes.connectorSlugs }
+                }
+            if (changes.resync || matches) prepare(id, entry.request)
+        }
+    }
+
     internal fun activate(id: String, request: ConnectorConversationRequest) {
-        if (!visible.enter(id)) return
-        recent.remove(id)
+        if (!cards.activate(id)) return
         // Start any outstanding receipt check before projecting a queued row as sent.
         prepare(id, request)
         val entry = mutable.value.entries[id]
@@ -356,8 +357,7 @@ internal constructor(
     }
 
     internal fun deactivate(id: String) {
-        visible.leave(id)
-        if (id !in visible.keys) {
+        if (cards.deactivate(id)) {
             permissionExpiries.remove(id)?.cancel()
             pruneInactive(id)
         }
@@ -372,7 +372,7 @@ internal constructor(
                 return
             }
             entry.followup == FollowupState.Sending -> {
-                refreshAgain.add(id)
+                cards.requestPending(id)
                 return
             }
             entry.followup.isSettled -> return
@@ -381,7 +381,7 @@ internal constructor(
             Phase.Reading,
             Phase.CheckingPolicy,
             Phase.Applying -> {
-                refreshAgain.add(id)
+                cards.requestPending(id)
                 return
             }
             Phase.Initial,
@@ -393,12 +393,12 @@ internal constructor(
             Phase.Unavailable -> if (request.action !is Permissions) return
         }
         put(id, entry.copy(phase = Phase.Reading))
-        viewModelScope.launch {
+        scope.launch {
             try {
                 val loaded =
-                    readWithBoundedRetry({ viewModelScope.isActive }) {
+                    readWithBoundedRetry({ scope.isActive }) {
                         // The last copy may have left during backoff. Recheck on activation.
-                        if (id !in visible.keys) return@readWithBoundedRetry entry
+                        if (!cards.isVisible(id)) return@readWithBoundedRetry entry
                         val recorded = followupDelivery(id, request)
                         if (recorded != null) {
                             entry.copy(
@@ -542,7 +542,7 @@ internal constructor(
     }
 
     private fun drainRefresh(id: String, request: ConnectorConversationRequest) {
-        if (refreshAgain.remove(id) && id in visible.keys) {
+        if (cards.takePending(id) && cards.isVisible(id)) {
             prepare(id, request)
         }
         pruneInactive(id)
@@ -630,7 +630,7 @@ internal constructor(
         val navigationEpoch = authorizationNavigationEpoch
         put(id, entry.copy(phase = Phase.Reading))
         val actionId = id.takeIf { entry.request.prompt != null }
-        continuation.launchWithReceipt(viewModelScope, entry.request.threadId, actionId) { input ->
+        continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
             try {
                 input?.receipt()?.let { delivery ->
                     put(
@@ -724,7 +724,7 @@ internal constructor(
         val navigationEpoch = authorizationNavigationEpoch
         put(id, entry.copy(phase = Phase.Reading))
         val actionId = id.takeIf { entry.request.prompt != null }
-        continuation.launchWithReceipt(viewModelScope, entry.request.threadId, actionId) { input ->
+        continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
             try {
                 input?.receipt()?.let { delivery ->
                     put(
@@ -939,7 +939,7 @@ internal constructor(
         val pending = entry.copy(phase = Phase.CheckingPolicy)
         put(id, pending)
         val actionId = id.takeIf { entry.request.prompt != null }
-        continuation.launchWithReceipt(viewModelScope, entry.request.threadId, actionId) { input ->
+        continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
             try {
                 input?.receipt()?.let { delivery ->
                     put(
@@ -1212,7 +1212,7 @@ internal constructor(
             } else prompt
         put(id, entry.copy(phase = Phase.Applied, followup = FollowupState.Sending))
         followups.add(id)
-        viewModelScope.launch {
+        scope.launch {
             var verified = entry
             try {
                 val delivery =
@@ -1220,7 +1220,7 @@ internal constructor(
                         entry.request.threadId,
                         id,
                         input,
-                        visible,
+                        cards.visible,
                         id,
                         recheck,
                     ) {
@@ -1278,7 +1278,7 @@ internal constructor(
         mutable.update {
             if (it.entries[id] == settled) it else it.copy(entries = it.entries + (id to settled))
         }
-        recent.remove(id)
+        cards.markActive(id)
         if (now != null) schedulePermissionExpiry(id, settled, now)
         return settled
     }
@@ -1288,7 +1288,7 @@ internal constructor(
         connectorId: String?,
         slug: String?,
     ) {
-        for (otherId in visible.keys) {
+        for (otherId in cards.visibleKeys) {
             if (otherId == completedId) continue
             val other = mutable.value.entries[otherId] ?: continue
             val matches =
@@ -1316,10 +1316,10 @@ internal constructor(
         val snapshot = mutable.value
         val entry = snapshot.entries[id] ?: return
         if (
-            id in visible.keys ||
+            cards.isVisible(id) ||
                 id == snapshot.authorizing?.entryId ||
                 id in followups ||
-                id in refreshAgain
+                cards.hasPending(id)
         )
             return
         val retain =
@@ -1332,7 +1332,7 @@ internal constructor(
                 entry.phase == Phase.Applied || entry.phase == Phase.Unavailable -> true
                 else -> entry.selectedDuration != null || entry.defaultAccountMismatch
             }
-        val evicted = recent.keyToEvict(id, retain) ?: return
+        val evicted = cards.keyToEvict(id, retain) ?: return
         mutable.value = snapshot.copy(entries = snapshot.entries - evicted)
     }
 
@@ -1346,13 +1346,13 @@ internal constructor(
     private fun schedulePermissionExpiry(id: String, entry: Entry, now: Instant) {
         permissionExpiries.remove(id)?.cancel()
         if (
-            id !in visible.keys ||
+            !cards.isVisible(id) ||
                 entry.followup != FollowupState.Idle ||
                 entry.phase !in setOf(Phase.Ready, Phase.ApplyFailed, Phase.Applied)
         )
             return
         val deadline = entry.permissions.mapNotNull { it.grant?.expiresAt }.minOrNull() ?: return
-        permissionExpiries[id] = viewModelScope.launch {
+        permissionExpiries[id] = scope.launch {
             delay(deadline - now)
             permissionExpiries.remove(id)
             put(id, entry)

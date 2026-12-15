@@ -9,17 +9,12 @@ import ai.okou.android.api.generated.browserSession
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.artifacts.ArtifactImageFiles
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
 
 internal enum class BrowserSessionStatus {
     Live,
@@ -67,10 +62,10 @@ class BrowserSessionService internal constructor(private val api: ApiClient) {
 class BrowserSessionModel
 internal constructor(
     private val service: BrowserSessionService,
-    changes: Flow<ChatChanges>,
     private val onSessionFailure: (ApiFailure) -> Unit,
+    scope: CoroutineScope,
     internal val images: ArtifactImageFiles? = null,
-) : ViewModel() {
+) {
     internal data class Entry(
         val summary: BrowserSessionSummary? = null,
         val reading: Boolean = true,
@@ -79,82 +74,62 @@ internal constructor(
 
     private val mutable = MutableStateFlow<Map<String, Entry>>(emptyMap())
     internal val state = mutable.asStateFlow()
-    private val visible = VisibleConversationCards<String>()
-    private val reads = mutableMapOf<String, Job>()
-    private val invalidated = mutableSetOf<String>()
+    private val cards = ConversationCardTracker<String>(scope)
 
-    init {
-        viewModelScope.launch {
-            changes.collect { change ->
-                for (id in visible.keys) {
-                    if (change.resync || id in change.browserSessionThreads) refresh(id)
-                }
-            }
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (!changes.resync && changes.browserSessionThreads.isEmpty()) return
+        for (id in cards.visibleKeys) {
+            if (changes.resync || id in changes.browserSessionThreads) refresh(id)
         }
     }
 
     internal fun activate(threadId: String) {
-        if (visible.enter(threadId)) {
+        if (cards.activate(threadId)) {
             // Retain foreground handoff content without accumulating hidden conversations.
-            mutable.update { entries -> entries.filterKeys { it in visible.keys } }
+            mutable.update { entries -> entries.filterKeys(cards::isVisible) }
             refresh(threadId)
         }
     }
 
     internal fun deactivate(threadId: String) {
-        visible.leave(threadId)
-        if (threadId !in visible.keys) {
-            invalidated.remove(threadId)
-            reads.remove(threadId)?.cancel()
-        }
+        if (cards.deactivate(threadId)) cards.cancel(threadId)
     }
 
     private fun refresh(threadId: String) {
-        if (threadId !in visible.keys) return
-        invalidated.add(threadId)
-        if (reads[threadId]?.isActive == true) return
-        lateinit var job: Job
-        job =
-            viewModelScope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    while (isActive && threadId in visible.keys && invalidated.remove(threadId)) {
-                        mutable.update {
-                            it +
-                                (threadId to
-                                    (it[threadId] ?: Entry()).copy(reading = true, failed = false))
-                        }
-                        try {
-                            val result =
-                                readWithBoundedRetry({ isActive && threadId in visible.keys }) {
-                                    service.read(threadId)
-                                }
-                            ensureActive()
-                            mutable.update { it + (threadId to Entry(result, reading = false)) }
-                        } catch (error: ApiFailure) {
-                            ensureActive()
-                            val sessionFailure = error.isWorkspaceSessionFailure()
-                            mutable.update {
-                                it +
-                                    (threadId to
-                                        (it[threadId] ?: Entry()).copy(
-                                            summary =
-                                                it[threadId]?.summary.takeUnless { sessionFailure },
-                                            reading = false,
-                                            failed = true,
-                                        ))
-                            }
-                            if (sessionFailure) {
-                                invalidated.remove(threadId)
-                                onSessionFailure(error)
-                                return@launch
-                            }
-                        }
+        if (!cards.isVisible(threadId)) return
+        var sessionFailed = false
+        cards.launchCoalesced(
+            key = threadId,
+            shouldContinue = { !sessionFailed && cards.isVisible(threadId) },
+        ) {
+            mutable.update {
+                it + (threadId to (it[threadId] ?: Entry()).copy(reading = true, failed = false))
+            }
+            try {
+                val result =
+                    readWithBoundedRetry({ isActive && cards.isVisible(threadId) }) {
+                        service.read(threadId)
                     }
-                } finally {
-                    if (reads[threadId] === job) reads.remove(threadId)
+                ensureActive()
+                mutable.update { it + (threadId to Entry(result, reading = false)) }
+            } catch (error: ApiFailure) {
+                ensureActive()
+                val sessionFailure = error.isWorkspaceSessionFailure()
+                mutable.update {
+                    it +
+                        (threadId to
+                            (it[threadId] ?: Entry()).copy(
+                                summary = it[threadId]?.summary.takeUnless { sessionFailure },
+                                reading = false,
+                                failed = true,
+                            ))
+                }
+                if (sessionFailure) {
+                    sessionFailed = true
+                    cards.clearPending(threadId)
+                    onSessionFailure(error)
                 }
             }
-        reads[threadId] = job
-        job.start()
+        }
     }
 }

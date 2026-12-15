@@ -30,7 +30,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -41,9 +40,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-internal val LocalConnectorConversation =
-    staticCompositionLocalOf<ConnectorConversationModel?> { null }
-
 @Composable
 internal fun ConnectorConversationCard(
     block: ConversationActionBlock.Connector,
@@ -52,7 +48,7 @@ internal fun ConnectorConversationCard(
 ) {
     val request = block.request
     val action = request.action
-    val model = LocalConnectorConversation.current
+    val model = LocalConversationActionCards.current?.connectorConversation
     if (model == null) {
         ConversationActionWithoutModel(modifier)
         return
