@@ -1636,9 +1636,9 @@ internal class ArtifactPreviewStore(
                 this.item?.kind == ArtifactKind.Pdf && info.item.kind == ArtifactKind.File
             val file =
                 info.mediaFileId
-                    ?: (info.resource as? ArtifactResource.File)
-                        ?.fileId
-                        .takeIf { preservePromotedPdf }
+                    ?: (info.resource as? ArtifactResource.File)?.fileId.takeIf {
+                        preservePromotedPdf
+                    }
             val identified = previousFile != null && file != null
             val sameResource =
                 if (identified) previousFile == file else this.info?.resource == info.resource

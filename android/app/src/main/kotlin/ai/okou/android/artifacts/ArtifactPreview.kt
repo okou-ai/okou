@@ -526,7 +526,7 @@ private fun PreviewContent(
             )
         checkingLocalAudio -> Unit
         (content is ArtifactContent.Media && !content.video) || readableLocalAudio ->
-            key(preview?.id) {
+            key(preview.id) {
                 AudioMediaPreview(
                     source = source,
                     content = content as? ArtifactContent.Media,
@@ -542,7 +542,7 @@ private fun PreviewContent(
             Box(surface) {
                 PreviewStatus(
                     problem?.previewLabel() ?: R.string.artifact_preview_unsupported,
-                    ratio = preview?.item?.kind != ArtifactKind.Audio,
+                    ratio = preview.item?.kind != ArtifactKind.Audio,
                 )
             }
         showLoading ->
