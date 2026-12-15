@@ -246,7 +246,7 @@ private fun predictiveShift(
     return sign * (width * (1f - scale) / 2f - gap).coerceAtLeast(0f)
 }
 
-private fun Modifier.workspacePredictiveBackLayer(
+internal fun Modifier.workspacePredictiveBackLayer(
     rtl: Boolean,
     start: () -> Float,
     edge: () -> Int,
@@ -324,6 +324,17 @@ internal fun <T : Any> Modifier.workspacePageLayer(
                 exit = { segment.progress.value },
             )
         } else this
+    }
+    if (segment.motion == WorkspacePageMotion.ImageViewer) {
+        val opening = segment.direction == WorkspacePageDirection.Push
+        if (exits == opening) return this
+        return graphicsLayer {
+            val progress = segment.progress.value
+            val visible = OkouMotion.Standard.transform(if (opening) progress else 1f - progress)
+            alpha = visible
+            scaleX = 0.98f + 0.02f * visible
+            scaleY = scaleX
+        }
     }
     return graphicsLayer {
         val progress = segment.progress.value
@@ -442,7 +453,11 @@ internal fun <T : Any> rememberWorkspacePageFrame(
             val end = if (targetKey == pageKey(segment.to)) 1f else 0f
             val remaining = abs(end - segment.progress.value)
             val commit = segment.predictiveCommit
-            val duration = segment.motion.durationMillis
+            // The shorter image transition applies to ordinary opens and closes.
+            val duration =
+                if (commit != null && segment.motion == WorkspacePageMotion.ImageViewer)
+                    OkouMotion.Medium1
+                else segment.motion.durationMillis
             segment.progress.animateTo(
                 end,
                 tween(

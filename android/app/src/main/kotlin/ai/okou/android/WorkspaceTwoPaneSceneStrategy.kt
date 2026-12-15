@@ -16,7 +16,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,7 +58,7 @@ internal sealed interface WorkspacePaneEntry {
         override val wide: Boolean,
     ) : WorkspacePaneEntry {
         override val contentKey: String
-            get() = "list:${pane.name}"
+            get() = "list"
     }
 
     data class Detail(
@@ -68,7 +67,7 @@ internal sealed interface WorkspacePaneEntry {
         override val wide: Boolean,
     ) : WorkspacePaneEntry {
         override val contentKey: String
-            get() = "detail:${pane.name}"
+            get() = "detail"
     }
 
     data class ExpandedCode(override val composerKey: String?) : WorkspacePaneEntry {
@@ -279,12 +278,6 @@ internal fun WorkspaceTwoPaneLayout(
         remember(twoPaneSceneStrategy) {
             listOf(twoPaneSceneStrategy, SinglePaneSceneStrategy<WorkspacePaneEntry>())
         }
-    val listPane = remember {
-        movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
-    }
-    val detailPane = remember {
-        movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
-    }
     OkouNavDisplay(
         backStack = backStack,
         modifier = modifier.fillMaxSize(),
@@ -292,8 +285,8 @@ internal fun WorkspaceTwoPaneLayout(
         enabled = animateNavigation,
         contentKey = WorkspacePaneEntry::contentKey,
         onBack = predictiveBack?.onBack,
-        // Keep the pane mounted when switching chats, but retire the previous chat's Back gesture.
-        backVisitKey = composerKey,
+        // Keep the pane mounted when switching chats or detail modes, but retire the old gesture.
+        backVisitKey = pane to composerKey,
         pauseOnDrag = hubDetail,
         sceneStrategies = sceneStrategies,
         transition = { from, to ->
@@ -315,12 +308,12 @@ internal fun WorkspaceTwoPaneLayout(
             }
             is WorkspacePaneEntry.List -> {
                 val listContent = retainLivePageContent(active, list)
-                listPane(listContent)
+                listContent(Modifier.fillMaxSize())
             }
             is WorkspacePaneEntry.Detail -> {
                 val detailContent = retainLivePageContent(active, detail)
                 CompositionLocalProvider(LocalWideDetailExpandHost provides expandHost) {
-                    detailPane(detailContent)
+                    detailContent(Modifier.fillMaxSize())
                 }
             }
         }
