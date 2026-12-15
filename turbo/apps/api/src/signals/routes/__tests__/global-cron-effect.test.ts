@@ -7,6 +7,7 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
   cronBrowserReconcileContract,
@@ -26,9 +27,14 @@ import {
   cronSnapshotChatEventsContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
+import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
+import { runnersConnectorRuntimeSyncContract } from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import {
   runWebhookContract,
@@ -37,11 +43,13 @@ import {
   webhookEventsContract,
   webhookSessionOutputContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { MCP_ELICITATION_MAX_MESSAGE_LENGTH } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   AUTO_RUN_PROVIDER,
   PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
 import { DomUtils, parseDocument } from "htmlparser2";
@@ -84,6 +92,7 @@ import { builtInGenerationRoutes } from "../built-in-generation";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { connectorCatalogRoutes } from "../connector-catalog";
+import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
 import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
@@ -100,8 +109,12 @@ import { cronReconcileImageGenerationsRoutes } from "../cron-reconcile-image-gen
 import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { imageIoGenerateRoutes } from "../image-io-generate";
+import { mcpConnectorsRoutes } from "../mcp-connectors";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
+import { orgReadRoutes } from "../org-read";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
+import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -112,17 +125,22 @@ import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
+import {
+  manualHttpCustomConnectorCreateBody,
+  mockGmailConnectorOAuth,
+} from "./helpers/api-bdd-connectors";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { MINUTE, START } from "./helpers/browser-fixture";
 import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
 import { createCatalogPublicationFixture } from "./helpers/catalog-publication-fixture";
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createImageResponseFixture } from "./helpers/image-response-fixture";
 import {
@@ -155,6 +173,11 @@ import {
 } from "./helpers/stripe-invoice-grants";
 import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
+import { workspaceCatalog } from "./helpers/workspace-catalog";
+import {
+  createWorkspaceToolsFixture,
+  googleProvider,
+} from "./helpers/workspace-tools";
 
 // Count collected tests so each parameter row uses one slot.
 function enforceGlobalCaseLimit({ task }: TestContext) {
@@ -1290,6 +1313,683 @@ describe("connector catalog v4 preparation", () => {
       );
     },
   );
+});
+
+// Each case promotes the global catalog, changing the serving generation for every workspace.
+describe("Workspace catalog rollout", () => {
+  const context = testContext();
+  const { headers, target, startTools } = createWorkspaceToolsFixture(context);
+
+  it("retains HTTP until activation, fences stale settings and never rolls a tool grant back to HTTP", async () => {
+    const grants = (
+      await setupApp({
+        context,
+        routes: connectorPermissionsRoutes,
+        isolatePg: true,
+      })
+    )(connectorPermissionsContract);
+    const actor = {
+      ...createBddApi(context).user(),
+      orgId: "org_" + randomUUID(),
+    };
+    mockGmailConnectorOAuth();
+    await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const second = { ...createBddApi(context).user(), orgId: actor.orgId };
+    mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
+    await createWorkflowsBddApi(context).connectConnector(second, "gmail");
+    const sessions = createRouteMocks(context).clerk;
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    const setup = workspaceCatalog(context);
+    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const read = async () => {
+      return (await accept(grants.get({ headers, query: target }), [200])).body;
+    };
+    const before = await setup.group(actor);
+    expect((await setup.sync()).body).toMatchObject({ outcome: "accepted" });
+    setup.stagedBytes(true);
+    await accept(setup.transition("stage"), [409]);
+    expect((await read()).toolRevision).toBeUndefined();
+    setup.stagedBytes(false);
+    await accept(setup.transition("stage"), [200]);
+    expect((await read()).toolRevision).toBeUndefined();
+    await accept(setup.transition("promote"), [200]);
+    expect((await read()).toolRevision).toBeUndefined();
+    await accept(setup.transition("rollback"), [200]);
+    await accept(setup.transition("promote"), [200]);
+    await accept(
+      setup.transition("activate", { ...before, binding: "0".repeat(64) }),
+      [409],
+    );
+    await accept(setup.transition("activate", before), [200]);
+    await expect(setup.group(actor)).resolves.toStrictEqual(before);
+    sessions.session(second.userId, second.orgId, second.orgRole);
+    expect((await read()).toolRevision).toBeUndefined();
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    const detail = await accept(
+      catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    const status = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(status.body.connector.permissionSummary.permissionCount).toBe(2);
+    expect(detail.body.permissions.categories).toStrictEqual({
+      categories: { search_threads: "Mail", trash_message: "Other" },
+      displayOrder: ["Mail", "Other"],
+    });
+    const { toolRevision } = await read();
+    expect(toolRevision).toBeTruthy();
+    expect(detail.body.permissions.toolRevision).toStrictEqual(toolRevision);
+    expect(
+      detail.body.permissions.permissions
+        .map((p) => {
+          return p.name;
+        })
+        .sort(),
+    ).toStrictEqual(["search_threads", "trash_message"]);
+    const change = {
+      target,
+      toolRevision,
+      mode: "patch" as const,
+      grants: [
+        {
+          permission: "trash_message",
+          action: "allow" as const,
+          expiresIn: "1h" as const,
+        },
+      ],
+    };
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          ...change,
+          grants: [{ permission: "not_discovered", action: "allow" }],
+        },
+      }),
+      [400],
+    );
+    const saved = await accept(grants.apply({ headers, body: change }), [200]);
+    expect(saved.body.grants).toMatchObject([
+      { permission: "trash_message", action: "allow" },
+    ]);
+    await accept(grants.apply({ headers, body: change }), [400]);
+    await accept(
+      grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
+      [400],
+    );
+    await accept(
+      setup.transition("activate", await setup.group(second)),
+      [200],
+    );
+    sessions.session(second.userId, second.orgId, second.orgRole);
+    expect((await read()).grants).toStrictEqual([]);
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    await accept(setup.transition("pause"), [200]);
+    await accept(setup.transition("rollback"), [409]);
+    await accept(setup.transition("resume"), [200]);
+    expect((await read()).grants).toStrictEqual(saved.body.grants);
+  });
+
+  it("consumes member and Google approvals once across concurrent callbacks and a lost write response", async () => {
+    const grants = (
+      await setupApp({
+        context,
+        routes: connectorPermissionsRoutes,
+        isolatePg: true,
+      })
+    )(connectorPermissionsContract);
+    const calls = googleProvider();
+    const { api, agent, invoke, answer, saveAnswer, resume, threadId } =
+      await startTools();
+    const call = {
+      ...invoke,
+      action: "call" as const,
+      arguments: { id: "original" },
+    };
+    await accept(
+      api.tools({
+        headers: agent,
+        body: { ...call, toolName: "send_message" },
+      }),
+      [404],
+    );
+    await accept(
+      api.tools({ headers: agent, body: { ...call, arguments: {} } }),
+      [400],
+    );
+    const local = await accept(
+      api.tools({ headers: agent, body: call }),
+      [200],
+    );
+    expect(calls).toHaveLength(0);
+    expect(local.body).toMatchObject({ kind: "approval", source: "okou" });
+    if (local.body.kind !== "approval") {
+      throw new Error("Expected member authorization");
+    }
+    const query = { threadId, requestId: local.body.requestId };
+    await accept(api.toolForm({ headers: agent, query }), [403]);
+    await accept(
+      api.toolForm({ headers, query: { ...query, threadId: randomUUID() } }),
+      [404],
+    );
+    await accept(
+      api.tools({
+        headers: agent,
+        body: { ...invoke, action: "resume", requestId: query.requestId },
+      }),
+      [409],
+    );
+    expect(calls).toHaveLength(0);
+    const provider = await accept(
+      answer(local.body.requestId, { duration: "1h" }),
+      [200],
+    );
+    expect(provider.body).toMatchObject({
+      kind: "approval",
+      source: "provider",
+    });
+    await accept(api.toolForm({ headers, query }), [404]);
+    await accept(resume(local.body.requestId), [409]);
+    if (provider.body.kind !== "approval") {
+      throw new Error("Expected Google confirmation");
+    }
+    expect(
+      (
+        await accept(
+          answer(provider.body.requestId, { approval_choice: "DENY_ONCE" }),
+          [200],
+        )
+      ).body.kind,
+    ).toBe("refused");
+    expect(calls).toHaveLength(1);
+    await accept(resume(provider.body.requestId), [409]);
+    const next = await accept(api.tools({ headers: agent, body: call }), [200]);
+    if (next.body.kind !== "approval" || next.body.source !== "provider") {
+      throw new Error("Expected Google confirmation");
+    }
+    const { requestId } = next.body;
+    await saveAnswer(requestId, { approval_choice: "ALLOW_ONCE" });
+    await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...invoke,
+          toolName: "search_threads",
+          action: "resume",
+          requestId,
+        },
+      }),
+      [409],
+    );
+    const results = await Promise.all([resume(requestId), resume(requestId)]);
+    expect(results).toContainEqual(
+      expect.objectContaining({
+        status: 200,
+        body: { kind: "completed", result: expect.anything() },
+      }),
+    );
+    expect(results).toContainEqual(expect.objectContaining({ status: 409 }));
+    await accept(
+      api.toolForm({ headers, query: { threadId, requestId } }),
+      [404],
+    );
+    expect(calls).toHaveLength(3);
+    expect(calls[2]).toMatchObject({
+      arguments: call.arguments,
+      requestState: "provider-state",
+    });
+
+    const lostCalls = googleProvider(undefined, undefined, () => {
+      return HttpResponse.error();
+    });
+    const uncertain = await accept(
+      api.tools({
+        headers: agent,
+        body: { ...invoke, action: "call", arguments: { id: "lost" } },
+      }),
+      [200],
+    );
+    if (
+      uncertain.body.kind !== "approval" ||
+      uncertain.body.source !== "provider"
+    ) {
+      throw new Error("Expected Google approval");
+    }
+    const lost = await accept(
+      answer(uncertain.body.requestId, { approval_choice: "ALLOW_ONCE" }),
+      [503],
+    );
+    expect(lost.body.error.message).toContain("outcome unknown");
+    await accept(resume(uncertain.body.requestId), [409]);
+    expect(lostCalls).toHaveLength(2);
+
+    const { body } = await accept(
+      grants.get({ headers, query: target }),
+      [200],
+    );
+    expect(body.grants).toMatchObject([
+      { permission: "create_filter", action: "allow" },
+    ]);
+    const saved = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "replace",
+          toolRevision: body.toolRevision,
+          grants: [],
+        },
+      }),
+      [200],
+    );
+    const denied = [
+      { permission: "create_filter", action: "deny", expiresAt: null },
+    ];
+    expect(saved.body.grants).toStrictEqual(denied);
+    const grantedAgain = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          toolRevision: saved.body.toolRevision,
+          grants: [
+            { permission: "create_filter", action: "allow", expiresIn: "7d" },
+          ],
+        },
+      }),
+      [200],
+    );
+    const deadline = grantedAgain.body.grants[0]?.expiresAt;
+    if (!deadline) {
+      throw new Error("Expected a grant deadline");
+    }
+    mockNow(Date.parse(deadline) - 1);
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual(grantedAgain.body.grants);
+    mockNow(Date.parse(deadline));
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual(denied);
+  });
+
+  it("renews a credential, rejects changed grants and schemas, and stops dispatch during a pause", async () => {
+    const grants = (
+      await setupApp({
+        context,
+        routes: connectorPermissionsRoutes,
+        isolatePg: true,
+      })
+    )(connectorPermissionsContract);
+    const first = googleProvider({ type: "string", maxLength: 128 });
+    const { api, agent, invoke, answer, setup, actor, execution, runId } =
+      await startTools();
+    expect(execution.connectorRuntimeTargets).not.toContainEqual(
+      expect.objectContaining(target),
+    );
+    expect(execution.networkPolicies?.gmail).toBeUndefined();
+    const sync = setupApp({ context, routes: runnersRoutes })(
+      runnersConnectorRuntimeSyncContract,
+    );
+    const stale = await accept(
+      sync.sync({
+        headers: {
+          authorization: "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+        },
+        params: { runId },
+        body: { targets: [{ ...target, sourceId: invoke.connectionId }] },
+      }),
+      [200],
+    );
+    expect(stale.body.results).toMatchObject([{ target, state: "absent" }]);
+    await createFirewallApi(context).requestFirewallAuth(
+      { authorization: "Bearer " + execution.firewallToken },
+      {
+        authHeaders: {
+          Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+        },
+        secretConnectorMap: { GMAIL_TOKEN: "gmail" },
+        secretConnectorMetadataMap: {
+          GMAIL_TOKEN: {
+            sourceType: "connector",
+            sourceId: invoke.connectionId,
+          },
+        },
+      },
+      [424],
+    );
+    const group = await setup.group(actor);
+    const refreshes: string[] = [];
+    server.use(
+      http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
+        const fields = new URLSearchParams(await request.text());
+        refreshes.push(fields.get("refresh_token") ?? "");
+        return HttpResponse.json({
+          access_token: "gmail-access-token",
+          token_type: "Bearer",
+          scope: "https://www.googleapis.com/auth/gmail.modify",
+          expires_in: 3600,
+        });
+      }),
+    );
+    mockNow(now() + 3_580_000);
+    const call = {
+      ...invoke,
+      action: "call" as const,
+      arguments: { id: "original" },
+    };
+    const local = await accept(
+      api.tools({ headers: agent, body: call }),
+      [200],
+    );
+    if (local.body.kind !== "approval") {
+      throw new Error("Expected local approval");
+    }
+    expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
+    await expect(setup.group(actor)).resolves.toStrictEqual(group);
+    const initial = await accept(grants.get({ headers, query: target }), [200]);
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "replace",
+          toolRevision: initial.body.toolRevision,
+          grants: [],
+        },
+      }),
+      [200],
+    );
+    await accept(answer(local.body.requestId, { duration: "always" }), [409]);
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual([]);
+    const fresh = await accept(
+      api.tools({ headers: agent, body: call }),
+      [200],
+    );
+    if (fresh.body.kind !== "approval" || fresh.body.source !== "okou") {
+      throw new Error("Expected a member approval");
+    }
+    expect(first).toHaveLength(0);
+    const reordered = googleProvider({ maxLength: 128, type: "string" });
+    const provider = await accept(
+      answer(fresh.body.requestId, { duration: "always" }),
+      [200],
+    );
+    if (
+      provider.body.kind !== "approval" ||
+      provider.body.source !== "provider"
+    ) {
+      throw new Error("Expected a Google confirmation");
+    }
+    expect(reordered).toHaveLength(1);
+    // The original value still satisfies this schema, but the approved definition changed.
+    const changed = googleProvider({ maxLength: 256, type: "string" });
+    await accept(
+      answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
+      [409],
+    );
+    expect(changed).toHaveLength(0);
+    await accept(setup.transition("pause"), [200]);
+    await accept(api.tools({ headers: agent, body: call }), [404]);
+    expect(
+      (await accept(api.list({ headers: agent }), [200])).body.toolConnectors ??
+        [],
+    ).toStrictEqual([]);
+    expect(changed).toHaveLength(0);
+  });
+
+  it("bounds Google confirmation inputs and requires recent Team verification only for accepting a grant", async () => {
+    const api = (
+      await setupApp({ context, routes: mcpConnectorsRoutes, isolatePg: true })
+    )(mcpConnectorsContract);
+    const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
+    const searchCalls = googleProvider({ type: "string" }, question);
+    const { actor, threadId, invoke, agent } = await startTools({
+      tier: "team",
+    });
+    const search = {
+      ...invoke,
+      action: "call" as const,
+      toolName: "search_threads",
+      arguments: { id: "x".repeat(MCP_ELICITATION_MAX_INVOCATION_BYTES - 512) },
+    };
+    expect(Buffer.byteLength(JSON.stringify(search))).toBeLessThan(
+      MCP_ELICITATION_MAX_INVOCATION_BYTES,
+    );
+    await accept(api.tools({ headers: agent, body: search }), [400]);
+    expect(searchCalls).toHaveLength(0);
+    const budget = MCP_ELICITATION_MAX_INVOCATION_BYTES / 2;
+    const id = "x".repeat(
+      budget - Buffer.byteLength(JSON.stringify({ id: "" })),
+    );
+    const atLimit = await accept(
+      api.tools({
+        headers: agent,
+        body: { ...search, arguments: { id } },
+      }),
+      [200],
+    );
+    expect(searchCalls).toHaveLength(1);
+    if (
+      atLimit.body.kind !== "approval" ||
+      atLimit.body.source !== "provider"
+    ) {
+      throw new Error("Expected Google confirmation");
+    }
+    const questionForm = await accept(
+      api.toolForm({
+        headers,
+        query: { threadId, requestId: atLimit.body.requestId },
+      }),
+      [200],
+    );
+    expect(questionForm.body.payload).toMatchObject({
+      message: question,
+      toolContext: expect.stringContaining("gmail · search_threads · "),
+    });
+    const calls = googleProvider();
+    const result = await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...invoke,
+          action: "call",
+          arguments: { id: "review" },
+        },
+      }),
+      [200],
+    );
+    if (result.body.kind !== "approval") {
+      throw new Error("Expected a permission request");
+    }
+    const query = { threadId, requestId: result.body.requestId };
+    const form = await accept(api.toolForm({ headers, query }), [200]);
+    if (!("token" in form.body)) {
+      throw new Error("Expected an unanswered tool request");
+    }
+    expect(form.body.source).toBe("okou");
+    const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      "org:admin",
+    );
+    await accept(
+      org.setReverification({ headers, body: { enabled: true } }),
+      [200],
+    );
+    const body = { ...query, token: form.body.token };
+    const blocked = await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          ...body,
+          answer: { action: "accept", content: { duration: "always" } },
+        },
+      }),
+      [403],
+    );
+    expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
+    const declined = await accept(
+      api.answerToolForm({
+        headers,
+        body: { ...body, answer: { action: "decline" } },
+      }),
+      [200],
+    );
+    expect(declined.body.refused).toBeTruthy();
+    await accept(api.toolForm({ headers: agent, query }), [403]);
+    const reopened = await accept(api.toolForm({ headers, query }), [200]);
+    expect(reopened.body).toStrictEqual({
+      payload: form.body.payload,
+      callback: declined.body,
+    });
+    const resumed = await accept(
+      api.tools({
+        headers: agent,
+        body: { ...invoke, action: "resume", requestId: query.requestId },
+      }),
+      [200],
+    );
+    expect(resumed.body.kind).toBe("refused");
+    expect(calls).toStrictEqual([]);
+  });
+
+  it("keeps a new tool private to its member and blocks a pending Google confirmation after accounts change", async () => {
+    const grants = (
+      await setupApp({
+        context,
+        routes: connectorPermissionsRoutes,
+        isolatePg: true,
+      })
+    )(connectorPermissionsContract);
+    const calls = googleProvider();
+    const { actor, api, agent, invoke, answer, setup, threadId } =
+      await startTools({ legacyGrant: true });
+    const call = {
+      ...invoke,
+      action: "call" as const,
+      arguments: { id: "member" },
+    };
+    const local = await accept(
+      api.tools({ headers: agent, body: call }),
+      [200],
+    );
+    if (local.body.kind !== "approval" || local.body.source !== "okou") {
+      throw new Error("Expected a member approval");
+    }
+    const at = now();
+    mockNow(at);
+    const provider = await accept(
+      answer(local.body.requestId, { duration: "24h" }),
+      [200],
+    );
+    if (
+      provider.body.kind !== "approval" ||
+      provider.body.source !== "provider"
+    ) {
+      throw new Error("Expected a Google confirmation");
+    }
+    const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const detail = async () => {
+      const response = await accept(
+        permissions.permissions({
+          headers,
+          params: { connectorSlug: "gmail" },
+        }),
+        [200],
+      );
+      return response.body.permissions;
+    };
+    const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
+      runConnectorAccountsContract,
+    );
+    const readRules = async () => {
+      const response = await accept(
+        inventory.list({ headers: agent, query: {} }),
+        [200],
+      );
+      return response.body.permissionGrants;
+    };
+    const saved = await accept(grants.get({ headers, query: target }), [200]);
+    expect(saved.body.grants).toStrictEqual([
+      {
+        permission: invoke.toolName,
+        action: "allow",
+        expiresAt: new Date(at + 86_400_000).toISOString(),
+      },
+    ]);
+    await expect(readRules()).resolves.toStrictEqual([
+      {
+        target,
+        permission: invoke.toolName,
+        action: "allow",
+        expiresAt: new Date(at + 86_400_000).toISOString(),
+      },
+    ]);
+    const personal = await detail();
+    expect(personal.permissions).toContainEqual(
+      expect.objectContaining({ name: invoke.toolName }),
+    );
+    expect(personal.categories?.categories[invoke.toolName]).toBe("Other");
+    const second = { ...createBddApi(context).user(), orgId: actor.orgId };
+    const workflows = createWorkflowsBddApi(context);
+    mockGmailConnectorOAuth({
+      subject: "another-member",
+      email: "other@example.test",
+    });
+    await workflows.connectConnector(second, "gmail");
+    await updateFeatureSwitchesForUser(context, second, {
+      [FeatureSwitchKey.McpFormElicitation]: true,
+    });
+    await accept(
+      setup.transition("activate", await setup.group(second)),
+      [200],
+    );
+    const sessions = createRouteMocks(context).clerk;
+    sessions.session(second.userId, second.orgId, second.orgRole);
+    const other = await detail();
+    expect(other.permissions).not.toContainEqual(
+      expect.objectContaining({ name: invoke.toolName }),
+    );
+    expect(other.categories?.categories).not.toHaveProperty(invoke.toolName);
+    await accept(
+      api.toolForm({
+        headers,
+        query: { threadId, requestId: provider.body.requestId },
+      }),
+      [404],
+    );
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    const original = await setup.group(actor);
+    mockGmailConnectorOAuth({
+      subject: "additional",
+      email: "additional@example.test",
+    });
+    await workflows.connectConnector(actor, "gmail");
+    await expect(setup.group(actor)).resolves.not.toStrictEqual(original);
+    await expect(readRules()).resolves.toStrictEqual([]);
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    await accept(
+      answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
+      [404],
+    );
+    expect(calls).toHaveLength(1);
+  });
 });
 
 describe("GET /api/cron/refresh-codex-tokens", () => {
