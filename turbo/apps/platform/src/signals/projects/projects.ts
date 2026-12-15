@@ -1,3 +1,4 @@
+import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -61,9 +62,26 @@ interface OptimisticProjectDelete {
   readonly projectId: string;
 }
 const EMPTY_PROJECTS: readonly Project[] = Object.freeze([]);
+
+function sameProjectIds(
+  previous: ReadonlySet<string>,
+  next: ReadonlySet<string>,
+): boolean {
+  if (previous.size !== next.size) {
+    return false;
+  }
+  for (const id of next) {
+    if (!previous.has(id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const projectState$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
+  let deletedIds: ReadonlySet<string> = new Set();
   const events$ = state<zInfer<typeof projectEventQueryResultSchema> | null>(
     null,
   );
@@ -76,6 +94,12 @@ const projectState$ = computed((get) => {
   });
   return {
     events$,
+    reuseDeletedIds(next: ReadonlySet<string>) {
+      if (!sameProjectIds(deletedIds, next)) {
+        deletedIds = next;
+      }
+      return deletedIds;
+    },
     initialSync$: state<Promise<void> | null>(null),
     initialSyncSettled$: state(false),
     creates: createOptimisticEdits<{
@@ -210,7 +234,7 @@ export const deletedProjectIds$ = computed((get): ReadonlySet<string> => {
   for (const event of get(owner.deletes.edits$)) {
     ids.add(event.projectId);
   }
-  return ids;
+  return owner.reuseDeletedIds(ids);
 });
 export const syncProjects$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -226,7 +250,9 @@ export const syncProjects$ = command(
       signal,
     );
     signal.throwIfAborted();
-    set(owner.events$, result);
+    if (!sameMetadataEvents(get(owner.events$), result)) {
+      set(owner.events$, result);
+    }
     set(owner.initialSyncSettled$, true);
     if (result.events.length === 0) {
       return;

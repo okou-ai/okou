@@ -1,4 +1,4 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import {
   readDownloadBlob,
   type DownloadProgress,
@@ -42,19 +42,20 @@ type AttachmentDownload = {
 // Transfer measurements belong to the page and are released when each read ends.
 const transferProgressState$ = computed((get) => {
   get(pageVersion$);
-  return state<
-    ReadonlyMap<
-      object,
-      { readonly url: string; readonly percent: number | null }
-    >
-  >(new Map());
+  return state<ReadonlyMap<State<number | null>, string>>(new Map());
 });
 
+export const idleAttachmentProgress$ = computed((): number | null => {
+  return null;
+});
+
+// Only registration and removal change this index. Each transfer publishes
+// measurements independently, even for overlapping reads of the same URL.
 export const attachmentDownloadProgress$ = computed((get) => {
   const transfers = get(get(transferProgressState$));
   return new Map(
-    Array.from(transfers.values(), ({ url, percent }) => {
-      return [url, percent] as const;
+    Array.from(transfers, ([percent$, url]) => {
+      return [url, percent$] as const;
     }),
   );
 });
@@ -460,30 +461,29 @@ export const downloadAttachmentContent$ = command(
     signal: AbortSignal,
   ) => {
     const progress$ = get(transferProgressState$);
-    const transfer = {};
+    const percent$ = state<number | null>(null);
     return await set(
       performAttachmentDownload$,
       {
         ...attachment,
         onProgress: (percent) => {
           signal.throwIfAborted();
-          set(progress$, (current) => {
-            if (current.get(transfer)?.percent === percent) {
-              return current;
-            }
-            return new Map(current).set(transfer, {
-              url: attachment.url,
-              percent,
-            });
-          });
+          set(percent$, percent);
+          const transfers = get(progress$);
+          if (!transfers.has(percent$)) {
+            set(progress$, new Map(transfers).set(percent$, attachment.url));
+          }
         },
       },
       audience,
       signal,
     ).finally(() => {
       set(progress$, (current) => {
+        if (!current.has(percent$)) {
+          return current;
+        }
         const remaining = new Map(current);
-        remaining.delete(transfer);
+        remaining.delete(percent$);
         return remaining;
       });
     });
