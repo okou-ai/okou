@@ -3212,7 +3212,7 @@ function AutomationsSection({
   const automations = detail.automations;
 
   return (
-    <section className="mx-auto flex max-w-[900px] flex-col gap-3">
+    <section className="mx-auto flex w-full max-w-[900px] flex-col gap-3">
       <div className="flex flex-col gap-2">
         {automations.length > 0 ? (
           <div className={surfaceVariants({ className: "overflow-visible" })}>
