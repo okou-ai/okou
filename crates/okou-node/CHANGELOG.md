@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.23.0](https://github.com/okou-ai/okou/compare/okou-node-v1.22.0...okou-node-v1.23.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** support pi delegation and subagent results over svc:agent ([#56795](https://github.com/okou-ai/okou/issues/56795)) ([75984c5](https://github.com/okou-ai/okou/commit/75984c5fcd83257cc0f3d4f7f29d73dd6ca01620))
+* share clipboard content over paired desktop sessions ([#56791](https://github.com/okou-ai/okou/issues/56791)) ([02b3beb](https://github.com/okou-ai/okou/commit/02b3beb5ef3459518a628357d30967c4cd8cb3c6))
+
+
+### Bug Fixes
+
+* launch the signed Okou Node app directly for macOS permissions ([#56802](https://github.com/okou-ai/okou/issues/56802)) ([7763347](https://github.com/okou-ai/okou/commit/776334754410ac66697d5f2d6fae7fb121e1b803))
+
 ## [1.22.0](https://github.com/okou-ai/okou/compare/okou-node-v1.21.0...okou-node-v1.22.0) (2026-12-15)
 
 
