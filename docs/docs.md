@@ -45,7 +45,7 @@ not precedent for adding another one.
   Historical receipts are not proof of current deployment or acceptance state.
 - When consolidating or moving guidance, preserve the rules and reusable examples
   that still apply, and update the index and actual consumers. Check relative
-  links and anchors, skill/review routes, source comments, generated
+  links and anchors, agent and review instructions, source comments, generated
   lint-documentation URLs, and test expectations that contain the old paths.
 
 ## Directory Ownership
@@ -75,7 +75,8 @@ owning surface.
   top-level string formats, and bundle-measurement boundaries.
 - [Fallbacks](fallback.md): legitimate exceptions, declarations, and removal gates.
 - [Deployment compatibility](deployment-compatibility.md): independent releases,
-  persisted state, schema transitions, drain, and rollback requirements.
+  [feature switches](deployment-compatibility.md#feature-switches), persisted
+  state, schema transitions, drain, and rollback requirements.
 - [Credential trust boundary](credential-trust-boundary.md): sandbox-visible
   token authority, trusted-host credentials and HTTP-time resolution.
 - [Node tunnel protocol](node-tunnel-protocol.md): wire contract between Okou Node
@@ -94,15 +95,16 @@ owning surface.
 
 ## CLI
 
-- [CLI testing](cli/cli-testing.md): command parsing, external mocks, and real files.
+- [CLI testing](cli/cli-testing.md): [command contract](cli/cli-testing.md#command-contract),
+  parsing, external mocks, and real files.
 - [CLI and product E2E](cli/cli-e2e-testing.md): deployed product journeys and Runner
   E2E boundaries.
 
 ## App
 
 - [Platform ccstate](app/platform-ccstate.md): transport, lifecycle, module state,
-  and import boundaries. Read the matching shared
-  [ccstate references](../.claude/skills/ccstate/SKILL.md) as needed.
+  [command scheduling](app/platform-ccstate.md#debounced-and-throttled-commands),
+  and import boundaries.
 - [tapError](app/signals/tapError.md): error-swallowing misuse, fail-fast and
   loadable alternatives, and the legacy-use lint boundary.
 - [Styles](app/styles.md): shared tokens, semantic HTML, component composition,
@@ -158,7 +160,7 @@ owning surface.
 - [Database guide](api/database.md): concurrency, atomic SQL, transaction
   ownership, external effects, recovery, transaction lint, and
   [trigger policy](api/database.md#database-triggers), with routes to migration
-  workflows, decoding, and SQL construction.
+  workflows and [Drizzle query contracts](api/query-contracts.md).
 - [API testing](api/api-testing.md): real route clients, auth, external mocks,
   persistent state, and observable HTTP contracts.
 

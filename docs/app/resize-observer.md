@@ -13,7 +13,7 @@ Continue the orchestration in the command that caused the change. Do not use a
 subscription that waits for the render to report back.
 
 This guide complements [effects and commands](../react.md#effects-and-ownership),
-[ccstate lifecycle ownership](../../.claude/skills/ccstate/SKILL.md),
+[ccstate lifecycle ownership](platform-ccstate.md#asynchronous-ownership),
 [styles](styles.md), and [stable chat cards](../chat.md#fixed-height-and-stable-layout).
 For horizontal shelves and filter/category rows, see the concrete
 [rail geometry and content-commit contract](rail-travel.md).
@@ -298,7 +298,7 @@ focusing; later user input supersedes a pending handoff.
 - Keep scheduling flags in ccstate and update them through `set`. Do not mutate
   fields such as `runtime.resizeScheduled` behind ccstate's back.
 - Coalesce high-frequency events only when needed, using the existing
-  [command scheduling primitives](../../.claude/skills/ccstate/references/lifecycle.md#debounced-and-throttled-commands).
+  [command scheduling primitives](platform-ccstate.md#debounced-and-throttled-commands).
   Do not share a scheduler across unrelated lifecycle signals. Cancel pending
   work when its owner ends.
 

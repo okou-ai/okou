@@ -201,7 +201,7 @@ __pycache__/
 debug-*.png
 
 .claude/scheduled_tasks.lock
-# Session scratch notes. The rest of .claude/ (skills, settings.json) is tracked.
+# Session scratch notes. Keep .claude/settings.json tracked.
 .claude/notes/
 tmp/
 

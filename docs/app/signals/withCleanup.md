@@ -7,7 +7,7 @@ that inventory by fixing the state and lifetime model, not by renaming the
 wrapper or moving its callback into a blanket `try/finally`.
 
 Read [Platform ccstate](../platform-ccstate.md), the
-[async lifecycle reference](../../../.claude/skills/ccstate/references/lifecycle.md),
+[async lifecycle reference](../platform-ccstate.md#asynchronous-ownership),
 and [request state versus business state](../../react.md#separate-loading-state-from-business-state).
 The related [onRejection](onRejection.md) and [tapError](tapError.md) guides define
 failure boundaries; cleanup is not another place to implement error recovery.

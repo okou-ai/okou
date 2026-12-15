@@ -133,6 +133,11 @@ Use `dcpf <workspace>` once 8443 is free to forward the canonical port.
    and open a PR. Report local checks separately from CI and deployment state.
    Required protected checks must pass before merge.
 
+For release impact, check the affected package paths and changelog sections in
+[release configuration](release-please-config.json). Workspace dependencies
+can propagate version changes. Confirm the outcome in the generated release
+PR and [workflow](.github/workflows/release-please.yml).
+
 For schema changes, use [database migrations](turbo/packages/db/MIGRATIONS.md)
-and [database development](.claude/skills/database-development/SKILL.md). Do not
+and [database development](docs/api/database.md). Do not
 run production migrations as part of local setup.

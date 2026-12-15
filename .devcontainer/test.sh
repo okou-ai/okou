@@ -129,39 +129,6 @@ SCRIPT
   chmod +x "$fake_bin/git" "$fake_bin/npx"
 }
 
-test_skill_link_file_conflict() {
-  local workspace="$TEST_ROOT/link-file-conflict"
-  local output
-
-  copy_script "$workspace" "link-agent-skills.sh"
-  mkdir -p "$workspace/.claude/skills" "$workspace/.agents"
-  printf 'keep me\n' > "$workspace/.agents/skills"
-
-  output="$(HOME="$workspace/home" bash "$workspace/.devcontainer/link-agent-skills.sh")"
-
-  grep -Fq "Skipping .agents/skills link because a non-directory entry already exists" <<< "$output" \
-    || fail "non-directory conflict did not report that linking was skipped"
-  grep -Fxq "keep me" "$workspace/.agents/skills" \
-    || fail "non-directory conflict was modified"
-}
-
-test_skill_link_directory_conflict() {
-  local workspace="$TEST_ROOT/link-directory-conflict"
-  local skills_dir="$workspace/.agents/skills"
-  local output
-
-  copy_script "$workspace" "link-agent-skills.sh"
-  mkdir -p "$workspace/.claude/skills" "$skills_dir"
-  mkdir "$skills_dir"/entry-{00001..10000}
-
-  output="$(HOME="$workspace/home" bash "$workspace/.devcontainer/link-agent-skills.sh")"
-
-  grep -Fq "Skipping .agents/skills link because it contains non-symlink entries" <<< "$output" \
-    || fail "directory conflict did not report that linking was skipped"
-  test -d "$skills_dir/entry-10000" \
-    || fail "directory conflict was modified"
-}
-
 test_postgresql_setup() {
   local workspace="$TEST_ROOT/postgresql-setup"
   local fake_bin="$workspace/fake-bin"
@@ -387,8 +354,6 @@ test_dev_cli_required_inputs() {
   fi
 }
 
-test_skill_link_file_conflict
-test_skill_link_directory_conflict
 test_postgresql_setup
 test_uv_setup_skips_installed_version
 test_uv_setup_installs_required_version

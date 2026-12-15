@@ -35,20 +35,19 @@ guidance only for the surface being changed.
 ## Task Routing
 
 Use [the documentation index](docs/docs.md) to select relevant guidance.
-For Platform requests, async ownership, module state, or runtime loading, read
-[Platform ccstate](docs/app/platform-ccstate.md).
+For server-side graphs, read [API ccstate](docs/api/api-ccstate.md).
 
 | Changed surface                               | Read                                                                                                                                                                        |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Tests or test failures                        | [Testing](docs/testing.md), then the matching application guide                                                                                                             |
 | GitHub Actions or CI scripts                  | [GitHub scripts](docs/github-scripts.md)                                                                                                                                    |
-| React/TypeScript signals or async ownership   | [ccstate](.claude/skills/ccstate/SKILL.md), [effects](docs/react.md#effects-and-ownership), [cache](docs/react.md#cache-and-resource-lifetimes) as applicable               |
+| Platform signals, async work, module loading  | [Platform ccstate](docs/app/platform-ccstate.md), [effects](docs/react.md#effects-and-ownership), [cache](docs/react.md#cache-and-resource-lifetimes) as applicable         |
 | Native iOS development or state ownership     | [iOS development](docs/ios/ios-development.md), [iOS ccstate](docs/ios/ios-ccstate.md) for graphs/async work, and [iOS instructions](ios/AGENTS.md)                         |
 | Native Android development or state ownership | [Android development](docs/android/android-development.md), [CCState principles on Android](docs/android/android-ccstate.md), and [Android instructions](android/AGENTS.md) |
 | Browser App/shared UI styling or interactions | [Styles](docs/app/styles.md), [UI interaction contracts](#ui-interaction-contracts)                                                                                         |
-| Database schema or queries                    | [Database guide](docs/api/database.md), then [database development](.claude/skills/database-development/SKILL.md)                                                           |
-| New user-facing features or switch changes    | [Feature switches](.claude/skills/feature-switch/SKILL.md)                                                                                                                  |
-| CLI commands                                  | [CLI design](.claude/skills/cli-design/SKILL.md)                                                                                                                            |
+| Database schema or queries                    | [Database guide](docs/api/database.md)                                                                                                                                      |
+| New user-facing features or switch changes    | [Feature switches](docs/deployment-compatibility.md#feature-switches)                                                                                                       |
+| CLI commands                                  | [CLI command contract](docs/cli/cli-testing.md#command-contract)                                                                                                            |
 | Fallbacks or compatibility removal            | [Fallbacks](docs/fallback.md)                                                                                                                                               |
 | Token or credential distribution              | [Credential trust boundary](docs/credential-trust-boundary.md)                                                                                                              |
 | Persistent or optimistic events               | [Event sourcing](docs/chat.md#event-sourcing-and-optimistic-events)                                                                                                         |
@@ -111,8 +110,8 @@ the behavior they own.
 - After applicable checks pass, repeat or broaden them only for new changes,
   failures, or unresolved risks. `lefthook.yml` selects staged-file checks and
   does not replace behavior verification.
-- Follow [commitlint.config.mjs](commitlint.config.mjs) for commit format; use
-  [the commit skill](.claude/skills/commit/SKILL.md) for scope and release guidance.
+- Review the staged diff for scope and follow [commitlint.config.mjs](commitlint.config.mjs)
+  for commit format. Choose the type that describes the change.
 
 ## CI and Merge
 
