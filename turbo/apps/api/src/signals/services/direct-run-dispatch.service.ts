@@ -20,7 +20,6 @@ import type { RunnerDispatchWarmOrigin } from "../external/runner-dispatch-trans
 import {
   gzipRunnerDispatchBody,
   postRunnerDispatch,
-  reserveRunnerDispatch,
   runnerDispatchEncoding,
   warmRunnerDispatchOrigin,
   type RunnerDispatchPreparationTiming,
@@ -50,7 +49,7 @@ import {
   type DirectRunCandidateRows,
   type DirectRunCandidateSnapshotInput,
 } from "./runner-reuse-preference";
-import { joinAll, safeSync, settleIncludingAbort } from "../utils";
+import { joinAll, settleIncludingAbort } from "../utils";
 import { recordRunContextSnapshot } from "./run-context-snapshot.service";
 
 type PlacementPreference = Extract<RunnerPreference, { kind: "preference" }>;
@@ -657,26 +656,6 @@ function startFirstOfferEncoding(
   );
 }
 
-function reserveFirstOffer(
-  target: DirectRunTarget,
-  {
-    input,
-    warmCandidate,
-  }: Pick<PreparedRunDelivery, "input" | "warmCandidate">,
-  bodyBytes: number,
-  signal: AbortSignal,
-) {
-  safeSync(() => {
-    reserveRunnerDispatch(
-      target,
-      input.run.id,
-      signal,
-      runnerDispatchEncoding(bodyBytes),
-      warmCandidate,
-    );
-  });
-}
-
 function busyRetryRemaining(
   observation: keyof typeof mayHaveTakenCustody,
   busyRetry: DispatchOffer["busyRetry"],
@@ -938,11 +917,16 @@ async function resolveFoldedFirstOffer(
     return {
       preparedFirstOffer: attachBusyRetry(settledWire, preference),
       offerEncodeWaitMs: 0,
+      warmCandidate: undefined,
     };
   }
-  if (firstAttempt) {
-    reserveFirstOffer(target, delivery, body.bodyBytes, signal);
-  }
+  const needsAsyncEncode =
+    preEncoded !== undefined ||
+    runnerDispatchEncoding(body.bodyBytes) === "gzip";
+  const warmCandidate =
+    firstAttempt && needsAsyncEncode
+      ? warmRunnerDispatchOrigin(target.hostname)
+      : undefined;
   const encodeWaitStartedAt = monotonicNow();
   if (preEncoded !== undefined) {
     const preparedFirstOffer = attachBusyRetry(
@@ -953,6 +937,7 @@ async function resolveFoldedFirstOffer(
     return {
       preparedFirstOffer,
       offerEncodeWaitMs: monotonicNow() - encodeWaitStartedAt,
+      warmCandidate,
     };
   }
   const encoding = startFirstOfferEncoding(
@@ -962,13 +947,18 @@ async function resolveFoldedFirstOffer(
     firstAttempt,
   );
   if (encoding === undefined) {
-    return { preparedFirstOffer: undefined, offerEncodeWaitMs: 0 };
+    return {
+      preparedFirstOffer: undefined,
+      offerEncodeWaitMs: 0,
+      warmCandidate,
+    };
   }
   const preparedFirstOffer = await encoding;
   signal.throwIfAborted();
   return {
     preparedFirstOffer,
     offerEncodeWaitMs: monotonicNow() - encodeWaitStartedAt,
+    warmCandidate,
   };
 }
 
@@ -1020,9 +1010,9 @@ const prepareTargetOwnershipAndOffer$ = command(
         ...encoded,
       };
     }
-    if (firstAttempt) {
-      reserveFirstOffer(target, delivery, body.bodyBytes, signal);
-    }
+    const warmCandidate = firstAttempt
+      ? warmRunnerDispatchOrigin(target.hostname)
+      : undefined;
     const [encodedOffer, selected] = await joinAll([
       timedOfferEncoding({
         usePreEncoded,
@@ -1060,6 +1050,7 @@ const prepareTargetOwnershipAndOffer$ = command(
         encodedOffer === undefined
           ? 0
           : Math.max(0, encodedOffer.readyAt - selected.readyAt),
+      warmCandidate,
     };
   },
 );
@@ -1202,7 +1193,7 @@ export const dispatchPreparedRun$ = command(
                   offerEncodeWaitMs: ready.offerEncodeWaitMs,
                 }
               : undefined,
-            warmCandidate: args.warmCandidate,
+            warmCandidate: ready.warmCandidate ?? args.warmCandidate,
             resolveFirstPostHandoff:
               snapshot?.onPostHandoff ?? args.resolveFirstPostHandoff,
           },
