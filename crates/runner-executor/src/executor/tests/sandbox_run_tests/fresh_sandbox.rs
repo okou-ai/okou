@@ -579,7 +579,7 @@ fn decoded_storage_path(
     home.storages_dir()
         .join(runner_host::paths::short_digest(name))
         .join(format!(
-            "decoded-v2-{}",
+            "decoded-v3-{}",
             runner_host::paths::short_digest(version)
         ))
 }

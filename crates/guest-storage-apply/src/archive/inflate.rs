@@ -4,7 +4,7 @@ use crate::error::DownloadError;
 use crate::source::{
     HttpBodyReadFailure, LocalArchive, LocalArchiveAttemptMetrics, measure_local_body,
 };
-use flate2::bufread::GzDecoder;
+use flate2::bufread::MultiGzDecoder;
 use std::io::{self, BufReader, Read};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -195,7 +195,7 @@ fn has_small_file_prefix(
     if read_exact_at(&mut compressed, 0).is_err() {
         return false;
     }
-    let decoder = GzDecoder::new(compressed.as_slice()).take(TAR_PREFIX_BYTES);
+    let decoder = MultiGzDecoder::new(compressed.as_slice()).take(TAR_PREFIX_BYTES);
     let mut sample = tar::Archive::new(decoder);
     // Raw entries are enough for the work estimate. Full extraction parses
     // extended metadata and validates the complete gzip stream.
@@ -272,7 +272,7 @@ fn inflate(
     recycle: Receiver<Vec<u8>>,
 ) -> Duration {
     let metrics = LocalArchiveAttemptMetrics::default();
-    let mut decoder = GzDecoder::new(BufReader::with_capacity(
+    let mut decoder = MultiGzDecoder::new(BufReader::with_capacity(
         COMPRESSED_BUFFER_BYTES,
         measure_local_body(reader, &metrics),
     ));

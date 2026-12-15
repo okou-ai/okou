@@ -116,7 +116,9 @@ enum EntryKind {
 fn version_key(version: &str, kind: EntryKind) -> String {
     let version_hash = short_digest(version);
     match kind {
-        EntryKind::Positive => format!("decoded-v2-{version_hash}"),
+        // A v2 index can describe only the first gzip member, even when all
+        // its file hashes match. Rebuild from the archive on a cache miss.
+        EntryKind::Positive => format!("decoded-v3-{version_hash}"),
         EntryKind::Rejection => {
             format!("decoded-rejected-p{ADMISSION_POLICY_VERSION}-{version_hash}")
         }
@@ -570,7 +572,7 @@ pub(super) fn retire_archive(
         return Ok(false);
     }
     check_cancel(cancel)?;
-    // The archive and v2 replacement stay protected until deletion completes.
+    // The archive and decoded replacement stay protected until deletion completes.
     // Directory FDs prevent cache-parent symlinks redirecting the deletion.
     unlinkat(&archive_root, "archive.tar.gz", UnlinkatFlags::NoRemoveDir)
         .map_err(io::Error::from)?;

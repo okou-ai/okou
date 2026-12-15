@@ -28,7 +28,7 @@ fn seed_packed_files(
     let entry = home
         .storages_dir()
         .join(short_digest(name))
-        .join(format!("decoded-v2-{}", short_digest("v1")));
+        .join(format!("decoded-v3-{}", short_digest("v1")));
     std::fs::create_dir_all(&entry).unwrap();
     let mut payload = BufWriter::new(std::fs::File::create(entry.join("data.bin")).unwrap());
     let encoder = flate2::write::GzEncoder::new(Vec::new(), compression);
@@ -288,7 +288,7 @@ async fn positive_corruption_is_not_replaced_by_archive_delivery() {
     let file = home
         .storages_dir()
         .join(short_digest("corrupt"))
-        .join(format!("decoded-v2-{}", short_digest("v1")))
+        .join(format!("decoded-v3-{}", short_digest("v1")))
         .join("data.bin");
     let mut payload = std::fs::OpenOptions::new().write(true).open(file).unwrap();
     payload.seek(SeekFrom::End(-64)).unwrap();

@@ -122,6 +122,25 @@ fn extracts_across_recycled_blocks_with_tar_metadata() {
 }
 
 #[test]
+fn gzip_members_are_consumed_and_validated_by_the_worker() {
+    // An empty first member must not signal EOF to the tar reader.
+    let mut bytes = GzEncoder::new(Vec::new(), Compression::fast())
+        .finish()
+        .unwrap();
+    bytes.extend(gzip_archive("notes.txt", b"notes"));
+    for inline in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        extract(&dir, &bytes, inline).unwrap();
+        assert_eq!(fs::read(dir.path().join("notes.txt")).unwrap(), b"notes");
+    }
+    bytes.pop();
+    for inline in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(extract(&dir, &bytes, inline).is_err());
+    }
+}
+
+#[test]
 fn rejects_a_corrupt_gzip_trailer() {
     let content = b"archive data\n".repeat(24_000);
     let mut archive = gzip_archive("notes.txt", &content);

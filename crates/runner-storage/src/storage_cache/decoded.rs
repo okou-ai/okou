@@ -13,7 +13,7 @@ mod disk;
 
 // Bump when deterministic admission limits, archive shapes or validation change.
 // Ordinary Runner releases and transient worker/memory pressure do not change it.
-const ADMISSION_POLICY_VERSION: u32 = 2;
+const ADMISSION_POLICY_VERSION: u32 = 3;
 
 const CAPACITY: usize = 64 * 1024 * 1024;
 const MAX_COMPRESSED_BYTES: usize = 4 * 1024 * 1024;
@@ -420,7 +420,7 @@ fn decode(bytes: &[u8], cancel: &CancellationToken) -> io::Result<Option<Vec<Sto
     if bytes.is_empty() {
         return Ok(None);
     }
-    let decoder = flate2::read::GzDecoder::new(bytes);
+    let decoder = flate2::read::MultiGzDecoder::new(bytes);
     // Retain the producer's stream envelope independently of reader capability.
     let mut archive = tar::Archive::new(decoder.take((2 * MAX_ADMITTED_STORAGE_BYTES + 1) as u64));
     let mut files = Vec::new();
@@ -497,7 +497,7 @@ fn decode(bytes: &[u8], cancel: &CancellationToken) -> io::Result<Option<Vec<Sto
     if long_name.is_some() {
         return Ok(None);
     }
-    // Tar ends before gzip necessarily validates its CRC and size trailer.
+    // Tar can end before gzip validates the final member's CRC and size.
     // Finish the same bounded reader before any decoded files can be cached.
     let mut reader = archive.into_inner();
     let mut buffer = [0; 8192];
