@@ -6,6 +6,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.FakePdfDocumentHandle
+import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
@@ -118,7 +119,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
         }
         attachRobolectricDisplay(compose.activity)
         try {
-            content(fixture, pdfOpener = opener)
+            content(fixture, extraProviders = listOf(LocalPdfDocumentOpener provides opener))
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.onNodeWithText("Proposal.pdf").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)

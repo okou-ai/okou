@@ -11,8 +11,6 @@ import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason as BounceReason
 import ai.okou.android.api.generated.SendMailDraftsResponse
 import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
@@ -25,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1605,20 +1604,18 @@ abstract class MailReviewPanelFixture {
         inlineBatch: Boolean = false,
         dark: Boolean = false,
         standalone: Boolean = false,
-        pdfOpener: PdfDocumentOpener? = null,
+        extraProviders: List<ProvidedValue<*>> = emptyList(),
     ) {
         compose.setContent {
             OkouTheme(dark = dark) {
                 var open by remember { mutableStateOf<TestMailVisit?>(null) }
                 var restoreKey by remember { mutableStateOf<String?>(null) }
-                val providers =
-                    buildList {
-                            add(LocalMailDrafts provides fixture.model)
-                            if (keyboard) add(LocalInputModeManager provides KeyboardInput)
-                            if (pdfOpener != null) add(LocalPdfDocumentOpener provides pdfOpener)
-                        }
-                        .toTypedArray()
-                CompositionLocalProvider(*providers) {
+                val providers = buildList {
+                    add(LocalMailDrafts provides fixture.model)
+                    if (keyboard) add(LocalInputModeManager provides KeyboardInput)
+                    addAll(extraProviders)
+                }
+                CompositionLocalProvider(*providers.toTypedArray()) {
                     Column {
                         if (fixture.showConversation)
                             HistoryMarkdown(
