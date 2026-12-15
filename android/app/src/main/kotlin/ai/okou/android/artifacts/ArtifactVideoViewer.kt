@@ -100,8 +100,9 @@ internal fun VideoViewerPage(
     val content = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video && !unavailable }
     val localReady = (localFile as? LocalFileState.Ready)?.file
     val verifyLocal = preview != null || model != null
-    val readableLocal =
-        localReady?.takeIf { !unavailable && (!verifyLocal || (it.isFile && it.canRead())) }
+    val readableLocal = localReady?.takeIf {
+        !unavailable && (!verifyLocal || (it.isFile && it.canRead()))
+    }
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
 
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
