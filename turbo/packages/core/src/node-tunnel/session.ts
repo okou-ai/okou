@@ -13,6 +13,7 @@ export interface NodeTunnelWelcome {
   readonly nodeId: string;
   readonly kind: NodeKind;
   readonly nodeVersion: string;
+  readonly screenResolution?: boolean;
   readonly services: string[];
   readonly limits: {
     readonly maxStreams: number;
@@ -103,6 +104,7 @@ function parseWelcome(
     nodeId: value.nodeId,
     kind,
     nodeVersion: value.nodeVersion,
+    screenResolution: value.screenResolution === true,
     services: value.services.filter((service): service is string => {
       return typeof service === "string";
     }),

@@ -53,9 +53,16 @@ enum ScreenHelper {
     let bounds = CGDisplayBounds(display.displayID)
     let pixelWidth = CGFloat(
       CGDisplayCopyDisplayMode(display.displayID)?.pixelWidth ?? display.width)
+    let limit: CGFloat
+    switch flags >> 3 {
+    case 0: limit = fast ? 2160 : 1080
+    case 1: limit = 1080
+    case 2: limit = 1440
+    case 3: limit = 2160
+    default: return
+    }
     let scale = min(
-      pixelWidth / bounds.width, (fast ? 3840 : 1920) / bounds.width,
-      (fast ? 2160 : 1080) / bounds.height)
+      pixelWidth / bounds.width, (limit * 16 / 9) / bounds.width, limit / bounds.height)
     let width = max(2, Int(bounds.width * scale) & ~1)
     let height = max(2, Int(bounds.height * scale) & ~1)
     let config = SCStreamConfiguration()

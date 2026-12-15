@@ -16,6 +16,7 @@ use webrtc::{
     },
     rtp::{
         codecs::h264::H264Payloader,
+        packet::Packet,
         packetizer::{Packetizer, Payloader, new_packetizer},
         sequence::new_random_sequencer,
     },
@@ -87,23 +88,9 @@ async fn answer(offer: String, codec: u8) -> webrtc::error::Result<(Video, Strin
         .await
         .ok_or(webrtc::Error::ErrNoRemoteDescription)?
         .sdp;
-    let payloader: Box<dyn Payloader + Send + Sync> = if codec == HEVC {
-        Box::new(hevc::Hevc)
-    } else {
-        Box::<H264Payloader>::default()
-    };
-    // The track supplies the negotiated payload type and SSRC at write time.
-    let packetizer = new_packetizer(
-        1200,
-        0,
-        0,
-        payloader,
-        Box::new(new_random_sequencer()),
-        90_000,
-    );
     Ok((
         Video {
-            packetizer: Box::new(packetizer),
+            packetizer: video_packetizer(codec),
             _peer: peer,
             track,
             sender,
@@ -137,24 +124,47 @@ pub(super) async fn negotiate(stream: &mut DuplexStream, codec: u8) -> io::Resul
     }
 }
 
+fn video_packetizer(codec: u8) -> Box<dyn Packetizer + Send + Sync> {
+    let payloader: Box<dyn Payloader + Send + Sync> = if codec == HEVC {
+        Box::new(hevc::Hevc)
+    } else {
+        Box::<H264Payloader>::default()
+    };
+    // The track supplies the negotiated payload type and SSRC at write time.
+    Box::new(new_packetizer(
+        1200,
+        0,
+        0,
+        payloader,
+        Box::new(new_random_sequencer()),
+        90_000,
+    ))
+}
+
+// packetize advances its clock *after* stamping the entire access unit.
+// The gap we just measured belongs before this frame, including idle time.
+fn packetize_frame(
+    packetizer: &mut dyn Packetizer,
+    data: Vec<u8>,
+    elapsed: Duration,
+) -> io::Result<Vec<Packet>> {
+    let ticks = (elapsed.as_secs_f64() * 90_000.0).round() as u32;
+    packetizer.skip_samples(ticks.max(1));
+    packetizer
+        .packetize(&data.into(), 0)
+        .map_err(io::Error::other)
+}
+
 impl Video {
     pub(super) fn feedback(&self) -> Arc<RTCRtpSender> {
         self.sender.clone()
     }
 
     pub(super) async fn send(&mut self, data: Vec<u8>) -> io::Result<()> {
-        // Desktop captures are variable rate. Do not synthesize a fixed 60 Hz
-        // clock when a static screen changes or a 120 Hz display is active.
         let now = Instant::now();
-        let duration = now
-            .duration_since(self.last)
-            .clamp(Duration::from_millis(1), Duration::from_millis(33));
+        let elapsed = now.duration_since(self.last);
         self.last = now;
-        let ticks = (duration.as_secs_f64() * 90_000.0) as u32;
-        let packets = self
-            .packetizer
-            .packetize(&data.into(), ticks)
-            .map_err(io::Error::other)?;
+        let packets = packetize_frame(self.packetizer.as_mut(), data, elapsed)?;
         for packet in packets {
             self.track
                 .write_rtp_with_extensions(&packet, &[])
@@ -187,6 +197,21 @@ pub(super) async fn feedback(
 mod tests {
     use super::*;
     use tokio::io::duplex;
+
+    #[test]
+    fn rtp_timestamps_preserve_idle_time_on_the_first_frame_after_a_pause() {
+        let mut packetizer = video_packetizer(AVC);
+        let mut stamp = |ms| {
+            let frame = vec![0, 0, 0, 1, 0x65, 1, 2, 3];
+            packetize_frame(packetizer.as_mut(), frame, Duration::from_millis(ms)).unwrap()[0]
+                .header
+                .timestamp
+        };
+        let first = stamp(8);
+        let resumed = stamp(500);
+        assert_eq!(resumed.wrapping_sub(first), 45_000);
+        assert_eq!(stamp(8).wrapping_sub(resumed), 720);
+    }
 
     #[tokio::test]
     async fn browser_can_decline_the_track_after_receiving_a_matching_answer() {

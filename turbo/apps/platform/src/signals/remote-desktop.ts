@@ -2,13 +2,14 @@ import { reverify$ } from "./reverification.ts";
 import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
 import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
 import {
   runDesktopClient,
+  type CaptureHeight,
   type DesktopClient,
   type DesktopPhase,
 } from "./remote-desktop-client.ts";
@@ -57,30 +58,19 @@ const requestDesktopPairing$ = command(
   },
 );
 
-export function createDesktopSignals() {
-  const status$ = state<DesktopPhase>("connecting");
-  const current$ = state<DesktopClient | undefined>(undefined);
-  const attempt$ = state(0);
-  const stats$ = state<DesktopStats | null>(null);
-  const statsHost$ = state<HTMLDivElement | null>(null);
-  const monitor$ = onRef(
-    command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
-      set(statsHost$, host);
-      get(current$)?.monitor(signal, (stats) => {
-        set(stats$, stats);
-      });
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(statsHost$, null);
-          set(stats$, null);
-        },
-        { once: true },
-      );
-    }),
-  );
+interface CapturePreference {
+  readonly connectionId: string;
+  readonly resolution: CaptureHeight;
+  readonly watching: boolean;
+}
+
+function desktopMount(
+  status$: State<DesktopPhase>,
+  current$: State<DesktopClient | undefined>,
+  preference$: State<CapturePreference | undefined>,
+) {
   const resetSession$ = resetSignal();
-  const mount$ = onRef(
+  return onRef(
     command(
       async ({ set, get }, element: HTMLDivElement, signal: AbortSignal) => {
         const update = (status: DesktopPhase, client?: DesktopClient) => {
@@ -140,8 +130,18 @@ export function createDesktopSignals() {
         }
         const expiresAt = issued.body.authorization.ticketExp * 1000;
         const lifetime = set(resetSession$, signal);
+        const preference = get(preference$);
         await runDesktopClient(
-          { ...issued.body, rtc },
+          {
+            ...issued.body,
+            rtc,
+            watching:
+              preference?.connectionId === connectionId && preference.watching,
+            resolution:
+              preference?.connectionId === connectionId
+                ? preference.resolution
+                : 0,
+          },
           __OKOU_APP_VERSION__,
           element,
           {
@@ -159,8 +159,38 @@ export function createDesktopSignals() {
       },
     ),
   );
+}
+
+export function createDesktopSignals() {
+  const status$ = state<DesktopPhase>("connecting");
+  const current$ = state<DesktopClient | undefined>(undefined);
+  const attempt$ = state(0);
+  const preference$ = state<CapturePreference | undefined>(undefined);
+  const retry$ = command(({ set }) => {
+    set(attempt$, (n) => {
+      return n + 1;
+    });
+  });
+  const stats$ = state<DesktopStats | null>(null);
+  const statsHost$ = state<HTMLDivElement | null>(null);
+  const monitor$ = onRef(
+    command(({ get, set }, host: HTMLDivElement, signal: AbortSignal) => {
+      set(statsHost$, host);
+      get(current$)?.monitor(signal, (stats) => {
+        set(stats$, stats);
+      });
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(statsHost$, null);
+          set(stats$, null);
+        },
+        { once: true },
+      );
+    }),
+  );
   return {
-    mount$,
+    mount$: desktopMount(status$, current$, preference$),
     monitor$,
     stats$: computed((get) => {
       return get(stats$);
@@ -171,14 +201,27 @@ export function createDesktopSignals() {
     phase$: computed((get) => {
       return get(status$);
     }),
+    resolution$: computed((get) => {
+      return get(current$)?.resolution;
+    }),
+    selectResolution$: command(
+      ({ get, set }, connectionId: string, resolution: CaptureHeight) => {
+        const current = get(current$)?.resolution;
+        if (current === undefined || current === resolution) {
+          return;
+        }
+        set(preference$, {
+          connectionId,
+          resolution,
+          watching: get(status$) === "watching",
+        });
+        set(retry$);
+      },
+    ),
     generation$: computed((get) => {
       return get(attempt$);
     }),
-    retry$: command(({ set }) => {
-      set(attempt$, (n) => {
-        return n + 1;
-      });
-    }),
+    retry$,
     toggle$: command(({ get }) => {
       get(current$)?.control(get(status$) === "watching");
     }),

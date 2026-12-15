@@ -212,6 +212,9 @@ async fn serve_session(
         node_id,
         kind: ctx.kind.as_str().to_string(),
         node_version: ctx.node_version(),
+        screen_resolution: services
+            .iter()
+            .any(|service| service == super::ticket::SCOPE_SCREEN),
         services,
         limits: Limits {
             max_streams: MAX_STREAMS as u32,

@@ -66,7 +66,8 @@ fn helper() -> io::Result<Command> {
 pub(super) async fn serve(mut stream: DuplexStream) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
     let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
-    if flags > 7 {
+    // Bits 3–4 select the capture ceiling. Older viewers leave both unset.
+    if flags > 0x1f {
         return Err(invalid());
     }
     let mut child = helper()?

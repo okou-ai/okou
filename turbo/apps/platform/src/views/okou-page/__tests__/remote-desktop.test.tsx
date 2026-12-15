@@ -87,10 +87,17 @@ async function pairStream(stream: TestStream, purpose: string) {
   }
   return { receive, send };
 }
-async function openScreen(stream: TestStream, feedback?: Buffer[]) {
+async function openScreen(
+  stream: TestStream,
+  feedback?: Buffer[],
+  requests?: number[],
+) {
   const { receive, send } = await pairStream(stream, "okou-screen-v2");
   await send(Buffer.from("OKS2"));
-  await receive();
+  const flags = await receive();
+  if (flags) {
+    requests?.push(flags.readUInt8() >> 3);
+  }
   // Exercise both split headers and multiple packets per record.
   await send(Buffer.of(0, 8, 0));
   await send(Buffer.of(8, 3, Number(Boolean(feedback))));
@@ -166,6 +173,7 @@ function arrangeDesktop(
   open: (
     stream: TestStream,
   ) => Promise<(() => Promise<void>) | undefined> = openScreen,
+  screenResolution?: boolean,
 ) {
   if (!terminal) {
     context.mocks.browser.dedicatedWorker((message, emit) => {
@@ -238,6 +246,7 @@ function arrangeDesktop(
                     nodeId,
                     kind: "desktop",
                     nodeVersion: "1.18.0",
+                    screenResolution,
                     services: [terminal ? "svc:terminal" : "svc:screen"],
                     limits: { maxStreams: 1 },
                     sessionId: "desktop",
@@ -290,6 +299,39 @@ test("a paired desktop acknowledges frames and takes keyboard focus only on expl
   expect(display).toHaveFocus();
   click(control);
   expect(display).not.toHaveFocus();
+});
+
+test("changing the capture limit pairs a new desktop without taking control", async () => {
+  const requests: number[] = [];
+  context.mocks.browser.secureContext();
+  arrangeDesktop(
+    undefined,
+    (stream) => {
+      return openScreen(stream, undefined, requests);
+    },
+    true,
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  click(await screen.findByLabelText("Remote input"));
+  const old = screen.getByRole("application");
+  click(screen.getByLabelText("Capture resolution"));
+  const choices = within(await screen.findByRole("menu"));
+  expect(choices.getByText("Automatic")).toBeChecked();
+  click(choices.getByText("1440p"));
+  await waitFor(() => {
+    expect(screen.getByRole("application")).not.toBe(old);
+  });
+  expect(requests).toStrictEqual([0, 2]);
+  expect(screen.getByLabelText("Remote input")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect(screen.getByLabelText("Capture resolution")).toHaveTextContent(
+    "1440p",
+  );
 });
 
 test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
@@ -367,6 +409,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   expect(control).toHaveAttribute("aria-pressed", "true");
   click(control);
   expect(control).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByLabelText("Capture resolution")).toBeNull();
   const stats = screen.getByLabelText("Connection stats");
   click(stats);
   const panel = within(
@@ -377,6 +420,8 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   elapsed = 1000;
   await panel.findByText("1 FPS");
   expect(panel.getByText(/^[0-9]+ ms$/u)).toBeInTheDocument();
+  expect(panel.getByText("8 × 8 · JPEG")).toBeInTheDocument();
+  expect(panel.getByText("Relay")).toBeInTheDocument();
   expect(panel.getByText("72 bps")).toBeInTheDocument();
   expect(panel.getByText("19 B")).toBeInTheDocument();
   elapsed = 2000;

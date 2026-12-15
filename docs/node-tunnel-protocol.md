@@ -346,7 +346,15 @@ first. The v2 key purpose requires both endpoints to update together.
 ### Native video
 
 After pairing the node sends ASCII `OKS2`. The browser sends a capability
-byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). The node replies with
+byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). Only when the tunnel
+`welcome` advertises `"screenResolution": true` may the browser set bits 3–4.
+Their unsigned value selects a capture ceiling: 0 preserves the original
+automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
+requests 3840 × 2160. Fit the source within both bounds without upscaling
+or changing the host display. Keep bits 5–7 zero. Changing the ceiling
+requires a fresh paired session.
+
+The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC, 3 JPEG) and u8
 local cursor support. The Mac prefers HEVC when both ends support it.
 A direct session can request up to 3840 × 2160 at 120 Hz. Actual cadence

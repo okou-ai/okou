@@ -134,6 +134,27 @@ async function accept(
   return new Processor({ track: receiver.track, maxBufferSize: 1 }).readable;
 }
 
+// WebRTC reports cumulative seconds. Show the last interval per picture,
+// leaving unsupported measurements and idle intervals blank.
+function perFrame(
+  total?: number,
+  count?: number,
+  previousTotal?: number,
+  previousCount?: number,
+) {
+  if (
+    total === undefined ||
+    count === undefined ||
+    previousTotal === undefined ||
+    previousCount === undefined ||
+    count <= previousCount ||
+    total < previousTotal
+  ) {
+    return undefined;
+  }
+  return (1000 * (total - previousTotal)) / (count - previousCount);
+}
+
 // SDP authenticates both DTLS fingerprints via the paired channel. Select
 // exactly one path before capture starts. Never replay input on a new link.
 export async function desktopVideo(
@@ -181,17 +202,32 @@ export async function desktopVideo(
           { signal },
         );
         let received = 0;
+        let previous: RTCInboundRtpStreamStats | undefined;
+        let bufferMs: number | undefined;
+        let decodeMs: number | undefined;
         setLoop(
           async () => {
             const report = await peer.getStats();
-            for (const entry of report.values() as Iterable<{
-              type: string;
-              bytesReceived?: number;
-            }>) {
-              if (entry.type === "inbound-rtp") {
-                received = entry.bytesReceived ?? received;
-              }
-            }
+            const entry = Array.from(
+              report.values() as Iterable<RTCInboundRtpStreamStats>,
+            ).find((item) => {
+              return item.type === "inbound-rtp" && item.kind === "video";
+            });
+            received = entry?.bytesReceived ?? received;
+            const last = entry?.id === previous?.id ? previous : undefined;
+            bufferMs = perFrame(
+              entry?.jitterBufferDelay,
+              entry?.jitterBufferEmittedCount,
+              last?.jitterBufferDelay,
+              last?.jitterBufferEmittedCount,
+            );
+            decodeMs = perFrame(
+              entry?.totalDecodeTime,
+              entry?.framesDecoded,
+              last?.totalDecodeTime,
+              last?.framesDecoded,
+            );
+            previous = entry;
             return false;
           },
           500,
@@ -199,6 +235,12 @@ export async function desktopVideo(
         );
         return {
           stream: answer.value,
+          get bufferMs() {
+            return bufferMs;
+          },
+          get decodeMs() {
+            return decodeMs;
+          },
           get received() {
             return received;
           },
