@@ -148,7 +148,22 @@ class ConnectorPolicyApprovalStoreTest {
                     assertTrue(composer.inputs.isEmpty())
 
                     clock.overrideNow = null
+                    policy.deactivate(retryId)
                     fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
+                    val offscreenId = "30000000-0000-4000-8000-000000000024"
+                    composer.rejectSend = true
+                    policy.activate(offscreenId, calendarRequest)
+                    val readyOffscreen =
+                        policy.entries
+                            .first { it[offscreenId]?.phase == Phase.Ready }
+                            .getValue(offscreenId)
+                    policy.confirmPolicy(offscreenId, readyOffscreen, PermissionDuration.Hour)
+                    val failedOffscreen =
+                        policy.entries
+                            .first { it[offscreenId]?.followup == FollowupState.Failed }
+                            .getValue(offscreenId)
+                    policy.deactivate(offscreenId)
+
                     val visibleId = "30000000-0000-4000-8000-000000000023"
                     val gmailRequest =
                         ConnectorConversationRequest(
@@ -161,29 +176,16 @@ class ConnectorPolicyApprovalStoreTest {
                                 batch = false,
                             ),
                         )
-                    val offscreenId = "30000000-0000-4000-8000-000000000024"
-                    composer.rejectSend = true
                     policy.activate(visibleId, gmailRequest)
-                    policy.activate(offscreenId, calendarRequest)
                     val readyVisible =
                         policy.entries
                             .first { it[visibleId]?.phase == Phase.Ready }
                             .getValue(visibleId)
-                    val readyOffscreen =
-                        policy.entries
-                            .first { it[offscreenId]?.phase == Phase.Ready }
-                            .getValue(offscreenId)
                     policy.confirmPolicy(visibleId, readyVisible, PermissionDuration.Hour)
-                    policy.confirmPolicy(offscreenId, readyOffscreen, PermissionDuration.Hour)
                     val failedVisible =
                         policy.entries
                             .first { it[visibleId]?.followup == FollowupState.Failed }
                             .getValue(visibleId)
-                    val failedOffscreen =
-                        policy.entries
-                            .first { it[offscreenId]?.followup == FollowupState.Failed }
-                            .getValue(offscreenId)
-                    policy.deactivate(offscreenId)
 
                     composer.rejectSend = false
                     val maxExpiry =
