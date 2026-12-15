@@ -6520,6 +6520,13 @@
         "slugTitle": "소문자, 숫자, 하이픈만 사용하세요"
       },
       "notFound": "워크플로를 찾을 수 없습니다.",
+      "overview": {
+        "flow": "흐름",
+        "showFewerSteps": "접기",
+        "showMoreSteps": "나머지 {{remaining}}단계 보기",
+        "tab": "개요",
+        "triggers": "트리거"
+      },
       "refineWith": "{{assistantName}}와 함께 다듬기",
       "sectionNavigation": "워크플로 상세 섹션",
       "visibility": {
@@ -6603,7 +6610,6 @@
       "openPrivateCopy": "비공개 사본 열기",
       "overridden": "내 비공개 버전 사용 중",
       "overrideHelp": "/{{name}}은 내 비공개 사본을 사용합니다. 현재 공유 정의를 보고 있습니다.",
-      "recapVisualization": "시각화",
       "sharedWith": "{{workspace}}와 공유",
       "usedFor": "/{{name}}에 사용"
     }

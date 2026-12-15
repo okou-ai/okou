@@ -6551,6 +6551,13 @@
         "slugTitle": "Use lowercase letters, numbers, and hyphens only"
       },
       "notFound": "Workflow not found.",
+      "overview": {
+        "flow": "Flow",
+        "showFewerSteps": "Show less",
+        "showMoreSteps": "Show {{remaining}} more",
+        "tab": "Overview",
+        "triggers": "Triggers"
+      },
       "refineWith": "Refine with {{assistantName}}",
       "sectionNavigation": "Workflow details section",
       "visibility": {
@@ -6634,7 +6641,6 @@
       "openPrivateCopy": "Open private copy",
       "overridden": "Overridden for you",
       "overrideHelp": "/{{name}} uses your private copy. You are viewing the shared definition.",
-      "recapVisualization": "Visualization",
       "sharedWith": "Shared with {{workspace}}",
       "usedFor": "Used for /{{name}}"
     }
