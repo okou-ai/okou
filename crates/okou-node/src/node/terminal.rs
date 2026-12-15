@@ -334,8 +334,10 @@ impl Hub {
         ))
     }
     fn input(&self, id: Uuid, viewer: Uuid, data: Vec<u8>) {
-        if let Some(tx) = self.sessions().get(&id).map(|s| s.input.clone()) {
-            let _ = tx.try_send((viewer, data));
+        if let Some(session) = self.sessions().get(&id)
+            && session.screen().controller == viewer
+        {
+            let _ = session.input.try_send((viewer, data));
         }
     }
 }
@@ -632,12 +634,14 @@ mod tests {
         }
 
         // Start a foreground command that produces output while ignoring stdin.
+        // Split each marker literal in shell syntax so PTY echo of the command
+        // line itself cannot satisfy the marker checks before sh runs.
         write_json(
             &mut client_io,
             &json!({
                 "type": "input",
                 "id": id,
-                "data": "sh -c 'stty -echo; printf READY_BLOCK\\n; sleep 0.2; printf LIVE_WHILE_BLOCKED\\n; sleep 30'\n",
+                "data": "sh -c 'stty -echo; printf \"%s_%s\\n\" READY BLOCK; sleep 0.2; printf \"%s_%s\\n\" LIVE WHILE_BLOCKED; sleep 30'\n",
             }),
         )
         .await
@@ -658,6 +662,17 @@ mod tests {
         })
         .await
         .expect("foreground command should start");
+
+        // A non-controller viewer must not be able to fill the input queue.
+        let non_controller = Uuid::new_v4();
+        let session_id = Uuid::parse_str(&id).unwrap();
+        for _ in 0..(MAX_PENDING_INPUTS + 8) {
+            hub.input(session_id, non_controller, b"noise".to_vec());
+        }
+        assert_eq!(
+            hub.sessions().get(&session_id).unwrap().input.capacity(),
+            MAX_PENDING_INPUTS
+        );
 
         // Saturate the kernel PTY input buffer (>4 KiB on Linux, >1 KiB on macOS).
         write_json(

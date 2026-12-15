@@ -225,3 +225,32 @@ impl NodeContext {
         crate::node::registry::services()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    #[test]
+    fn with_caches_shares_fs_index_shell_env_and_resources() {
+        let caches = WorkerCaches::default();
+        let make = || {
+            NodeContext::with_caches(
+                NodeContextOptions {
+                    kind: NodeKind::Standalone,
+                    desktop_version: None,
+                    keys: TicketKeys::from_static(HashMap::new()),
+                    directories: Arc::new(DirectoryBrowser::new(PathBuf::from("/"))),
+                    node_id: Some("node-1".to_owned()),
+                },
+                caches.clone(),
+            )
+        };
+        let first = make();
+        let second = make();
+        assert!(Arc::ptr_eq(&first.fs_index, &second.fs_index));
+        assert!(Arc::ptr_eq(&first.shell_env, &second.shell_env));
+        assert!(Arc::ptr_eq(&first.resources, &second.resources));
+    }
+}
