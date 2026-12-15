@@ -40,6 +40,7 @@
     "roundTrip": "サンドボックス往復時間",
     "secondsAgo": "30 秒前",
     "speedHistory": "出力速度",
+    "statsForNerds": "詳細統計情報",
     "title": "コンテキスト使用率",
     "total": "合計トークン数"
   },

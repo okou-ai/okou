@@ -40,6 +40,7 @@
     "roundTrip": "沙箱往返延遲",
     "secondsAgo": "30 秒前",
     "speedHistory": "輸出速度",
+    "statsForNerds": "詳細統計資料",
     "title": "上下文使用率",
     "total": "Token 總數"
   },

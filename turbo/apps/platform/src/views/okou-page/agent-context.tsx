@@ -219,11 +219,15 @@ export function ThinkingUsageRow({
   className: string;
   diagnostics: ChatPanelSignals["diagnostics"];
 }) {
+  const { t } = useTranslation();
   const runId = useGet(diagnostics.liveRunId$);
   const onOpenChange = useSet(diagnostics.openChange$);
   if (!runId) {
     return <div className={className}>{children}</div>;
   }
+  const title = t(($) => {
+    return $.agentContext.statsForNerds;
+  });
   return (
     <Popover key={runId} onOpenChange={onOpenChange}>
       <PopoverTrigger
@@ -243,11 +247,13 @@ export function ThinkingUsageRow({
         {children}
       </PopoverTrigger>
       <PopoverContent
+        aria-label={title}
         align="start"
         side="bottom"
         sideOffset={8}
         className="max-h-[var(--available-height)] max-w-[var(--available-width)] overflow-y-auto p-3 text-sm tabular-nums"
       >
+        <h2 className="mb-2 text-sm font-semibold">{title}</h2>
         <LiveUsage diagnostics={diagnostics} />
         <SandboxRoundTrip diagnostics={diagnostics} />
       </PopoverContent>
