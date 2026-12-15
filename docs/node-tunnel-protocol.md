@@ -346,7 +346,17 @@ first. The v2 key purpose requires both endpoints to update together.
 ### Native video
 
 After pairing the node sends ASCII `OKS2`. The browser sends a capability
-byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). The node replies with
+byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). The tunnel `welcome`
+may include a `screenFeatures` array of strings. Treat absent features as
+unsupported and ignore unknown names. Only when `resolution` is present
+may the browser set bits 3–4.
+Their unsigned value selects a capture ceiling: 0 preserves the original
+automatic choice, 1 requests 1920 × 1080, 2 requests 2560 × 1440 and 3
+requests 3840 × 2160. Fit the source within both bounds without upscaling
+or changing the host display. Keep bits 5–7 zero. Changing the ceiling
+requires a fresh paired session.
+
+The node replies with
 big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC, 3 JPEG) and u8
 local cursor support. The Mac prefers HEVC when both ends support it.
 A direct session can request up to 3840 × 2160 at 120 Hz. Actual cadence
@@ -375,6 +385,23 @@ u16 x, u16 y), with multibyte fields in network order. The sender limits
 outstanding in-stream frames to six and adjusts bitrate using excess delay
 above the best observed round trip. Raw frames may be replaced before
 encoding and decoded pictures before paint. Never drop encoded references.
+
+Two optional upstream commands share the existing ordered screen stream.
+
+- With `rtpFeedback` and an established video track, command 4 reports
+  four big-endian u16 values every 500 ms of activity. They carry interval
+  packet loss in parts per thousand, RTP jitter in ms, and mean jitter
+  buffer and decode times in ms per picture. Use 65535 for unavailable
+  values. The host bounds all bitrate changes. In-stream video continues
+  to use command 0 for flow control.
+- With `pixelScroll`, command 5 carries big-endian u16 x and y in frame
+  pixels and signed big-endian i16 horizontal and vertical scroll distances
+  in CSS pixels. Positive values scroll right and down. Keep the legacy
+  command 3 wheel bits for hosts without this feature.
+
+Only coalesce adjacent unsent moves with unchanged buttons or adjacent
+unsent pixel scrolls. Keep the newest position and sum both scroll axes.
+Preserve button and key transitions in order.
 
 The endpoints trust the HTTPS API and authenticated host wake for pairing.
 The Pipe relay sees routing metadata, sizes and timing. View-only mode

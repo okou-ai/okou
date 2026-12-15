@@ -84,12 +84,80 @@ function keyboardInput(
   };
 }
 
+type Send = (
+  data: Uint8Array<ArrayBuffer>,
+  merge?: "motion" | "scroll",
+) => void;
+
+// Only adjacent, unsent motion can be replaced. Button and key transitions
+// are barriers. Keep the newest target and the full signed scroll distance.
+export function mergeInput(
+  pending: Uint8Array<ArrayBuffer>,
+  next: Uint8Array<ArrayBuffer>,
+) {
+  if (pending[0] === 5) {
+    const previous = new DataView(pending.buffer);
+    const current = new DataView(next.buffer);
+    const dx = previous.getInt16(5) + current.getInt16(5);
+    const dy = previous.getInt16(7) + current.getInt16(7);
+    if (Math.abs(dx) > 32_767 || Math.abs(dy) > 32_767) {
+      return false;
+    }
+    current.setInt16(5, dx);
+    current.setInt16(7, dy);
+  }
+  pending.set(next);
+  return true;
+}
+
+function pixelWheel(send: Send, canvas: HTMLCanvasElement) {
+  let remainderX = 0;
+  let remainderY = 0;
+  return {
+    reset() {
+      remainderX = 0;
+      remainderY = 0;
+    },
+    scroll(event: WheelEvent, x: number, y: number) {
+      const scale =
+        event.deltaMode === 1
+          ? 16
+          : event.deltaMode === 2
+            ? Math.max(1, canvas.clientHeight)
+            : 1;
+      const rawX = remainderX + event.deltaX * scale;
+      const rawY = remainderY + event.deltaY * scale;
+      const dx = Math.trunc(rawX);
+      const dy = Math.trunc(rawY);
+      remainderX = rawX - dx;
+      remainderY = rawY - dy;
+      if (!dx && !dy) {
+        return;
+      }
+      const data = new Uint8Array(9);
+      data[0] = 5;
+      const view = new DataView(data.buffer);
+      view.setUint16(1, x);
+      view.setUint16(3, y);
+      view.setInt16(5, Math.min(32_767, Math.max(-32_767, dx)));
+      view.setInt16(7, Math.min(32_767, Math.max(-32_767, dy)));
+      send(data, "scroll");
+    },
+  };
+}
+
+function pixel(at: number, size: number, pixels: number) {
+  return Math.min(pixels - 1, Math.max(0, Math.floor((at * pixels) / size)));
+}
+
 export function desktopInput(
   canvas: HTMLCanvasElement,
   localCursor: boolean,
-  send: (data: Uint8Array<ArrayBuffer>) => void,
+  send: Send,
   signal: AbortSignal,
+  pixelScroll: boolean,
 ) {
+  const wheel = pixelScroll ? pixelWheel(send, canvas) : undefined;
   let active = false;
   let buttons = 0;
   let x = 0;
@@ -104,10 +172,14 @@ export function desktopInput(
     },
     signal,
   );
-  function pointer(mask: number) {
-    send(Uint8Array.of(3, mask, x >> 8, x, y >> 8, y));
+  function pointer(mask: number, motion = false) {
+    send(
+      Uint8Array.of(3, mask, x >> 8, x, y >> 8, y),
+      motion ? "motion" : undefined,
+    );
   }
   function release() {
+    wheel?.reset();
     releaseKeys();
     if (buttons) {
       buttons = 0;
@@ -116,12 +188,6 @@ export function desktopInput(
   }
   function position(event: MouseEvent) {
     const rect = canvas.getBoundingClientRect();
-    const pixel = (at: number, size: number, pixels: number) => {
-      return Math.min(
-        pixels - 1,
-        Math.max(0, Math.floor((at * pixels) / size)),
-      );
-    };
     x = pixel(event.clientX - rect.left, rect.width, canvas.width);
     y = pixel(event.clientY - rect.top, rect.height, canvas.height);
   }
@@ -135,9 +201,10 @@ export function desktopInput(
       canvas.setPointerCapture(event.pointerId);
     }
     position(event);
+    const previous = buttons;
     const mask = event.buttons;
     buttons = (mask & 1) | ((mask & 2) << 1) | ((mask & 4) >> 1);
-    pointer(buttons);
+    pointer(buttons, event.type === "pointermove" && buttons === previous);
   }
   for (const name of ["pointermove", "pointerdown", "pointerup"] as const) {
     canvas.addEventListener(name, move, { signal });
@@ -160,6 +227,10 @@ export function desktopInput(
       }
       event.preventDefault();
       position(event);
+      if (wheel) {
+        wheel.scroll(event, x, y);
+        return;
+      }
       const vertical = event.deltaY < 0 ? 8 : event.deltaY > 0 ? 16 : 0;
       const horizontal = event.deltaX < 0 ? 32 : event.deltaX > 0 ? 64 : 0;
       pointer(buttons | vertical | horizontal);

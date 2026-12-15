@@ -178,6 +178,44 @@ export function DesktopMenuStats({
   const rows = [
     [
       t(($) => {
+        return $.remoteDesktop.video;
+      }),
+      stats ? `${stats.width} × ${stats.height} · ${stats.codec}` : "—",
+    ],
+    [
+      t(($) => {
+        return $.remoteDesktop.transport;
+      }),
+      stats?.transport === "relay"
+        ? t(($) => {
+            return $.remoteDesktop.relay;
+          })
+        : stats
+          ? `WebRTC ${stats.transport}`
+          : "—",
+    ],
+    ...(stats?.transport === "RTP"
+      ? [
+          [
+            t(($) => {
+              return $.remoteDesktop.buffer;
+            }),
+            stats.bufferMs === undefined
+              ? "—"
+              : `${stats.bufferMs.toFixed(1)} ms`,
+          ],
+          [
+            t(($) => {
+              return $.remoteDesktop.decode;
+            }),
+            stats.decodeMs === undefined
+              ? "—"
+              : `${stats.decodeMs.toFixed(1)} ms`,
+          ],
+        ]
+      : []),
+    [
+      t(($) => {
         return $.remoteDesktop.latency;
       }),
       latency,

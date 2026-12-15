@@ -20,7 +20,7 @@ import {
   type TestStream,
 } from "@okouai/core/node-tunnel/__tests__/test-node";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -88,10 +88,17 @@ async function pairStream(stream: TestStream, purpose: string) {
   }
   return { receive, send };
 }
-async function openScreen(stream: TestStream, feedback?: Buffer[]) {
+async function openScreen(
+  stream: TestStream,
+  feedback?: Buffer[],
+  requests?: number[],
+) {
   const { receive, send } = await pairStream(stream, "okou-screen-v2");
   await send(Buffer.from("OKS2"));
-  await receive();
+  const flags = await receive();
+  if (flags) {
+    requests?.push(flags.readUInt8() >> 3);
+  }
   // Exercise both split headers and multiple packets per record.
   await send(Buffer.of(0, 8, 0));
   await send(Buffer.of(8, 3, Number(Boolean(feedback))));
@@ -167,6 +174,7 @@ function arrangeDesktop(
   open: (
     stream: TestStream,
   ) => Promise<(() => Promise<void>) | undefined> = openScreen,
+  screenFeatures?: string[],
 ) {
   if (!terminal) {
     context.mocks.browser.dedicatedWorker((message, emit) => {
@@ -239,6 +247,7 @@ function arrangeDesktop(
                     nodeId,
                     kind: "desktop",
                     nodeVersion: "1.18.0",
+                    screenFeatures,
                     services: [terminal ? "svc:terminal" : "svc:screen"],
                     limits: { maxStreams: 1 },
                     sessionId: "desktop",
@@ -293,6 +302,39 @@ test("a paired desktop acknowledges frames and takes keyboard focus only on expl
   expect(display).not.toHaveFocus();
 });
 
+test("changing the capture limit pairs a new desktop without taking control", async () => {
+  const requests: number[] = [];
+  context.mocks.browser.secureContext();
+  arrangeDesktop(
+    undefined,
+    (stream) => {
+      return openScreen(stream, undefined, requests);
+    },
+    ["resolution"],
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  click(await screen.findByLabelText("Remote input"));
+  const old = screen.getByRole("application");
+  click(screen.getByLabelText("Capture resolution"));
+  const choices = within(await screen.findByRole("menu"));
+  expect(choices.getByText("Automatic")).toBeChecked();
+  click(choices.getByText("1440p"));
+  await waitFor(() => {
+    expect(screen.getByRole("application")).not.toBe(old);
+  });
+  expect(requests).toStrictEqual([0, 2]);
+  expect(screen.getByLabelText("Remote input")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect(screen.getByLabelText("Capture resolution")).toHaveTextContent(
+    "1440p",
+  );
+});
+
 test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
   context.mocks.browser.secureContext();
   context.mocks.browser.canvasRendering();
@@ -326,6 +368,112 @@ test("a Mac receives frame acknowledgments and restores its pointer when control
     ).toStrictEqual([
       Buffer.of(2, 1, 0, 0, 255, 225),
       Buffer.of(2, 0, 0, 0, 255, 225),
+    ]);
+  });
+});
+
+async function inputPeer(features: string[]) {
+  context.mocks.browser.secureContext();
+  context.mocks.browser.canvasRendering();
+  const feedback: Buffer[] = [];
+  arrangeDesktop(
+    undefined,
+    (stream) => {
+      return openScreen(stream, feedback);
+    },
+    features,
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const display = await screen.findByRole("application");
+  vi.spyOn(display, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 8, 8),
+  );
+  await waitFor(() => {
+    expect(feedback).toHaveLength(3);
+  });
+  feedback.length = 0;
+  return { display, feedback };
+}
+
+test("queued motion keeps the newest point on each side of clicks and keys", async () => {
+  const { display, feedback } = await inputPeer([]);
+  Object.defineProperty(display, "setPointerCapture", {
+    value: vi.fn<(id: number) => void>(),
+    configurable: true,
+  });
+  const options = {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    clientY: 2,
+  };
+  for (const clientX of [1, 2, 3]) {
+    fireEvent.pointerMove(display, { ...options, clientX, buttons: 0 });
+  }
+  fireEvent.pointerDown(display, { ...options, clientX: 3, buttons: 1 });
+  for (const clientX of [4, 5]) {
+    fireEvent.pointerMove(display, { ...options, clientX, buttons: 1 });
+  }
+  fireEvent.keyDown(display, { code: "KeyA", key: "a" });
+  fireEvent.pointerMove(display, { ...options, clientX: 6, buttons: 1 });
+  fireEvent.pointerUp(display, { ...options, clientX: 7, buttons: 0 });
+  fireEvent.keyUp(display, { code: "KeyA", key: "a" });
+  await waitFor(() => {
+    expect(feedback).toStrictEqual([
+      Buffer.of(3, 0, 0, 1, 0, 2),
+      Buffer.of(3, 0, 0, 3, 0, 2),
+      Buffer.of(3, 1, 0, 3, 0, 2),
+      Buffer.of(3, 1, 0, 5, 0, 2),
+      Buffer.of(2, 1, 0, 0, 0, 97),
+      Buffer.of(3, 1, 0, 6, 0, 2),
+      Buffer.of(3, 0, 0, 7, 0, 2),
+      Buffer.of(2, 0, 0, 0, 0, 97),
+    ]);
+  });
+});
+
+// Happy DOM lacks WheelEvent. Retain MouseEvent's client coordinates.
+function scrollAt(display: HTMLElement, options: WheelEventInit) {
+  const event = new MouseEvent("wheel", {
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  Object.defineProperties(event, {
+    deltaX: { value: options.deltaX ?? 0 },
+    deltaY: { value: options.deltaY ?? 0 },
+    deltaMode: { value: options.deltaMode ?? 0 },
+  });
+  fireEvent(display, event);
+}
+
+test("pixel scrolling preserves fractional motion, signed distances and order", async () => {
+  const { display, feedback } = await inputPeer(["pixelScroll"]);
+  scrollAt(display, { deltaY: 2, clientX: 1 });
+  scrollAt(display, { deltaY: 0.5, deltaX: -1, clientX: 2 });
+  scrollAt(display, { deltaY: 1.5, deltaX: -2, clientX: 3 });
+  fireEvent.keyDown(display, { code: "KeyA", key: "a" });
+  scrollAt(display, { deltaMode: 1, deltaY: -1, clientX: 4 });
+  await waitFor(() => {
+    expect(feedback).toStrictEqual([
+      Buffer.of(5, 0, 1, 0, 0, 0, 0, 0, 2),
+      Buffer.of(5, 0, 3, 0, 0, 255, 253, 0, 2),
+      Buffer.of(2, 1, 0, 0, 0, 97),
+      Buffer.of(5, 0, 4, 0, 0, 0, 0, 255, 240),
+    ]);
+  });
+});
+
+test("legacy hosts receive discrete wheel press and release", async () => {
+  const { display, feedback } = await inputPeer([]);
+  scrollAt(display, { deltaY: 3, clientX: 2, clientY: 6 });
+  await waitFor(() => {
+    expect(feedback).toStrictEqual([
+      Buffer.of(3, 16, 0, 2, 0, 6),
+      Buffer.of(3, 0, 0, 2, 0, 6),
     ]);
   });
 });
@@ -368,6 +516,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   expect(control).toHaveAttribute("aria-pressed", "true");
   click(control);
   expect(control).toHaveAttribute("aria-pressed", "false");
+  expect(screen.queryByLabelText("Capture resolution")).toBeNull();
   const stats = screen.getByLabelText("Connection stats");
   click(stats);
   const panel = within(
@@ -378,6 +527,8 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   elapsed = 1000;
   await panel.findByText("1 FPS");
   expect(panel.getByText(/^[0-9]+ ms$/u)).toBeInTheDocument();
+  expect(panel.getByText("8 × 8 · JPEG")).toBeInTheDocument();
+  expect(panel.getByText("Relay")).toBeInTheDocument();
   expect(panel.getByText("72 bps")).toBeInTheDocument();
   expect(panel.getByText("19 B")).toBeInTheDocument();
   elapsed = 2000;
