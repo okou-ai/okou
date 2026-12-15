@@ -2,6 +2,12 @@
 -- Common model/tool prices, not a per-case pricing override.
 INSERT INTO usage_pricing (kind, provider, category, unit_price, unit_size)
 VALUES
+  ('model', 'openai/gpt-6-luna', 'tokens.input', 100, 1000000),
+  ('model', 'openai/gpt-6-luna', 'tokens.cache_read', 10, 1000000),
+  ('model', 'openai/gpt-6-luna', 'tokens.output', 500, 1000000),
+  ('model', 'openai/gpt-6-luna', 'tokens.input.long_context', 200, 1000000),
+  ('model', 'openai/gpt-6-luna', 'tokens.cache_read.long_context', 20, 1000000),
+  ('model', 'openai/gpt-6-luna', 'tokens.output.long_context', 750, 1000000),
   ('model', 'openai/gpt-4.1', 'tokens.input', 2000, 1000000),
   ('model', 'openai/gpt-4.1', 'tokens.cache_read', 500, 1000000),
   ('model', 'openai/gpt-4.1', 'tokens.output', 8000, 1000000),

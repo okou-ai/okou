@@ -491,40 +491,138 @@ test("image-io-responses-004 (2/2) settles the provider tool ledger on second re
   expect(privatePngUploads).toHaveLength(1);
 });
 
-test("image-io-responses-005 bills cached orchestration input at its own rate", async () => {
-  const admin = await createFundedOpenAiAdmin();
-  const provider = mockOpenAiImageResponses();
-  const {
-    body: { generationId },
-  } = await accept(
-    imageIoGenerate.post({
+test.each([
+  {
+    model: "gpt-4.1",
+    input: 1_000_000,
+    cached: 500_000,
+    output: 100,
+    charged: 1258,
+  },
+  {
+    model: "gpt-4.1-2025-04-14",
+    input: 1_000_000,
+    cached: 500_000,
+    output: 100,
+    charged: 1258,
+  },
+  {
+    model: "gpt-6-luna",
+    input: 100_000,
+    cached: 50_000,
+    output: 10_000,
+    charged: 18,
+  },
+  {
+    model: "gpt-6-luna",
+    input: 272_000,
+    cached: 136_000,
+    output: 10_000,
+    charged: 28,
+  },
+  {
+    model: "gpt-6-luna",
+    input: 272_001,
+    cached: 136_000,
+    output: 10_000,
+    charged: 46,
+  },
+  {
+    model: "gpt-6-luna",
+    input: 800_000,
+    cached: 400_000,
+    output: 10_000,
+    charged: 103,
+  },
+])(
+  "image-io-responses-005 bills $model at $input input tokens using its own rates",
+  async ({ model, input, cached, output, charged }) => {
+    const admin = await createFundedOpenAiAdmin();
+    const provider = mockOpenAiImageResponses();
+    const {
+      body: { generationId },
+    } = await accept(
+      imageIoGenerate.post({
+        headers: AUTH_HEADERS,
+        body: { prompt: "Illustrate a product release", size: "1024x1024" },
+      }),
+      [202],
+    );
+    const submission = provider.submission();
+    provider.responses.set(submission.id, {
+      ...completedImageResponseWithUsage(submission),
+      model,
+      usage: {
+        input_tokens: input,
+        input_tokens_details: { cached_tokens: cached },
+        output_tokens: output,
+        total_tokens: input + output,
+      },
+    });
+    const request = {
       headers: AUTH_HEADERS,
-      body: { prompt: "Illustrate a product release", size: "1024x1024" },
-    }),
-    [202],
-  );
-  const submission = provider.submission();
-  provider.responses.set(submission.id, {
-    ...completedImageResponseWithUsage(submission),
-    usage: {
-      input_tokens: 1_000_000,
-      input_tokens_details: { cached_tokens: 500_000 },
-      output_tokens: 100,
-      total_tokens: 1_000_100,
-    },
-  });
-  const request = { headers: AUTH_HEADERS, params: { generationId }, body: {} };
-  const checkpoint = await accept(builtInGeneration.reconcile(request), [200]);
-  expect(checkpoint.body.status).toBe("running");
-  const settled = await accept(builtInGeneration.reconcile(request), [200]);
-  expect(settled.body).toMatchObject({
-    status: "completed",
-    result: { creditsCharged: 1258 },
-  });
-  await expect(readCredits(admin)).resolves.toBe(8742);
-  expect(provider.submissions).toHaveLength(1);
-  expect(provider.retrievals).toStrictEqual([submission.id]);
-});
+      params: { generationId },
+      body: {},
+    };
+    const checkpoint = await accept(
+      builtInGeneration.reconcile(request),
+      [200],
+    );
+    expect(checkpoint.body.status).toBe("running");
+    const settled = await accept(builtInGeneration.reconcile(request), [200]);
+    expect(settled.body).toMatchObject({
+      status: "completed",
+      result: { creditsCharged: charged },
+    });
+    await expect(readCredits(admin)).resolves.toBe(10_000 - charged);
+    expect(provider.submissions).toHaveLength(1);
+    expect(provider.retrievals).toStrictEqual([submission.id]);
+  },
+);
+
+test.each([undefined, "unknown-model", "gpt-4.1-mini"])(
+  "keeps an unverified orchestration model %s recoverable without charging",
+  async (model) => {
+    const admin = await createFundedOpenAiAdmin();
+    const provider = mockOpenAiImageResponses();
+    const {
+      body: { generationId },
+    } = await accept(
+      imageIoGenerate.post({
+        headers: AUTH_HEADERS,
+        body: { prompt: "Illustrate a product release", size: "1024x1024" },
+      }),
+      [202],
+    );
+    const submission = provider.submission();
+    provider.responses.set(submission.id, {
+      ...completedImageResponseWithUsage(submission),
+      model,
+    });
+    const request = {
+      headers: AUTH_HEADERS,
+      params: { generationId },
+      body: {},
+    };
+    const pending = await accept(builtInGeneration.reconcile(request), [200]);
+    expect(pending.body.status).toBe("running");
+    expect(pending.body.result).toBeUndefined();
+    await expect(readCredits(admin)).resolves.toBe(10_000);
+
+    provider.responses.set(
+      submission.id,
+      completedImageResponseWithUsage(submission),
+    );
+    await accept(builtInGeneration.reconcile(request), [200]);
+    const settled = await accept(builtInGeneration.reconcile(request), [200]);
+    expect(settled.body).toMatchObject({
+      status: "completed",
+      result: { creditsCharged: 9 },
+    });
+    await expect(readCredits(admin)).resolves.toBe(9991);
+    expect(provider.submissions).toHaveLength(1);
+  },
+);
 
 test("image-io-responses-009 rejects an unrelated owner before retrieving a private provider response", async () => {
   const owner = await createFundedOpenAiAdmin();

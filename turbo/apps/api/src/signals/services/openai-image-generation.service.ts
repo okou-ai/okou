@@ -42,6 +42,7 @@ import {
   retrieveOpenAiImageResponse,
   submitOpenAiImageResponse,
   type OpenAiImageMainModelUsage,
+  type OpenAiImageMainModel,
 } from "./openai-image-response";
 import { resolveProviderReferenceUrls$ } from "./provider-reference-url.service";
 import { recordProviderUsageBatch$ } from "./provider-usage-publication.service";
@@ -52,7 +53,6 @@ import {
 } from "./built-in-generation-usage-idempotency";
 
 const L = logger("OpenAiImageJobs");
-const MAINLINE_PRICING_PROVIDER = `openai/${MAINLINE_MODEL}`;
 const MAINLINE_CATEGORIES = [
   "tokens.input",
   "tokens.cache_read",
@@ -141,6 +141,7 @@ function recoveryFailureDiagnostics(
 export const openAiImageOrchestrationPricing$ = computed(async (get) => {
   const rows = await get(db$)
     .select({
+      provider: usagePricing.provider,
       category: usagePricing.category,
       unitPrice: usagePricing.unitPrice,
       unitSize: usagePricing.unitSize,
@@ -149,14 +150,23 @@ export const openAiImageOrchestrationPricing$ = computed(async (get) => {
     .where(
       and(
         eq(usagePricing.kind, "model"),
-        eq(usagePricing.provider, MAINLINE_PRICING_PROVIDER),
-        inArray(usagePricing.category, [...MAINLINE_CATEGORIES]),
+        inArray(usagePricing.provider, ["openai/gpt-4.1", "openai/gpt-6-luna"]),
+        inArray(usagePricing.category, [
+          ...MAINLINE_CATEGORIES,
+          ...MAINLINE_CATEGORIES.map((category) => {
+            return `${category}.long_context`;
+          }),
+        ]),
       ),
     );
   if (
     MAINLINE_CATEGORIES.some((category) => {
       return !rows.some((row) => {
-        return row.category === category && row.unitSize > 0;
+        return (
+          row.provider === `openai/${MAINLINE_MODEL}` &&
+          row.category === category &&
+          row.unitSize > 0
+        );
       });
     })
   ) {
@@ -166,6 +176,8 @@ export const openAiImageOrchestrationPricing$ = computed(async (get) => {
 });
 
 const settlementSchema = object({
+  // Settlements written before model tracking could only use GPT-4.1.
+  mainModel: zEnum(["gpt-4.1", "gpt-6-luna"]).default("gpt-4.1"),
   usageKeys: array(uuid()).length(6),
   billing: array(
     object({
@@ -332,8 +344,27 @@ const settleStoredOpenAiImageJob$ = command(
       "tokens.cache_read": usage.cachedInputTokens,
       "tokens.output": usage.outputTokens,
     };
-    const pricing = await get(openAiImageOrchestrationPricing$);
+    const provider = `openai/${settlement.mainModel}`;
+    const categorySuffix =
+      settlement.mainModel === "gpt-6-luna" && usage.inputTokens > 272_000
+        ? ".long_context"
+        : "";
+    const prices = await get(openAiImageOrchestrationPricing$);
     signal.throwIfAborted();
+    const pricing = prices.filter((row) => {
+      return row.provider === provider;
+    });
+    if (
+      MAINLINE_CATEGORIES.some((category) => {
+        return !pricing.some((row) => {
+          return (
+            row.category === `${category}${categorySuffix}` && row.unitSize > 0
+          );
+        });
+      })
+    ) {
+      throw new Error("OpenAI image orchestration pricing is not configured");
+    }
     const events = MAINLINE_CATEGORIES.filter((category) => {
       return quantities[category] > 0;
     }).map((category) => {
@@ -345,8 +376,8 @@ const settleStoredOpenAiImageJob$ = command(
         orgId: job.orgId,
         userId: job.userId,
         kind: "model",
-        provider: MAINLINE_PRICING_PROVIDER,
-        category,
+        provider,
+        category: `${category}${categorySuffix}`,
         quantity: quantities[category],
       };
     });
@@ -413,11 +444,12 @@ const storeAndPersistOpenAiImageResult$ = command(
       readonly job: BuiltInGenerationWebhookJob;
       readonly generation: ParsedImageGeneration;
       readonly mainModelUsage: OpenAiImageMainModelUsage | undefined;
+      readonly mainModel: OpenAiImageMainModel | undefined;
       readonly tracker: OpenAiImageRecoveryTracker;
     },
     signal: AbortSignal,
   ) => {
-    const { job, generation, mainModelUsage, tracker } = args;
+    const { job, generation, mainModelUsage, mainModel, tracker } = args;
     tracker.phase = "load_pricing";
     const pricing = await get(imagePricing$);
     signal.throwIfAborted();
@@ -441,6 +473,7 @@ const storeAndPersistOpenAiImageResult$ = command(
     const settlement = {
       usageKeys: builtInGenerationImageUsageKeys(job.id),
       billing: generation.billing,
+      mainModel,
       mainModelUsage,
     };
     tracker.phase = "persist_result";
@@ -563,7 +596,13 @@ const advanceOpenAiImageJob$ = command(
     }
     await set(
       storeAndPersistOpenAiImageResult$,
-      { job, generation, mainModelUsage: response.mainModelUsage, tracker },
+      {
+        job,
+        generation,
+        mainModel: response.mainModel,
+        mainModelUsage: response.mainModelUsage,
+        tracker,
+      },
       signal,
     );
     return { kind: "advanced" };

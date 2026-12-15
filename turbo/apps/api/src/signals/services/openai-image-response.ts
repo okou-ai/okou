@@ -21,6 +21,7 @@ import type {
 
 // Explicitly listed as an image-tool mainline model in the provider guide.
 export const MAINLINE_MODEL = "gpt-4.1";
+export type OpenAiImageMainModel = "gpt-4.1" | "gpt-6-luna";
 const RESPONSES_URL = "https://api.openai.com/v1/responses";
 
 export interface OpenAiImageResponseError {
@@ -91,6 +92,7 @@ const imageSchema = object({
 
 const responseSchema = object({
   id: string().min(1),
+  model: string().optional(),
   status: zEnum([
     "queued",
     "in_progress",
@@ -112,6 +114,7 @@ export interface OpenAiImageResponse {
   readonly metadata: { readonly generation_id?: string };
   readonly image: zInfer<typeof imageSchema> | undefined;
   readonly imageUsage: zInfer<typeof imageToolUsageSchema> | undefined;
+  readonly mainModel: OpenAiImageMainModel | undefined;
   /** Mainline model usage only; never includes or substitutes image-tool billing. */
   readonly mainModelUsage: OpenAiImageMainModelUsage | undefined;
   /** Sanitized public failure; provider error messages are never retained. */
@@ -431,6 +434,19 @@ export async function retrieveOpenAiImageResponse(
   return readOpenAiImageResponse(body, responseId);
 }
 
+function readMainlineModel(
+  model: string | undefined,
+): OpenAiImageMainModel | undefined {
+  if (model === "gpt-6-luna") {
+    return model;
+  }
+  // Responses may return the dated GPT-4.1 snapshot for an older job.
+  if (model && /^gpt-4\.1(?:-\d{4}-\d{2}-\d{2})?$/.test(model)) {
+    return "gpt-4.1";
+  }
+  return undefined;
+}
+
 function readOpenAiImageResponse(
   body: unknown,
   responseId: string,
@@ -475,6 +491,7 @@ function readOpenAiImageResponse(
     metadata: result.metadata ?? {},
     image: imageResult ? { ...imageResult, error: undefined } : undefined,
     imageUsage: toolUsage.success ? toolUsage.data.image_gen : undefined,
+    mainModel: readMainlineModel(result.model),
     mainModelUsage,
     error: responseFailure(failure),
   };
@@ -496,7 +513,7 @@ export function parseOpenAiImageResponse(
     return badResponse();
   }
   const usage = response.imageUsage;
-  if (!usage || !response.mainModelUsage) {
+  if (!usage || !response.mainModelUsage || !response.mainModel) {
     return {
       status: 502,
       body: {
