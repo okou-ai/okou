@@ -45,7 +45,7 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
             followupStatusCopy(
                 it,
                 sendingRes = R.string.conversation_action_access_sending_followup,
-                failedRes = R.string.conversation_action_access_followup_unconfirmed,
+                failedRes = R.string.conversation_action_access_followup_failed,
             )
         }
             ?: when (status) {

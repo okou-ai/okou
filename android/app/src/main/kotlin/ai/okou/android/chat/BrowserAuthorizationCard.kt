@@ -46,7 +46,7 @@ internal fun BrowserAuthorizationCard(
                 followupStatusCopy(
                     entry.followup,
                     sendingRes = R.string.conversation_action_access_sending_followup,
-                    failedRes = R.string.conversation_action_access_followup_unconfirmed,
+                    failedRes = R.string.conversation_action_access_followup_failed,
                 )
                     ?: if (entry.followup == FollowupState.Idle) {
                         ActionStatusNote(R.string.conversation_browser_allowed)
@@ -54,7 +54,7 @@ internal fun BrowserAuthorizationCard(
             ApprovalState.ReadFailed -> ActionStatusNote(R.string.conversation_browser_read_failed)
             ApprovalState.Applying -> ActionStatusNote(R.string.conversation_browser_approving)
             ApprovalState.ApplyFailed ->
-                ActionStatusNote(R.string.conversation_browser_unconfirmed, error = true)
+                ActionStatusNote(R.string.conversation_browser_allow_failed, error = true)
             ApprovalState.Canceled -> ActionStatusNote(R.string.conversation_action_cancelled)
             else -> null
         }

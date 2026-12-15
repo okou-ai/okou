@@ -712,7 +712,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
                 compose.onNodeWithText("Continue").performClick()
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t confirm the follow-up."),
+                    hasText("Couldn’t send the follow-up."),
                     5_000,
                 )
                 compose.onNodeWithText("Continue").assertIsEnabled()
@@ -768,7 +768,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
 
                 compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t confirm the follow-up."),
+                    hasText("Couldn’t send the follow-up."),
                     5_000,
                 )
                 compose.onNodeWithText("Check status").assertDoesNotExist()
@@ -799,7 +799,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
                 compose.onNodeWithText("Continue").performClick()
                 compose.waitUntilAtLeastOneExists(
-                    hasText("Couldn’t confirm the follow-up."),
+                    hasText("Couldn’t send the follow-up."),
                     5_000,
                 )
                 compose.onNodeWithText("Manage").performClick()
@@ -814,12 +814,12 @@ class BankingActionCardTest : BankingActionCardFixture() {
                         .fetchSemanticsNodes()
                         .size == 2
                 }
-                compose.onNodeWithText("Couldn’t confirm the follow-up.").assertDoesNotExist()
+                compose.onNodeWithText("Couldn’t send the follow-up.").assertDoesNotExist()
 
                 compose.onAllNodesWithText("Continue").onLast().assertIsEnabled().performClick()
                 compose.waitUntil(5_000) {
                     compose
-                        .onAllNodesWithText("Couldn’t confirm the follow-up.")
+                        .onAllNodesWithText("Couldn’t send the follow-up.")
                         .fetchSemanticsNodes()
                         .size == 2
                 }
@@ -835,7 +835,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithText("Access expired").fetchSemanticsNodes().size == 2
                 }
-                compose.onNodeWithText("Couldn’t confirm the follow-up.").assertDoesNotExist()
+                compose.onNodeWithText("Couldn’t send the follow-up.").assertDoesNotExist()
 
                 api.mutationStatus = 200
                 compose.onNodeWithText("Business checking").assertIsOff().performClick()
@@ -843,7 +843,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.waitUntil(5_000) {
                     compose.onAllNodesWithText("Continue").fetchSemanticsNodes().size == 2
                 }
-                compose.onNodeWithText("Couldn’t confirm the follow-up.").assertDoesNotExist()
+                compose.onNodeWithText("Couldn’t send the follow-up.").assertDoesNotExist()
                 compose.onNodeWithText("Access expired").assertDoesNotExist()
             } finally {
                 compose.runOnIdle { store.clear() }

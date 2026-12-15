@@ -509,13 +509,14 @@ class CustomConnectorConversationCardTest {
                 ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
             }
             val cards = viewModel {
-                ConversationActionCards.forTesting { scope ->
+                val overlay = ConversationConnectorAuthorization(auth)
+                ConversationActionCards.forTesting(overlays = overlay.overlays) { scope ->
                     ConversationActionCardStores(
                         connectors =
                             ConnectorCardStores(
                                 service,
                                 composer,
-                                ConversationConnectorAuthorization(auth),
+                                overlay,
                                 {},
                                 { throw it },
                                 scope,

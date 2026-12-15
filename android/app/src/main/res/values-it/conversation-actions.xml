@@ -5,7 +5,7 @@
     <string name="conversation_browser_allow">Consenti il browser cloud</string>
     <string name="conversation_browser_read_failed">Impossibile verificare questa richiesta di accesso.</string>
     <string name="conversation_browser_approving">Verifica dell’accesso al browser cloud…</string>
-    <string name="conversation_browser_unconfirmed">L’accesso al browser cloud non è ancora confermato.</string>
+    <string name="conversation_browser_allow_failed">Impossibile consentire l’accesso al browser cloud.</string>
     <string name="conversation_browser_allowed">Accesso al browser cloud consentito</string>
     <string name="conversation_reset_title">Azzera l’utilizzo di Codex</string>
     <string name="conversation_reset_reconnect">Ricollega questo account Codex per azzerare l’utilizzo.</string>

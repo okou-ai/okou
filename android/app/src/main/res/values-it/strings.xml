@@ -165,7 +165,7 @@
     <string name="chat_remote_approval_failed">Impossibile raggiungere Okou.</string>
     <string name="chat_remote_allowed">Accesso consentito</string>
     <string name="conversation_action_access_sending_followup">Accesso consentito. Invio del messaggio di seguito…</string>
-    <string name="conversation_action_access_followup_unconfirmed">Accesso consentito. Impossibile confermare il messaggio di seguito.</string>
+    <string name="conversation_action_access_followup_failed">Accesso consentito. Impossibile inviare il messaggio di seguito.</string>
     <string name="conversation_action_followup_sent">Messaggio di seguito inviato</string>
     <string name="chat_followup_rejected">Messaggio di seguito rifiutato</string>
     <string name="chat_followup_revoked">Messaggio di seguito ritirato</string>

@@ -5,7 +5,7 @@
     <string name="conversation_browser_allow">Izinkan browser cloud</string>
     <string name="conversation_browser_read_failed">Permintaan akses browser cloud ini tidak dapat diperiksa.</string>
     <string name="conversation_browser_approving">Memeriksa akses browser cloud…</string>
-    <string name="conversation_browser_unconfirmed">Akses browser cloud belum terkonfirmasi.</string>
+    <string name="conversation_browser_allow_failed">Tidak dapat mengizinkan akses browser cloud.</string>
     <string name="conversation_browser_allowed">Akses browser cloud diizinkan</string>
     <string name="conversation_reset_title">Reset penggunaan Codex</string>
     <string name="conversation_reset_reconnect">Hubungkan kembali akun Codex ini untuk mereset penggunaan.</string>

@@ -230,32 +230,6 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     }
 
     @Test
-    fun allowWaitsForTheRefreshingDirectoryAndUsesItsGrantDecision() = runTest {
-        for (alreadyGranted in listOf(false, true)) {
-            withFixture { fixture ->
-                fixture.model.activate(request)
-                runCurrent()
-                val directory = CompletableDeferred<Unit>()
-                fixture.readDirectory = {
-                    directory.await()
-                    fixture.directory("Desktop", granted = alreadyGranted)
-                }
-                fixture.model.allow(request)
-                fixture.model.onChatChanges(ChatChanges(remoteDevices = true))
-                runCurrent()
-                assertEquals(Status.Approving, fixture.status(request))
-                assertTrue(fixture.grants.isEmpty())
-
-                directory.complete(Unit)
-                runCurrent()
-                assertEquals(Status.Continued, fixture.status(request))
-                assertEquals(request.actionId, fixture.sends.single().clientEventId)
-                assertEquals(if (alreadyGranted) 0 else 1, fixture.grants.size)
-            }
-        }
-    }
-
-    @Test
     fun continueDoesNotSendOrGrantAfterTheExistingGrantExpires() = runTest {
         withFixture { fixture ->
             val expiry = fixture.clock.now() + 1.seconds
@@ -532,58 +506,6 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             assertEquals(3, fixture.directoryReads)
             assertTrue(fixture.sends.isEmpty())
             assertTrue(fixture.grants.isEmpty())
-        }
-    }
-
-    @Test
-    fun aPendingAllowStillReceivesTheDirectoryAfterTheCardLeaves() = runTest {
-        withFixture { fixture ->
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.readDirectory = { throw ApiFailure.Network(IOException("Offline")) }
-            fixture.model.allow(request)
-            fixture.model.onChatChanges(ChatChanges(remoteDevices = true))
-            runCurrent()
-            assertEquals(Status.Approving, fixture.status(request))
-
-            fixture.model.deactivate(request)
-            fixture.history.value = historyWithInput(request.threadId, request.actionId)
-            fixture.readDirectory = { fixture.directory("Desktop", granted = true) }
-            advanceTimeBy(10.seconds)
-            runCurrent()
-            assertEquals(3, fixture.directoryReads)
-            assertEquals(true, fixture.model.state.value.devices[request.deviceId]?.accessAllowed)
-            fixture.model.activate(request)
-            runCurrent()
-            assertEquals(Status.Continued, fixture.status(request))
-            assertTrue(fixture.sends.isEmpty())
-            assertTrue(fixture.grants.isEmpty())
-        }
-    }
-
-    @Test
-    fun revokedReceiptDuringDirectoryWaitPreventsGrantingAccess() = runTest {
-        withFixture { fixture ->
-            val directoryGate = CompletableDeferred<Unit>()
-            fixture.model.activate(request)
-            runCurrent()
-            fixture.readDirectory = {
-                directoryGate.await()
-                fixture.directory("Desktop", granted = false)
-            }
-            fixture.model.allow(request)
-            fixture.model.onChatChanges(ChatChanges(remoteDevices = true))
-            runCurrent()
-            assertEquals(Status.Approving, fixture.status(request))
-
-            fixture.history.value =
-                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
-            directoryGate.complete(Unit)
-            runCurrent()
-
-            assertEquals(Status.FollowupRevoked, fixture.status(request))
-            assertTrue(fixture.grants.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
         }
     }
 

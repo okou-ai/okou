@@ -435,27 +435,28 @@ class ConversationActionCardsTest {
                             ) = error("Unexpected download")
                         }
 
-                    val cards = ConversationActionCards.forTesting { scope ->
-                        ConversationActionCardStores(
-                            connectors =
-                                ConnectorCardStores(
-                                    connectorApi.service,
-                                    TestChatComposerService(),
-                                    overlay,
-                                    {},
-                                    { throw it },
-                                    scope = scope,
-                                ),
-                            mailDrafts =
-                                MailDraftModel(
-                                    mailService,
-                                    featureSwitches = switches,
-                                    onSessionFailure = { throw it },
-                                    scope = scope,
-                                    overlayAuthorization = overlay,
-                                ),
-                        )
-                    }
+                    val cards =
+                        ConversationActionCards.forTesting(overlays = overlay.overlays) { scope ->
+                            ConversationActionCardStores(
+                                connectors =
+                                    ConnectorCardStores(
+                                        connectorApi.service,
+                                        TestChatComposerService(),
+                                        overlay,
+                                        {},
+                                        { throw it },
+                                        scope = scope,
+                                    ),
+                                mailDrafts =
+                                    MailDraftModel(
+                                        mailService,
+                                        featureSwitches = switches,
+                                        onSessionFailure = { throw it },
+                                        scope = scope,
+                                        overlayAuthorization = overlay,
+                                    ),
+                            )
+                        }
                     store.put("cards", cards)
                     jobs += checkNotNull(cards.viewModelScope.coroutineContext[Job])
 

@@ -34,6 +34,7 @@ internal fun ElicitationActionSheet(
     entry: ElicitationEntry,
     editor: ElicitationEditor,
     model: ElicitationActionModel,
+    onDismiss: () -> Unit = { model.dismiss(editor.request) },
 ) {
     val request = editor.request
     val schema = request.payload.schema
@@ -76,10 +77,9 @@ internal fun ElicitationActionSheet(
     val locked = entry.operation == ElicitationOperation.Responding
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(R.string.elicitation_submitting)
-    val dismiss = { model.dismiss(request) }
     SettingsSheet(
         title = request.payload.title ?: stringResource(R.string.elicitation_title),
-        onDismiss = dismiss,
+        onDismiss = onDismiss,
         modifier = Modifier.testTag("elicitation-action-sheet"),
         contentKey = request.resourceKey,
         dismissible = !locked,
@@ -94,7 +94,7 @@ internal fun ElicitationActionSheet(
                     cancelLabel = stringResource(R.string.settings_cancel),
                     confirmLabel = if (locked) submitting else submit,
                     confirm = { model.submit(request, currentText()) },
-                    cancel = dismiss,
+                    cancel = onDismiss,
                     confirmEnabled = entry.canRespond,
                     cancelEnabled = !locked,
                     confirmLayoutLabels = listOf(submit, submitting),

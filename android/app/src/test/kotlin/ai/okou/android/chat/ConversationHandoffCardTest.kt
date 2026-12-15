@@ -215,7 +215,7 @@ class ConversationHandoffCardTest {
             } finally {
                 releaseSend.complete(Unit)
             }
-            val failed = "Access allowed. Couldn’t confirm the follow-up."
+            val failed = "Couldn’t send the follow-up."
             waitFor(failed)
             assertStatusColor(failed, colors.error)
             compose.onNodeWithText("Continue").assertIsEnabled()

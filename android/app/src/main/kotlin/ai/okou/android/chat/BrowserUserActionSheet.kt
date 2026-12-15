@@ -67,6 +67,7 @@ internal fun BrowserUserActionSheet(
     entry: BrowserActionEntry,
     editor: BrowserActionEditor,
     model: BrowserUserActionModel,
+    onDismiss: () -> Unit = { model.dismiss(entry.request) },
 ) {
     val request = entry.request
     val form = editor.form
@@ -131,10 +132,9 @@ internal fun BrowserUserActionSheet(
             form?.resetFields == true -> ActionStatusNote(R.string.browser_input_fields_changed)
             else -> null
         }
-    val dismiss = { model.dismiss(request) }
     SettingsSheet(
         title = entry.action?.title ?: stringResource(R.string.browser_input_title),
-        onDismiss = dismiss,
+        onDismiss = onDismiss,
         modifier = Modifier.testTag("browser-input-sheet"),
         contentKey = request.token,
         secure = secure,
@@ -149,7 +149,7 @@ internal fun BrowserUserActionSheet(
                 OkouFormActions(
                     cancelLabel = stringResource(R.string.settings_cancel),
                     confirmLabel = stringResource(confirmLabel),
-                    cancel = dismiss,
+                    cancel = onDismiss,
                     confirm = {
                         val textEdits = form?.currentEdits(inputs).orEmpty()
                         if (preflightNeeded) {

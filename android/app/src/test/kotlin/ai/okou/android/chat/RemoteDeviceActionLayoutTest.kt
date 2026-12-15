@@ -231,7 +231,7 @@ class RemoteDeviceActionLayoutTest {
         compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
         compose.onNodeWithText("Continue").performClick()
         val initial =
-            if (failed) "Access allowed. Couldn’t confirm the follow-up." else "Follow-up sent"
+            if (failed) "Access allowed. Couldn’t send the follow-up." else "Follow-up sent"
         compose.onNodeWithText(initial).assertIsDisplayed()
         if (failed) {
             compose.onNodeWithText("Continue").assertIsDisplayed()

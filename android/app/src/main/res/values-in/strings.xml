@@ -163,7 +163,7 @@
     <string name="chat_remote_approval_failed">Tidak dapat terhubung ke Okou.</string>
     <string name="chat_remote_allowed">Akses diizinkan</string>
     <string name="conversation_action_access_sending_followup">Akses diizinkan. Mengirim pesan tindak lanjut…</string>
-    <string name="conversation_action_access_followup_unconfirmed">Akses diizinkan. Pesan tindak lanjut tidak dapat dikonfirmasi.</string>
+    <string name="conversation_action_access_followup_failed">Akses diizinkan. Pesan tindak lanjut tidak dapat dikirim.</string>
     <string name="conversation_action_followup_sent">Pesan tindak lanjut terkirim</string>
     <string name="chat_followup_rejected">Pesan tindak lanjut ditolak</string>
     <string name="chat_followup_revoked">Pesan tindak lanjut ditarik</string>

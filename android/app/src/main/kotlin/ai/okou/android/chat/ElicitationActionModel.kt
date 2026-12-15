@@ -176,10 +176,10 @@ internal constructor(
         return true
     }
 
-    internal fun dismiss(request: ElicitationActionRequest) {
-        if (entry(request.receiptKey).operation != ElicitationOperation.Responding) {
-            closeEditor(request)
-        }
+    internal fun dismiss(request: ElicitationActionRequest): Boolean {
+        if (entry(request.receiptKey).operation == ElicitationOperation.Responding) return false
+        closeEditor(request)
+        return true
     }
 
     internal fun edit(
@@ -371,25 +371,13 @@ internal constructor(
         val key = request.receiptKey
         if (retired || !effectiveEntry(key).canRespond) return
         launchOperation(key, ElicitationOperation.Responding) {
-            try {
-                if (!isEnabled()) {
-                    settle(key, ElicitationReceipt.Unavailable)
-                    return@launchOperation
-                }
-                if (entry(key).receipt == ElicitationReceipt.Answered || isRecorded(key)) {
-                    settle(key, ElicitationReceipt.Answered)
-                    return@launchOperation
-                }
-            } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                readFailed(key, error)
+            if (isRecorded(key)) {
+                settle(key, ElicitationReceipt.Answered)
                 return@launchOperation
             }
-            if (entry(key).receipt != ElicitationReceipt.Pending) return@launchOperation
-            currentCoroutineContext().ensureActive()
             val prompt = formatElicitationIntentMessage(request, response)
             try {
-                continuation.sendOnce(key.threadId, key.requestId, prompt)
+                continuation.send(key.threadId, key.requestId, prompt)
                 settle(key, ElicitationReceipt.Answered)
                 onAccepted(key.threadId)
             } catch (error: ApiFailure) {

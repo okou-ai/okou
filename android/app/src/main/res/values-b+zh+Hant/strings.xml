@@ -163,7 +163,7 @@
     <string name="chat_remote_approval_failed">無法連線至 Okou。</string>
     <string name="chat_remote_allowed">已授權存取</string>
     <string name="conversation_action_access_sending_followup">已授權存取。正在傳送後續訊息…</string>
-    <string name="conversation_action_access_followup_unconfirmed">已授權存取。無法確認後續訊息是否已傳送。</string>
+    <string name="conversation_action_access_followup_failed">已授權存取。無法傳送後續訊息。</string>
     <string name="conversation_action_followup_sent">後續訊息已傳送</string>
     <string name="chat_followup_rejected">後續訊息已遭拒絕</string>
     <string name="chat_followup_revoked">後續訊息已撤回</string>

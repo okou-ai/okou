@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -144,7 +143,7 @@ internal constructor(
     private var directoryEpoch = 0L
     private var lastPublishedEpoch = 0L
     private val visible = VisibleConversationCards<RemoteDeviceRequest>()
-    private val retention = ConversationCardTracker<Pair<String, String>>(scope)
+    private val recent = linkedSetOf<Pair<String, String>>()
     internal val state = mutable.asStateFlow()
 
     internal fun currentState(request: RemoteDeviceRequest, now: Instant = clock.now()): CardState =
@@ -180,7 +179,7 @@ internal constructor(
     internal fun activate(request: RemoteDeviceRequest) {
         val firstVisibleCard = !hasVisibleRequest()
         if (!visible.enter(request)) return
-        retention.markActive(request.key)
+        recent.remove(request.key)
         advanceClock()
         val snapshot = mutable.value
         if (snapshot.isPermanentlyUnavailable(request)) return
@@ -198,10 +197,6 @@ internal constructor(
     private fun hasVisibleRequest(): Boolean =
         visible.keys.any { !mutable.value.isPermanentlyUnavailable(it) }
 
-    private fun needsDirectory(): Boolean =
-        hasVisibleRequest() ||
-            mutable.value.entries.values.any { it.approval == ApprovalState.Submitting }
-
     private fun invalidateDirectory() {
         if (mutable.value.directoryStatus == DirectoryStatus.Loading) directoryInvalidated = true
         else refreshDirectory()
@@ -217,7 +212,7 @@ internal constructor(
                 val directory =
                     try {
                         readWithBoundedRetry({ scope.isActive }) {
-                            if (needsDirectory()) {
+                            if (hasVisibleRequest()) {
                                 remoteDevices.remoteDeviceDirectory()
                             } else {
                                 skipped = true
@@ -258,7 +253,6 @@ internal constructor(
         lastPublishedEpoch = epoch
         val loading = mutable.value.directoryStatus == DirectoryStatus.Loading
         publishDirectory(devices, if (loading) DirectoryStatus.Loading else DirectoryStatus.Ready)
-        if (loading && hasVisibleRequest()) directoryInvalidated = true
         return devices
     }
 
@@ -287,26 +281,11 @@ internal constructor(
             return
         }
         if (!current.canAllow) return
-        val previousApproval = mutable.value.entryFor(request)?.approval ?: ApprovalState.Idle
+        val device = mutable.value.devices[request.deviceId] ?: return
+        val target = device.approvalTarget(request.service)
         updateEntry(request) { it.copy(approval = ApprovalState.Submitting) }
         scope.launch {
             if (publishRecorded(request)) return@launch
-            val beforeGrant = mutable.first { it.directoryStatus != DirectoryStatus.Loading }
-            if (publishRecorded(request)) return@launch
-            val device = beforeGrant.devices[request.deviceId]
-            val policy =
-                if (beforeGrant.directoryStatus == DirectoryStatus.Ready) {
-                    device?.policyStatus(request.service)
-                } else null
-            if (device == null || policy == null) {
-                updateEntry(request) { it.copy(approval = previousApproval) }
-                return@launch
-            }
-            if (policy.isActiveAt(clock.now())) {
-                settleGrant(request)
-                return@launch
-            }
-            val target = device.approvalTarget(request.service)
             try {
                 if (target != null) {
                     remoteDevices.approveRemoteDeviceService(
@@ -445,14 +424,22 @@ internal constructor(
         val entry = snapshot.entries[key] ?: return
         if (visible.keys.any { it.key == key }) return
         if (entry.approval == ApprovalState.Submitting || entry.followup == FollowupState.Sending) {
-            retention.markActive(key)
+            recent.remove(key)
             return
         }
         val retain =
             entry.approval == ApprovalState.Cancelled ||
                 entry.approval == ApprovalState.Unavailable ||
                 entry.followup.isReceipt
-        val evicted = retention.keyToEvict(key, retain) ?: return
+        recent.remove(key)
+        val evicted =
+            if (!retain) key
+            else {
+                recent.add(key)
+                if (recent.size > ConversationCardTracker.DEFAULT_MAX_RETAINED) {
+                    recent.first().also(recent::remove)
+                } else null
+            } ?: return
         mutable.value = snapshot.copy(entries = snapshot.entries - evicted)
     }
 

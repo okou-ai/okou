@@ -92,7 +92,7 @@ class BrowserAuthorizationCardTest {
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
             render(fixture, "[Enable browser]($link)", composer)
             tap("Allow Cloud Browser")
-            waitFor("Access allowed. Couldn’t confirm the follow-up.")
+            waitFor("Access allowed. Couldn’t send the follow-up.")
             compose.onNodeWithText("Continue").assertIsEnabled()
 
             tap("Continue")
@@ -166,9 +166,9 @@ class BrowserAuthorizationCardTest {
                 "/browser/authorize/$browserToken?threadId=$threadId&callbackPrompt=Continue+the+task"
             render(fixture, "[Enable browser]($link)", composer)
             tap("Allow Cloud Browser")
-            waitFor("Cloud Browser access is unconfirmed.")
+            waitFor("Couldn’t allow Cloud Browser access.")
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
-            assertStatusColor("Cloud Browser access is unconfirmed.", colors.error)
+            assertStatusColor("Couldn’t allow Cloud Browser access.", colors.error)
             compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
 
@@ -208,8 +208,8 @@ class BrowserAuthorizationCardTest {
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             tap("Allow Cloud Browser")
-            waitFor("Cloud Browser access is unconfirmed.")
-            assertStatusColor("Cloud Browser access is unconfirmed.", colors.error)
+            waitFor("Couldn’t allow Cloud Browser access.")
+            assertStatusColor("Couldn’t allow Cloud Browser access.", colors.error)
             compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
 
             compose.runOnIdle {

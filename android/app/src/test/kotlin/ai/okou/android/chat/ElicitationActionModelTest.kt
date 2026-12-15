@@ -199,7 +199,7 @@ class ElicitationActionModelTest {
     }
 
     @Test
-    fun unavailableSwitchIsRecheckedOnResyncAndBeforeWriting() = runTest {
+    fun unavailableSwitchIsRecheckedOnResync() = runTest {
         var enabled = false
         withModel(enabled = { enabled }) { api, model, _, changes, _ ->
             show(model, confirmation)
@@ -212,6 +212,8 @@ class ElicitationActionModelTest {
             runCurrent()
             assertTrue(model.observe(confirmation).first().entry.canRespond)
             enabled = false
+            changes.emit(ChatChanges(resync = true))
+            runCurrent()
             model.decline(confirmation)
             runCurrent()
             assertTrue(api.writes.isEmpty())

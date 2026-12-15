@@ -456,7 +456,7 @@ class BrowserUserActionCardTest {
             }
             compose.waitUntilAtLeastOneExists(hasText("Continue") and isEnabled(), 5_000)
             compose.onNodeWithText("Continue").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Couldn’t confirm the follow-up."), 5_000)
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t send the follow-up."), 5_000)
             compose.onNodeWithText("Continue").assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.runOnIdle {

@@ -11,7 +11,6 @@ import ai.okou.android.api.generated.WalletSpendStatusStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -121,8 +120,6 @@ internal constructor(
         val busy: Boolean = false,
         val failed: Boolean = false,
         val followup: FollowupState = FollowupState.Idle,
-        // Expired consent omits the ID, but a follow-up can still be recorded under it.
-        val consentId: String? = result?.authorizationId,
     ) {
         val isSettled: Boolean
             get() = followup.isReceipt || result?.status == HandoffStatus.Continued
@@ -161,8 +158,7 @@ internal constructor(
             if (request !is ConversationHandoff.Consent && request !is ConversationHandoff.Spend) {
                 continue
             }
-            val entry = reconcile(request, raw, history?.value)
-            if (entry != raw && !raw.busy) put(request, entry)
+            val entry = syncEntry(request, raw)
             if (entry.isSettled) continue
             when (entry.result?.status) {
                 HandoffStatus.Expired,
@@ -185,8 +181,7 @@ internal constructor(
             cards.requestPending(request)
             return
         }
-        val entry = raw?.let { reconcile(request, it, history?.value) } ?: Entry()
-        if (raw != null && entry != raw) put(request, entry)
+        val entry = raw?.let { syncEntry(request, it) } ?: Entry()
         if (entry.isSettled) return
         put(request, entry.copy(busy = true, failed = false))
         scope.launch {
@@ -203,9 +198,6 @@ internal constructor(
                 ) {
                     onPlanChanged()
                 }
-            } catch (cancelled: CancellationException) {
-                put(request, entry)
-                throw cancelled
             } catch (failure: ApiFailure) {
                 fail(request, entry, failure)
             } finally {
@@ -218,15 +210,14 @@ internal constructor(
     private suspend fun readEntry(request: ConversationHandoff, entry: Entry): Entry {
         val result = read(request)
         if (request !is ConversationHandoff.Consent) return Entry(result)
-        val id = result.authorizationId ?: entry.consentId
+        val id = result.authorizationId ?: entry.result?.authorizationId
         val recorded = id?.let { continuation.recorded(request.threadId, it)?.toFollowupState() }
         return entry.withStatus(result, recorded)
     }
 
     internal fun continueConsent(request: ConversationHandoff.Consent, prompt: String) {
         val raw = mutable.value[request] ?: return
-        val entry = reconcile(request, raw, history?.value)
-        if (entry != raw && !raw.busy) put(request, entry)
+        val entry = syncEntry(request, raw)
         val authorized = entry.result ?: return
         val id = authorized.authorizationId ?: return
         if (
@@ -241,19 +232,10 @@ internal constructor(
         scope.launch {
             try {
                 val delivery = continuation.send(request.threadId, id, prompt)
-                put(
-                    request,
-                    Entry(authorized, followup = delivery.toFollowupState(), consentId = id),
-                )
+                put(request, Entry(authorized, followup = delivery.toFollowupState()))
                 if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
-            } catch (cancelled: CancellationException) {
-                put(request, entry)
-                throw cancelled
             } catch (failure: ApiFailure) {
-                put(
-                    request,
-                    Entry(authorized, followup = FollowupState.Failed, consentId = id),
-                )
+                put(request, Entry(authorized, followup = FollowupState.Failed))
                 if (failure.isWorkspaceSessionFailure()) onFailure(failure)
             } finally {
                 if (cards.takePending(request)) refresh(request)
@@ -262,22 +244,29 @@ internal constructor(
         }
     }
 
+    private fun syncEntry(request: ConversationHandoff, raw: Entry): Entry {
+        val entry = reconcile(request, raw, history?.value)
+        if (entry != raw && !raw.busy) put(request, entry)
+        return entry
+    }
+
     private fun reconcile(
         request: ConversationHandoff,
         entry: Entry,
         ui: ConversationUiState?,
     ): Entry {
         if (request !is ConversationHandoff.Consent) return entry
-        val id = entry.consentId ?: return entry
+        val id = entry.result?.authorizationId ?: return entry
         val next = entry.followup.reconcile(continuation.recorded(request.threadId, id, ui))
         return if (next == entry.followup) entry else entry.copy(followup = next)
     }
 
     private fun Entry.withStatus(result: HandoffResult, followup: FollowupState? = null): Entry {
-        val id = result.authorizationId ?: consentId
+        val sameAuthorization =
+            result.authorizationId != null && result.authorizationId == this.result?.authorizationId
         val nextFollowup =
-            followup ?: this.followup.takeIf { id == consentId } ?: FollowupState.Idle
-        return Entry(result, followup = nextFollowup, consentId = id)
+            followup ?: this.followup.takeIf { sameAuthorization } ?: FollowupState.Idle
+        return Entry(result, followup = nextFollowup)
     }
 
     private fun fail(request: ConversationHandoff, entry: Entry, failure: ApiFailure) {
@@ -307,7 +296,7 @@ internal constructor(
         val retain =
             entry.followup.isReceipt ||
                 request is ConversationHandoff.Plan && entry.result != null ||
-                request is ConversationHandoff.Consent && entry.consentId != null ||
+                request is ConversationHandoff.Consent && entry.result?.authorizationId != null ||
                 when (entry.result?.status) {
                     HandoffStatus.Continued,
                     HandoffStatus.Expired,

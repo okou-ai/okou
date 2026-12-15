@@ -39,7 +39,7 @@ internal class ConversationCardTracker<K>(
 
     fun isVisible(key: K): Boolean = key in visible.keys
 
-    fun isRunning(key: K): Boolean = jobs[key]?.isActive == true
+    private fun isRunning(key: K): Boolean = jobs[key]?.isActive == true
 
     fun hasJob(key: K): Boolean = key in jobs
 

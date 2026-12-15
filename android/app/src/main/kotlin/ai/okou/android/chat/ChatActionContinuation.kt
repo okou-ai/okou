@@ -79,12 +79,15 @@ internal class ChatActionContinuation(
         return receipts[actionId] ?: receipts[actionId.lowercase(Locale.ROOT)]
     }
 
-    suspend fun sendOnce(
+    suspend fun send(
         threadId: String,
         actionId: String,
         prompt: String,
         sortEventId: String = actionId,
-    ) {
+    ): FollowupDelivery {
+        recorded(threadId, actionId)?.let {
+            return it
+        }
         val message =
             SendRequestVariant1UserMessage(
                 CanonicalInteger1,
@@ -107,18 +110,6 @@ internal class ChatActionContinuation(
                 ),
             )
         if (receipt.threadId != threadId) throw ApiFailure.IncompatibleResponse()
-    }
-
-    suspend fun send(
-        threadId: String,
-        actionId: String,
-        prompt: String,
-        sortEventId: String = actionId,
-    ): FollowupDelivery {
-        recorded(threadId, actionId)?.let {
-            return it
-        }
-        sendOnce(threadId, actionId, prompt, sortEventId)
         return recorded(threadId, actionId) ?: FollowupDelivery.Sent
     }
 }

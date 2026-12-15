@@ -107,7 +107,6 @@ internal class ConnectorCardStores(
     monotonicClock: TimeSource = TimeSource.Monotonic,
 ) {
     private val claims = ConnectorCardClaims()
-    val overlays = overlayAuthorization.overlays
     val policy =
         ConnectorPolicyApprovalStore(
             service,
@@ -115,7 +114,7 @@ internal class ConnectorCardStores(
             onAccepted,
             onSessionFailure,
             scope,
-            overlays,
+            overlayAuthorization.overlays,
             onConnectorChanged,
             history,
             clock,
@@ -159,15 +158,10 @@ internal data class ConversationActionCardStores(
 class ConversationActionCards
 private constructor(
     changes: Flow<ChatChanges>,
-    explicitOverlays: ConversationCardOverlaySlot?,
+    private val overlays: ConversationCardOverlaySlot,
     build: (CoroutineScope) -> ConversationActionCardStores,
 ) : ViewModel() {
     private val stores = build(viewModelScope)
-    private val overlays =
-        explicitOverlays
-            ?: stores.connectors?.overlays
-            ?: stores.mailDrafts?.overlayAuthorization?.overlays
-            ?: ConversationCardOverlaySlot()
 
     val remoteDeviceActions: RemoteDeviceActionModel?
         get() = stores.remoteDeviceActions
@@ -398,14 +392,14 @@ private constructor(
 
         fun forTesting(
             changes: Flow<ChatChanges> = emptyFlow(),
-            overlays: ConversationCardOverlaySlot? = null,
+            overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
             build: (CoroutineScope) -> ConversationActionCardStores,
         ): ConversationActionCards = ConversationActionCards(changes, overlays, build)
 
         fun forTesting(
             stores: ConversationActionCardStores,
             changes: Flow<ChatChanges> = emptyFlow(),
-            overlays: ConversationCardOverlaySlot? = null,
+            overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
         ): ConversationActionCards = ConversationActionCards(changes, overlays) { stores }
     }
 }

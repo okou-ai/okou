@@ -181,15 +181,16 @@ internal constructor(
         return true
     }
 
-    internal fun dismiss(request: BrowserUserActionRequest) {
+    internal fun dismiss(request: BrowserUserActionRequest): Boolean {
         val operation = current(request)?.operation
         if (
             operation == BrowserActionOperation.Uploading ||
                 operation == BrowserActionOperation.Applying
         ) {
-            return
+            return false
         }
         closeEditor(request)
+        return true
     }
 
     internal fun closeEditor(request: BrowserUserActionRequest) {

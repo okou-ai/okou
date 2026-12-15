@@ -165,7 +165,7 @@
     <string name="chat_remote_approval_failed">Couldn’t reach Okou.</string>
     <string name="chat_remote_allowed">Access allowed</string>
     <string name="conversation_action_access_sending_followup">Access allowed. Sending follow-up…</string>
-    <string name="conversation_action_access_followup_unconfirmed">Access allowed. Couldn’t confirm the follow-up.</string>
+    <string name="conversation_action_access_followup_failed">Access allowed. Couldn’t send the follow-up.</string>
     <string name="conversation_action_followup_sent">Follow-up sent</string>
     <string name="chat_followup_rejected">Follow-up rejected</string>
     <string name="chat_followup_revoked">Follow-up revoked</string>

@@ -43,7 +43,9 @@ internal fun ConversationCardOverlayHost(
                 val entry = model.activeEntry(target.request)
                 val editor = entry?.editor
                 if (editor != null) {
-                    BrowserUserActionSheet(entry, editor, model)
+                    BrowserUserActionSheet(entry, editor, model) {
+                        if (model.dismiss(target.request)) cards.closeOverlay(target)
+                    }
                 } else {
                     CloseConversationOverlay(cards, target)
                 }
@@ -53,7 +55,9 @@ internal fun ConversationCardOverlayHost(
                 val state = model.activeCard(target.request)
                 val editor = state.editor
                 if (editor != null) {
-                    ElicitationActionSheet(state.entry, editor, model)
+                    ElicitationActionSheet(state.entry, editor, model) {
+                        if (model.dismiss(target.request)) cards.closeOverlay(target)
+                    }
                 } else {
                     CloseConversationOverlay(cards, target)
                 }

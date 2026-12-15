@@ -163,7 +163,7 @@
     <string name="chat_remote_approval_failed">Okou에 연결할 수 없습니다.</string>
     <string name="chat_remote_allowed">접근 허용됨</string>
     <string name="conversation_action_access_sending_followup">접근이 허용되었습니다. 후속 메시지 전송 중…</string>
-    <string name="conversation_action_access_followup_unconfirmed">접근이 허용되었습니다. 후속 메시지를 확인할 수 없습니다.</string>
+    <string name="conversation_action_access_followup_failed">접근이 허용되었습니다. 후속 메시지를 보낼 수 없습니다.</string>
     <string name="conversation_action_followup_sent">후속 메시지가 전송되었습니다</string>
     <string name="chat_followup_rejected">후속 메시지가 거부되었습니다</string>
     <string name="chat_followup_revoked">후속 메시지가 철회되었습니다</string>

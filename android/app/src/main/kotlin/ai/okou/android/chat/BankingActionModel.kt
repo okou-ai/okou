@@ -17,8 +17,6 @@ import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -174,8 +172,7 @@ internal constructor(
     }
 
     private val visible = VisibleConversationCards<BankingCardKey>()
-    private var read: Job? = null
-    private var queuedRefresh = false
+    private val reads = ConversationCardTracker<Unit>(scope)
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (changes.resync || changes.bankingAccess) refresh()
@@ -205,44 +202,29 @@ internal constructor(
                 else it
             }
         }
-        if (visible.keys.isEmpty()) {
-            queuedRefresh = false
-            read?.cancel()
-            read = null
-        }
+        if (visible.keys.isEmpty()) reads.cancel(Unit)
     }
 
     internal fun refresh() {
         if (visible.keys.isEmpty()) return
-        queuedRefresh = true
-        if (mutable.value.busy || read?.isActive == true) return
-        lateinit var job: Job
-        job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    while (isActive && visible.keys.isNotEmpty() && queuedRefresh) {
-                        queuedRefresh = false
-                        mutable.update { it.copy(reading = true, failed = false) }
-                        try {
-                            val result =
-                                readWithBoundedRetry({
-                                    isActive && visible.keys.isNotEmpty()
-                                }) {
-                                    service.status()
-                                }
-                            ensureActive()
-                            publish(result)
-                        } catch (error: ApiFailure) {
-                            ensureActive()
-                            failure(error, reading = true)
-                        }
+        reads.launchCoalesced(
+            Unit,
+            busy = mutable.value.busy,
+            shouldContinue = { visible.keys.isNotEmpty() },
+        ) {
+            mutable.update { it.copy(reading = true, failed = false) }
+            try {
+                val result =
+                    readWithBoundedRetry({ isActive && visible.keys.isNotEmpty() }) {
+                        service.status()
                     }
-                } finally {
-                    if (read === job) read = null
-                }
+                ensureActive()
+                publish(result)
+            } catch (error: ApiFailure) {
+                ensureActive()
+                failure(error, reading = true)
             }
-        read = job
-        job.start()
+        }
     }
 
     private fun checkExpiry() {
@@ -285,9 +267,7 @@ internal constructor(
     private fun begin(): Boolean {
         val current = mutable.value
         if (current.busy || current.disabled || current.status == null) return false
-        queuedRefresh = false
-        read?.cancel()
-        read = null
+        reads.cancel(Unit)
         mutable.update { it.copy(busy = true, reading = false, writeFailed = false) }
         return true
     }
@@ -414,7 +394,7 @@ internal constructor(
     private fun finish(needsRefresh: Boolean) {
         mutable.update { it.copy(busy = false) }
         if (!scope.isActive || mutable.value.disabled) return
-        if (needsRefresh || queuedRefresh) refresh()
+        if (needsRefresh || reads.takePending(Unit)) refresh()
     }
 
     private fun setContinuation(key: BankingCardKey, phase: FollowupState) {
@@ -435,7 +415,7 @@ internal constructor(
                 connectLaunch = it.connectLaunch.takeUnless { sessionFailure || disabled },
             )
         }
-        if (sessionFailure || disabled) queuedRefresh = false
+        if (sessionFailure || disabled) reads.clearPending(Unit)
         if (sessionFailure) onSessionFailure(error)
     }
 }

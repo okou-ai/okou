@@ -1773,10 +1773,8 @@ reconnect panel.
 Refresh mounted cards on return to the foreground, on a matching account
 change, and when realtime reconnects and needs to catch up.
 When a default account needs attention, authorize that account in
-the connector panel (builtin or custom). Use its verified receipt and check that
-the same account is still the default before continuing a connect request. If it
-is not the default, explain the change beside the current account and wait for
-another explicit action. When verification needs to be retried, keep the
+the connector panel (builtin or custom) and use its verified receipt to
+continue a connect request. When verification needs to be retried, keep the
 originating panel open and keep its Verify action available. Coordinate builtin,
 custom, and mail-draft authorization panels exclusively through the shared
 conversation overlay lock so at most one panel owns the overlay at a time.
@@ -1827,12 +1825,11 @@ Use one review and confirmation for the batch and retain confirmed groups
 during retry. Keep the chosen duration for a partial or uncertain save within
 the active session. On workspace reauthorization, reload canonical permission
 decisions and reconcile any recorded follow-up from chat history. The duration
-remains editable if the initial preflight fails or the first write fails before
-any group is saved. Show the local expiration date and time for each active
-timed grant. Check timed grant expiry on refresh, reentry, and before
-confirming actions; an expired grant falls back to the permission's current
-default and requires a new decision. Refresh a visible review when a targeted
-connector changes.
+remains editable if the first write fails before any group is saved. Show the
+local expiration date and time for each active timed grant. Check timed grant
+expiry on refresh, reentry, and before confirming actions; an expired grant
+falls back to the permission's current default and requires a new decision.
+Refresh a visible review when a targeted connector changes.
 Keep the review open and retain the chosen duration when the window pauses.
 Refresh policies on return. During any policy refresh, keep the review open
 and disable confirmation until the current decisions arrive. If a target is
@@ -1849,11 +1846,6 @@ and let the user choose a new duration for an allow request. Keep the other
 active grants. Only an explicit confirmation may save new decisions.
 If a partial save is later confirmed by a policy refresh, release its
 duration lock as well. A later revocation starts a new decision.
-
-Refresh the policy before acting. If any permission shown as already
-satisfied now needs a write, show the updated review and wait for another
-Allow or Deny confirmation. Apply the same rule when an account that showed
-Continue now needs approval.
 
 On a failed read, show the status and use ordinary entry, foreground and
 applicable account or policy refresh. After a confirmed connection or policy
@@ -2060,8 +2052,8 @@ foreground. Refresh the account immediately after a confirmed reset and keep
 the confirmed outcome visible while the usage information updates.
 Keep the last account details visible during refresh and on a retryable read
 failure. Disable reset until a current account read succeeds.
-Use the shared reset confirmation with the account label and verify the
-account again before submitting. If the workspace reauthorizes, mounted reset
+Use the shared reset confirmation with the account label and guard against
+a changed account before submitting. If the workspace reauthorizes, mounted reset
 cards reload canonical account status from the server and require confirmation
 again. Once submission starts, `Check original reset` checks an uncertain
 result with the link's original idempotency key, including when the account has

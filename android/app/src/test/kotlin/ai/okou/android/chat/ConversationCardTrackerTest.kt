@@ -85,7 +85,7 @@ class ConversationCardTrackerTest {
             assertTrue(started)
             runCurrent()
             assertEquals(1, runs)
-            assertTrue(tracker.isRunning("a"))
+            assertTrue(tracker.hasJob("a"))
 
             // Multiple overlapping triggers coalesce into a single pending flag.
             assertFalse(tracker.launchCoalesced("a") { runs++ })
@@ -96,7 +96,6 @@ class ConversationCardTrackerTest {
             runCurrent()
             assertEquals(2, runs)
             assertFalse(tracker.hasJob("a"))
-            assertFalse(tracker.isRunning("a"))
             assertFalse(tracker.hasPending("a"))
         } finally {
             scope.cancel()
@@ -199,7 +198,7 @@ class ConversationCardTrackerTest {
             runCurrent()
             assertEquals(1, secondStarted)
             assertEquals(0, firstFinally)
-            assertTrue(tracker.isRunning("a"))
+            assertTrue(tracker.hasJob("a"))
 
             secondGate.complete(Unit)
             runCurrent()
@@ -233,7 +232,7 @@ class ConversationCardTrackerTest {
             runCurrent()
             tracker.requestPending("a")
             tracker.keyToEvict("b", retain = true)
-            assertTrue(tracker.isRunning("a"))
+            assertTrue(tracker.hasJob("a"))
             assertTrue(tracker.hasPending("a"))
 
             tracker.clear()

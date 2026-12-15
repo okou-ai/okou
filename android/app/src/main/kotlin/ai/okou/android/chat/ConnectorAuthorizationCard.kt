@@ -125,13 +125,6 @@ internal fun ConnectorAuthorizationCard(
         ) {
             ConversationActionText(stringResource(R.string.connector_connected))
         }
-        if (entry?.defaultAccountMismatch == true) {
-            ConversationActionNote(
-                stringResource(R.string.chat_connector_default_account_changed),
-                error = true,
-                announced = true,
-            )
-        }
         val button =
             if (reuseAccount)
                 R.string.conversation_action_continue.takeIf { request.prompt != null }

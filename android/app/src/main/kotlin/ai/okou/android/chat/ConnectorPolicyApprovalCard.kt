@@ -177,7 +177,7 @@ internal fun PermissionReviewSheet(
 ) {
     var chosenDuration by remember { mutableStateOf(entry.selectedDuration ?: action.duration) }
     val duration = entry.selectedDuration ?: chosenDuration
-    val busy = entry.phase == Phase.CheckingPolicy || entry.phase == Phase.Applying
+    val busy = entry.phase == Phase.Applying
     val reading = entry.phase == Phase.Reading
     val needed = entry.needsPolicyChange
     val canConfirm = needed || entry.request.prompt != null
@@ -267,8 +267,7 @@ internal fun PermissionReviewSheet(
             }
         }
         when (entry.phase) {
-            Phase.Reading,
-            Phase.CheckingPolicy ->
+            Phase.Reading ->
                 ConversationActionNote(
                     stringResource(R.string.conversation_action_checking),
                     announced = true,

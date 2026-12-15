@@ -27,7 +27,6 @@ internal enum class ConnectorCardPhase {
     Initial,
     Reading,
     Ready,
-    CheckingPolicy,
     Applying,
     Applied,
     ReadFailed,
@@ -52,6 +51,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     private val history: StateFlow<ConversationUiState>?,
     private val claims: ConnectorCardClaims,
     private val withOutcome: (E, Phase, FollowupState) -> E,
+    private val onPrepare: (String, ConnectorConversationRequest) -> Unit,
+    private val onPrune: (String) -> Unit,
     private val normalize: (E) -> E = { it },
     private val canReconcile: (E) -> Boolean = {
         it.request.prompt != null && it.phase != Phase.Unavailable
@@ -61,9 +62,6 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     val cards = ConversationCardTracker<String>(scope)
     private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
     val entries = mutable.asStateFlow()
-    private val activeReads = mutableSetOf<String>()
-
-    fun rawEntry(id: String): E? = entries.value[id]
 
     fun currentEntry(id: String): E? = entries.value[id]?.let { reconcile(id, it) }
 
@@ -91,29 +89,8 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
     fun claim(id: String, request: ConnectorConversationRequest): Boolean =
         claims.claim(id, request)
 
-    fun startRead(id: String, entry: E) {
-        activeReads.add(id)
+    fun launchRead(id: String, entry: E, load: suspend (E) -> E) {
         put(id, withOutcome(entry, Phase.Reading, entry.followup))
-    }
-
-    fun finishRead(
-        id: String,
-        request: ConnectorConversationRequest,
-        prepare: (String, ConnectorConversationRequest) -> Unit,
-        prune: (String) -> Unit,
-    ) {
-        activeReads.remove(id)
-        drainRefresh(id, request, prepare, prune)
-    }
-
-    fun launchRead(
-        id: String,
-        entry: E,
-        load: suspend (E) -> E,
-        prepare: (String, ConnectorConversationRequest) -> Unit,
-        prune: (String) -> Unit,
-    ) {
-        startRead(id, entry)
         scope.launch {
             try {
                 val loaded =
@@ -137,28 +114,20 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 }
                 report(error)
             } finally {
-                finishRead(id, entry.request, prepare, prune)
+                drainRefresh(id, entry.request)
             }
         }
     }
 
-    fun drainRefresh(
-        id: String,
-        request: ConnectorConversationRequest,
-        prepare: (String, ConnectorConversationRequest) -> Unit,
-        prune: (String) -> Unit,
-    ) {
-        if (cards.takePending(id) && cards.isVisible(id)) prepare(id, request)
-        prune(id)
+    fun drainRefresh(id: String, request: ConnectorConversationRequest) {
+        if (cards.takePending(id) && cards.isVisible(id)) onPrepare(id, request)
+        onPrune(id)
     }
 
-    fun refreshVisible(
-        matches: (String, E) -> Boolean,
-        prepare: (String, ConnectorConversationRequest) -> Unit,
-    ) {
+    fun refreshVisible(matches: (String, E) -> Boolean) {
         for (id in cards.visibleKeys) {
             val entry = entries.value[id] ?: continue
-            if (matches(id, entry)) prepare(id, entry.request)
+            if (matches(id, entry)) onPrepare(id, entry.request)
         }
     }
 
@@ -180,26 +149,20 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         }
     }
 
-    fun launchFollowupRetry(
-        id: String,
-        entry: E,
-        prompt: String,
-        prepare: (String, ConnectorConversationRequest) -> Unit,
-        prune: (String) -> Unit,
-    ) {
-        put(id, withOutcome(entry, entry.phase, FollowupState.Sending))
+    fun launchFollowup(id: String, entry: E, prompt: String) {
+        put(id, withOutcome(entry, Phase.Applied, FollowupState.Sending))
         scope.launch {
             try {
                 sendFollowup(id, entry, prompt)
             } finally {
-                drainRefresh(id, entry.request, prepare, prune)
+                drainRefresh(id, entry.request)
             }
         }
     }
 
     fun isBusyOffscreen(id: String, entry: E): Boolean =
         cards.isVisible(id) ||
-            id in activeReads ||
+            entry.phase == Phase.Reading ||
             cards.hasPending(id) ||
             entry.followup == FollowupState.Sending
 
@@ -272,7 +235,6 @@ internal fun ConnectorCardFooter(
                 Phase.ApplyFailed ->
                     ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
                 Phase.Applied -> ActionStatusNote(applied)
-                Phase.CheckingPolicy -> ActionStatusNote(R.string.conversation_action_checking)
                 Phase.Applying -> ActionStatusNote(R.string.chat_connector_saving)
                 else -> null
             }

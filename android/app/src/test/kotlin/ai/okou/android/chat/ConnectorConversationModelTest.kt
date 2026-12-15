@@ -21,7 +21,6 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -163,111 +162,6 @@ class ConnectorConversationModelTest {
         }
 
     @Test
-    fun permissionPreflightReadFailureKeepsDurationEditableAndDrainsAQueuedRefresh() =
-        runTest(timeout = 5.seconds) {
-            val reads = AtomicInteger()
-            val writes = AtomicInteger()
-            val heldReadStarted = CompletableDeferred<Unit>()
-            val releaseRead = CountDownLatch(1)
-            val slug = "github"
-            val permission = "repo:read"
-            MockWebServer().use { server ->
-                server.dispatcher =
-                    object : Dispatcher() {
-                        override fun dispatch(request: RecordedRequest): MockResponse =
-                            when (request.requestUrl?.encodedPath) {
-                                "/api/connector-catalog/$slug/permissions" ->
-                                    json(
-                                        """{"permissions":{"connectorSlug":"$slug","label":"GitHub","icon":{"url":"https://example.test/git.svg","invertInDarkMode":false},"permissionCount":1,"permissions":[{"name":"$permission"}],"categories":null,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}""",
-                                    )
-                                "/api/connector-permissions" ->
-                                    if (request.method == "GET") {
-                                        when (reads.incrementAndGet()) {
-                                            2 -> MockResponse().setResponseCode(400)
-                                            4 -> {
-                                                heldReadStarted.complete(Unit)
-                                                check(releaseRead.await(5, TimeUnit.SECONDS))
-                                                MockResponse().setResponseCode(400)
-                                            }
-                                            5 ->
-                                                json(
-                                                    """{"target":{"kind":"builtin","connectorSlug":"$slug"},"grants":[{"permission":"$permission","action":"allow","expiresAt":null}]}""",
-                                                )
-                                            else ->
-                                                json(
-                                                    """{"target":{"kind":"builtin","connectorSlug":"$slug"},"grants":[]}""",
-                                                )
-                                        }
-                                    } else {
-                                        writes.incrementAndGet()
-                                        MockResponse().setResponseCode(400)
-                                    }
-                                else -> MockResponse().setResponseCode(404)
-                            }
-                    }
-                server.start()
-                val api =
-                    ApiClient(
-                        server.url("/"),
-                        { "fixture-token" },
-                        version = "1.0.0",
-                        allowLoopbackCleartext = true,
-                    )
-                api.use {
-                    val changes = MutableSharedFlow<ChatChanges>()
-                    withModel(
-                        ConnectorService(api),
-                        TestChatComposerService(),
-                        Clock.System,
-                        invalidations = changes,
-                    ) { stores ->
-                        val model = stores.policy
-                        val id = "permission"
-                        val request =
-                            ConnectorConversationRequest(
-                                "01a24a49-3810-796a-a869-67ff8a19c3ee",
-                                null,
-                                ConnectorConversationAction.Permissions(
-                                    listOf(Permission(slug, permission)),
-                                    allow = true,
-                                    duration = PermissionDuration.Day,
-                                    batch = false,
-                                ),
-                            )
-                        model.activate(id, request)
-                        val ready = model.entries.first { it[id]?.phase == Phase.Ready }
-                        model.confirmPolicy(id, ready.getValue(id), PermissionDuration.Week)
-                        val failed = model.entries.first { it[id]?.phase == Phase.ReadFailed }
-                        assertEquals(null, failed.getValue(id).selectedDuration)
-                        assertTrue(failed.getValue(id).needsPolicyChange)
-
-                        changes.emit(ChatChanges(resync = true))
-                        val reopened = model.entries.first { it[id]?.phase == Phase.Ready }
-                        model.confirmPolicy(
-                            id,
-                            reopened.getValue(id),
-                            PermissionDuration.Day,
-                        )
-                        try {
-                            heldReadStarted.await()
-                            changes.emit(ChatChanges(connectorSlugs = setOf(slug)))
-                            runCurrent()
-                        } finally {
-                            releaseRead.countDown()
-                        }
-                        val refreshed = model.entries.first { it[id]?.phase == Phase.Ready }
-                        assertEquals(
-                            true,
-                            refreshed.getValue(id).permissions.single().allowed,
-                        )
-                        assertEquals(null, refreshed.getValue(id).selectedDuration)
-                        assertEquals(0, writes.get())
-                    }
-                }
-            }
-        }
-
-    @Test
     fun visiblePermissionCardRefreshesAfterTheEditorSaves() =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture().use { fixture ->
@@ -296,20 +190,22 @@ class ConnectorConversationModelTest {
                             sessionFailure = { throw it },
                         )
                     store.put("authorization", authorization)
-                    val cards = ConversationActionCards.forTesting { scope ->
-                        ConversationActionCardStores(
-                            connectors =
-                                ConnectorCardStores(
-                                    fixture.service,
-                                    TestChatComposerService(),
-                                    ConversationConnectorAuthorization(authorization),
-                                    {},
-                                    { throw it },
-                                    scope = scope,
-                                    permissionInvalidations = changes,
-                                ),
-                        )
-                    }
+                    val overlay = ConversationConnectorAuthorization(authorization)
+                    val cards =
+                        ConversationActionCards.forTesting(overlays = overlay.overlays) { scope ->
+                            ConversationActionCardStores(
+                                connectors =
+                                    ConnectorCardStores(
+                                        fixture.service,
+                                        TestChatComposerService(),
+                                        overlay,
+                                        {},
+                                        { throw it },
+                                        scope = scope,
+                                        permissionInvalidations = changes,
+                                    ),
+                            )
+                        }
                     store.put("conversation", cards)
                     val model = checkNotNull(cards.connectors?.policy)
                     model.activate(id, request)
@@ -377,14 +273,15 @@ class ConnectorConversationModelTest {
                             sessionFailure = { throw it },
                         )
                     store.put("authorization", authorization)
+                    val overlay = ConversationConnectorAuthorization(authorization)
                     val cards =
-                        ConversationActionCards.forTesting(realtime) { scope ->
+                        ConversationActionCards.forTesting(realtime, overlay.overlays) { scope ->
                             ConversationActionCardStores(
                                 connectors =
                                     ConnectorCardStores(
                                         fixture.service,
                                         TestChatComposerService(),
-                                        ConversationConnectorAuthorization(authorization),
+                                        overlay,
                                         {},
                                         {
                                             if (it !is ApiFailure.Http || it.status != 503) throw it
@@ -493,12 +390,12 @@ class ConnectorConversationModelTest {
                             Phase.Applying,
                             model.entries.value.getValue("batch").phase,
                         )
-                        assertEquals(4, fixture.firewallReads.size)
+                        assertEquals(2, fixture.firewallReads.size)
                     } finally {
                         write.countDown()
                     }
                     model.entries.first { it["batch"]?.phase == Phase.Applied }
-                    assertEquals(6, fixture.firewallReads.size)
+                    assertEquals(4, fixture.firewallReads.size)
                     changes.emit(ChatChanges(connectorSlugs = setOf("unrelated")))
                     runCurrent()
                     assertEquals(Phase.Applied, model.entries.value.getValue("batch").phase)
@@ -507,7 +404,7 @@ class ConnectorConversationModelTest {
                     fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
                     changes.emit(ChatChanges(connectorPermissions = true))
                     runCurrent()
-                    assertEquals(6, fixture.firewallReads.size)
+                    assertEquals(4, fixture.firewallReads.size)
 
                     model.activate("batch", request)
                     val refreshed =
@@ -515,7 +412,7 @@ class ConnectorConversationModelTest {
 
                     assertEquals(setOf(calendar), refreshed.permissionsNeedingChange)
                     assertEquals(null, refreshed.selectedDuration)
-                    assertEquals(8, fixture.firewallReads.size)
+                    assertEquals(6, fixture.firewallReads.size)
                     assertEquals(1, fixture.firewallWrites.size)
                 }
             }
@@ -595,7 +492,7 @@ class ConnectorConversationModelTest {
                     assertEquals(Phase.Ready, expired.phase)
                     assertEquals(setOf(calendar), expired.permissionsNeedingChange)
                     assertEquals(null, expired.selectedDuration)
-                    assertEquals(2, fixture.firewallReads.size)
+                    assertEquals(1, fixture.firewallReads.size)
                     assertEquals(1, fixture.firewallWrites.size)
                 }
             }
@@ -847,7 +744,7 @@ class ConnectorConversationModelTest {
                                     "switch custom:$connectorId --connection-id $connectionId",
                                 ),
                         )
-                        assertEquals(5, server.requestCount)
+                        assertEquals(3, server.requestCount)
                     }
                 }
             }
@@ -893,7 +790,7 @@ class ConnectorConversationModelTest {
     }
 
     @Test
-    fun receiptDuringBatchApplyStopsRemainingPermissionWritesAndFollowup() =
+    fun receiptDuringBatchApplySettlesFollowupWithoutSending() =
         runTest(timeout = 5.seconds) {
             for ((scrollOffscreen, failure) in listOf(false to null, true to null, true to 400)) {
                 ConnectorApiFixture().use { fixture ->
@@ -953,11 +850,12 @@ class ConnectorConversationModelTest {
                             model.entries.first { it[id]?.phase != Phase.Applying }.getValue(id)
                         assertEquals(FollowupState.Revoked, result.followup)
                         if (failure == null) {
-                            assertEquals(true, result.permissions.first().allowed)
+                            assertTrue(result.permissions.all { it.allowed == true })
+                            assertEquals(2, fixture.firewallWrites.size)
                         } else {
                             assertEquals(2, result.permissionsNeedingChange.size)
+                            assertEquals(1, fixture.firewallWrites.size)
                         }
-                        assertEquals(1, fixture.firewallWrites.size)
                     }
                 }
             }
@@ -1094,45 +992,7 @@ class ConnectorConversationModelTest {
         }
 
     @Test
-    fun receiptDuringConnectorAccountReadPreventsOpeningAuthorization() =
-        runTest(timeout = 5.seconds) {
-            for (denied in listOf(false, true)) {
-                ConnectorApiFixture().use { fixture ->
-                    val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
-                    val id = "30000000-0000-4000-8000-000000000019"
-                    val request =
-                        ConnectorConversationRequest(
-                            chat.id,
-                            "Continue",
-                            ConnectorConversationAction.Authorize("gmail", null),
-                        )
-                    val history = MutableStateFlow(ConversationUiState(thread = chat))
-                    withModel(
-                        fixture.service,
-                        TestChatComposerService(),
-                        Clock.System,
-                        history = history,
-                    ) { stores ->
-                        val model = stores.authorization
-                        model.activate(id, request)
-                        val ready = model.entries.first { it[id]?.phase == Phase.Ready }
-                        val revoked = withHistory(chat, revokedInput(chat.id, id))
-                        fixture.denyAccountReads = denied
-                        fixture.onAccountListReply = { history.value = revoked }
-                        model.openAuthorization(id, ready.getValue(id).account)
-                        // Scroll the card offscreen so only completion of the account read can
-                        // publish the receipt. An explicit action outlives the card collector.
-                        model.deactivate(id)
-                        model.entries.first { it[id]?.followup == FollowupState.Revoked }
-                        assertEquals(null, model.authorizing.value)
-                        assertEquals(0, fixture.manualRequests.get())
-                    }
-                }
-            }
-        }
-
-    @Test
-    fun receiptDuringUnavailableReadAndPostAuthorizationVerifySettlesFollowup() =
+    fun receiptDuringUnavailableReadAndManualAuthorizationSettlesFollowup() =
         runTest(timeout = 5.seconds) {
             ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
                 val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
@@ -1193,11 +1053,7 @@ class ConnectorConversationModelTest {
                             it.accounts.data != null
                     }
                     fixture.onAccountListReply = {
-                        if (model.entries.value[authId]?.followup == FollowupState.Sending) {
-                            history.value = withHistory(chat, revokedInput(chat.id, authId))
-                        } else {
-                            fixture.denyAccountReads = true
-                        }
+                        history.value = withHistory(chat, revokedInput(chat.id, authId))
                     }
                     model.authorization.startAuthorization(
                         null,
@@ -1207,47 +1063,12 @@ class ConnectorConversationModelTest {
                     model.authorizing.first { it == null }
                     val authSettled =
                         model.entries
-                            .first { it[authId]?.followup != FollowupState.Sending }
+                            .first { it[authId]?.followup == FollowupState.Revoked }
                             .getValue(authId)
                     assertEquals(Phase.Applied, authSettled.phase)
                     assertEquals(FollowupState.Revoked, authSettled.followup)
                     assertEquals(FollowupState.Revoked, model.currentEntry(authId)?.followup)
                     assertTrue(sent.isEmpty())
-                }
-            }
-        }
-
-    @Test
-    fun connectorPreflightFinishingAfterNavigationDoesNotOpenTheOldSheet() =
-        runTest(timeout = 5.seconds) {
-            ConnectorApiFixture().use { fixture ->
-                val request =
-                    ConnectorConversationRequest(
-                        "01a24a49-3810-796a-a869-67ff8a19c3ee",
-                        null,
-                        ConnectorConversationAction.Authorize("gmail", null),
-                    )
-                withModel(fixture.service, TestChatComposerService(), Clock.System) { stores ->
-                    val model = stores.authorization
-                    model.activate("gmail-card", request)
-                    val ready = model.entries.first { it["gmail-card"]?.phase == Phase.Ready }
-                    val read = CountDownLatch(1)
-                    fixture.accountsReplyGate = read
-                    try {
-                        model.openAuthorization(
-                            "gmail-card",
-                            ready.getValue("gmail-card").account,
-                        )
-                        runCurrent()
-                        assertEquals(Phase.Reading, model.entries.value["gmail-card"]?.phase)
-                        model.hideAuthorizationForNavigation()
-                    } finally {
-                        read.countDown()
-                    }
-                    model.entries.first { it["gmail-card"]?.phase == Phase.Ready }
-                    assertEquals(null, model.authorizing.value)
-                    model.openAuthorization("gmail-card", null)
-                    model.authorizing.first { it?.presented == true }
                 }
             }
         }
@@ -1271,14 +1092,15 @@ class ConnectorConversationModelTest {
                     sessionFailure = { throw it },
                 )
             store.put("auth", auth)
+            val overlay = ConversationConnectorAuthorization(auth)
             val cards =
-                ConversationActionCards.forTesting(invalidations) { scope ->
+                ConversationActionCards.forTesting(invalidations, overlay.overlays) { scope ->
                     ConversationActionCardStores(
                         connectors =
                             ConnectorCardStores(
                                 service,
                                 composer,
-                                ConversationConnectorAuthorization(auth),
+                                overlay,
                                 {},
                                 { throw it },
                                 scope = scope,
