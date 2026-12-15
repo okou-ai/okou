@@ -103,6 +103,8 @@ mod linux {
     fn missing_manager_and_unreachable_user_bus_offer_foreground_mode() {
         let home = tempfile::tempdir().unwrap();
         enrolled(home.path());
+        // Model a non-container host even when the test runner is a container.
+        command(home.path(), "systemd-detect-virt", "exit 1");
         for with_systemctl in [false, true] {
             if with_systemctl {
                 command(
@@ -124,6 +126,53 @@ mod linux {
     }
 
     #[test]
+    fn container_without_a_user_manager_runs_the_named_node_in_the_foreground() {
+        for with_systemctl in [false, true] {
+            let home = tempfile::tempdir().unwrap();
+            let path = enrolled(home.path());
+            let api = httpmock::MockServer::start();
+            let mut config = okou_node::config::NodeConfig::load_or_default(&path).unwrap();
+            config.api_url = api.base_url();
+            config.save(&path).unwrap();
+            let registration = api.mock(|when, then| {
+                when.path("/api/computer-use/hosts/register")
+                    .header("authorization", "Bearer test")
+                    .body_includes("container-node");
+                then.status(403);
+            });
+            // A mismatched registration must also terminate instead of retrying a 404.
+            api.mock(|_, then| {
+                then.status(403);
+            });
+            let mut install = cli(home.path());
+            if with_systemctl {
+                command(
+                    home.path(),
+                    "systemctl",
+                    "echo 'No medium found' >&2; exit 1",
+                );
+                command(home.path(), "systemd-detect-virt", "echo docker");
+            } else {
+                install.env("container", "docker");
+            }
+            let out = install
+                .env("OKOU_NODE_TOKEN", "other")
+                .args(["install", "--name", "container-node"])
+                .output()
+                .unwrap();
+            registration.assert_calls(1);
+            assert!(!out.status.success(), "registration was denied");
+            assert!(String::from_utf8_lossy(&out.stderr).contains("foreground"));
+            assert!(
+                !home
+                    .path()
+                    .join(".config/systemd/user/okou-node.service")
+                    .exists()
+            );
+        }
+    }
+
+    #[test]
     fn enabled_service_is_verified_and_linger_is_only_queried() {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
@@ -132,7 +181,11 @@ mod linux {
         command(home, "loginctl", r#"echo "$*" >> "$HOME/calls"; echo no"#);
         let node = RunningNode::acquire(&path, Instance::Service, &identity()).unwrap();
         node.set_connected(true).unwrap();
-        let output = cli(home).arg("install").output().unwrap();
+        let output = cli(home)
+            .env("container", "docker")
+            .arg("install")
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(stdout.contains("Device enrolled: test-box"));
