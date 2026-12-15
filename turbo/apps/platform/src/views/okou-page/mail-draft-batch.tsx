@@ -989,52 +989,6 @@ function MailDraftBatchFooter({
   );
 }
 
-/** Who a multi-email confirmation will reach, before anything is sent. */
-function BatchConfirmationRecipients<Row extends MailDraftBatchRow>({
-  mails,
-}: {
-  readonly mails: readonly Row[];
-}) {
-  const { t } = useTranslation();
-  const shown = mails.slice(0, 3);
-  const more = mails.length - shown.length;
-  return (
-    <ul className="min-w-0 space-y-1 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-      {shown.map((mail) => {
-        return (
-          <li key={mail.mailDraftId} className="truncate">
-            <BatchConfirmationRecipient draft={mail.draft} />
-          </li>
-        );
-      })}
-      {more > 0 ? (
-        <li>
-          {t(
-            ($) => {
-              return $.chat.mail.batch.moreEmails;
-            },
-            { count: more },
-          )}
-        </li>
-      ) : null}
-    </ul>
-  );
-}
-
-function BatchConfirmationRecipient({
-  draft,
-}: {
-  readonly draft: MailDraft | null;
-}) {
-  const summary = useBatchRecipientSummary(draft);
-  return (
-    <>
-      <span className="text-foreground">{summary.text}</span>
-      {draft?.subject ? ` · ${draft.subject}` : null}
-    </>
-  );
-}
-
 /**
  * A confirmed batch runs behind a closed dialog, so a long queue never blocks
  * the page. The footer's top edge fills as results arrive; nothing else moves.
@@ -1168,9 +1122,6 @@ function MailDraftBatchConfirmation({ signals }: BatchProps) {
           quantity={quantity}
           singleDraft={singleDraft}
         />
-        {pending && sending && quantity > 1 ? (
-          <BatchConfirmationRecipients mails={pending.mails} />
-        ) : null}
         <DialogFooter>
           <Button
             type="button"

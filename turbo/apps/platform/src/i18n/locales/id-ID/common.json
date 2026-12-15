@@ -1988,7 +1988,6 @@
         "expandEmail": "Perluas {{subject}}",
         "failed": "Gagal",
         "fromSender": "Dari: {{sender}}",
-        "moreEmails_other": "+{{count}} lainnya",
         "noDrafts": "Tidak ada draf tersisa",
         "queuedCount_other": "{{count}} dalam antrean",
         "review": "Tinjau kumpulan email",

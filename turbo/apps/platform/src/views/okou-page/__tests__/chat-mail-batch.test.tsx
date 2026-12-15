@@ -838,6 +838,10 @@ test("A failed draft and an uncertain sending draft stay isolated while sibling 
   await within(panel).findByRole("checkbox", { name: "Select Proposal 4" });
   click(await findBatchSendButton(panel, "Send 4 emails"));
   const dialog = await sendConfirmation(4);
+  expect(dialog).toHaveTextContent("Each draft will be sent separately.");
+  expect(dialog).not.toHaveTextContent("reviewer@example.com");
+  expect(dialog).not.toHaveTextContent("Proposal 1");
+  expect(dialog).not.toHaveTextContent("+1 more");
   click(await findMailButton("Send", dialog));
 
   await findBatchStatus(panel, ids[0], "Sent");

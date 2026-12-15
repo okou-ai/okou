@@ -1988,7 +1988,6 @@
         "expandEmail": "{{subject}} を展開",
         "failed": "失敗",
         "fromSender": "差出人: {{sender}}",
-        "moreEmails_other": "ほか {{count}} 通",
         "noDrafts": "下書きは残っていません",
         "queuedCount_other": "送信待ち {{count}} 通",
         "review": "一括メールを確認",

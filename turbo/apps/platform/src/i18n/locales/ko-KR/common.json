@@ -1988,7 +1988,6 @@
         "expandEmail": "{{subject}} 펼치기",
         "failed": "실패",
         "fromSender": "보낸 사람: {{sender}}",
-        "moreEmails_other": "외 {{count}}통",
         "noDrafts": "남은 임시보관 메일이 없습니다",
         "queuedCount_other": "대기 중 {{count}}통",
         "review": "일괄 이메일 검토",

@@ -2000,8 +2000,6 @@
         "expandEmail": "{{subject}} खोलें",
         "failed": "विफल",
         "fromSender": "प्रेषक: {{sender}}",
-        "moreEmails_one": "+{{count}} और",
-        "moreEmails_other": "+{{count}} और",
         "noDrafts": "कोई ड्राफ़्ट बाकी नहीं है",
         "queuedCount_one": "{{count}} कतार में",
         "queuedCount_other": "{{count}} कतार में",

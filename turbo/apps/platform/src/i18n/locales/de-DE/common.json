@@ -2000,8 +2000,6 @@
         "expandEmail": "{{subject}} ausklappen",
         "failed": "Fehlgeschlagen",
         "fromSender": "Von: {{sender}}",
-        "moreEmails_one": "+{{count}} weitere",
-        "moreEmails_other": "+{{count}} weitere",
         "noDrafts": "Keine Entwürfe mehr",
         "queuedCount_one": "{{count}} in Warteschlange",
         "queuedCount_other": "{{count}} in Warteschlange",

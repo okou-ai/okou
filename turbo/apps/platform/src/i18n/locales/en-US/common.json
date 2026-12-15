@@ -2000,8 +2000,6 @@
         "expandEmail": "Expand {{subject}}",
         "failed": "Failed",
         "fromSender": "From: {{sender}}",
-        "moreEmails_one": "+{{count}} more",
-        "moreEmails_other": "+{{count}} more",
         "noDrafts": "No drafts left",
         "queuedCount_one": "{{count}} queued",
         "queuedCount_other": "{{count}} queued",

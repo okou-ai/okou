@@ -1988,7 +1988,6 @@
         "expandEmail": "展开 {{subject}}",
         "failed": "失败",
         "fromSender": "发件人：{{sender}}",
-        "moreEmails_other": "还有 {{count}} 封",
         "noDrafts": "没有剩余草稿",
         "queuedCount_other": "排队中 {{count}} 封",
         "review": "查看批量邮件",
