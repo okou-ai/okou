@@ -445,10 +445,18 @@ impl FinalizingHandoffCandidate {
     }
 }
 
-/// A pool-owned sandbox waiting for reuse.
+/// Sandbox resources and their budget lease kept together after parking.
 ///
-/// Only `IdlePool` can create this from a [`ParkedIdleCandidate`]. This keeps
-/// rejected active-job parks out of the idle-owned lifecycle state.
+/// [`IdlePoolIncoming::park`](super::IdlePoolIncoming::park) creates the entry
+/// before admission. The caller owns it until
+/// [`IdlePoolInsertion::start`](super::IdlePoolInsertion::start) succeeds and
+/// transfers it to the [`IdlePool`](super::IdlePool). On refusal, the caller
+/// retains the sandbox and lease and remains responsible for cleanup.
+///
+/// Reserving an entry moves it from the pool into a parked [`ReservedIdleSandbox`].
+/// A parked [`FinalizingHandoffCandidate`] can create an entry directly for a
+/// reservation or a destroy job without pool insertion. Running handoffs
+/// carry no `IdleEntry` and cannot enter parked inventory.
 pub struct IdleEntry {
     pub(super) resources: IdleSandboxResources,
     pub(super) metadata: IdleSandboxMetadata,
