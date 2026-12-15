@@ -1407,16 +1407,25 @@ describe("Workspace catalog rollout", () => {
         },
       ],
     };
-    await accept(
-      grants.apply({
-        headers,
-        body: {
-          ...change,
-          grants: [{ permission: "not_discovered", action: "allow" }],
-        },
-      }),
-      [400],
-    );
+    // A catalog preset cannot make a blocked delivery action grantable.
+    for (const permission of [
+      "not_discovered",
+      "send_message",
+      "reply",
+      "forward",
+    ]) {
+      await accept(
+        grants.apply({
+          headers,
+          body: {
+            ...change,
+            grants: [...change.grants, { permission, action: "allow" }],
+          },
+        }),
+        [400],
+      );
+    }
+    expect((await read()).grants).toStrictEqual([]);
     const saved = await accept(grants.apply({ headers, body: change }), [200]);
     expect(saved.body.grants).toMatchObject([
       { permission: "trash_message", action: "allow" },

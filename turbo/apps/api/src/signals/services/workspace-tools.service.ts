@@ -22,6 +22,7 @@ import {
 import {
   currentToolRoute$,
   effectiveToolRule,
+  productAllowsTool,
   toolRulesWhere,
   type StoredToolRule,
 } from "./connector-tool-policy";
@@ -45,7 +46,6 @@ import {
   discoverWorkspaceTools,
   invokeWorkspaceTool,
   validToolInput,
-  productAllowsTool,
   permitsToolArguments,
   type DiscoveredTool,
 } from "./workspace-mcp";

@@ -6,6 +6,7 @@ import type {
 import {
   currentToolRoute$,
   presetServer,
+  productAllowsTool,
   routeForOwner,
 } from "./connector-tool-policy";
 import type { ToolOwner, ToolView } from "./connector-tool-route";
@@ -178,12 +179,12 @@ const applyToolPermissions$ = command(
   ) => {
     const verified = owner.verifiedTool;
     if (
-      verified &&
-      (verified.orgId !== owner.orgId ||
-        verified.userId !== owner.userId ||
-        owner.target.kind !== "builtin" ||
-        verified.slug !== owner.target.connectorSlug ||
-        verified.epoch !== view.epoch)
+      owner.target.kind !== "builtin" ||
+      (verified &&
+        (verified.orgId !== owner.orgId ||
+          verified.userId !== owner.userId ||
+          verified.slug !== owner.target.connectorSlug ||
+          verified.epoch !== view.epoch))
     ) {
       return "Approval expired";
     }
@@ -209,6 +210,9 @@ const applyToolPermissions$ = command(
     >();
     for (const grant of apply.grants) {
       const name = grant.permission;
+      if (!productAllowsTool(owner.target.connectorSlug, name)) {
+        return "Unknown connector permission";
+      }
       const approved =
         verified?.name === name && grant.action === "allow"
           ? verified

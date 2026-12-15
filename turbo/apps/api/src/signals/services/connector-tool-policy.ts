@@ -24,6 +24,28 @@ import {
   type ToolView,
 } from "./connector-tool-route";
 
+// Do not let an unclassified Gmail mutation bypass draft review by asking
+// for a tool grant. Existing trusted mail flows have their own authorization.
+export function productAllowsTool(slug: string, name: string) {
+  if (slug !== "gmail" || name === "get_send_as" || name === "list_send_as") {
+    return true;
+  }
+  return (
+    /^(?:get|list|search|read|create|update|delete|trash|untrash|modify|batch_modify|archive|mark|unmark|label|unlabel|add|remove|move|apply|download|restore)_/u.test(
+      name,
+    ) &&
+    !/(?:send|forward|reply|dispatch|deliver|redirect|execute|batch_request)/iu.test(
+      name,
+    )
+  );
+}
+
+function eligiblePresets(slug: string, policy: ToolPolicy) {
+  return Object.entries(policy.tools).filter(([name]) => {
+    return productAllowsTool(slug, name);
+  });
+}
+
 export function presetServer(policy: ToolPolicy, name: string) {
   const preset = Object.hasOwn(policy.tools, name)
     ? policy.tools[name]
@@ -142,7 +164,7 @@ export function withToolPermissions(
   view: ToolView,
   personal: readonly { name: string }[],
 ): PublicConnectorCatalogPermissionDetail {
-  const presets = Object.entries(view.policy.tools);
+  const presets = eligiblePresets(detail.connectorSlug, view.policy);
   const privateNames = new Set(
     personal.map((row) => {
       return row.name;
@@ -262,21 +284,25 @@ export const memberToolSummaries$ = command(
         });
         continue;
       }
-      const presets = definition.tools;
-      const summary = summaries.get(slug) ?? {
-        hasPermissions: true,
-        permissionCount: Object.keys(presets).length,
-        hasCategories: Object.values(presets).some((t) => {
-          return Boolean(t.category);
-        }),
-        hasDefaultPolicyOverrides: Object.values(presets).some((t) => {
-          return t.defaultPolicy === "allow";
-        }),
-      };
-      if (personal && !Object.hasOwn(presets, personal)) {
+      let summary = summaries.get(slug);
+      if (!summary) {
+        const presets = eligiblePresets(slug, definition);
+        summary = {
+          hasPermissions: presets.length > 0,
+          permissionCount: presets.length,
+          hasCategories: presets.some(([, tool]) => {
+            return Boolean(tool.category);
+          }),
+          hasDefaultPolicyOverrides: presets.some(([, tool]) => {
+            return tool.defaultPolicy === "allow";
+          }),
+        };
+        summaries.set(slug, summary);
+      }
+      if (personal && !Object.hasOwn(definition.tools, personal)) {
+        summary.hasPermissions = true;
         summary.permissionCount++;
       }
-      summaries.set(slug, summary);
     }
     return summaries;
   },

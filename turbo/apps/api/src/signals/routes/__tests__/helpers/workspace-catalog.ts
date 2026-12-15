@@ -104,6 +104,9 @@ function catalogs() {
           ? {
               search_threads: { defaultPolicy: "allow", category: "Mail" },
               trash_message: { defaultPolicy: "deny" },
+              send_message: { defaultPolicy: "deny" },
+              reply: { defaultPolicy: "deny" },
+              forward: { defaultPolicy: "deny" },
             }
           : Object.fromEntries(
               services.map((id) => {
