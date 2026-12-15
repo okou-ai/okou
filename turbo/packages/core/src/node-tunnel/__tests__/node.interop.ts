@@ -788,7 +788,7 @@ describe("Rust node ↔ TypeScript client", () => {
     return {
       session,
       pair: (key = pairingKey) => {
-        return secureDesktopStream(stream, key, "okou-screen-v1");
+        return secureDesktopStream(stream, key, "okou-screen-v2");
       },
       close() {
         session.close();
@@ -797,7 +797,7 @@ describe("Rust node ↔ TypeScript client", () => {
     };
   }
 
-  it("requires local consent and both permissions before starting native RFB", async () => {
+  it("requires local consent and both permissions before starting native video", async () => {
     for (const [enabled, recording] of [
       [false, true],
       [true, false],
@@ -818,9 +818,7 @@ describe("Rust node ↔ TypeScript client", () => {
     const screen = await openNativeScreen();
     try {
       const secure = await screen.pair();
-      expect(new TextDecoder().decode(await secure.receive())).toBe(
-        "RFB 003.008\n",
-      );
+      expect(new TextDecoder().decode(await secure.receive())).toBe("OKS2");
       configureScreen(false);
       await expect(secure.receive()).rejects.toThrow();
     } finally {

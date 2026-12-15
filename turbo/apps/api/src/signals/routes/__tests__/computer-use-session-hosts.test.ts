@@ -804,7 +804,7 @@ describe("Native Computer Use session authentication", () => {
             "node.webrtc.v1",
             "node.webrtc.managed.v1",
             "node.terminal.v1",
-            "node.screen.v1",
+            "node.screen.v2",
           ],
         },
       }),
@@ -1829,7 +1829,7 @@ describe("Native Computer Use session authentication", () => {
           appVersion: "1.18.0",
           supportedCapabilities: [
             ...registerBodyB.supportedCapabilities,
-            "node.screen.v1",
+            "node.screen.v2",
           ],
         },
       }),

@@ -85,7 +85,7 @@ pub async fn run_node_service(
         || std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
     {
         node.native_screen.send_replace(true);
-        capabilities.push("node.screen.v1".to_string());
+        capabilities.push("node.screen.v2".to_string());
     }
     if options.shareable {
         capabilities.push("node.team.v1".to_string());
