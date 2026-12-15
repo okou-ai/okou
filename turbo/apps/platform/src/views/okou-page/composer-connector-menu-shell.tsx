@@ -1,6 +1,5 @@
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { useLastResolved } from "ccstate-react";
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Monitor, Plus, Search, X } from "lucide-react";
@@ -62,7 +61,6 @@ function ConnectionSetupActions({
   readonly onOpenComputerUse: () => void;
 }) {
   const computers = useLastResolved(computersEnabled$);
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
   const { t } = useTranslation();
   return (
     <div className="flex shrink-0 flex-col p-1">
@@ -86,9 +84,7 @@ function ConnectionSetupActions({
                 <Monitor size={16} aria-hidden />
               </span>
               {t(($) => {
-                return sidebar
-                  ? $.remoteDevices.addNode
-                  : $.chat.computerUse.connectMyComputer;
+                return $.chat.computerUse.connectMyComputer;
               })}
             </PopoverItem>
           }

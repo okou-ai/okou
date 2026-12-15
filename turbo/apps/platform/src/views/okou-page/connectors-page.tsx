@@ -2,11 +2,9 @@ import { computersEnabled$ } from "../../signals/computers.ts";
 import { ComputersDirectory } from "./computers-directory.tsx";
 import { NotFoundPage } from "../not-found-page.tsx";
 import { activeRoute$ } from "../../signals/active-route.ts";
-import { AddNodeDialog } from "./computer-use-download-dialog.tsx";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { SplitPane } from "./page-frame.tsx";
 import {
-  computerSidebarEnabled$,
   directoryNode,
   dashboardConnection$,
 } from "../../signals/remote-node.ts";
@@ -224,7 +222,6 @@ function ConnectorsScopeSegment() {
  * built.
  */
 function ConnectorsDirectoryToolbar() {
-  const sidebar = useLastResolved(computerSidebarEnabled$);
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
   return (
     // The controls stay reachable by standing above the scroll region rather
@@ -238,7 +235,6 @@ function ConnectorsDirectoryToolbar() {
           <div className="min-w-0 overflow-x-auto @max-md:w-full">
             <ConnectorsScopeSegment />
           </div>
-          {remote && sidebar && <AddNodeDialog />}
         </div>
         {!remote && <DirectoryControls />}
       </div>
@@ -708,7 +704,6 @@ function ConnectorCatalogHeader() {
   const count = useLastLoadable(connectorDirectoryPageSignals.catalogCount$);
   const connectorCatalogCount = count.state === "hasData" ? count.data : null;
   const remote = isRemoteAccessScope(useGet(connectorsScope$));
-  const sidebar = useLastResolved(computerSidebarEnabled$);
   const catalogDescription =
     connectorCatalogCount !== null
       ? t(
@@ -732,24 +727,22 @@ function ConnectorCatalogHeader() {
             })}
           </h1>
           {/* Both descriptions size the row so translated text can wrap without shifting the toolbar. */}
-          {!(sidebar && remote) && (
-            <p className="mt-0.5 grid text-sm text-muted-foreground">
-              <span
-                aria-hidden={remote}
-                className="col-start-1 row-start-1 aria-hidden:invisible"
-              >
-                {catalogDescription}
-              </span>
-              <span
-                aria-hidden={!remote}
-                className="col-start-1 row-start-1 aria-hidden:invisible"
-              >
-                {t(($) => {
-                  return $.remoteControlSetup.catalogDescription;
-                })}
-              </span>
-            </p>
-          )}
+          <p className="mt-0.5 grid text-sm text-muted-foreground">
+            <span
+              aria-hidden={remote}
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+            >
+              {catalogDescription}
+            </span>
+            <span
+              aria-hidden={!remote}
+              className="col-start-1 row-start-1 aria-hidden:invisible"
+            >
+              {t(($) => {
+                return $.remoteControlSetup.catalogDescription;
+              })}
+            </span>
+          </p>
         </div>
       </div>
     </header>
@@ -1000,7 +993,7 @@ function DevicePanels({ directory }: { readonly directory: ReactNode }) {
   const terminalId = useGet(terminalConnection$);
   const terminalEnabled = useLastResolved(terminalEnabled$);
   const sidebar = useGet(remoteSidebar$);
-  const enabled = useLastResolved(computerSidebarEnabled$);
+  const enabled = useLastResolved(computersEnabled$);
   const dashboard = useGet(dashboardConnection$);
   const close = useSet(closeRemotePanel$);
   const scope = useGet(connectorsScope$);

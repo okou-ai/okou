@@ -462,7 +462,7 @@ test("the dashboard explains how to restore desktop on an outdated host", async 
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   click(await findFastControl("link", /Build Mac/));
   await expect(
@@ -482,7 +482,7 @@ test("switching away from the desktop shortcut releases control without discardi
   await setupPage({
     context,
     path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
@@ -525,15 +525,13 @@ test.each([true, false])(
       context,
       path: "/connectors?scope=remote-control",
       featureSwitches: {
-        [FeatureSwitchKey.RemoteNodeSidebar]: true,
+        [FeatureSwitchKey.Computers]: true,
         [FeatureSwitchKey.WebTerminal]: true,
       },
     });
     await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
       "href",
-      "/connectors?scope=remote-control&terminal=" +
-        connectionId +
-        "&sidebar=1",
+      "/computers?scope=remote-control&terminal=" + connectionId + "&sidebar=1",
     );
     click(await findFastControl("link", /Build Mac/));
     const label = existing ? "Build" : "Terminal";
@@ -575,7 +573,7 @@ test("when shells exit the sidebar follows the remaining session then returns to
     context,
     path: "/connectors?scope=remote-control",
     featureSwitches: {
-      [FeatureSwitchKey.RemoteNodeSidebar]: true,
+      [FeatureSwitchKey.Computers]: true,
       [FeatureSwitchKey.WebTerminal]: true,
     },
   });

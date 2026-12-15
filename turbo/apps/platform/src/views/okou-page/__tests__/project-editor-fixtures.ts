@@ -35,7 +35,7 @@ export async function projectEditor(
   projects: Project[],
   options: {
     path?: string;
-    projectPicker?: boolean;
+    computers?: boolean;
     chat?: { threadId: string; chatEvents: MockChatEventInput[] };
     threads?: readonly ChatThreadSnapshotProjection[];
     createGate?: Promise<void>;
@@ -170,8 +170,8 @@ export async function projectEditor(
   await setupPage({
     context,
     ...pageOptions,
-    ...(options.projectPicker
-      ? { featureSwitches: { [FeatureSwitchKey.ComposerProjectPicker]: true } }
+    ...(options.computers
+      ? { featureSwitches: { [FeatureSwitchKey.Computers]: true } }
       : {}),
     path:
       options.path === "chat" ? "/chats/" + ordinary.id : (options.path ?? "/"),

@@ -30,7 +30,6 @@ import {
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
-  chatConnectionsSidebarEnabled$,
   openThreadConnections$,
   openThreadAutomations$,
   openThreadBrowserSession$,
@@ -142,12 +141,11 @@ export function ChatConnectionActions({
 }) {
   const { t } = useTranslation();
   const computers = useLastResolved(computersEnabled$);
-  const enabled = useLastResolved(chatConnectionsSidebarEnabled$);
   const open = useSet(openThreadConnections$);
   const close = useSet(thread.sidebar.close$);
   const target = useGet(thread.sidebar.target$);
   const transitioning = useChatHeaderTransitioning(thread);
-  if (!enabled) {
+  if (!computers) {
     return null;
   }
   const items = [
@@ -162,9 +160,7 @@ export function ChatConnectionActions({
       type: "remote-access",
       icon: Monitor,
       label: t(($) => {
-        return computers
-          ? $.computers.title
-          : $.connectors.catalog.remoteAccess;
+        return $.computers.title;
       }),
     },
   ] as const;

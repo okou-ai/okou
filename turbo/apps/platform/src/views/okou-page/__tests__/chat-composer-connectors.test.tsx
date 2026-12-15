@@ -364,7 +364,7 @@ test("Opening the connector directory keeps search focused as accounts arrive an
 });
 
 async function openConnectionsSidebar(
-  name: "Connectors" | "Remote access" | "Computers",
+  name: "Connectors" | "Computers",
   {
     accounts = [work, personal],
     mobile = false,
@@ -394,11 +394,7 @@ async function openConnectionsSidebar(
   }
   context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
     return respond(200, {
-      enabled: [
-        name === "Computers"
-          ? FeatureSwitchKey.Computers
-          : FeatureSwitchKey.ChatConnectionsSidebar,
-      ],
+      enabled: [FeatureSwitchKey.Computers],
     });
   });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
@@ -413,7 +409,7 @@ async function openConnectionsSidebar(
           services: [{ service: "exec", action: "ask", expiresAt: null }],
         },
         {
-          id: crypto.randomUUID(),
+          id: "b2000000-0000-4000-8000-000000000002",
           displayName: "Lab",
           accessAllowed: false,
           accessExpiresAt: null,
@@ -461,21 +457,20 @@ async function openConnectionsSidebar(
   return { editor, panel };
 }
 
-test("Find a Node connection in a chat and inspect the scope of device access without losing the draft", async () => {
-  const { editor, panel } = await openConnectionsSidebar("Remote access");
+test("Find a computer in a chat and inspect the scope of device access without losing the draft", async () => {
+  const { editor, panel } = await openConnectionsSidebar("Computers");
   const sidebar = within(panel);
   await expect(
     findFastControl("button", /Office Mac/, panel),
   ).resolves.toBeInTheDocument();
   await fill(sidebar.getByRole("searchbox"), "Office");
   expect(queryFastControl("button", /Home/, panel)).toBeNull();
-  click(await findFastControl("button", /Office Mac/, panel));
-  await expect(
-    findFastControl("link", /Office Mac/, panel),
-  ).resolves.toHaveAttribute(
+  await fill(sidebar.getByRole("searchbox"), "Lab");
+  click(await findFastControl("button", "Lab", panel));
+  await expect(findFastControl("link", "Lab", panel)).resolves.toHaveAttribute(
     "href",
     expect.stringContaining(
-      "remoteDevice=b2000000-0000-4000-8000-000000000001",
+      "remoteDevice=b2000000-0000-4000-8000-000000000002",
     ),
   );
   expect(
@@ -483,7 +478,7 @@ test("Find a Node connection in a chat and inspect the scope of device access wi
       "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     ),
   ).toBeInTheDocument();
-  click(await findFastControl("button", "Close remote access", panel));
+  click(await findFastControl("button", "Close computers", panel));
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
@@ -491,7 +486,7 @@ test("Find a Node connection in a chat and inspect the scope of device access wi
 });
 
 test("Manage device permissions from a collapsed sidebar row without losing the search or draft", async () => {
-  const { editor, panel } = await openConnectionsSidebar("Remote access");
+  const { editor, panel } = await openConnectionsSidebar("Computers");
   const search = within(panel).getByRole("searchbox");
   await fill(search, "Home");
   const row = await findFastControl("button", "Home", panel);
@@ -590,10 +585,10 @@ test("Switch from filtered connectors to all remote devices without losing the c
   ).resolves.toBeInTheDocument();
   const connectors = await findFastControl("button", "Connectors");
   expect(connectors).toHaveAttribute("aria-pressed", "true");
-  const remote = await findFastControl("button", "Remote access");
+  const remote = await findFastControl("button", "Computers");
   click(remote);
   const devices = await screen.findByRole("complementary", {
-    name: "Remote access",
+    name: "Computers",
   });
   await expect(
     findFastControl("button", /Office Mac/, devices),

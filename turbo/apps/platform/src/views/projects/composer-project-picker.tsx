@@ -1,10 +1,8 @@
 import { ProjectComputer } from "../okou-page/remote-device-directory.tsx";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { FolderDeviceMenu } from "./folder-device-menu.tsx";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { folderBasename, projectDevice } from "./composer-project.tsx";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   Button,
   Input,
@@ -26,7 +24,6 @@ import {
   Search,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import type { ComposerProjectSignals } from "../../signals/projects/composer-project.ts";
 import {
@@ -41,14 +38,6 @@ import {
   remoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-
-export function useProjectPicker() {
-  return (
-    useLastResolved(featureSwitches$)?.[
-      FeatureSwitchKey.ComposerProjectPicker
-    ] === true
-  );
-}
 
 // Both labels share one line when the preferred text fits. It takes all
 // spare space, leaving the fallback zero width. Otherwise it wraps out of
@@ -104,7 +93,7 @@ function BoundLocation({
   path,
   signals,
 }: {
-  signals?: ComposerSignals;
+  signals: ComposerSignals;
   connectionId: string;
   path: string;
 }) {
@@ -116,27 +105,23 @@ function BoundLocation({
   const displayPath = formatDisplayPath(path, homes?.[connectionId]);
   const label = device ? `${device.displayName} · ${displayPath}` : displayPath;
   return (
-    <span className={signals ? "flex shrink-0" : "flex min-w-0"} ref={mount}>
-      {signals ? (
-        <span ref={monitor} className="flex">
-          {device ? (
-            <FolderDeviceMenu
-              signals={signals.folderAccess}
-              threadId={signals.threadId}
-              connectionId={connectionId}
-              device={device}
-              path={displayPath}
-            >
-              <ProjectComputer connectionId={connectionId} title={label} />
-              <span className="sr-only">{label}</span>
-            </FolderDeviceMenu>
-          ) : (
+    <span className="flex shrink-0" ref={mount}>
+      <span ref={monitor} className="flex">
+        {device ? (
+          <FolderDeviceMenu
+            signals={signals.folderAccess}
+            threadId={signals.threadId}
+            connectionId={connectionId}
+            device={device}
+            path={displayPath}
+          >
             <ProjectComputer connectionId={connectionId} title={label} />
-          )}
-        </span>
-      ) : (
-        <ProjectLocation path={displayPath} device={device?.displayName} />
-      )}
+            <span className="sr-only">{label}</span>
+          </FolderDeviceMenu>
+        ) : (
+          <ProjectComputer connectionId={connectionId} title={label} />
+        )}
+      </span>
     </span>
   );
 }
@@ -148,25 +133,10 @@ function ProjectSummary({
   project: Project;
   nameOnly?: boolean;
 }) {
-  const { connectionId, path } = project;
   return (
     <>
       {!nameOnly && <Folder size={16} className="shrink-0" aria-hidden />}
-      <span
-        className={
-          !nameOnly && connectionId && path
-            ? "max-w-[50%] shrink-0 truncate"
-            : "truncate"
-        }
-      >
-        {project.name}
-      </span>
-      {!nameOnly && connectionId && path && (
-        <>
-          <span aria-hidden className="h-4 w-px shrink-0 bg-divider" />
-          <BoundLocation connectionId={connectionId} path={path} />
-        </>
-      )}
+      <span className="truncate">{project.name}</span>
     </>
   );
 }
@@ -355,8 +325,7 @@ export function ComposerProjectRow({
   signals: ComposerSignals;
 }) {
   const picker = signals.project;
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
-  if (sidebar && project?.connectionId && project.path) {
+  if (project?.connectionId && project.path) {
     return (
       <div className="flex h-8 min-w-0 items-center gap-1 text-sm">
         <BoundLocation
