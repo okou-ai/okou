@@ -101,7 +101,7 @@ pub async fn run_node_service(
     let diagnostics = match crate::doctor::listen(&options.config_path, node.clone()) {
         Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
         Err(err) => {
-            tracing::warn!(%err,"Service diagnostics unavailable");
+            tracing::warn!(%err, "Service diagnostics unavailable");
             None
         }
     };
@@ -226,12 +226,14 @@ pub async fn run_node_service(
                 tokio::select! {
                     _ = cancel_hb.cancelled() => break,
                     _ = interval.tick() => {
-                        #[cfg(target_os="macos")]
-                        let (caps_hb,perms_hb)={
-                            let mut caps=caps_hb.clone();
-                            let perms=refresh_screen(&node_hb,&mut caps).await;
-                            if !use_heartbeat && published.0==caps && published.1==perms {continue;}
-                            (caps,perms)
+                        #[cfg(target_os = "macos")]
+                        let (caps_hb, perms_hb) = {
+                            let mut caps = caps_hb.clone();
+                            let perms = refresh_screen(&node_hb, &mut caps).await;
+                            if !use_heartbeat && published.0 == caps && published.1 == perms {
+                                continue;
+                            }
+                            (caps, perms)
                         };
                         let runtime_body = HostRuntimeBody {
                             installation_id: installation_id_hb.clone(),
@@ -242,15 +244,17 @@ pub async fn run_node_service(
                             supported_capabilities: caps_hb.clone(),
                             permissions: perms_hb.clone(),
                         };
-                        let result=if use_heartbeat{
+                        let result = if use_heartbeat {
                             api_hb.heartbeat_host(&host_id_hb, &runtime_body).await
-                        }else{
+                        } else {
                             api_hb.publish_state(&host_id_hb, &runtime_body).await
                         };
                         match result {
                             Ok(_) => {
-                                #[cfg(target_os="macos")]
-                                {published=(caps_hb,perms_hb);}
+                                #[cfg(target_os = "macos")]
+                                {
+                                    published = (caps_hb, perms_hb);
+                                }
                             }
                             Err(err) if is_fatal_authority(&err) => {
                                 *fatal_hb.lock().await = Some(err.to_string());
@@ -365,14 +369,9 @@ pub async fn run_node_service(
 #[cfg(target_os = "macos")]
 async fn refresh_screen(node: &NodeContext, capabilities: &mut Vec<String>) -> HostPermissions {
     let state = crate::doctor::mac::screen().await.unwrap_or_default();
-    let enabled = state.available();
-    node.native_screen.send_if_modified(|active| {
-        let changed = *active != enabled;
-        *active = enabled;
-        changed
-    });
+    state.update(&node.native_screen);
     capabilities.retain(|key| key != "node.screen.v2");
-    if enabled {
+    if state.available() {
         capabilities.push("node.screen.v2".into());
     }
     HostPermissions {

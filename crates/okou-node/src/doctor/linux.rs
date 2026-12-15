@@ -12,7 +12,7 @@ pub(crate) fn session() -> Option<&'static str> {
     }
 }
 
-pub(super) async fn probe(report: &mut Report, _guide: bool) {
+pub(super) async fn probe(report: &mut Report) {
     let Some(session) = session() else {
         report.headless = true;
         report.line(
@@ -80,4 +80,25 @@ pub(super) async fn recover(service: &ServiceFile) -> io::Result<bool> {
     }
     output(systemctl().args(["start", service.name])).await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn x11_probe_does_not_accept_an_unreachable_display() {
+        let result = output(
+            Command::new("/usr/bin/python3")
+                .args(["-IB", "-c", include_str!("linux.py"), "X11"])
+                .env_clear()
+                .env("DISPLAY", "invalid-display"),
+        )
+        .await
+        .unwrap();
+        assert!(
+            result.contains("Cannot open DISPLAY") || result.contains("Install libX11"),
+            "{result}"
+        );
+    }
 }

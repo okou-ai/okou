@@ -140,3 +140,22 @@ esac"#,
         }
     }
 }
+
+#[test]
+fn fix_does_not_modify_invalid_config_or_echo_its_contents() {
+    let home = tempfile::tempdir().unwrap();
+    let path = config(home.path());
+    fs::write(&path, r#"{"installationId": "secret-in-invalid-config"}"#).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    let result = cli(home.path()).arg("--fix").output().unwrap();
+    assert_eq!(result.status.code(), Some(2));
+    assert!(
+        !String::from_utf8(result.stderr)
+            .unwrap()
+            .contains("secret-in-invalid-config")
+    );
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+}

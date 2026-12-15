@@ -1,7 +1,8 @@
-use super::{Report, output};
+use super::{Report, Request, output};
 use std::io;
 use std::path::PathBuf;
 use tokio::process::Command;
+use tokio::sync::watch;
 
 #[derive(Default, Debug, serde::Deserialize, PartialEq, Eq)]
 pub(crate) struct Screen {
@@ -16,9 +17,22 @@ impl Screen {
         self.console && self.recording && self.accessibility
     }
 
+    // Every open stream watches this sender. A lock transition must not
+    // wake receivers or tear down a valid capture session.
+    pub(crate) fn update(&self, enabled: &watch::Sender<bool>) {
+        enabled.send_if_modified(|active| {
+            let changed = *active != self.available();
+            *active = self.available();
+            changed
+        });
+    }
+
     fn describe(&self, report: &mut Report, enabled: bool) {
         if !self.console {
-            report.issue("Session","Log in to the graphical desktop as the Node user. Run okou-node doctor --fix there.");
+            report.issue(
+                "Session",
+                "No active login for this service. Run okou-node doctor --fix locally after graphical login.",
+            );
             return;
         }
         for (name, granted) in [
@@ -44,7 +58,10 @@ impl Screen {
             if enabled {
                 report.line("OK", "Remote Desktop", "node.screen.v2 enabled locally");
             } else {
-                report.issue("Remote Desktop","Not enabled by the host yet. Check registration and recheck after the permission refresh.");
+                report.issue(
+                    "Remote Desktop",
+                    "Not enabled by the host yet. Check registration and recheck after the permission refresh.",
+                );
             }
         } else {
             report.line("BLOCKED", "Remote Desktop", "Requires both permissions");
@@ -67,7 +84,10 @@ pub(crate) fn helpers() -> io::Result<PathBuf> {
     if dir.ends_with("Contents/MacOS") {
         return Ok(dir.with_file_name("Helpers"));
     }
-    Ok(dir.to_owned())
+    if dir.ends_with("Contents/Helpers") {
+        return Ok(dir.to_owned());
+    }
+    Err(io::Error::other("No application bundle"))
 }
 
 pub(crate) async fn screen() -> io::Result<Screen> {
@@ -88,32 +108,81 @@ fn agent_permissions(value: &serde_json::Value) -> (bool, bool) {
     (granted("accessibility"), granted("screen_recording"))
 }
 
-pub(super) async fn probe(report: &mut Report, guide: bool, enabled: bool) {
+pub(super) async fn probe(
+    report: &mut Report,
+    request: Request,
+    enabled: &watch::Sender<bool>,
+    embedded: bool,
+) {
     let Ok(dir) = helpers() else {
-        report.issue("Desktop", "Cannot locate helper directory.");
+        report.issue(
+            "Desktop",
+            "No application bundle. Run okou-node install with the macOS release CLI.",
+        );
         return;
     };
     report.line("INFO", "Helpers", &dir.display().to_string());
     let Ok(screen) = screen().await else {
-        report.issue("okou-screen","Cannot check screen permissions. Update the running host and verify the signed application.");
+        report.issue(
+            "okou-screen",
+            "Cannot check screen permissions. Update the running host and verify the signed application.",
+        );
         return;
     };
-    screen.describe(report, enabled);
+    if !embedded && request == Request::Recheck {
+        screen.update(enabled);
+    }
+    screen.describe(report, *enabled.borrow());
     if !screen.console {
         return;
     }
     let agent = dir.join("agent-desktop");
     let details = output(Command::new(&agent).arg("permissions")).await;
-    let Some(value) = details.ok().and_then(|out| serde_json::from_str(&out).ok()) else {
+    let value = details.ok().and_then(|out| serde_json::from_str(&out).ok());
+    describe_agent(report, &screen, value.as_ref());
+    if request == Request::Guide
+        && report.guide
+        && output(Command::new(&agent).args(["permissions", "--guide"]))
+            .await
+            .is_err()
+    {
+        report.issue(
+            "Permission guide",
+            "Open System Settings > Privacy & Security for the application above.",
+        );
+    }
+}
+
+fn describe_agent(report: &mut Report, screen: &Screen, details: Option<&serde_json::Value>) {
+    let Some(value) = details else {
+        if screen.locked {
+            report.line(
+                "LIMITED",
+                "agent-desktop",
+                "Permission probe unavailable while locked. Recheck after unlocking locally.",
+            );
+            return;
+        }
         report.issue(
             "agent-desktop",
             "Permission probe failed. Check the bundled agent-desktop and macOS helper.",
         );
         return;
     };
-    let (ax, recording) = agent_permissions(&value);
+    let (ax, recording) = agent_permissions(value);
     if (ax, recording) != (screen.accessibility, screen.recording) {
-        report.issue("agent-desktop","Permissions differ from okou-screen. Check the responsible application in System Settings.");
+        if screen.locked {
+            report.line(
+                "LIMITED",
+                "agent-desktop",
+                "Recheck automation after unlocking locally.",
+            );
+            return;
+        }
+        report.issue(
+            "agent-desktop",
+            "Permissions differ from okou-screen. Check the responsible application in System Settings.",
+        );
     }
     if ax && recording {
         report.line(
@@ -132,17 +201,6 @@ pub(super) async fn probe(report: &mut Report, guide: bool, enabled: bool) {
             },
         );
         report.guide = !screen.locked;
-        if guide
-            && report.guide
-            && output(Command::new(&agent).args(["permissions", "--guide"]))
-                .await
-                .is_err()
-        {
-            report.issue(
-                "Permission guide",
-                "Open System Settings > Privacy & Security for the application above.",
-            );
-        }
     }
 }
 
@@ -174,10 +232,19 @@ mod tests {
             console: true,
             locked: false,
         };
+        let (enabled, mut stream) = watch::channel(false);
+        screen.update(&enabled);
+        assert!(*stream.borrow_and_update());
         for locked in [false, true, false] {
             screen.locked = locked;
             let mut report = Report::default();
-            screen.describe(&mut report, screen.available());
+            screen.update(&enabled);
+            assert!(!stream.has_changed().unwrap());
+            let reconnect = enabled.subscribe();
+            assert!(*reconnect.borrow());
+            screen.describe(&mut report, *reconnect.borrow());
+            let granted = serde_json::json!({"accessibility":{"state":"granted"},"screen_recording":{"state":"granted"}});
+            describe_agent(&mut report, &screen, (!locked).then_some(&granted));
             assert_eq!(report.issues, 0);
             assert!(report.lines.iter().any(|s| s.contains("node.screen.v2")));
             assert_eq!(
@@ -186,6 +253,10 @@ mod tests {
             );
             assert!(!report.guide);
         }
+        screen.recording = false;
+        screen.update(&enabled);
+        assert!(stream.has_changed().unwrap());
+        assert!(!*enabled.subscribe().borrow());
     }
     #[test]
     fn missing_permission_cannot_enable_remote_desktop() {
@@ -203,10 +274,34 @@ mod tests {
             assert!(report.lines.iter().any(|s| s.contains("BLOCKED")));
         }
     }
+    #[test]
+    fn guide_is_offered_only_for_missing_grants_on_an_unlocked_session() {
+        for locked in [true, false] {
+            let screen = Screen {
+                console: true,
+                locked,
+                accessibility: true,
+                recording: false,
+            };
+            let mut report = Report::default();
+            screen.describe(&mut report, false);
+            let partial = serde_json::json!({"accessibility":{"state":"granted"},"screen_recording":{"state":"denied"}});
+            describe_agent(&mut report, &screen, Some(&partial));
+            assert_eq!(report.guide, !locked);
+            assert_eq!(report.issues, 1);
+        }
+    }
+
     #[tokio::test]
     async fn missing_helpers_do_not_trigger_a_permission_guide() {
         let mut report = Report::default();
-        probe(&mut report, false, false).await;
+        probe(
+            &mut report,
+            Request::Inspect,
+            &watch::channel(false).0,
+            false,
+        )
+        .await;
         assert!(report.issues > 0);
         assert!(!report.guide);
     }

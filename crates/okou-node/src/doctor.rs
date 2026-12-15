@@ -5,6 +5,7 @@ use std::io::{self, IsTerminal, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -15,14 +16,21 @@ use tokio::time::timeout;
 
 use crate::config::{NODE_VERSION, NodeConfig, config_path, home_dir};
 use crate::instance::{self, Identity, Instance};
+use crate::node::context::NodeContext;
 use crate::service::{ServiceFile, service_file};
 
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;
 #[cfg(any(target_os = "macos", test))]
 pub(crate) mod mac;
-use crate::node::context::NodeContext;
-use std::sync::Arc;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum Request {
+    Inspect = 0,
+    Guide = 1,
+    Recheck = 2,
+}
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Report {
@@ -70,13 +78,22 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
     if client.peer_cred()?.uid() != uid() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let guide = match client.read_u8().await? {
-        0 => false,
-        1 => true,
+    let request = match timeout(Duration::from_secs(1), client.read_u8()).await?? {
+        0 => Request::Inspect,
+        1 => Request::Guide,
+        2 => Request::Recheck,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let mut report = Report::default();
-    report.line("OK", "Runtime", &node.node_version());
+    report.line("OK", "Runtime", NODE_VERSION);
+    let worker = node.node_version();
+    if worker != NODE_VERSION {
+        report.line(
+            "INFO",
+            "Live worker",
+            &format!("{worker}. Restart the service when idle to update the resident host."),
+        );
+    }
     report.line(
         "INFO",
         "Host",
@@ -87,16 +104,26 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
         },
     );
     #[cfg(target_os = "linux")]
-    linux::probe(&mut report, guide).await;
+    {
+        if request == Request::Guide {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        linux::probe(&mut report).await;
+    }
     #[cfg(target_os = "macos")]
     {
-        let enabled = *node.native_screen.borrow();
-        mac::probe(&mut report, guide, enabled).await;
+        mac::probe(
+            &mut report,
+            request,
+            &node.native_screen,
+            node.desktop_version.is_some(),
+        )
+        .await;
     }
     client.write_all(&serde_json::to_vec(&report)?).await
 }
 
-// The caller holds the per-config instance lock. Only remove stale sockets.
+// Avoid replacing an active endpoint or an unrelated file.
 pub(crate) fn listen(
     config: &Path,
     node: Arc<NodeContext>,
@@ -106,8 +133,10 @@ pub(crate) fn listen(
         if !meta.file_type().is_socket() || meta.uid() != uid() {
             return Err(io::ErrorKind::AlreadyExists.into());
         }
-        if std::os::unix::net::UnixStream::connect(&path).is_ok() {
-            return Err(io::ErrorKind::AddrInUse.into());
+        match std::os::unix::net::UnixStream::connect(&path) {
+            Ok(_) => return Err(io::ErrorKind::AddrInUse.into()),
+            Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => (),
+            Err(error) => return Err(error),
         }
         fs::remove_file(&path)?;
     }
@@ -120,12 +149,12 @@ pub(crate) fn listen(
     }))
 }
 
-async fn query(path: &Path, guide: bool) -> io::Result<Report> {
+async fn query(path: &Path, request: Request) -> io::Result<Report> {
     let mut client = UnixStream::connect(path.with_added_extension("doctor")).await?;
     if client.peer_cred()?.uid() != uid() {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    client.write_u8(u8::from(guide)).await?;
+    client.write_u8(request as u8).await?;
     let mut bytes = Vec::new();
     client.take(32768).read_to_end(&mut bytes).await?;
     Ok(serde_json::from_slice(&bytes)?)
@@ -148,26 +177,29 @@ fn confirm(message: &str) -> io::Result<bool> {
 }
 
 pub async fn desktop(path: &Path, fix: bool) -> io::Result<bool> {
-    let mut report = timeout(Duration::from_secs(22), query(path, false)).await??;
+    let mut report = timeout(Duration::from_secs(22), query(path, Request::Inspect)).await??;
     #[cfg(target_os = "linux")]
     if report.headless && linux::session().is_some() {
-        report.issue("Service display","The shell has a display but the service does not. Start the node from the graphical session or refresh the systemd user service environment.");
+        report.issue(
+            "Service display",
+            "The service has no display. Start okou-node run from the graphical session or refresh the systemd user service environment.",
+        );
     }
     report.print();
-    if report.guide
-        && fix
+    if fix
+        && report.guide
         && confirm(
             "Allow Okou Node to guide Accessibility and Screen Recording setup? This enables desktop access for authorized users.",
         )?
     {
-        let guided = timeout(Duration::from_secs(22), query(path, true)).await??;
+        let guided = timeout(Duration::from_secs(22), query(path, Request::Guide)).await??;
         guided.print();
         if guided.issues == 0 {
             return Ok(true);
         }
         println!("After reviewing System Settings press Return to recheck, or Ctrl-D to skip.");
         if io::stdin().read_line(&mut String::new())? > 0 {
-            report = timeout(Duration::from_secs(22), query(path, false)).await??;
+            report = timeout(Duration::from_secs(22), query(path, Request::Recheck)).await??;
             report.print();
         }
     }
@@ -176,11 +208,6 @@ pub async fn desktop(path: &Path, fix: bool) -> io::Result<bool> {
 
 fn check_mode(file: &File, fix: bool, report: &mut Report) -> io::Result<()> {
     let meta = file.metadata()?;
-    if !meta.is_file() || meta.uid() != uid() || meta.nlink() != 1 {
-        return Err(io::Error::other(
-            "Expected a private, user-owned configuration file without links",
-        ));
-    }
     if meta.mode() & 0o777 != 0o600 {
         if !fix {
             report.issue(
@@ -265,16 +292,29 @@ async fn standalone(fix: bool) -> io::Result<bool> {
     let path = config_path()?;
     let mut report = Report::default();
     println!("Okou Node {NODE_VERSION}");
-    match File::options()
+    let file = match File::options()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&path)
     {
-        Ok(file) => check_mode(&file, fix, &mut report)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+        Ok(file) => Some(file),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
-    }
-    let config = NodeConfig::load_or_default(&path)?;
+    };
+    let config = if let Some(file) = file {
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.uid() != uid() || meta.nlink() != 1 {
+            return Err(io::Error::other(
+                "Expected a private, user-owned configuration file without links",
+            ));
+        }
+        let config: NodeConfig = serde_json::from_reader(&file)
+            .map_err(|_| io::Error::other("Invalid Node configuration. Check the JSON file."))?;
+        check_mode(&file, fix, &mut report)?;
+        config
+    } else {
+        NodeConfig::default()
+    };
     let home = home_dir()?;
     let service = service_file(&home)?;
     let installed = service.path.is_file();
@@ -350,11 +390,11 @@ async fn standalone(fix: bool) -> io::Result<bool> {
     report.print();
     match desktop(&path, fix).await {
         Ok(ready) => Ok(ready && report.issues == 0),
-        Err(err) => {
-            eprintln!(
+        Err(err) => Err(io::Error::new(
+            err.kind(),
+            format!(
                 "Cannot inspect the running Node ({err}). Check its version and restart it after updating."
-            );
-            Err(err)
-        }
+            ),
+        )),
     }
 }
