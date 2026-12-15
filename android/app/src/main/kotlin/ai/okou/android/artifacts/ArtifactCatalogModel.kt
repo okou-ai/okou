@@ -168,7 +168,8 @@ internal constructor(
     private val unavailableThreads: Flow<Set<String>> = emptyFlow(),
     private val wallMillis: () -> Long = System::currentTimeMillis,
     private val snapshotClock: TimeSource = MemorySnapshotClock,
-    private val onCatalogDenied: () -> Unit = {},
+    private val onCatalogDenied: (() -> Unit)? = null,
+    private val onCatalogRefreshed: (ArtifactQuery) -> Unit = {},
     sharedInlineImages: InlineArtifactImages? = null,
     sharedLinkEditors: ArtifactLinkCache? = null,
     private val sessionFailure: (Exception) -> Unit,
@@ -1739,7 +1740,7 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 val failure = problem(error)
                 if (failure == ArtifactProblem.Denied || failure == ArtifactProblem.Missing) {
-                    if (activeCatalogState.query == query)
+                    if (failure == ArtifactProblem.Denied || activeCatalogState.query == query)
                         failCatalog(query, append = true, failure)
                     visit.denyAccess()
                 } else visit.failAppend()
@@ -2420,6 +2421,7 @@ internal constructor(
                     catalogObservers.sync(query)
                     syncLegacyState()
                 }
+                if (!append) onCatalogRefreshed(query)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -2446,8 +2448,7 @@ internal constructor(
 
     private fun failCatalog(query: ArtifactQuery, append: Boolean, problem: ArtifactProblem) {
         if (problem == ArtifactProblem.Denied) {
-            evictDeniedCatalogs()
-            onCatalogDenied()
+            onCatalogDenied?.invoke() ?: evictDeniedCatalogs()
             return
         }
         val removed = problem == ArtifactProblem.Missing
