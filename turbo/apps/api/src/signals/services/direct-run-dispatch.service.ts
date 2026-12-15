@@ -690,6 +690,33 @@ function busyRetryRemaining(
   return remaining > 0 ? remaining : busyRetry.retryAtExpiry ? 0 : undefined;
 }
 
+async function resolveWireOffer(args: {
+  readonly body: SerializedDispatch;
+  readonly preference: PlacementPreference | undefined;
+  readonly preparedFirstOffer: WireDispatchOffer | undefined;
+  readonly window: DeliveryWindow;
+  readonly preparationTiming: RunnerDispatchPreparationTiming | undefined;
+}) {
+  if (args.preparedFirstOffer !== undefined) {
+    return {
+      offer: args.preparedFirstOffer,
+      preparationTiming: args.preparationTiming,
+    };
+  }
+  const encodeStartedAt = monotonicNow();
+  const offer = await encodeDispatchOffer(
+    createDispatchOffer(args.body, args.preference, args.window),
+    args.window,
+  );
+  return {
+    offer,
+    preparationTiming: args.preparationTiming && {
+      ...args.preparationTiming,
+      offerEncodeWaitMs: monotonicNow() - encodeStartedAt,
+    },
+  };
+}
+
 /** One process retains every ambiguous attempt until this original window ends. */
 const offerToProcess$ = command(
   async (
@@ -712,24 +739,10 @@ const offerToProcess$ = command(
     signal.throwIfAborted();
     let uncertain = false;
     let retry = 0;
-    let preparationTiming = args.preparationTiming;
-    let offer: WireDispatchOffer;
-    if (args.preparedFirstOffer !== undefined) {
-      offer = args.preparedFirstOffer;
-    } else {
-      const encodeStartedAt = monotonicNow();
-      offer = await encodeDispatchOffer(
-        createDispatchOffer(args.body, args.preference, args.window),
-        args.window,
-      );
-      if (preparationTiming !== undefined) {
-        preparationTiming = {
-          ...preparationTiming,
-          offerEncodeWaitMs: monotonicNow() - encodeStartedAt,
-        };
-      }
-    }
+    const resolved = await resolveWireOffer(args);
     signal.throwIfAborted();
+    const { offer } = resolved;
+    let preparationTiming = resolved.preparationTiming;
     let gzipEncodeMs = offer.gzipEncodeMs;
     // The first assignment is the final owner observation before its first POST.
     // The Runner reconciles any cancellation committed after that write.
@@ -1091,6 +1104,21 @@ function resolveTargetDispatchBody(args: {
   return { body, usePreEncoded, offerEncodeSource };
 }
 
+function resolveDeliveryWindow(
+  preEncodedFirstOffer: PreEncodedFirstOffer | undefined,
+  apiStartTime: number,
+) {
+  const preEncodedWindowValid =
+    preEncodedFirstOffer !== undefined &&
+    remainingDelivery(preEncodedFirstOffer.window) > 0;
+  return {
+    preEncodedWindowValid,
+    window: preEncodedWindowValid
+      ? preEncodedFirstOffer.window
+      : createDeliveryWindow(apiStartTime),
+  };
+}
+
 export const dispatchPreparedRun$ = command(
   async ({ get, set }, args: RunDelivery, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -1098,13 +1126,10 @@ export const dispatchPreparedRun$ = command(
     let owner: DirectRunTarget | null = input.initialOwner;
     let uncertain = false;
     const outcome = await settleIncludingAbort(async () => {
-      const { preEncodedFirstOffer } = args;
-      const preEncodedWindowValid =
-        preEncodedFirstOffer !== undefined &&
-        remainingDelivery(preEncodedFirstOffer.window) > 0;
-      const window = preEncodedWindowValid
-        ? preEncodedFirstOffer.window
-        : createDeliveryWindow(get(apiStartTime$));
+      const { preEncodedWindowValid, window } = resolveDeliveryWindow(
+        args.preEncodedFirstOffer,
+        get(apiStartTime$),
+      );
       const token = `${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`;
       let firstCandidateAttempt = true;
       for (const target of dispatchCandidates(args)) {
@@ -1189,11 +1214,7 @@ export const dispatchPreparedRun$ = command(
           : offering);
         uncertain = delivery === "uncertain";
         if (delivery === "accepted" || delivery === "uncertain") {
-          return {
-            kind: delivery,
-            terminal: null,
-            failure: undefined,
-          };
+          return { kind: delivery, terminal: null, failure: undefined };
         }
         if (delivery === "stopped") {
           const terminal = await set(
