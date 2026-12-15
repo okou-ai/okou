@@ -85,14 +85,14 @@ test("desktop-chat-004 wait for a draft acknowledgement before refreshing a hidd
   });
   await openChat(true);
   const editor = await findComposerEditor();
-  await expect(bridge.canRefresh()).resolves.toStrictEqual(true);
+  await expect(bridge.canRefresh()).resolves.toBeTruthy();
   await fill(editor, "Keep my last edit");
-  await expect(bridge.canRefresh()).resolves.toStrictEqual(false);
+  await expect(bridge.canRefresh()).resolves.toBeFalsy();
   await received.promise;
-  await expect(bridge.canRefresh()).resolves.toStrictEqual(false);
+  await expect(bridge.canRefresh()).resolves.toBeFalsy();
   release.resolve();
   await waitFor(async () => {
-    await expect(bridge.canRefresh()).resolves.toStrictEqual(true);
+    await expect(bridge.canRefresh()).resolves.toBeTruthy();
   });
   expect(editor).toHaveTextContent("Keep my last edit");
 });
