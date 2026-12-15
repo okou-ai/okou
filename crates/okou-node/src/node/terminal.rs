@@ -20,12 +20,13 @@ use std::{
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, unix::AsyncFd},
-    sync::broadcast,
+    sync::{broadcast, mpsc},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 const MAX_SESSIONS: usize = 16;
+const MAX_PENDING_INPUTS: usize = 64;
 const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const KILL_GRACE: Duration = Duration::from_millis(200);
 
@@ -35,6 +36,7 @@ pub(super) struct Hub(Arc<Mutex<BTreeMap<Uuid, Session>>>);
 struct Session {
     master: Arc<AsyncFd<File>>,
     state: Arc<Mutex<Screen>>,
+    input: mpsc::Sender<(Uuid, Vec<u8>)>,
     stop: CancellationToken,
 }
 impl Drop for Session {
@@ -169,23 +171,33 @@ impl Session {
             controller,
             events: broadcast::channel(128).0,
         }));
+        let (input, input_rx) = mpsc::channel(MAX_PENDING_INPUTS);
         let stop = CancellationToken::new();
         let session = Self {
             master: master.clone(),
             state: state.clone(),
+            input,
             stop: stop.clone(),
         };
         tokio::spawn(async move {
             let exited = {
-                let reader = read_pty(master, state);
+                let reader = read_pty(master.clone(), state.clone());
+                let writer = write_pty(master, state, input_rx);
+                let wait = group.wait();
                 tokio::pin!(reader);
-                tokio::select! {
-                    _ = stop.cancelled() => false,
-                    _ = group.wait() => {
-                        let _ = tokio::time::timeout(EXIT_DRAIN_TIMEOUT, &mut reader).await;
-                        true
+                tokio::pin!(writer);
+                tokio::pin!(wait);
+                let mut writing = true;
+                loop {
+                    tokio::select! {
+                        _ = stop.cancelled() => break false,
+                        _ = &mut wait => {
+                            let _ = tokio::time::timeout(EXIT_DRAIN_TIMEOUT, &mut reader).await;
+                            break true;
+                        }
+                        _ = &mut reader => break false,
+                        _ = &mut writer, if writing => writing = false,
                     }
-                    _ = &mut reader => false,
                 }
             };
             if let Some(sessions) = sessions.upgrade() {
@@ -247,6 +259,31 @@ async fn read_pty(master: Arc<AsyncFd<File>>, state: Arc<Mutex<Screen>>) -> io::
     }
 }
 
+async fn write_pty(
+    master: Arc<AsyncFd<File>>,
+    state: Arc<Mutex<Screen>>,
+    mut input: mpsc::Receiver<(Uuid, Vec<u8>)>,
+) {
+    while let Some((viewer, bytes)) = input.recv().await {
+        let mut data = bytes.as_slice();
+        while !data.is_empty() {
+            let Ok(mut ready) = master.writable().await else {
+                return;
+            };
+            let screen = state.lock().unwrap_or_else(|e| e.into_inner());
+            if screen.controller != viewer {
+                break;
+            }
+            if let Ok(result) = ready.try_io(|fd| fd.get_ref().write(data)) {
+                match result {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => data = data.get(n..).unwrap_or_default(),
+                }
+            }
+        }
+    }
+}
+
 struct View {
     id: Uuid,
     events: broadcast::Receiver<Event>,
@@ -296,32 +333,9 @@ impl Hub {
             screen.controller == viewer,
         ))
     }
-    async fn input(&self, id: Uuid, viewer: Uuid, mut data: &[u8]) {
-        let Some((master, state, stop)) = self
-            .sessions()
-            .get(&id)
-            .map(|s| (s.master.clone(), s.state.clone(), s.stop.clone()))
-        else {
-            return;
-        };
-        while !data.is_empty() {
-            let mut ready = tokio::select! {
-                _ = stop.cancelled() => return,
-                ready = master.writable() => match ready {
-                    Ok(ready) => ready,
-                    Err(_) => return,
-                },
-            };
-            let screen = state.lock().unwrap_or_else(|e| e.into_inner());
-            if screen.controller != viewer || stop.is_cancelled() {
-                return;
-            }
-            if let Ok(result) = ready.try_io(|fd| fd.get_ref().write(data)) {
-                match result {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => data = data.get(n..).unwrap_or_default(),
-                }
-            }
+    fn input(&self, id: Uuid, viewer: Uuid, data: Vec<u8>) {
+        if let Some(tx) = self.sessions().get(&id).map(|s| s.input.clone()) {
+            let _ = tx.try_send((viewer, data));
         }
     }
 }
@@ -416,7 +430,7 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
                 }
             }
             Request::Input { id, data } if attached == Some(id) => {
-                hub.input(id, viewer, data.as_bytes()).await;
+                hub.input(id, viewer, data.into_bytes());
             }
             Request::Resize { id, cols, rows } if attached == Some(id) => {
                 if let Some(session) = hub.sessions().get(&id) {
@@ -455,9 +469,8 @@ mod tests {
         hub.input(
             view.id,
             viewer,
-            b"printf '\\033]0;old\\007\\033]2;worker\\007'; read -r line\n",
-        )
-        .await;
+            b"printf '\\033]0;old\\007\\033]2;worker\\007'; read -r line\n".to_vec(),
+        );
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 view.events.recv().await.unwrap();
@@ -593,6 +606,113 @@ mod tests {
             .unwrap();
         let list: Value = read_json(&mut client_io).await.unwrap();
         assert_eq!(list, json!({"type": "list", "ids": []}));
+
+        drop(client_io);
+        let _ = server.await;
+    }
+
+    #[tokio::test]
+    async fn large_input_to_non_reading_command_does_not_block_output_or_control() {
+        let hub = Arc::new(Hub::default());
+        let (server_io, mut client_io) = tokio::io::duplex(65536);
+        let hub_task = hub.clone();
+        let server = tokio::spawn(async move { interact(server_io, &hub_task).await });
+
+        write_json(&mut client_io, &json!({"type": "create"}))
+            .await
+            .unwrap();
+        let snapshot: Value = read_json(&mut client_io).await.unwrap();
+        assert_eq!(snapshot["type"], "snapshot");
+        let id = snapshot["id"].as_str().unwrap().to_string();
+        loop {
+            let msg: Value = read_json(&mut client_io).await.unwrap();
+            if msg["type"] == "control" {
+                break;
+            }
+        }
+
+        // Start a foreground command that produces output while ignoring stdin.
+        write_json(
+            &mut client_io,
+            &json!({
+                "type": "input",
+                "id": id,
+                "data": "sh -c 'stty -echo; printf READY_BLOCK\\n; sleep 0.2; printf LIVE_WHILE_BLOCKED\\n; sleep 30'\n",
+            }),
+        )
+        .await
+        .unwrap();
+
+        let mut collected = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let msg: Value = read_json(&mut client_io).await.unwrap();
+                if msg["type"] == "output" {
+                    let chunk = STANDARD.decode(msg["data"].as_str().unwrap()).unwrap();
+                    collected.extend_from_slice(&chunk);
+                    if String::from_utf8_lossy(&collected).contains("READY_BLOCK") {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("foreground command should start");
+
+        // Saturate the kernel PTY input buffer (>4 KiB on Linux, >1 KiB on macOS).
+        write_json(
+            &mut client_io,
+            &json!({
+                "type": "input",
+                "id": id,
+                "data": "x".repeat(16384),
+            }),
+        )
+        .await
+        .unwrap();
+        write_json(&mut client_io, &json!({"type": "list"}))
+            .await
+            .unwrap();
+
+        let mut saw_list = false;
+        let mut saw_live = false;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !saw_list || !saw_live {
+                let msg: Value = read_json(&mut client_io).await.unwrap();
+                match msg["type"].as_str() {
+                    Some("list") => {
+                        assert_eq!(msg["ids"][0], id);
+                        saw_list = true;
+                    }
+                    Some("output") => {
+                        let chunk = STANDARD.decode(msg["data"].as_str().unwrap()).unwrap();
+                        collected.extend_from_slice(&chunk);
+                        if String::from_utf8_lossy(&collected).contains("LIVE_WHILE_BLOCKED") {
+                            saw_live = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("saturated PTY input must not stall list or output");
+
+        // Ending the session must also complete immediately.
+        write_json(&mut client_io, &json!({"type": "end", "id": id}))
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let msg: Value = read_json(&mut client_io).await.unwrap();
+                if msg["type"] == "ended" {
+                    assert_eq!(msg["id"], id);
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("end request should complete promptly");
 
         drop(client_io);
         let _ = server.await;

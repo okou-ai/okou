@@ -59,13 +59,20 @@ pub struct NodeContext {
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
     pub(crate) desktops: super::desktop::Pairings,
-    shell_env: tokio::sync::OnceCell<Arc<ShellEnv>>,
+    shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
     pub(super) agent_revocations: watch::Sender<()>,
-    pub(super) resources: super::resources::Resources,
+    pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
     shutdown: CancellationToken,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct WorkerCaches {
+    pub fs_index: Arc<WorkspaceFileIndex>,
+    pub shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
+    pub resources: Arc<super::resources::Resources>,
 }
 
 pub struct NodeContextOptions {
@@ -78,6 +85,10 @@ pub struct NodeContextOptions {
 
 impl NodeContext {
     pub fn new(options: NodeContextOptions) -> Arc<Self> {
+        Self::with_caches(options, WorkerCaches::default())
+    }
+
+    pub(super) fn with_caches(options: NodeContextOptions, caches: WorkerCaches) -> Arc<Self> {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
         Arc::new(Self {
@@ -86,17 +97,17 @@ impl NodeContext {
             desktop_version: options.desktop_version,
             keys: options.keys,
             directories: options.directories,
-            fs_index: Arc::new(WorkspaceFileIndex::default()),
+            fs_index: caches.fs_index,
             terminals: Default::default(),
             native_screen: watch::channel(false).0,
             desktops: Default::default(),
-            shell_env: tokio::sync::OnceCell::new(),
+            shell_env: caches.shell_env,
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
                 ..NodeState::default()
             }),
             agent_revocations: watch::channel(()).0,
-            resources: Default::default(),
+            resources: caches.resources,
             revoke: Mutex::new(shutdown.child_token()),
             goaway,
             shutdown,

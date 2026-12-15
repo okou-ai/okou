@@ -223,8 +223,19 @@ impl TicketKeys {
         self.state.lock().await.keys.clone()
     }
 
+    pub(super) fn keys_url(&self) -> Option<&str> {
+        match &self.source {
+            KeySource::Api { url, .. } => Some(url.as_str()),
+            KeySource::Static => None,
+        }
+    }
+
     pub fn from_api(api_url: &str) -> Arc<Self> {
         let url = format!("{}/api/node-tunnel/keys", api_url.trim_end_matches('/'));
+        Self::from_keys_url(url, HashMap::new())
+    }
+
+    pub(super) fn from_keys_url(url: String, keys: HashMap<String, Vec<u8>>) -> Arc<Self> {
         Arc::new(Self {
             source: KeySource::Api {
                 url,
@@ -234,11 +245,23 @@ impl TicketKeys {
                     .unwrap_or_default(),
             },
             state: Mutex::new(KeyState {
-                keys: HashMap::new(),
+                keys,
                 last_fetch: None,
             }),
             refresh_lock: Mutex::new(()),
         })
+    }
+
+    /// Updates the seed snapshot from the supervisor until this instance has
+    /// fetched directly from the key endpoint.
+    pub(super) async fn sync_unfetched(&self, keys: HashMap<String, Vec<u8>>) {
+        if keys.is_empty() {
+            return;
+        }
+        let mut state = self.state.lock().await;
+        if state.last_fetch.is_none() {
+            state.keys = keys;
+        }
     }
 
     pub fn from_static(keys: HashMap<String, Vec<u8>>) -> Arc<Self> {

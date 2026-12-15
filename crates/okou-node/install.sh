@@ -153,8 +153,12 @@ if [ "$VERSION_FROM_MANIFEST" = "1" ] && [ -z "${OKOU_NODE_BASE_URL:-}" ]; then
 fi
 
 TMP_DIR=$(mktemp -d)
+STAGED_BIN=""
 cleanup() {
   rm -rf "$TMP_DIR"
+  if [ -n "$STAGED_BIN" ]; then
+    rm -f "$STAGED_BIN"
+  fi
 }
 trap cleanup EXIT INT TERM
 
@@ -353,8 +357,11 @@ elif [ -z "${OKOU_NODE_BASE_URL:-}" ] && [ -z "${OKOU_NODE_RELEASE_URL_PREFIX:-}
 fi
 
 mkdir -p "$INSTALL_DIR"
-chmod 755 "${TMP_DIR}/${ASSET}"
-mv -f "${TMP_DIR}/${ASSET}" "${INSTALL_DIR}/okou-node"
+STAGED_BIN=$(mktemp "${INSTALL_DIR}/.okou-node.tmp.XXXXXX")
+cp "${TMP_DIR}/${ASSET}" "$STAGED_BIN"
+chmod 755 "$STAGED_BIN"
+mv -f "$STAGED_BIN" "${INSTALL_DIR}/okou-node"
+STAGED_BIN=""
 if [ "$AUTO_UPDATE" = 1 ]; then
   touch "${INSTALL_DIR}/.okou-node-auto-update"
 else

@@ -2,7 +2,7 @@
 //! A service stream pins exactly one generation until its last byte. No
 //! listener, host token, registration or stream replay in a worker.
 use super::{
-    context::{NodeContext, NodeContextOptions, NodeKind},
+    context::{NodeContext, NodeContextOptions, NodeKind, WorkerCaches},
     frame::{read_json, write_json},
     mux::{MuxClient, OPEN_STREAM_TIMEOUT},
     services,
@@ -44,6 +44,47 @@ struct Request {
     managed: Option<String>,
     node_id: String,
     keys: HashMap<String, Vec<u8>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keys_url: Option<String>,
+}
+
+struct WorkerState {
+    directories: Arc<DirectoryBrowser>,
+    caches: WorkerCaches,
+    keys: tokio::sync::Mutex<Option<(String, Arc<TicketKeys>)>>,
+}
+
+impl WorkerState {
+    fn new(directories: Arc<DirectoryBrowser>) -> Arc<Self> {
+        Arc::new(Self {
+            directories,
+            caches: WorkerCaches::default(),
+            keys: tokio::sync::Mutex::new(None),
+        })
+    }
+
+    async fn ticket_keys(
+        &self,
+        keys_url: Option<String>,
+        keys: HashMap<String, Vec<u8>>,
+    ) -> Arc<TicketKeys> {
+        let Some(url) = keys_url else {
+            return TicketKeys::from_static(keys);
+        };
+        let cached = {
+            let mut slot = self.keys.lock().await;
+            match slot.as_ref() {
+                Some((existing, cached)) if *existing == url => cached.clone(),
+                _ => {
+                    let fresh = TicketKeys::from_keys_url(url.clone(), keys);
+                    *slot = Some((url, fresh.clone()));
+                    return fresh;
+                }
+            }
+        };
+        cached.sync_unfetched(keys).await;
+        cached
+    }
 }
 
 pub struct Worker {
@@ -128,6 +169,7 @@ impl Worker {
                 .node_id()
                 .ok_or_else(|| io::Error::other("Node offline"))?,
             keys: ctx.keys.snapshot().await,
+            keys_url: ctx.keys.keys_url().map(str::to_owned),
         };
         let mut stream = self
             .mux
@@ -161,7 +203,9 @@ pub async fn run() -> io::Result<()> {
     let mut io = UnixStream::from_std(socket)?;
     let (logging, shareable) = read_json(&mut io).await?;
     crate::configure_activity_log(logging, shareable);
-    let directories = Arc::new(DirectoryBrowser::new(home_dir().map_err(io::Error::other)?));
+    let state = WorkerState::new(Arc::new(DirectoryBrowser::new(
+        home_dir().map_err(io::Error::other)?,
+    )));
     write_json(&mut io, &(PROTOCOL, NODE_VERSION)).await?;
     let mut config = yamux::Config::default();
     config.set_max_num_streams(CAPACITY);
@@ -171,9 +215,9 @@ pub async fn run() -> io::Result<()> {
         tokio::select! {
             inbound = poll_fn(|cx| connection.poll_next_inbound(cx)) => {
                 let Some(Ok(stream)) = inbound else { break };
-                let directories = directories.clone();
+                let state = state.clone();
                 tasks.spawn(async move {
-                    if let Err(error) = handle(stream.compat(), directories).await {
+                    if let Err(error) = handle(stream.compat(), state).await {
                         tracing::warn!(%error, "Worker stream failed");
                     }
                 });
@@ -189,7 +233,7 @@ pub async fn run() -> io::Result<()> {
 
 async fn handle(
     mut stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    directories: Arc<DirectoryBrowser>,
+    state: Arc<WorkerState>,
 ) -> io::Result<()> {
     let Some(request) = read_json::<Option<Request>>(&mut stream).await? else {
         return write_json(&mut stream, &NODE_VERSION).await;
@@ -204,19 +248,78 @@ async fn handle(
     if let LinkKind::Relay { managed, .. } | LinkKind::WebRtc { managed } = &mut link {
         *managed = request.managed;
     }
-    let ctx = NodeContext::new(NodeContextOptions {
-        kind: NodeKind::Standalone,
-        desktop_version: None,
-        keys: TicketKeys::from_static(request.keys),
-        directories,
-        node_id: Some(request.node_id),
-    });
+    let keys = state.ticket_keys(request.keys_url, request.keys).await;
+    let ctx = NodeContext::with_caches(
+        NodeContextOptions {
+            kind: NodeKind::Standalone,
+            desktop_version: None,
+            keys,
+            directories: state.directories.clone(),
+            node_id: Some(request.node_id),
+        },
+        state.caches.clone(),
+    );
     services::serve_tunnel(stream, ctx, scope, link).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpListener;
+
+    fn sign_worker_ticket(
+        seed: &[u8; 32],
+        kid: &str,
+        node_id: &str,
+        scope: &str,
+    ) -> (String, Vec<u8>, String) {
+        let pair = Ed25519KeyPair::from_seed_unchecked(seed).unwrap();
+        let header = serde_json::json!({
+            "alg": "EdDSA",
+            "typ": super::super::ticket::TICKET_TYPE,
+            "kid": kid,
+        });
+        let payload = serde_json::json!({
+            "owner": true,
+            "iss": "okou-api",
+            "aud": node_id,
+            "sub": "org_1:user_1",
+            "scope": [scope],
+            "exp": super::super::ticket::now_unix() + 300,
+            "jti": "worker-test-jti",
+        });
+        let input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap()),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap()),
+        );
+        let sig = pair.sign(input.as_bytes());
+        let ticket = format!("{input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()));
+        let raw_pub = pair.public_key().as_ref().to_vec();
+        let b64_pub = URL_SAFE_NO_PAD.encode(&raw_pub);
+        (ticket, raw_pub, b64_pub)
+    }
+
+    async fn call_worker(
+        state: &Arc<WorkerState>,
+        request_json: &serde_json::Value,
+        http_request: &str,
+    ) -> String {
+        let (server, mut client) = tokio::io::duplex(65536);
+        let state = state.clone();
+        let task = tokio::spawn(async move { handle(server, state).await });
+        write_json(&mut client, request_json).await.unwrap();
+        client.write_all(http_request.as_bytes()).await.unwrap();
+        client.shutdown().await.unwrap();
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).await.unwrap();
+        task.await.unwrap().unwrap();
+        String::from_utf8(response).unwrap()
+    }
 
     #[tokio::test]
     async fn lost_worker_interrupts_stalled_release_check() {
@@ -238,5 +341,155 @@ mod tests {
             .unwrap()
             .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn worker_refreshes_rotated_keys_and_accepts_legacy_requests() {
+        let (t1, pk1, pk1_b64) = sign_worker_ticket(&[11u8; 32], "k1", "node-1", SCOPE_FS);
+        let (t2, _pk2, pk2_b64) = sign_worker_ticket(&[22u8; 32], "k2", "node-1", SCOPE_FS);
+        let keys_body = serde_json::json!({
+            "keys": [
+                { "kid": "k1", "publicKey": pk1_b64 },
+                { "kid": "k2", "publicKey": pk2_b64 },
+            ]
+        })
+        .to_string();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_srv = hits.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut req_buf = [0u8; 1024];
+                let _ = stream.read(&mut req_buf).await;
+                hits_srv.fetch_add(1, Ordering::SeqCst);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    keys_body.len(),
+                    keys_body,
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+                let _ = stream.shutdown().await;
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("alpha.txt"), b"hi").unwrap();
+        let state = WorkerState::new(Arc::new(DirectoryBrowser::new(dir.path().to_path_buf())));
+        let keys_url = format!("http://127.0.0.1:{port}/api/node-tunnel/keys");
+        let search_req = |ticket: &str| {
+            format!(
+                "GET /v1/fs/search?workspace={}&q=alpha HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: close\r\n\r\n",
+                dir.path().display()
+            )
+        };
+        let req_with_url = serde_json::json!({
+            "scope": SCOPE_FS,
+            "link": LinkKind::WebRtc { managed: None },
+            "managed": null,
+            "node_id": "node-1",
+            "keys": { "k1": pk1 },
+            "keys_url": keys_url,
+        });
+
+        // 1. Known key from supervisor snapshot verifies without fetching.
+        let resp1 = call_worker(&state, &req_with_url, &search_req(&t1)).await;
+        assert!(resp1.starts_with("HTTP/1.1 200 OK"), "{resp1}");
+        assert!(resp1.contains("alpha.txt"), "{resp1}");
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+        // 2. Rotated kid triggers a refresh against keys_url and succeeds.
+        let resp2 = call_worker(&state, &req_with_url, &search_req(&t2)).await;
+        assert!(resp2.starts_with("HTTP/1.1 200 OK"), "{resp2}");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // 3. Subsequent stream carrying the supervisor's stale k1 snapshot
+        //    must not clobber the worker's fetched k2 key.
+        let resp3 = call_worker(&state, &req_with_url, &search_req(&t2)).await;
+        assert!(resp3.starts_with("HTTP/1.1 200 OK"), "{resp3}");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // 4. Legacy supervisor request omitting `keys_url` falls back to static keys.
+        let legacy_req = serde_json::json!({
+            "scope": SCOPE_FS,
+            "link": LinkKind::WebRtc { managed: None },
+            "managed": null,
+            "node_id": "node-1",
+            "keys": { "k1": pk1 },
+        });
+        let resp4 = call_worker(&state, &legacy_req, &search_req(&t1)).await;
+        assert!(resp4.starts_with("HTTP/1.1 200 OK"), "{resp4}");
+        let resp5 = call_worker(&state, &legacy_req, &search_req(&t2)).await;
+        assert!(resp5.starts_with("HTTP/1.1 401"), "{resp5}");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn worker_shares_process_caches_across_streams() {
+        let (fs_ticket, pk, _) = sign_worker_ticket(&[33u8; 32], "k1", "node-1", SCOPE_FS);
+        let (res_ticket, _, _) = sign_worker_ticket(&[33u8; 32], "k1", "node-1", SCOPE_RESOURCES);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("initial.txt"), b"ok").unwrap();
+        let state = WorkerState::new(Arc::new(DirectoryBrowser::new(dir.path().to_path_buf())));
+
+        let fs_req = serde_json::json!({
+            "scope": SCOPE_FS,
+            "link": LinkKind::WebRtc { managed: None },
+            "managed": null,
+            "node_id": "node-1",
+            "keys": { "k1": pk },
+        });
+        let first = call_worker(
+            &state,
+            &fs_req,
+            &format!(
+                "GET /v1/fs/search?workspace={}&q=initial HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {fs_ticket}\r\nConnection: close\r\n\r\n",
+                dir.path().display()
+            ),
+        )
+        .await;
+        assert!(first.starts_with("HTTP/1.1 200 OK"), "{first}");
+        assert!(first.contains("initial.txt"), "{first}");
+
+        // Adding a file immediately must not appear on the next stream while
+        // the shared WorkspaceFileIndex entry is still fresh.
+        std::fs::write(dir.path().join("added_later.txt"), b"new").unwrap();
+        let second = call_worker(
+            &state,
+            &fs_req,
+            &format!(
+                "GET /v1/fs/search?workspace={}&q=added_later HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {fs_ticket}\r\nConnection: close\r\n\r\n",
+                dir.path().display()
+            ),
+        )
+        .await;
+        assert!(second.starts_with("HTTP/1.1 200 OK"), "{second}");
+        assert!(!second.contains("added_later.txt"), "{second}");
+
+        // Resources sampling warms the shared Resources cache on WorkerState.
+        assert!(!state.caches.resources.is_warm().await);
+        let res_req = serde_json::json!({
+            "scope": SCOPE_RESOURCES,
+            "link": LinkKind::WebRtc { managed: None },
+            "managed": null,
+            "node_id": "node-1",
+            "keys": { "k1": pk },
+        });
+        let third = call_worker(
+            &state,
+            &res_req,
+            &format!(
+                "GET /v1/resources HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {res_ticket}\r\nConnection: close\r\n\r\n"
+            ),
+        )
+        .await;
+        assert!(third.starts_with("HTTP/1.1 200 OK"), "{third}");
+        assert!(state.caches.resources.is_warm().await);
     }
 }
