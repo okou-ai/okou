@@ -25,6 +25,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -349,11 +350,14 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val prompt = "Keep the acknowledged message visible"
             compose.onNodeWithTag("message_input").performTextInput(prompt)
             compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-            awaitConversation { app.fixture.inputs.size == 1 }
+            // The request can reach the fixture before Compose places the pending bubble.
+            awaitConversation {
+                val id = app.fixture.inputs.keys.singleOrNull() ?: return@awaitConversation false
+                messageText(id, prompt).isDisplayed() &&
+                    messageDelivery(id, "Sending…").isDisplayed()
+            }
             val (eventId, input) = app.fixture.inputs.entries.single()
             val target = ComposerTarget(input.getValue("threadId").jsonPrimitive.content)
-            messageText(eventId, prompt).assertIsDisplayed()
-            messageDelivery(eventId, "Sending…").assertIsDisplayed()
 
             app.sendGate.countDown()
             awaitConversation {
