@@ -575,17 +575,19 @@ def _reset_module_state():
 
 Patch at real external boundaries. For example, request hook tests can use the
 shared `fake_firewall_headers` fixture to stub the auth-service boundary while
-still running the real dispatcher and firewall handler:
+still running the real dispatcher and firewall handler. Use the same client IP
+for the registry and the flow so the dispatcher can find the sandbox.
 
 ```python
 import flow_metadata_keys as metadata_keys
+import mitm_addon
+from tests.request_handler_helpers import _write_github_firewall_registry
 
 
-async def test_firewall_request_injects_auth(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers
-):
-    reg_path = _write_github_firewall_registry(tmp_path)
-    flow = real_flow(with_response=False, host="api.github.com", path="/repos")
+async def test_firewall_request_injects_auth(tmp_path, real_flow, mitm_ctx, fake_firewall_headers):
+    client_ip = "10.200.0.5"
+    reg_path = _write_github_firewall_registry(tmp_path, client_ip=client_ip)
+    flow = real_flow(with_response=False, client_ip=client_ip, host="api.github.com", path="/repos")
 
     with (
         mitm_ctx(registry_path=str(reg_path)),
