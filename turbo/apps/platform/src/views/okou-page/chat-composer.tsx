@@ -129,6 +129,8 @@ import {
   userModels$,
 } from "../../signals/external/user-models.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { RestorableAttachment } from "../../signals/okou-page/chat-draft.ts";
 import { readChatMessageFromClipboard } from "../../signals/okou-page/clipboard.ts";
 import type {
@@ -1733,7 +1735,12 @@ export function ComposerPresentationRecommendations({
   const custom = useCustomTemplateRecommendations(signals, "presentation");
   const { catalog: builtinCatalog, isLoading: builtinLoading } =
     useBuiltinTemplateCatalog();
-  const builtIn = builtinCatalog?.presentations ?? [];
+  const switches = useLastResolved(featureSwitches$);
+  const showMediterranean =
+    switches?.[FeatureSwitchKey.MediterraneanPresentationTemplate] ?? false;
+  const builtIn = (builtinCatalog?.presentations ?? []).filter((item) => {
+    return showMediterranean || item.slug !== "mediterranean";
+  });
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);

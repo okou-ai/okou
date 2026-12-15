@@ -531,6 +531,20 @@ test("chat-composer-presentation-options-005 removing presentation discards the 
   ]);
 });
 
+test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when the feature switch is off", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.MediterraneanPresentationTemplate]: false,
+    },
+  });
+  click(await findAction("button", "Presentation"));
+  await findAction("button", deck.title);
+  expect(screen.queryByRole("button", { name: "Mediterranean" })).toBeNull();
+});
+
 test("chat-composer-presentation-gallery-mediterranean fixed-theme template hides the theme picker and omits colorSystemId", async () => {
   const mediterranean = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((item) => {
     return item.slug === "mediterranean";
@@ -544,7 +558,14 @@ test("chat-composer-presentation-gallery-mediterranean fixed-theme template hide
       '<!doctype html><html><body><section class="slide">Casa Maris</section><section class="slide">Contents</section></body></html>',
     );
   });
-  await setupPage({ context, path: "/", host: "app.okou.ai" });
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: {
+      [FeatureSwitchKey.MediterraneanPresentationTemplate]: true,
+    },
+  });
   const editor = await screen.findByLabelText("Message");
   const prompt = "Create a Mediterranean coastal brand deck.";
   await fill(editor, prompt);

@@ -18,6 +18,7 @@ export enum FeatureSwitchKey {
   MailBounceStatus = "mailBounceStatus",
   McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
+  MediterraneanPresentationTemplate = "mediterraneanPresentationTemplate",
   ChatResponseFeedback = "chatResponseFeedback",
   HideEmptyForYou = "hideEmptyForYou",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
