@@ -2602,12 +2602,12 @@ describe("archived thread sharing", () => {
     );
     expect(archived.body.snapshots).toBe(1);
 
-    // A missing ID makes the reader reconcile the snapshot with the live tail.
+    // A missing ID forces an archive read. UUID casing must work as it does in SQL.
     const created = await accept(
       shares.create({
         headers: signIn(owner),
-        params: { threadId },
-        body: { eventIds: [eventId, randomUUID()] },
+        params: { threadId: threadId.toUpperCase() },
+        body: { eventIds: [eventId.toUpperCase(), randomUUID()] },
       }),
       [201],
     );
