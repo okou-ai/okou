@@ -477,6 +477,10 @@ where
     let mut in_buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
     let mut out_buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
     let mut err_buf = vec![0u8; exec_codec::MAX_PAYLOAD_BYTES];
+    let (mut reader, mut writer) = tokio::io::split(io);
+    // Keep one frame through flush. write_all_buf advances its cursor even
+    // when a deadline or child exit wins the select during a partial write.
+    let mut pending_frame: Option<io::Cursor<Vec<u8>>> = None;
     let mut stdout_open = true;
     let mut stderr_open = true;
     let mut client_open = true;
@@ -500,10 +504,10 @@ where
         tokio::pin!(drained_notified);
         drained_notified.as_mut().enable();
         let stdin_full = pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES;
-        let mut wrote = false;
+        let writing = pending_frame.is_some();
         tokio::select! {
             () = &mut drained_notified, if client_open && stdin_full => {}
-            read = io.read(&mut in_buf), if client_open && !stdin_full => {
+            read = reader.read(&mut in_buf), if client_open && !stdin_full => {
                 let read = match read {
                     Ok(0) | Err(_) => return RunOutcome::Cancelled,
                     Ok(n) => n,
@@ -537,39 +541,43 @@ where
                     }
                 }
             }
-            read = stdout.read(&mut out_buf), if stdout_open => {
+            read = stdout.read(&mut out_buf), if stdout_open && !writing => {
                 match read {
                     Ok(0) | Err(_) => stdout_open = false,
                     Ok(n) => {
                         let chunk = out_buf.get(..n).unwrap_or_default();
                         output.stdout(chunk);
                         let frame = exec_codec::encode(exec_codec::STDOUT, chunk);
-                        if io.write_all(&frame).await.is_err() {
-                            if status.is_some() {
-                                break;
-                            }
-                            return RunOutcome::Cancelled;
-                        }
-                        wrote = true;
+                        pending_frame = Some(io::Cursor::new(frame));
                     }
                 }
             }
-            read = stderr.read(&mut err_buf), if stderr_open => {
+            read = stderr.read(&mut err_buf), if stderr_open && !writing => {
                 match read {
                     Ok(0) | Err(_) => stderr_open = false,
                     Ok(n) => {
                         let chunk = err_buf.get(..n).unwrap_or_default();
                         output.stderr(chunk);
                         let frame = exec_codec::encode(exec_codec::STDERR, chunk);
-                        if io.write_all(&frame).await.is_err() {
-                            if status.is_some() {
-                                break;
-                            }
-                            return RunOutcome::Cancelled;
-                        }
-                        wrote = true;
+                        pending_frame = Some(io::Cursor::new(frame));
                     }
                 }
+            }
+            result = async {
+                if let Some(frame) = &mut pending_frame {
+                    writer.write_all_buf(frame).await?;
+                }
+                writer.flush().await.inspect_err(|err| {
+                    tracing::warn!(error = %err, "Exec stream flush failed");
+                })
+            }, if writing => {
+                if result.is_err() {
+                    if status.is_some() {
+                        break;
+                    }
+                    return RunOutcome::Cancelled;
+                }
+                pending_frame = None;
             }
             waited = group.wait(), if status.is_none() => {
                 kill_deadline = None;
@@ -593,13 +601,6 @@ where
                 }
             }
         }
-        if wrote && let Err(err) = io.flush().await {
-            tracing::warn!(error = %err, "Exec stream flush failed");
-            if status.is_some() {
-                break;
-            }
-            return RunOutcome::Cancelled;
-        }
     }
     let status = status.unwrap_or_default();
     RunOutcome::Exited(ExitPayload {
@@ -614,6 +615,58 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn timeout_reaps_child_during_partial_stdout_write() {
+        check_blocked_output("printf ready; exec sleep 30", 0, exec_codec::STDOUT, "TERM").await;
+    }
+
+    #[tokio::test]
+    async fn timeout_escalates_during_stderr_flush() {
+        check_blocked_output(
+            "trap '' TERM; printf ready >&2; exec sleep 30",
+            64,
+            exec_codec::STDERR,
+            "KILL",
+        )
+        .await;
+    }
+
+    async fn check_blocked_output(script: &str, capacity: usize, stream: u8, signal: &str) {
+        let command = ExecRequest::argv_command(
+            &["/bin/sh".into(), "-c".into(), script.into()],
+            std::path::Path::new("/tmp"),
+            None,
+        )
+        .unwrap();
+        let mut group =
+            ManagedProcessGroup::spawn(command, SessionSetup::NewSession, DropPolicy::KillGroup)
+                .unwrap();
+        let pid = group.handle().pgid().unwrap();
+        // The one-byte stream stalls either the write itself (no buffering)
+        // or the flush (the entire frame fits in the buffer).
+        let (server, mut client) = tokio::io::duplex(1);
+        let mut server = tokio::io::BufWriter::with_capacity(capacity, server);
+        let task = tokio::spawn(async move {
+            run(&mut server, &mut group, Some(500), &mut Output::new(false)).await
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let mut frame = vec![client.read_u8().await.unwrap()];
+            // SAFETY: signal 0 only probes the session leader's existence.
+            while unsafe { libc::kill(pid, 0) } == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            client.read_to_end(&mut frame).await.unwrap();
+            assert_eq!(frame, exec_codec::encode(stream, b"ready"));
+            let RunOutcome::Exited(exit) = task.await.unwrap() else {
+                panic!("expected a timeout, got cancellation");
+            };
+            assert!(exit.timed_out);
+            assert_eq!(exit.signal.as_deref(), Some(signal));
+        })
+        .await
+        .expect("the child must be reaped before the reader resumes");
+    }
 
     #[tokio::test]
     async fn run_clears_pgid_once_child_is_reaped() {
