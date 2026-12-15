@@ -1,6 +1,6 @@
 import {
   liveRunDiagnosticsSchema,
-  liveCodexProgressSchema,
+  liveProgressSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
@@ -199,7 +199,7 @@ function publisher(
   let context: ContextSnapshot | undefined;
   let usage: LiveRunDiagnostics["usage"];
   let liveRates: LiveRunDiagnostics["liveRates"];
-  let progress: ReturnType<typeof liveCodexProgressSchema.parse> | undefined;
+  let progress: ReturnType<typeof liveProgressSchema.parse> | undefined;
   let observedAt = 0;
   function snapshot() {
     const seconds = Math.floor((performance.now() - observedAt) / 1000);
@@ -243,7 +243,7 @@ function publisher(
         const lines = createInterface({ input, signal });
         lines.on("line", (line) => {
           try {
-            progress = liveCodexProgressSchema.parse(JSON.parse(line));
+            progress = liveProgressSchema.parse(JSON.parse(line));
             observedAt = performance.now();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
@@ -383,23 +383,20 @@ export function contextService(
 ): ContextSource {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
     throw new Error("Invalid session ID");
-  return publisher(
-    async (signal, update) => {
-      if (claude) {
-        const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
-        const path = join(home, "projects", project, thread + ".jsonl");
-        await streamContext(path, new ClaudeSession(), signal, update);
-      } else {
-        await streamContext(
-          await findRollout(home, thread, signal),
-          new Rollout(),
-          signal,
-          update,
-        );
-      }
-    },
-    claude ? undefined : progress,
-  );
+  return publisher(async (signal, update) => {
+    if (claude) {
+      const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
+      const path = join(home, "projects", project, thread + ".jsonl");
+      await streamContext(path, new ClaudeSession(), signal, update);
+    } else {
+      await streamContext(
+        await findRollout(home, thread, signal),
+        new Rollout(),
+        signal,
+        update,
+      );
+    }
+  }, progress);
 }
 
 function snapshotService(read: () => ContextSnapshot | undefined) {

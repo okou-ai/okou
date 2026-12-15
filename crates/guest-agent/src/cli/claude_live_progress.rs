@@ -1,0 +1,190 @@
+//! Live diagnostics only. Claude Code reports each subagent as a `local_agent`
+//! task through `system/task_*` frames on its stream-json output. Read only the
+//! labels and lifecycle, never the prompt, tool input or output.
+use super::live_context::SnapshotPublisher;
+use serde_json::{Value, json};
+use std::time::Instant;
+
+const MAX_AGENTS: usize = 32;
+
+pub(super) struct ClaudeLiveProgress {
+    agents: Vec<Agent>,
+    publisher: SnapshotPublisher,
+}
+
+struct Agent {
+    task: String,
+    run: Option<String>,
+    tool_use: Option<String>,
+    name: Option<String>,
+    kind: Option<String>,
+    started: Instant,
+    finished: Option<(&'static str, u64)>,
+    activity: Option<&'static str>,
+}
+
+fn label(value: &Value) -> Option<String> {
+    let text = value.as_str()?.trim();
+    (!text.is_empty()).then(|| text.chars().filter(|c| !c.is_control()).take(48).collect())
+}
+
+impl ClaudeLiveProgress {
+    pub(super) fn new(child: tokio::process::Child) -> Option<Self> {
+        Some(Self {
+            agents: Vec::new(),
+            publisher: SnapshotPublisher::new(child, json!({"subagents":[]}))?,
+        })
+    }
+
+    pub(super) fn observe(&mut self, event: &Value) {
+        if self.update(event).is_some() {
+            let agents = self.snapshot();
+            self.publisher
+                .tx
+                .send_modify(|snapshot| snapshot["subagents"] = agents);
+        }
+    }
+
+    // A late frame from an earlier run of a resumed task must not touch the
+    // current run.
+    fn current(&mut self, event: &Value) -> Option<&mut Agent> {
+        let task = event["task_id"].as_str()?;
+        let run = event["run_id"].as_str();
+        self.agents
+            .iter_mut()
+            .find(|a| a.task == task && a.run.as_deref() == run)
+    }
+
+    fn update(&mut self, event: &Value) -> Option<()> {
+        match (event["type"].as_str()?, event["subtype"].as_str()) {
+            ("system", Some("task_started")) => {
+                if event["task_type"] != "local_agent" || event["ambient"] == true {
+                    return None;
+                }
+                let task = event["task_id"].as_str()?;
+                let index = match self.agents.iter().position(|a| a.task == task) {
+                    Some(index) => index,
+                    None if self.agents.len() < MAX_AGENTS => {
+                        self.agents.push(Agent::new(task.to_owned()));
+                        self.agents.len() - 1
+                    }
+                    None => return None,
+                };
+                self.agents.get_mut(index)?.start(event);
+            }
+            ("system", Some("task_progress")) => {
+                let agent = self.current(event)?;
+                if agent.finished.is_some() {
+                    return None;
+                }
+                agent.activity = Some(activity(event["last_tool_name"].as_str()?));
+            }
+            ("system", Some("task_notification")) => {
+                let agent = self.current(event)?;
+                if agent.finished.is_some() {
+                    return None;
+                }
+                agent.finish(match event["status"].as_str()? {
+                    "completed" => "completed",
+                    "failed" => "failed",
+                    "stopped" => "interrupted",
+                    _ => return None,
+                });
+            }
+            // A foreground spawn always answers its tool call on the main
+            // thread, whether or not a task notification follows.
+            ("user", _) if event["parent_tool_use_id"].is_null() => {
+                let mut changed = false;
+                for block in event.pointer("/message/content")?.as_array()? {
+                    let Some(id) = block["tool_use_id"].as_str() else {
+                        continue;
+                    };
+                    if let Some(agent) = self
+                        .agents
+                        .iter_mut()
+                        .find(|a| a.finished.is_none() && a.tool_use.as_deref() == Some(id))
+                    {
+                        agent.finish(if block["is_error"] == true {
+                            "failed"
+                        } else {
+                            "completed"
+                        });
+                        changed = true;
+                    }
+                }
+                return changed.then_some(());
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    fn snapshot(&self) -> Value {
+        Value::Array(
+            self.agents
+                .iter()
+                .enumerate()
+                .map(|(id, a)| {
+                    let (status, elapsed) = a
+                        .finished
+                        .unwrap_or_else(|| ("running", a.started.elapsed().as_secs()));
+                    json!({
+                        "id": id,
+                        "name": a.name,
+                        "task": a.kind,
+                        "status": status,
+                        "activity": a.activity,
+                        "elapsed": elapsed,
+                    })
+                })
+                .collect(),
+        )
+    }
+}
+
+fn activity(tool: &str) -> &'static str {
+    match tool {
+        "Bash" | "PowerShell" | "Monitor" => "command",
+        "Edit" | "Write" | "NotebookEdit" => "editing",
+        "Grep" | "Glob" | "WebSearch" | "WebFetch" => "search",
+        _ => "tool",
+    }
+}
+
+impl Agent {
+    fn new(task: String) -> Self {
+        Self {
+            task,
+            run: None,
+            tool_use: None,
+            name: None,
+            kind: None,
+            started: Instant::now(),
+            finished: None,
+            activity: None,
+        }
+    }
+
+    // A resumed subagent keeps its task ID and starts a new run.
+    fn start(&mut self, event: &Value) {
+        self.run = event["run_id"].as_str().map(str::to_owned);
+        self.tool_use = event["tool_use_id"].as_str().map(str::to_owned);
+        if let Some(name) = label(&event["description"]) {
+            self.name = Some(name);
+        }
+        if let Some(kind) = label(&event["subagent_type"]) {
+            self.kind = Some(kind);
+        }
+        self.started = Instant::now();
+        self.finished = None;
+        self.activity = None;
+    }
+
+    fn finish(&mut self, status: &'static str) {
+        self.activity = None;
+        self.finished = Some((status, self.started.elapsed().as_secs()));
+    }
+}
+
+#[cfg(test)]
+mod tests;

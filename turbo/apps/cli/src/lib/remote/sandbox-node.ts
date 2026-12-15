@@ -1,4 +1,4 @@
-import { CODEX_PROGRESS_REQUEST } from "@okouai/core/node-tunnel/agent-context";
+import { LIVE_PROGRESS_REQUEST } from "@okouai/core/node-tunnel/agent-context";
 import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
 import { once } from "node:events";
 import { createConnection, createServer } from "node:net";
@@ -46,7 +46,7 @@ export async function publishSandbox(
         });
         let progress = false;
         socket.once("data", (data: Buffer) => {
-          progress = data[0] === CODEX_PROGRESS_REQUEST;
+          progress = data[0] === LIVE_PROGRESS_REQUEST;
         });
         void source
           .stream(

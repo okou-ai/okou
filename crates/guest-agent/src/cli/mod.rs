@@ -11,6 +11,7 @@
 //! - `provider_event_normalization`: provider semantic arrays before sequencing.
 //! - `claude`: Claude Code tool tracking.
 //! - `claude_input`: Claude stream-json stdin and replay-aware input delivery.
+//! - `claude_live_progress`: Claude Code subagent snapshots for live diagnostics.
 //! - `jsonl_result`: shared terminal result parsing for JSONL CLI backends.
 //! - `termination`: process-group termination FSM.
 //!
@@ -26,6 +27,7 @@ mod child_env;
 pub(crate) mod child_exit_notifier;
 mod claude;
 mod claude_input;
+mod claude_live_progress;
 mod claude_stream_preview;
 #[doc(hidden)]
 pub mod codex_app_server;
@@ -1568,8 +1570,12 @@ async fn execute_cli_inner(
                                     runtime,
                                     workload_containment,
                                     &["publish-context", runtime.claude_config_dir.as_ref(), id, "--claude"],
-                                    Stdio::null(),
-                                );
+                                    Stdio::piped(),
+                                )
+                                .and_then(claude_live_progress::ClaudeLiveProgress::new);
+                            }
+                            if let Some(progress) = claude_publisher.as_mut() {
+                                progress.observe(&event);
                             }
                             if replay_user_messages {
                                 match active_input_controller.replay_user_event_action(&event) {
