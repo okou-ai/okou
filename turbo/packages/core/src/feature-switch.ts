@@ -80,8 +80,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Connect to published TCP ports and agent services between your active Sandbox Runs.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.NodeTrickleIce]: {
     maintainer: "ethan@okou.ai",

@@ -138,9 +138,6 @@ describe("Node tunnel grants", () => {
     const contextOffer = await accept(publish(a, "svc:agent:context"), [200]);
     const first = await accept(publish(a, target), [200]);
     await accept(publish(a, target), [409]);
-    await updateFeatureSwitchesForUser(context, identity, {
-      [FeatureSwitchKey.SandboxPeerPipes]: true,
-    });
     for (const other of [
       bdd.user({ orgId: identity.orgId, orgRole: "org:member" }),
       bdd.user({ userId: identity.userId }),
@@ -152,9 +149,6 @@ describe("Node tunnel grants", () => {
         await bdd.completeOnboarding(other);
       }
       mocks.clerk.session(otherIdentity.userId, otherIdentity.orgId);
-      await updateFeatureSwitchesForUser(context, otherIdentity, {
-        [FeatureSwitchKey.SandboxPeerPipes]: true,
-      });
       const outsider = await launch(other);
       await accept(publish(outsider, target), [200]);
       await accept(agent(outsider, a), [404]);
@@ -165,14 +159,6 @@ describe("Node tunnel grants", () => {
     mocks.clerk.session(identity.userId, identity.orgId);
     const b = await launch(member, a.token);
     await accept(publish(b, target), [200]);
-    await updateFeatureSwitchesForUser(context, identity, {
-      [FeatureSwitchKey.SandboxPeerPipes]: false,
-    });
-    await accept(agent(b, a), [404]);
-    await accept(claim(a, b), [404]);
-    await updateFeatureSwitchesForUser(context, identity, {
-      [FeatureSwitchKey.SandboxPeerPipes]: true,
-    });
     await accept(claim(a, a), [404]);
     const uppercaseA = { ...a, runId: a.runId.toUpperCase() };
     await accept(claim(a, uppercaseA), [404]);
@@ -186,6 +172,14 @@ describe("Node tunnel grants", () => {
       [403],
     );
     await accept(claim(a, b), [200]);
+    await updateFeatureSwitchesForUser(context, identity, {
+      [FeatureSwitchKey.SandboxPeerPipes]: false,
+    });
+    await accept(agent(b, a), [404]);
+    await accept(claim(b, a), [404]);
+    await updateFeatureSwitchesForUser(context, identity, {
+      [FeatureSwitchKey.SandboxPeerPipes]: true,
+    });
     const opened = await accept(claim(b, uppercaseA), [200]);
     expect(opened.body.authorization.nodeId).toBe(
       `sandbox:${a.runId}:${first.body.nodeId}`,

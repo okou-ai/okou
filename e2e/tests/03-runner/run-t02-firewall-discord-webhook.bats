@@ -61,6 +61,5 @@ EOF
         firewall-placeholder.vm3.ai \
         '["DISCORD_WEBHOOK_URL"]' \
         true
-    echo "$output"
     assert_success
 }

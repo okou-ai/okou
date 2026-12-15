@@ -125,7 +125,6 @@ EOF
         "$firewall_name" \
         www.google.com \
         "$expected_secrets"
-    echo "$output"
     assert_success
 }
 
@@ -356,7 +355,6 @@ EOF
         "$firewall_name" \
         example.com \
         "$expected_secrets"
-    echo "$output"
     assert_success
     local default_network_logs="$output"
     public_surfaces+="$default_network_logs"$'\n'
@@ -409,7 +407,6 @@ EOF
         "$firewall_name" \
         www.google.com \
         "$expected_secrets"
-    echo "$output"
     assert_success
     local selected_network_logs="$output"
     public_surfaces+="$selected_network_logs"$'\n'
