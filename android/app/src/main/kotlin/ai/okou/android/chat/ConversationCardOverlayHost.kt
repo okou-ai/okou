@@ -64,17 +64,17 @@ internal fun ConversationCardOverlayHost(
             }
             is Banking -> {
                 val model = checkNotNull(cards.bankingActions)
-                val card = model.activeCard(target.key, target.request)
-                if (card.workspace.disabled) {
-                    CloseConversationOverlay(cards, target)
-                } else {
-                    val unavailable =
-                        onBrowserUnavailable?.let { report ->
-                            { report(target.request.threadId) }
-                        } ?: LocalConversationBrowserUnavailable.current
-                    CompositionLocalProvider(
-                        LocalConversationBrowserUnavailable provides unavailable,
-                    ) {
+                val unavailable =
+                    onBrowserUnavailable?.let { report ->
+                        { report(target.request.threadId) }
+                    } ?: LocalConversationBrowserUnavailable.current
+                CompositionLocalProvider(
+                    LocalConversationBrowserUnavailable provides unavailable,
+                ) {
+                    val card = model.activeCard(target.key, target.request)
+                    if (card.workspace.disabled) {
+                        CloseConversationOverlay(cards, target)
+                    } else {
                         BankingAccessSheet(
                             model,
                             target.key,

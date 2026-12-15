@@ -40,6 +40,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -1070,6 +1071,68 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 }
                 allowAccess.assertDoesNotExist()
                 compose.onNodeWithText("Change").assertIsDisplayed()
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun sheetRepairReportsBrowserUnavailableThroughOverlayHostCallback() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true, repair = true)
+            api.connectUrl = "https://credential@connect.finicity.com/fixture"
+            val store = ViewModelStore()
+            val owner =
+                object : ViewModelStoreOwner {
+                    override val viewModelStore = store
+                }
+            val visible = mutableStateOf(true)
+            val reported = CopyOnWriteArrayList<String>()
+            try {
+                compose.setContent {
+                    val cards =
+                        androidx.lifecycle.viewmodel.compose.viewModel(
+                            viewModelStoreOwner = owner,
+                        ) {
+                            ConversationActionCards.forTesting { scope ->
+                                ConversationActionCardStores(
+                                    bankingActions =
+                                        BankingActionModel(
+                                            api.service,
+                                            api.composer.service,
+                                            {},
+                                            { throw it },
+                                            scope,
+                                        ),
+                                )
+                            }
+                        }
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalLifecycleOwner provides compose.activity,
+                            LocalConversationActionCards provides cards,
+                        ) {
+                            ConversationCardOverlayHost(
+                                cards,
+                                onBrowserUnavailable = { reported += it },
+                            )
+                            if (visible.value) BankingActionCard(bankingBlock, "message")
+                        }
+                    }
+                }
+                compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Repair"), 5_000)
+                compose.runOnIdle { visible.value = false }
+                compose.onNodeWithTag("banking-action-card").assertDoesNotExist()
+                compose.onNodeWithText("Repair").performClick()
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Couldn’t update access. Your selection is kept."),
+                    5_000,
+                )
+                compose.waitUntil(5_000) { reported == listOf(bankingRequest.threadId) }
+                assertNull(shadowOf(compose.activity).nextStartedActivity)
             } finally {
                 compose.runOnIdle { store.clear() }
             }

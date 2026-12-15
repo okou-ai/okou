@@ -377,9 +377,9 @@ internal constructor(
             }
             val prompt = formatElicitationIntentMessage(request, response)
             try {
-                continuation.send(key.threadId, key.requestId, prompt)
+                val delivery = continuation.send(key.threadId, key.requestId, prompt)
                 settle(key, ElicitationReceipt.Answered)
-                onAccepted(key.threadId)
+                if (delivery == FollowupDelivery.Sent) onAccepted(key.threadId)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
                 if (effectiveEntry(key).receipt == ElicitationReceipt.Answered)

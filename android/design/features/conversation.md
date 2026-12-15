@@ -1730,9 +1730,9 @@ changes while a card is visible. Evaluate active grants and expiries across
 all unified policies when a device uses unified Mac access, per requested
 service when per-service policies exist, or at the connection level
 otherwise. Use the current grant and expiry to show `Access allowed` or restore
-the approval controls when that grant expires, even while the card stays
-visible; changing a denied policy back to ask or allow on another client
-restores the card on refresh without requiring a reload.
+the approval controls on refresh or before acting when that grant expires;
+changing a denied policy back to ask or allow on another client restores the
+card on refresh without requiring a reload.
 
 Disable actions while submitting. `Cancel` ends this request in the current
 workspace session. Keep submitting state active for per-service and unified
@@ -2135,12 +2135,11 @@ current chat without polling receipt endpoints.
 - Revoke a queued follow-up before its send response returns. The card
   displays the revocation immediately and keeps it on return. The late
   response does not refresh the chat as a successful send would.
-  Repeat while switching chats and during a retry wait. Check that another
-  request in the same chat stays independent.
-- Expire the workspace credential during a follow-up. If the action is still
-  allowed and the receipt confirms it is missing, verify it sends once after
-  renewal with the same input identity. If the receipt records delivery or the
-  prerequisite is gone, verify there is no resend.
+  Repeat while switching chats. Check that another request in the same chat
+  stays independent.
+- Expire the workspace credential during a follow-up. After workspace
+  reauthorization, verify the card reloads canonical state and reconciles any
+  recorded follow-up from chat history without automatic resends.
 - In light and dark themes, compare all action card groups. The containers, body
   text, and primary and secondary action styles match. A failed confirmation
   uses the error role and is announced. A browser launch failure shows the
@@ -2613,9 +2612,10 @@ are reached through Find.
   Let a timed permission expire and verify refresh, reentry, or confirming the
   open review updates its decision.
 - Verify member approval shows the connector and account identity as well as
-  a reconnect notice when needed. Fail the permission preflight and check that
-  the duration can be edited after recovery. Remove a targeted connector and
-  check the review closes without applying any further grants.
+  a reconnect notice when needed. Fail the first permission write before any
+  group is saved and check that the duration can still be edited. Remove a
+  targeted connector and check the review closes without applying any further
+  grants.
 - Verify Cloud Browser authorization handles read failure, write retry,
   realtime catch-up, and already-approved requests offering `Continue` without
   `Cancel`. During Codex reset checks, submission and readback, verify the

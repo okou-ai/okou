@@ -411,6 +411,31 @@ class ElicitationActionModelTest {
         }
     }
 
+    @Test
+    fun revokedReceiptDuringWriteSuppressesAcceptedRefreshCallback() = runTest {
+        withModel { api, model, history, _, accepted ->
+            show(model, confirmation)
+            val sendGate = CompletableDeferred<Unit>()
+            api.send = { sendGate.await() }
+            model.submit(confirmation)
+            runCurrent()
+            history.value =
+                historyWithInput(
+                    confirmation.threadId,
+                    confirmation.requestId,
+                    FollowupDelivery.Revoked,
+                )
+            runCurrent()
+            sendGate.complete(Unit)
+            runCurrent()
+            assertEquals(
+                ElicitationReceipt.Answered,
+                model.observe(confirmation).first().entry.receipt,
+            )
+            assertTrue(accepted.isEmpty())
+        }
+    }
+
     private fun TestScope.show(model: ElicitationActionModel, request: ElicitationActionRequest) {
         model.activate(request)
         runCurrent()
