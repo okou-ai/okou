@@ -297,8 +297,7 @@ internal fun ImageViewerPage(
             preview?.problem != null ||
                 preview?.content == ArtifactContent.Unsupported ||
                 decoded is AsyncImagePainter.State.Error &&
-                    (remoteOriginal != null || model == null) ->
-                R.string.artifact_image_load_failed
+                    (remoteOriginal != null || model == null) -> R.string.artifact_image_load_failed
             else -> null
         }
     val emptyPageFocus =
