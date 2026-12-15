@@ -16,6 +16,7 @@ an independent Build Cache. publish-build emits its SHA-256 for the main
 gate, which saves the trusted pointers only after all checks succeed.
 """
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 import hashlib
@@ -61,6 +62,15 @@ METRIC_ORDER = (
 
 def elapsed_ms(start):
     return max(0, round((time.monotonic() - start) * 1000))
+
+
+@contextmanager
+def timed(metrics, key):
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        metrics[key] = elapsed_ms(start)
 
 
 def helper_fetch_ms():
@@ -225,36 +235,27 @@ def build_writer():
 
 def download(archive, expected, metrics, variant=None):
     limit = MAX_BUILD_ARCHIVE if variant else MAX_ARCHIVE
-    phase = time.monotonic()
-    try:
+    with timed(metrics, "transfer_ms"):
         result = transfer("get-object", expected, "--range", f"bytes=0-{limit}", archive, variant=variant)
-    finally:
-        metrics["transfer_ms"] = elapsed_ms(phase)
     if result is None:
         return None
     metrics["bytes"] = archive.stat().st_size
     if metrics["bytes"] > limit:
         raise ValueError("invalid archive")
-    phase = time.monotonic()
-    try:
+    with timed(metrics, "sha256_ms"):
         actual = digest(archive)
-    finally:
-        metrics["sha256_ms"] = elapsed_ms(phase)
     if actual != expected:
         raise ValueError("invalid archive")
     if variant:
         modified = parse_last_modified(result.get("LastModified"))
         if modified is None or datetime.now(timezone.utc) - modified >= timedelta(days=14):
             return None
-    phase = time.monotonic()
-    try:
+    with timed(metrics, "extract_ms"):
         metrics["files"] = unpack(archive, archive.parent, variant)
-    finally:
-        metrics["extract_ms"] = elapsed_ms(phase)
     return result
 
 
-def restore(archive, inputs, metrics, start, helper_ms):
+def restore(archive, inputs, metrics):
     # R2 credentials are shared with other CI clients. The trusted hash comes
     # from main's branch-scoped Actions cache, independent of the object.
     validate_inputs(inputs)
@@ -269,8 +270,7 @@ def restore(archive, inputs, metrics, start, helper_ms):
     if not expected:
         if is_writer():
             request_refresh(inputs)
-        print(f"Android dependencies: no trusted checksum ({format_metrics(metrics, start, helper_ms)})")
-        return
+        return "Android dependencies: no trusted checksum"
     if not SHA256_PATTERN.fullmatch(expected):
         request_refresh(inputs)
         raise ValueError("invalid checksum")
@@ -281,64 +281,51 @@ def restore(archive, inputs, metrics, start, helper_ms):
         raise
     if result is None:
         request_refresh(inputs)
-        print(f"Android dependencies: no R2 seed ({format_metrics(metrics, start, helper_ms)})")
-    elif result.get("Metadata", {}).get("inputs") != inputs:
+        return "Android dependencies: no R2 seed"
+    if result.get("Metadata", {}).get("inputs") != inputs:
         request_refresh(inputs)
-        print(f"Android dependencies: compatible R2 hit ({format_metrics(metrics, start, helper_ms)})")
-    elif seed_needs_age_refresh(result):
+        return "Android dependencies: compatible R2 hit"
+    if seed_needs_age_refresh(result):
         request_refresh(inputs)
-        print(f"Android dependencies: aging R2 hit ({format_metrics(metrics, start, helper_ms)})")
-    else:
-        print(f"Android dependencies: exact R2 hit ({format_metrics(metrics, start, helper_ms)})")
+        return "Android dependencies: aging R2 hit"
+    return "Android dependencies: exact R2 hit"
 
 
-def upload(archive, roots, inputs, metrics, variant=None):
-    phase = time.monotonic()
-    try:
+def upload(archive, roots, metrics, *, inputs=None, variant=None):
+    with timed(metrics, "archive_ms"):
         subprocess.run(
             ["tar", "--zstd", "--hard-dereference", "--exclude=*.lck", "--exclude=*.lock",
              "--exclude=gc.properties", "-cf", archive, *roots],
             cwd=HOME, check=True, timeout=45,
         )
-    finally:
-        metrics["archive_ms"] = elapsed_ms(phase)
-    size = archive.stat().st_size
-    metrics["bytes"] = size
-    if size > (MAX_BUILD_ARCHIVE if variant else MAX_ARCHIVE):
+    metrics["bytes"] = archive.stat().st_size
+    if metrics["bytes"] > (MAX_BUILD_ARCHIVE if variant else MAX_ARCHIVE):
         raise ValueError("archive too large")
-    phase = time.monotonic()
-    try:
+    with timed(metrics, "validate_ms"):
         metrics["files"] = read_archive(archive, variant=variant)
-    finally:
-        metrics["validate_ms"] = elapsed_ms(phase)
-    phase = time.monotonic()
-    try:
+    with timed(metrics, "sha256_ms"):
         checksum = digest(archive)
-    finally:
-        metrics["sha256_ms"] = elapsed_ms(phase)
-    phase = time.monotonic()
-    try:
-        transfer("put-object", checksum, "--body", archive, "--metadata", f"inputs={inputs}", variant=variant)
-    finally:
-        metrics["upload_ms"] = elapsed_ms(phase)
+    with timed(metrics, "upload_ms"):
+        metadata = f"variant={variant}" if variant else f"inputs={inputs}"
+        transfer("put-object", checksum, "--body", archive, "--metadata", metadata, variant=variant)
     return checksum
 
 
-def publish(archive, inputs, metrics, start, helper_ms=None):
+def publish(archive, inputs, metrics):
     if not is_writer():
         raise ValueError("unauthorized publisher")
     validate_inputs(inputs)
     roots = [DISTS, MODULES / "files-2.1", *[p.relative_to(HOME) for p in (HOME / MODULES).glob("metadata-*")]]
     if len(roots) < 3 or not all((HOME / p).is_dir() for p in roots):
         raise ValueError("incomplete cache")
-    checksum = upload(archive, roots, inputs, metrics)
+    checksum = upload(archive, roots, metrics, inputs=inputs)
     CHECKSUM.write_text(checksum + "\n", encoding="ascii")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print("published=true", file=output)
-    print(f"Android dependencies: published R2 seed ({format_metrics(metrics, start)})")
+    return "Android dependencies: published R2 seed"
 
 
-def restore_build(archive, variant, metrics, start, helper_ms=None):
+def restore_build(archive, variant, metrics):
     if build_writer():
         return  # A producer never republishes a previous snapshot.
     pointer = BUILD_KEYS / f"{variant}.sha256"
@@ -348,19 +335,19 @@ def restore_build(archive, variant, metrics, start, helper_ms=None):
     validate_checksum(expected)
     result = download(archive, expected, metrics, variant)
     status = "R2 hit" if result else "no R2 seed"
-    print(f"Android Build Cache: {variant} {status} ({format_metrics(metrics, start)})")
+    return f"Android Build Cache: {variant} {status}"
 
 
-def publish_build(archive, variant, metrics, start, helper_ms=None):
+def publish_build(archive, variant, metrics):
     if not build_writer() or not variant:
         raise ValueError("unauthorized publisher")
     entries = [BUILD_CACHE / p.name for p in (HOME / BUILD_CACHE).iterdir() if BUILD_ENTRY.fullmatch(p.name)]
     if not entries:
         raise ValueError("empty build cache")
-    checksum = upload(archive, entries, variant, metrics, variant)
+    checksum = upload(archive, entries, metrics, variant=variant)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         print(f"sha256={checksum}", file=output)
-    print(f"Android Build Cache: {variant} published ({format_metrics(metrics, start)})")
+    return f"Android Build Cache: {variant} published"
 
 
 def run(operation, value):
@@ -370,7 +357,9 @@ def run(operation, value):
     try:
         HOME.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=HOME) as temp:
-            operation(Path(temp) / "cache.tar.zst", value, metrics, start, helper_ms)
+            status = operation(Path(temp) / "cache.tar.zst", value, metrics)
+            if status:
+                print(f"{status} ({format_metrics(metrics, start, helper_ms)})")
     except (OSError, KeyError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
         # AWS and archive errors can contain private request or entry data.
         summary = format_metrics(metrics, start, helper_ms)
