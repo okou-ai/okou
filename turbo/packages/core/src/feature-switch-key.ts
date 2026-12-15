@@ -4,7 +4,6 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  SubscriptionPromotionCodes = "subscriptionPromotionCodes",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerProjectPicker = "composerProjectPicker",
   ComposerTrayCategories = "composerTrayCategories",

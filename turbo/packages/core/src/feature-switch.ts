@@ -44,12 +44,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.SubscriptionPromotionCodes]: {
-    maintainer: "yuma@okou.ai",
-    description: "Accept promotion codes in saved-card subscription previews.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.OrgReverification]: {
     maintainer: "ethan@okou.ai",
     description:
