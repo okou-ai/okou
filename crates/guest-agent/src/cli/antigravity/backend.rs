@@ -375,7 +375,11 @@ async fn run_antigravity_acp(
                     }
                     sink.ingest_all(projected.events).await?;
                 }
-                AcpRunEvent::Incoming(Ok(AcpIncoming::Response { id, outcome, .. })) => {
+                AcpRunEvent::Incoming(Ok(AcpIncoming::Response {
+                    id,
+                    method,
+                    outcome,
+                })) => {
                     remove_in_flight_prompt(&mut in_flight_prompts, id);
                     orphaned_notice_deadline = None;
                     match outcome {
@@ -456,8 +460,13 @@ async fn run_antigravity_acp(
                                 &active_input,
                             );
                             active_input.close_terminal();
-                            return finish_rpc_error_result(rpc_error, &mut projector, &mut sink)
-                                .await;
+                            return finish_rpc_error_result(
+                                &method,
+                                rpc_error,
+                                &mut projector,
+                                &mut sink,
+                            )
+                            .await;
                         }
                     }
                 }
@@ -764,8 +773,8 @@ async fn handle_acp_transport_or_rpc_error(
     sink: &mut EventSink<'_, '_>,
 ) -> Result<CliExecutionResult, NativeRunError> {
     match error {
-        AntigravityAcpError::Rpc { error, .. } => {
-            finish_rpc_error_result(*error, projector, sink).await
+        AntigravityAcpError::Rpc { method, error } => {
+            finish_rpc_error_result(&method, *error, projector, sink).await
         }
         AntigravityAcpError::ChildExited { status, .. } => {
             sink.ingest_all(projector.flush_safe_text()).await?;
@@ -776,6 +785,7 @@ async fn handle_acp_transport_or_rpc_error(
                 source: FailureDetailSource::FallbackExitCode,
                 failure_reason: None,
                 codex_failure: None,
+                antigravity_failure: None,
             };
             Ok(acp_execution_result(
                 exit_code,
@@ -791,6 +801,7 @@ async fn handle_acp_transport_or_rpc_error(
                 source: FailureDetailSource::FallbackExitCode,
                 failure_reason: None,
                 codex_failure: None,
+                antigravity_failure: None,
             };
             Ok(acp_execution_result(1, None, None, Some(diagnostic)))
         }
@@ -799,11 +810,12 @@ async fn handle_acp_transport_or_rpc_error(
 }
 
 async fn finish_rpc_error_result(
+    method: &str,
     rpc_error: JsonRpcError,
     projector: &mut EventProjector<'_>,
     sink: &mut EventSink<'_, '_>,
 ) -> Result<CliExecutionResult, NativeRunError> {
-    let (events, diagnostic) = projector.finish_rpc_error(&rpc_error);
+    let (events, diagnostic) = projector.finish_rpc_error(method, &rpc_error);
     finish_failure_result(events, diagnostic, sink).await
 }
 

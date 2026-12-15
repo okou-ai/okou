@@ -3,6 +3,10 @@
 
 use std::collections::HashMap;
 
+use guest_contracts::antigravity_failure::{
+    AntigravityFailureEvidence, AntigravityFailureSourceKind, AntigravityNoticeKind,
+    AntigravityRpcMethod,
+};
 use guest_contracts::diagnostics::{FailureDetailSource, FailureReason};
 use guest_contracts::stdout_framing::ORDINARY_CLI_STDOUT_MAX_LINE_BYTES;
 use serde_json::{Map, Value, json};
@@ -37,12 +41,18 @@ const AUTHENTICATION_ERROR_MESSAGE: &str = "Antigravity requires a signed-in Goo
 const AUTH_EXPIRED_PREFIX_LOWER: &str = "authentication expired";
 const OVERLOADED_ERROR_MESSAGE: &str = "Antigravity's model provider is overloaded";
 const BAD_REQUEST_ERROR_MESSAGE: &str = "Antigravity's model provider rejected the request";
+const UNSUPPORTED_MODEL_MESSAGE: &str =
+    "Antigravity reported that the selected model is unavailable";
+const UNKNOWN_MODEL_ID_PREFIX: &str = "Unknown model ID: ";
+const INVALID_PARAMS_CODE: i64 = -32602;
 const PRE_INVOCATION_HOOK_STOP_PREFIX: &str = "A pre-invocation hook stopped the run:";
 const OUTPUT_RETRIES_EXHAUSTED_PREFIX: &str = "Output retries exhausted after ";
 const GENERATION_ERROR_NOTICE_PREFIX: &str =
     "A response attempt was discarded due to a generation error";
 const UNSPECIFIED_STOP_REASON_NOTICE_PREFIX: &str =
     "A response attempt was discarded due to an unspecified provider stop reason";
+const RESPONSE_DISCARDED_PREFIX: &str = "A response attempt was discarded ";
+const RESPONSE_BLOCKED_PREFIX: &str = "A response attempt was blocked ";
 const MAX_FAILED_TO_ACTION_BYTES: usize = 64;
 const EXECUTOR_WRAPPER_PREFIXES: &[&str] = &[
     EXECUTOR_ERROR_PREFIX,
@@ -50,10 +60,7 @@ const EXECUTOR_WRAPPER_PREFIXES: &[&str] = &[
     "generating and executing: ",
     "pre-invocation hook: ",
 ];
-const EXECUTOR_LEAF_PREFIXES: &[&str] = &[
-    "A response attempt was discarded ",
-    "A response attempt was blocked ",
-];
+const EXECUTOR_LEAF_PREFIXES: &[&str] = &[RESPONSE_DISCARDED_PREFIX, RESPONSE_BLOCKED_PREFIX];
 const GRPC_HTTP_STATUS_NAMES: &[&str] = &[
     "CANCELLED",
     "UNKNOWN",
@@ -130,42 +137,102 @@ impl UsageTotals {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PromptFailure {
+enum PromptFailureKind {
     Reported(Option<FailureReason>, &'static str),
     Opaque { disk_full: bool },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct PromptFailure {
+    kind: PromptFailureKind,
+    evidence: AntigravityFailureEvidence,
+}
+
 impl PromptFailure {
-    pub(super) fn details(self) -> (Option<FailureReason>, &'static str) {
-        match self {
-            Self::Reported(reason, message) => (reason, message),
-            Self::Opaque { .. } => (None, EXECUTION_ERROR_MESSAGE),
+    const fn reported(
+        reason: Option<FailureReason>,
+        message: &'static str,
+        evidence: AntigravityFailureEvidence,
+    ) -> Self {
+        Self {
+            kind: PromptFailureKind::Reported(reason, message),
+            evidence,
         }
     }
 
-    fn from_pair((reason, message): (Option<FailureReason>, &'static str)) -> Self {
-        Self::Reported(reason, message)
+    const fn opaque(disk_full: bool, evidence: AntigravityFailureEvidence) -> Self {
+        Self {
+            kind: PromptFailureKind::Opaque { disk_full },
+            evidence,
+        }
+    }
+
+    const fn from_pair(
+        (reason, message): (Option<FailureReason>, &'static str),
+        evidence: AntigravityFailureEvidence,
+    ) -> Self {
+        Self::reported(reason, message, evidence)
+    }
+
+    pub(super) fn details(self) -> (Option<FailureReason>, &'static str) {
+        match self.kind {
+            PromptFailureKind::Reported(reason, message) => (reason, message),
+            PromptFailureKind::Opaque { .. } => (None, EXECUTION_ERROR_MESSAGE),
+        }
+    }
+
+    pub(super) const fn evidence(self) -> AntigravityFailureEvidence {
+        self.evidence
     }
 
     pub(super) fn disk_full_signal(self, stderr: &[String]) -> bool {
-        match self {
-            Self::Reported(..) => false,
-            Self::Opaque { disk_full } => disk_full || stderr_reports_disk_full(stderr),
+        match self.kind {
+            PromptFailureKind::Reported(..) => false,
+            PromptFailureKind::Opaque { disk_full } => {
+                disk_full || stderr_reports_disk_full(stderr)
+            }
         }
     }
 
     pub(super) fn disk_probe_policy(self) -> crate::error::CliDiskProbe {
         use crate::error::CliDiskProbe;
-        match self {
-            Self::Reported(..) => CliDiskProbe::Never,
-            Self::Opaque { disk_full: true } => CliDiskProbe::Always,
-            Self::Opaque { disk_full: false } => CliDiskProbe::IfStderrExplicit,
+        match self.kind {
+            PromptFailureKind::Reported(..) => CliDiskProbe::Never,
+            PromptFailureKind::Opaque { disk_full: true } => CliDiskProbe::Always,
+            PromptFailureKind::Opaque { disk_full: false } => CliDiskProbe::IfStderrExplicit,
         }
     }
 }
 
-pub(super) fn rpc_disk_probe_policy(error: &JsonRpcError) -> crate::error::CliDiskProbe {
-    classify_rpc_error(error).disk_probe_policy()
+const fn notice_evidence(
+    source_kind: AntigravityFailureSourceKind,
+    notice_kind: AntigravityNoticeKind,
+    http_status: Option<u16>,
+) -> AntigravityFailureEvidence {
+    AntigravityFailureEvidence {
+        source_kind,
+        rpc_method: None,
+        rpc_code: None,
+        notice_kind: Some(notice_kind),
+        http_status,
+    }
+}
+
+fn rpc_evidence(method: &str, code: i64, http_status: Option<u16>) -> AntigravityFailureEvidence {
+    AntigravityFailureEvidence {
+        source_kind: AntigravityFailureSourceKind::RpcError,
+        rpc_method: Some(AntigravityRpcMethod::from_method(method)),
+        rpc_code: Some(code),
+        notice_kind: None,
+        http_status,
+    }
+}
+
+pub(super) fn rpc_disk_probe_policy(
+    method: &str,
+    error: &JsonRpcError,
+) -> crate::error::CliDiskProbe {
+    classify_rpc_error(method, error).disk_probe_policy()
 }
 
 pub(super) struct SettledNotice {
@@ -381,8 +448,7 @@ impl<'a> EventProjector<'a> {
             events.push(text_event);
         }
         if let Some(failure) = self.settled_prompt_failure {
-            let (reason, message) = failure.details();
-            let (result, diagnostic) = self.error_result(reason, message);
+            let (result, diagnostic) = self.error_result(failure);
             events.push(result);
             return (events, Some(diagnostic));
         }
@@ -418,24 +484,21 @@ impl<'a> EventProjector<'a> {
     ) -> (Vec<Value>, CliFailureDiagnostic) {
         let mut events = self.flush_safe_text();
         self.settled_prompt_failure = Some(failure);
-        let (reason, message) = failure.details();
-        let (result, diagnostic) = self.error_result(reason, message);
+        let (result, diagnostic) = self.error_result(failure);
         events.push(result);
         (events, diagnostic)
     }
 
     pub(super) fn finish_rpc_error(
         &mut self,
+        method: &str,
         error: &JsonRpcError,
     ) -> (Vec<Value>, CliFailureDiagnostic) {
-        self.finish_failure(classify_rpc_error(error))
+        self.finish_failure(classify_rpc_error(method, error))
     }
 
-    fn error_result(
-        &self,
-        reason: Option<FailureReason>,
-        safe_message: &'static str,
-    ) -> (Value, CliFailureDiagnostic) {
+    fn error_result(&self, failure: PromptFailure) -> (Value, CliFailureDiagnostic) {
+        let (reason, safe_message) = failure.details();
         let mut fields = Map::from_iter([
             ("type".into(), json!("result")),
             ("subtype".into(), json!("error")),
@@ -455,6 +518,7 @@ impl<'a> EventProjector<'a> {
             source: FailureDetailSource::AntigravityResult,
             failure_reason: reason,
             codex_failure: None,
+            antigravity_failure: Some(failure.evidence()),
         };
         (Value::Object(fields), diagnostic)
     }
@@ -500,8 +564,16 @@ impl<'a> EventProjector<'a> {
             if !is_standalone_notice_candidate(&active.text) {
                 self.clear_terminal_prompt_failure();
             } else if !pending.is_framed() {
-                pending.failure =
-                    standalone_quota_or_credit_failure(&active.text).map(PromptFailure::from_pair);
+                pending.failure = standalone_quota_or_credit_failure(&active.text).map(|pair| {
+                    PromptFailure::from_pair(
+                        pair,
+                        notice_evidence(
+                            AntigravityFailureSourceKind::StandaloneNotice,
+                            AntigravityNoticeKind::QuotaOrCredit,
+                            None,
+                        ),
+                    )
+                });
             }
         }
         self.pending_notice = pending;
@@ -1022,14 +1094,26 @@ impl PendingNotice {
 const EXACT_NOTICES: &[(&str, PromptFailure)] = &[
     (
         "Verification Required",
-        PromptFailure::Reported(
+        PromptFailure::reported(
             Some(FailureReason::GoogleAccountVerificationRequired),
             "Google requires account verification in Antigravity",
+            notice_evidence(
+                AntigravityFailureSourceKind::FramedNotice,
+                AntigravityNoticeKind::VerificationRequired,
+                None,
+            ),
         ),
     ),
     (
         "executor is not idle",
-        PromptFailure::Opaque { disk_full: false },
+        PromptFailure::opaque(
+            false,
+            notice_evidence(
+                AntigravityFailureSourceKind::FramedNotice,
+                AntigravityNoticeKind::ExecutorNotIdle,
+                None,
+            ),
+        ),
     ),
 ];
 
@@ -1562,76 +1646,154 @@ fn starts_with_notice_phrase(value: &str, prefix: &str) -> bool {
     })
 }
 
-fn executor_cause(detail: &str) -> &str {
+fn split_executor_cause(detail: &str) -> (&str, bool) {
     let (cause, _) = unwrap_executor_wrappers(detail);
     cause
         .strip_prefix("failed to ")
         .and_then(|after_failed| after_failed.split_once(": "))
         .filter(|(action, _)| is_valid_failed_to_action(action))
-        .map_or(cause, |(_, rest)| rest)
+        .map_or((cause, false), |(_, rest)| (rest, true))
+}
+
+fn executor_cause(detail: &str) -> &str {
+    split_executor_cause(detail).0
+}
+
+fn is_pre_invocation_hook_stop(detail: &str, cause: &str) -> bool {
+    detail.starts_with(PRE_INVOCATION_HOOK_STOP_PREFIX)
+        || cause.starts_with(PRE_INVOCATION_HOOK_STOP_PREFIX)
+        || cause
+            .split_once('\n')
+            .is_some_and(|(first, _)| first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX))
 }
 
 fn classify_executor_error(detail: &str) -> PromptFailure {
-    let cause = executor_cause(detail);
+    let (cause, has_failed_to) = split_executor_cause(detail);
     if let Some(inner) = parse_high_traffic_error(cause) {
-        if let Some(http) = inner.and_then(extract_http_error)
+        let inner_http = inner.and_then(extract_http_error);
+        let evidence = notice_evidence(
+            AntigravityFailureSourceKind::FramedNotice,
+            AntigravityNoticeKind::HighTraffic,
+            inner_http.as_ref().map(|http| http.status),
+        );
+        if let Some(http) = inner_http
             && http.status == 429
         {
-            return PromptFailure::from_pair(classify_http_error(http));
+            return PromptFailure::from_pair(classify_http_error(http), evidence);
         }
-        return PromptFailure::Reported(
+        return PromptFailure::reported(
             Some(FailureReason::ProviderOverloaded),
             OVERLOADED_ERROR_MESSAGE,
+            evidence,
         );
     }
     if let Some(http) = extract_http_error(cause) {
-        return PromptFailure::from_pair(classify_http_error(http));
+        let evidence = notice_evidence(
+            AntigravityFailureSourceKind::FramedNotice,
+            AntigravityNoticeKind::HttpError,
+            Some(http.status),
+        );
+        return PromptFailure::from_pair(classify_http_error(http), evidence);
     }
     if let Some(classified) = classify_quota_or_credit_detail(cause) {
-        return PromptFailure::from_pair(classified);
+        return PromptFailure::from_pair(
+            classified,
+            notice_evidence(
+                AntigravityFailureSourceKind::FramedNotice,
+                AntigravityNoticeKind::QuotaOrCredit,
+                None,
+            ),
+        );
     }
     if starts_with_auth_expired(cause) {
-        PromptFailure::Reported(
+        PromptFailure::reported(
             Some(FailureReason::ReconnectRequired),
             AUTHENTICATION_ERROR_MESSAGE,
+            notice_evidence(
+                AntigravityFailureSourceKind::FramedNotice,
+                AntigravityNoticeKind::AuthExpired,
+                None,
+            ),
         )
     } else if cause.starts_with(
         "A response attempt was discarded because its combined reasoning and output exceeded the output token limit",
     ) {
-        PromptFailure::Reported(
+        PromptFailure::reported(
             Some(FailureReason::OutputTokenLimit),
             "Antigravity exceeded the model output token limit",
+            notice_evidence(
+                AntigravityFailureSourceKind::FramedNotice,
+                AntigravityNoticeKind::ResponseDiscarded,
+                None,
+            ),
         )
     } else if cause.starts_with("A response attempt was blocked by content safety filters") {
-        PromptFailure::Reported(
+        PromptFailure::reported(
             Some(FailureReason::SafetyPolicyRefusal),
             "Antigravity's model provider blocked the response under its safety policy",
+            notice_evidence(
+                AntigravityFailureSourceKind::FramedNotice,
+                AntigravityNoticeKind::ResponseBlocked,
+                None,
+            ),
         )
     } else if starts_with_notice_phrase(cause, GENERATION_ERROR_NOTICE_PREFIX)
         || starts_with_notice_phrase(cause, UNSPECIFIED_STOP_REASON_NOTICE_PREFIX)
     {
-        PromptFailure::Reported(
+        PromptFailure::reported(
             Some(FailureReason::ProviderStreamError),
             "Antigravity's model provider reported a stream error",
+            notice_evidence(
+                AntigravityFailureSourceKind::FramedNotice,
+                AntigravityNoticeKind::ResponseDiscarded,
+                None,
+            ),
         )
     } else {
-        PromptFailure::Opaque { disk_full: is_explicit_disk_full_message(detail) }
+        let notice_kind = if is_pre_invocation_hook_stop(detail, cause) {
+            AntigravityNoticeKind::PreInvocationHook
+        } else if cause.starts_with(RESPONSE_DISCARDED_PREFIX) {
+            AntigravityNoticeKind::ResponseDiscarded
+        } else if cause.starts_with(RESPONSE_BLOCKED_PREFIX) {
+            AntigravityNoticeKind::ResponseBlocked
+        } else if has_failed_to {
+            AntigravityNoticeKind::FailedTo
+        } else {
+            AntigravityNoticeKind::ExecutorError
+        };
+        PromptFailure::opaque(
+            is_explicit_disk_full_message(detail),
+            notice_evidence(AntigravityFailureSourceKind::FramedNotice, notice_kind, None),
+        )
     }
 }
 
-fn classify_rpc_error(error: &JsonRpcError) -> PromptFailure {
+fn is_unknown_model_config_error(method: &str, error: &JsonRpcError) -> bool {
+    method == "session/set_config_option"
+        && error.code == INVALID_PARAMS_CODE
+        && error
+            .message
+            .strip_prefix(UNKNOWN_MODEL_ID_PREFIX)
+            .is_some_and(|model_id| {
+                !model_id.contains('\n') && !model_id.contains('\r') && !model_id.trim().is_empty()
+            })
+}
+
+fn classify_rpc_error(method: &str, error: &JsonRpcError) -> PromptFailure {
     let msg_lower = error.message.to_ascii_lowercase();
     if starts_with_auth_expired(&error.message) {
-        PromptFailure::Reported(
+        PromptFailure::reported(
             Some(FailureReason::ReconnectRequired),
             AUTHENTICATION_ERROR_MESSAGE,
+            rpc_evidence(method, error.code, None),
         )
     } else if msg_lower.starts_with("authentication required")
         || msg_lower.starts_with("authentication failed")
     {
-        PromptFailure::Reported(
+        PromptFailure::reported(
             Some(FailureReason::InvalidCredentials),
             AUTHENTICATION_ERROR_MESSAGE,
+            rpc_evidence(method, error.code, None),
         )
     } else if let Some(rest) = error
         .message
@@ -1639,25 +1801,49 @@ fn classify_rpc_error(error: &JsonRpcError) -> PromptFailure {
         .or_else(|| error.message.strip_prefix("429 Too Many Requests"))
         .filter(|rest| rest.is_empty() || rest.starts_with(':') || rest.starts_with(' '))
     {
-        let tail = rest
-            .trim_start()
+        let trimmed_rest = rest.trim_start();
+        let has_explicit_429 = error.message.starts_with("429 Too Many Requests")
+            || trimmed_rest.starts_with("(code 429)");
+        let tail = trimmed_rest
             .strip_prefix("(code 429)")
             .unwrap_or(rest)
             .trim_start_matches(|c: char| c == ':' || c.is_ascii_whitespace());
-        PromptFailure::from_pair(classify_http_error(ParsedHttpError {
-            status: 429,
-            status_name: None,
-            message: tail,
-            raw_message: tail,
-        }))
+        PromptFailure::from_pair(
+            classify_http_error(ParsedHttpError {
+                status: 429,
+                status_name: None,
+                message: tail,
+                raw_message: tail,
+            }),
+            rpc_evidence(method, error.code, has_explicit_429.then_some(429)),
+        )
     } else if let Some(classified) = classify_quota_or_credit_detail(&error.message) {
-        PromptFailure::from_pair(classified)
-    } else if error.is_request_rejection() || extract_http_error(&error.message).is_some() {
+        PromptFailure::from_pair(classified, rpc_evidence(method, error.code, None))
+    } else if is_unknown_model_config_error(method, error) {
+        PromptFailure::reported(
+            Some(FailureReason::UnsupportedModel),
+            UNSUPPORTED_MODEL_MESSAGE,
+            rpc_evidence(method, error.code, None),
+        )
+    } else if error.is_request_rejection() {
         // Parse, request, method and parameter rejections are explained by the peer.
-        PromptFailure::Reported(None, EXECUTION_ERROR_MESSAGE)
+        // Keep them ahead of HTTP extraction so echoed parameter text cannot be
+        // misclassified as an upstream provider HTTP error.
+        PromptFailure::reported(
+            None,
+            EXECUTION_ERROR_MESSAGE,
+            rpc_evidence(method, error.code, None),
+        )
+    } else if let Some(http) = extract_http_error(&error.message) {
+        let status = http.status;
+        PromptFailure::from_pair(
+            classify_http_error(http),
+            rpc_evidence(method, error.code, Some(status)),
+        )
     } else {
-        PromptFailure::Opaque {
-            disk_full: error.has_explicit_disk_full_signal(),
-        }
+        PromptFailure::opaque(
+            error.has_explicit_disk_full_signal(),
+            rpc_evidence(method, error.code, None),
+        )
     }
 }
