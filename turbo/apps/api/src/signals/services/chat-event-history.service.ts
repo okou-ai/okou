@@ -118,9 +118,10 @@ const readSharedThreadChatEventHistory$ = command(
     }
     const decompressed = await gunzipAsync(compressed);
     signal.throwIfAborted();
+    // Archived rows use PostgreSQL's lowercase UUIDs. Requests can use either case.
     const snapshot = decodeSnapshotRows(
       decompressed,
-      chatThreadId,
+      chatThreadId.toLowerCase(),
       captured.head.lastSeqId,
       {
         eventId: captured.head.terminalEventId,
