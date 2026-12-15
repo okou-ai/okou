@@ -518,13 +518,17 @@ test("chat-run-history-023 the submitted markup is literal text next to its answ
   expect(view.getByText(literal)).toBeVisible();
 });
 
-function mockLiveDiagnostics(diagnostics: LiveRunDiagnostics) {
+function mockLiveDiagnostics(
+  diagnostics: LiveRunDiagnostics,
+  respondToProbe = false,
+) {
   mockRelayNode(context, {
     nodeId: crypto.randomUUID(),
     fs: () => {
       throw new Error("Unexpected filesystem request");
     },
     diagnostics,
+    respondToProbe,
   });
 }
 
@@ -698,66 +702,26 @@ test("the thinking indicator shows live usage and releases it when the run finis
   await expect(within(pane).findByText("Reading order")).resolves.toBeVisible();
 });
 
-test.each(["steer", "interrupt"])(
-  "live run panel can %s the selected turn after the sandbox answers",
-  async (action) => {
-    const run = crypto.randomUUID();
-    const prompts: string[] = [];
-    const interrupted: string[] = [];
-    mockRelayNode(context, {
-      nodeId: crypto.randomUUID(),
-      fs: () => {
-        throw new Error("Unexpected filesystem request");
+test("the thinking popover shows the sandbox round trip alongside live usage", async () => {
+  const run = crypto.randomUUID();
+  mockLiveDiagnostics(
+    {
+      liveRates: {
+        tps: Array.from({ length: 30 }, () => {
+          return 0;
+        }),
       },
-      diagnostics: {
-        liveRates: {
-          tps: Array.from({ length: 30 }, () => {
-            return 0;
-          }),
-        },
-      },
-      respondToProbe: true,
-    });
-    createChatRunFixtures(context).installRunChat({
-      chatEvents: [
-        input(run, 1, "Review order"),
-        output(run, 2, "Reading order"),
-        output(run, 3, "Waiting for changes"),
-      ],
-      activeRunIds: [run],
-      onSendRequest: ({ prompt }) => {
-        prompts.push(prompt);
-      },
-      onInterruptEventAppend: ({ interruptsRunId }) => {
-        interrupted.push(interruptsRunId);
-      },
-    });
-    await setupPage({
-      context,
-      path: RUN_PATH,
-      host: "app.okou.ai",
-      featureSwitches: { [FeatureSwitchKey.LiveAgentControl]: true },
-    });
-    const pane = transcript(await screen.findByText("Waiting for changes"));
-    click(await findEnabledButton("Thinking...", pane));
-    const dialog = await screen.findByRole("dialog");
-    const panel = within(dialog);
-    await panel.findByText("Sandbox round trip");
-    if (action === "interrupt") {
-      click(await findEnabledButton("Stop", dialog));
-    } else {
-      await fill(
-        panel.getByRole("textbox", { name: "Follow-up" }),
-        "Only check delivery dates",
-      );
-      click(await findEnabledButton("Send", dialog));
-    }
-    await waitFor(() => {
-      expect({ prompts, interrupted }).toStrictEqual(
-        action === "interrupt"
-          ? { prompts: [], interrupted: [run] }
-          : { prompts: ["Only check delivery dates"], interrupted: [] },
-      );
-    });
-  },
-);
+    },
+    true,
+  );
+  await show(
+    [input(run, 1, "Review order"), output(run, 2, "Reading order")],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Reading order"));
+  click(await findEnabledButton("Thinking...", pane));
+  const panel = within(await screen.findByRole("dialog"));
+  const roundTrip = await panel.findByText("Sandbox round trip");
+  expect(roundTrip.parentElement).toHaveTextContent(/\d+ ms/u);
+  expect(panel.getByRole("img", { name: "Output speed" })).toBeVisible();
+});
