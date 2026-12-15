@@ -1848,10 +1848,7 @@ function createChatThreadMessagePipeline({
   const initialEventsReadyView$ = computed((get): boolean => {
     return get(initialEventsReady$);
   });
-  const diagnostics = createLiveDiagnostics(
-    projections.liveRunId$,
-    chatEvents.sendEvent$,
-  );
+  const diagnostics = createLiveDiagnostics(projections.liveRunId$);
   const renderWindow = createChatRenderWindow({
     closeStaleDiagnostics$: diagnostics.closeIfStale$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,

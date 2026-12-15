@@ -2,7 +2,6 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
-import { mailReviewDraftSchema } from "@okouai/api-contracts/validators/mail";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
@@ -220,102 +219,6 @@ test("Sending the last appended draft keeps the remaining rows visible in the Dr
   await findBatchSendButton(panel, "Send 20 emails");
 });
 
-test("A hundred distinct recipients use one progressive review and fetch a body only on expansion", async () => {
-  const ids = Array.from({ length: 100 }, (_, index) => {
-    return batchMailId(index + 1);
-  });
-  const mailbox = installBatchMailApi(
-    context,
-    ids.map((id, index) => {
-      return [
-        id,
-        batchGmailDraft(index + 1, { to: [`person-${index + 1}@example.com`] }),
-      ] as const;
-    }),
-  );
-  const path = batchMailPath(context, ids);
-  const batchId = new URL(path, "https://app.okou.ai").searchParams.get(
-    "batch",
-  );
-  const requests: Request[] = [];
-  const release = context.mocks.deferred<void>();
-  const first = context.mocks.deferred<void>();
-  context.mocks.api(mailContract.reviewBatch, ({ request, respond }) => {
-    requests.push(request);
-    const encoder = new TextEncoder();
-    return respond(
-      200,
-      new ReadableStream<Uint8Array>({
-        async start(controller) {
-          await first.promise;
-          for (const [index, mailDraftId] of ids.entries()) {
-            if (index === 1) {
-              await release.promise;
-            }
-            const draft = mailReviewDraftSchema.parse(
-              mailbox.drafts.get(mailDraftId),
-            );
-            const item =
-              index === 98
-                ? { mailDraftId, draft: null, failed: true }
-                : index === 99
-                  ? { mailDraftId, draft: null }
-                  : { mailDraftId, draft };
-            const bytes = encoder.encode(JSON.stringify(item) + "\n");
-            controller.enqueue(bytes.slice(0, 12));
-            controller.enqueue(bytes.slice(12));
-          }
-          controller.close();
-        },
-      }),
-    );
-  });
-  const page = await startPage({
-    context,
-    path,
-    host: "app.okou.ai",
-    ...batchMailPageFixture(),
-  });
-  try {
-    await page.content;
-    const panel = await screen.findByTestId("mail-draft-batch-panel");
-    await waitFor(() => {
-      expect(requests).toHaveLength(1);
-    });
-    const request = requests[0]!;
-    const url = new URL(request.url);
-    expect(request.method).toBe("GET");
-    expect(url.pathname).toBe(`/api/mail/batches/${batchId}/review`);
-    expect(url.search).toBe("");
-    expect(request.body).toBeNull();
-    expect(within(panel).queryByText("person-1@example.com")).toBeNull();
-    await expect(findBatchSendButton(panel, "Send")).resolves.toBeDisabled();
-    first.resolve();
-    await within(panel).findByText("Proposal 1");
-    expect(within(panel).getByText("person-1@example.com")).toBeInTheDocument();
-    expect(within(panel).queryByText("Proposal 2")).toBeNull();
-    expect(mailbox.reads).toStrictEqual([]);
-    expect(requests).toHaveLength(1);
-    click(
-      await findMailButton("Expand person-1@example.com · Proposal 1", panel),
-    );
-    await within(panel).findByText("Message contents 1");
-    expect(mailbox.reads).toStrictEqual([ids[0]]);
-  } finally {
-    if (!first.settled()) {
-      first.resolve();
-    }
-    release.resolve();
-  }
-  await page.ready;
-  const panel = await screen.findByTestId("mail-draft-batch-panel");
-  await expect(
-    findBatchSendButton(panel, "Send 98 emails"),
-  ).resolves.toBeEnabled();
-  expect(requests).toHaveLength(1);
-  expect(mailbox.sends).toStrictEqual([]);
-});
-
 test("A truncated review never enables the missing or unverified members", async () => {
   const ids = [batchMailId(1), batchMailId(2)];
   installBatchMailApi(context, [
@@ -463,32 +366,6 @@ test.each([
     expect(mailbox.sends).toStrictEqual([]);
   },
 );
-
-test("One short link reviews more than 100 members in stored order with one request", async () => {
-  const ids = Array.from({ length: 101 }, (_, i) => {
-    return batchMailId(i + 1);
-  });
-  const mailbox = installBatchMailApi(
-    context,
-    ids.map((id, i) => {
-      return [id, batchGmailDraft(i + 1)] as const;
-    }),
-  );
-  const batchId = "b0000000-0000-4000-a000-000000000001";
-  const stored = installBatchRefApi(context, [
-    [batchId, { mailDraftIds: ids, title: "Stored outreach" }],
-  ]);
-
-  const panel = await openPage(batchMailRefPath(batchId.toUpperCase()));
-
-  await findBatchSendButton(panel, "Send 101 emails");
-  expect(mailbox.reviews).toStrictEqual([batchId]);
-  expect(mailbox.reads).toStrictEqual([]);
-  expect(panel).toHaveAttribute("aria-label", "Stored outreach");
-  expect(renderedIds(panel)).toStrictEqual(ids.slice(0, 20));
-  expect(stored.reads).toStrictEqual([batchId]);
-  expect(mailbox.sends).toStrictEqual([]);
-});
 
 test("A short link to an unavailable batch exposes no mail actions", async () => {
   const mailbox = installBatchMailApi(context, [

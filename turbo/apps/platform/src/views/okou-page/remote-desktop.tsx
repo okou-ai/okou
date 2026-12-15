@@ -172,9 +172,8 @@ export function RemoteDesktop({
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "ph-no-capture absolute inset-0",
-            // noVNC centers its canvas with inline auto margins. Keep horizontal centering only.
-            embedded ? "[&_canvas]:mt-0!" : "bg-black",
+            "ph-no-capture absolute inset-0 flex justify-center [container-type:size]",
+            embedded ? "items-start" : "items-center bg-black",
             !connected && "invisible",
           )}
         />

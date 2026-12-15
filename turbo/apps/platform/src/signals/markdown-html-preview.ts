@@ -17,6 +17,7 @@ import {
   htmlPreviewWithBridge,
 } from "../lib/markdown/html-preview.ts";
 import { monotonicNow } from "../lib/time.ts";
+import { theme$ } from "./theme.ts";
 import { createAttachmentResourceUrl$ } from "./attachment-resource-url.ts";
 import {
   currentLeftThread$,
@@ -33,6 +34,7 @@ import {
 
 export interface MarkdownHtmlPreviewSignals {
   readonly block$: Computed<HtmlPreviewBlock>;
+  readonly chatTheme$: Computed<"light" | "dark" | undefined>;
   readonly update$: Command<void, [HtmlPreviewBlock]>;
   readonly ready$: Computed<Promise<boolean>>;
   readonly frameRef$: Command<
@@ -49,11 +51,17 @@ declare module "hast" {
 
 function createPreviewPreparation(
   block$: State<HtmlPreviewBlock>,
+  chatTheme$: MarkdownHtmlPreviewSignals["chatTheme$"],
   baseUrl: string,
 ) {
   const documentUrl = new URL(baseUrl, location.href).href;
   const template$ = computed((get) => {
-    return createHtmlPreviewTemplate(get(block$), documentUrl);
+    return createHtmlPreviewTemplate(
+      get(block$),
+      documentUrl,
+      undefined,
+      get(chatTheme$),
+    );
   });
   const resources$ = computed((get) => {
     return get(template$).images.map((url) => {
@@ -84,7 +92,12 @@ function createPreviewPreparation(
         replacements.set(resource.url, await htmlPreviewImageData(url, signal));
         signal.throwIfAborted();
       }
-      return createHtmlPreviewTemplate(block, documentUrl, replacements);
+      return createHtmlPreviewTemplate(
+        block,
+        documentUrl,
+        replacements,
+        get(chatTheme$),
+      );
     },
   );
 }
@@ -197,7 +210,10 @@ function createMarkdownHtmlPreviewSignals(
   baseUrl: string,
 ): MarkdownHtmlPreviewSignals {
   const block$ = state(initial);
-  const prepare$ = createPreviewPreparation(block$, baseUrl);
+  const chatTheme$ = computed((get) => {
+    return get(block$).surface === "chat" ? get(theme$) : undefined;
+  });
+  const prepare$ = createPreviewPreparation(block$, chatTheme$, baseUrl);
   const operation$ = state<Promise<void> | null>(null);
   const ready$ = computed(async (get) => {
     const operation = get(operation$);
@@ -304,6 +320,7 @@ function createMarkdownHtmlPreviewSignals(
     block$: computed((get) => {
       return get(block$);
     }),
+    chatTheme$,
     update$,
     ready$,
     frameRef$,

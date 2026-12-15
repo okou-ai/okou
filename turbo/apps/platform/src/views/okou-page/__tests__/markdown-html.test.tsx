@@ -198,6 +198,40 @@ test("Opening a chat follows late HTML preview heights until the reader scrolls 
   expect(pane.scrollTop).toBe(0);
 });
 
+test("A chat preview follows theme changes and keeps authored colors", async () => {
+  const media = context.mocks.browser.matchMedia(false);
+  context.mocks.data.userPreferences({ theme: "system" });
+  await setupPage({
+    context,
+    path: completedMarkdownReply(
+      context,
+      fence.replace(source, `<section>${source}</section>`),
+    ),
+    featureSwitches,
+  });
+  const checkPreview = (theme: string) => {
+    const frame = screen.getByTitle<HTMLIFrameElement>("HTML content");
+    const embedded = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+    const style = embedded.querySelector("style");
+    expect(style).toHaveTextContent(`color-scheme:${theme}`);
+    expect(style).toHaveTextContent("color:CanvasText");
+    expect(style).toHaveTextContent("background:transparent");
+    expect(embedded.body).toHaveTextContent("Growth 24%");
+    expect(embedded.querySelector("div")?.getAttribute("style")).toContain(
+      "color:green",
+    );
+  };
+  await waitFor(() => {
+    checkPreview("light");
+  });
+  media.setMatches((query) => {
+    return query === "(prefers-color-scheme: dark)";
+  });
+  await waitFor(() => {
+    checkPreview("dark");
+  });
+});
+
 test("Chat visuals are isolated from navigation and surrounding code examples", async () => {
   const content = [
     "```html-preview",

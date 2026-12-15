@@ -35,7 +35,6 @@
     "averageRate": "Vitesse moyenne",
     "averageTtft": "TTFT moyen",
     "calls": "Appels d’outils",
-    "instruction": "Consigne",
     "now": "Maintenant",
     "peak": "Pic {{rate}}",
     "rate": "{{rate}} t/s",

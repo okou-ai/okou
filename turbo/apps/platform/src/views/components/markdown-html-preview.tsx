@@ -11,6 +11,7 @@ export function MarkdownHtmlPreview({
 }) {
   const { t } = useTranslation();
   const block = useGet(signals.block$);
+  const chatTheme = useGet(signals.chatTheme$);
   const ready = useLoadable(signals.ready$);
   const setFrame = useSet(signals.frameRef$);
   if (ready.state === "hasError") {
@@ -37,6 +38,7 @@ export function MarkdownHtmlPreview({
       data-html-preview-status={isReady ? "ready" : "loading"}
     >
       <iframe
+        key={chatTheme}
         ref={setFrame}
         title={t(($) => {
           return $.shared.htmlPreview.label;
