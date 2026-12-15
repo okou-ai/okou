@@ -146,7 +146,7 @@ consumer_identity_matches() {
   ' <<<"$1" >/dev/null
 }
 
-consumer_obsolete_state() {
+refresh_consumer_state() {
   local ref_json ref_status pr_json query
   if [ "$GITHUB_EVENT_NAME" = "merge_group" ]; then
     if ref_json=$(api_get "repos/${REPO}/git/ref/${GITHUB_REF#refs/}" --allow-not-found); then
@@ -157,14 +157,21 @@ consumer_obsolete_state() {
         echo "invalid merge-group ref response" >&2
         return 1
       fi
-      jq -r --arg sha "$GITHUB_SHA" '.object.sha != $sha' <<<"$ref_json"
+      obsolete=$(jq -r --arg sha "$GITHUB_SHA" '.object.sha != $sha' <<<"$ref_json")
     else
       ref_status=$?
       [ "$ref_status" = "44" ] || return "$ref_status"
-      echo true
+      obsolete=true
     fi
   else
-    query="query(\$owner:String!,\$name:String!,\$number:Int!) { repository(owner:\$owner,name:\$name) { pullRequest(number:\$number) { state headRefOid isInMergeQueue headRepository { nameWithOwner } } } }"
+    query="query(\$owner:String!,\$name:String!,\$number:Int!) {
+      repository(owner:\$owner,name:\$name) {
+        pullRequest(number:\$number) {
+          state headRefOid isInMergeQueue headRepository { nameWithOwner }
+          timelineItems(last:1,itemTypes:[REOPENED_EVENT]) { nodes { ... on ReopenedEvent { createdAt } } }
+        }
+      }
+    }"
     pr_json=$(api_get graphql -f query="$query" -f owner="${REPO%%/*}" \
       -f name="${REPO#*/}" -F number="$pr_number") || return 1
     if ! jq -e --arg repo "$REPO" '
@@ -178,9 +185,17 @@ consumer_obsolete_state() {
       echo "invalid current PR ownership response" >&2
       return 1
     fi
-    jq -r --arg sha "$LOOKUP_SHA" '.data.repository.pullRequest |
+    local latest_reopen
+    latest_reopen=$(jq -er '.data.repository.pullRequest.timelineItems.nodes |
+      if . == [] then ""
+      else .[0].createdAt | fromdateiso8601 | todateiso8601 end
+    ' <<<"$pr_json") || return 1
+    if [[ "$latest_reopen" > "$reopened_at" ]]; then
+      reopened_at=$latest_reopen
+    fi
+    obsolete=$(jq -r --arg sha "$LOOKUP_SHA" '.data.repository.pullRequest |
       .state != "OPEN" or .headRefOid != $sha or .isInMergeQueue == true
-    ' <<<"$pr_json"
+    ' <<<"$pr_json")
   fi
 }
 
@@ -221,13 +236,13 @@ cancel_obsolete_consumer() {
     return 1
   fi
 
-  obsolete=$(consumer_obsolete_state) || return 1
+  refresh_consumer_state || return 1
   [ "$obsolete" = "true" ] || return 0
 
   # Recheck authority as well as identity: a ref/head can be restored, and a
   # rerun retains its run ID. The last identity read must not retry across a
   # cooldown after the ref/head proof; that would age the proof before writing.
-  obsolete=$(consumer_obsolete_state) || return 1
+  refresh_consumer_state || return 1
   [ "$obsolete" = "true" ] || return 0
   run_json=$(api_get "repos/${REPO}/actions/runs/${GITHUB_RUN_ID}" --no-retry)
   if ! consumer_identity_matches "$run_json"; then
@@ -275,6 +290,31 @@ cancel_obsolete_consumer() {
   return 1
 }
 
+refresh_producer() {
+  local runs_json endpoint="repos/${REPO}/actions/workflows/${WORKFLOW}/runs?head_sha=${LOOKUP_SHA}&per_page=20"
+  if [ -n "$reopened_at" ]; then
+    endpoint+="&event=pull_request&created=%3E%3D${reopened_at}&branch=$(jq -rn --arg branch "$GITHUB_HEAD_REF" '$branch | @uri')"
+  fi
+  runs_json=$(api_get "$endpoint")
+  if [ -n "$reopened_at" ]; then
+    # Cleanup can retire an entire PR generation. A late upload or rerun
+    # retains the original producer creation time even at the same merge SHA.
+    runs_json=$(jq -c --arg since "$reopened_at" --arg branch "$GITHUB_HEAD_REF" \
+      --arg repo "$REPO" --arg sha "$LOOKUP_SHA" --argjson pr "${JOB_REF#pr-}" '
+      .workflow_runs |= map(select(
+        .event == "pull_request" and .head_branch == $branch and .head_sha == $sha and
+        .head_repository.full_name == $repo and .created_at >= $since and
+        (.pull_requests == [] or any(.pull_requests[]; .number == $pr))
+      ))' <<<"$runs_json")
+    producer_urls=$(jq -c '.workflow_runs | map({key:(.id | tostring), value:.html_url}) | from_entries' <<<"$runs_json")
+  fi
+  selected_run=$(jq -c '.workflow_runs | max_by(.created_at, .id) // empty' <<<"$runs_json")
+  next_run_check=$(( $(date +%s) + 60 ))
+}
+
+reopened_at=""
+producer_reopened_at=""
+producer_urls=null
 selected_run=""
 selected_url=""
 selected_run_id=""
@@ -288,18 +328,30 @@ while true; do
     cancel_obsolete_consumer
     next_consumer_check=$(( $(date +%s) + 60 ))
   fi
+  if [ "$producer_reopened_at" != "$reopened_at" ]; then
+    producer_reopened_at=$reopened_at
+    producer_failure_url=""
+    next_run_check=0
+  fi
+  if [ -n "$reopened_at" ] && [ "$(date +%s)" -ge "$next_run_check" ]; then
+    refresh_producer
+  fi
   artifacts_json=$(api_get "repos/${REPO}/actions/artifacts?name=${ARTIFACT_NAME}&per_page=100")
 
   selected_artifact=$(jq -c \
-    --arg name "$ARTIFACT_NAME" \
+    --arg name "$ARTIFACT_NAME" --argjson producers "$producer_urls" \
     '.artifacts
       | map(select(.name == $name and .expired == false))
+      | map(select($producers == null or $producers[.workflow_run.id | tostring] != null))
       | sort_by(.created_at)
       | reverse
       | .[0] // empty' <<<"$artifacts_json")
 
   if [ -n "$selected_artifact" ]; then
     selected_run_id=$(jq -r '.workflow_run.id' <<<"$selected_artifact")
+    if [ -n "$reopened_at" ]; then
+      selected_url=$(jq -r --arg id "$selected_run_id" '.[$id]' <<<"$producer_urls")
+    fi
     echo "runner image artifact found: name=${ARTIFACT_NAME} run_id=${selected_run_id} head_sha=${HEAD_SHA}"
     rm -rf "${OUTPUT_DIR:?}"/*
     download_ok=false
@@ -327,6 +379,8 @@ while true; do
       wait_with_deadline 5
     done
     if [ "$download_ok" = "true" ]; then
+      cancel_obsolete_consumer
+      [ "$producer_reopened_at" = "$reopened_at" ] || continue
       break
     fi
     echo "artifact ${ARTIFACT_NAME} could not be downloaded from run ${selected_run_id}; continuing to wait"
@@ -334,16 +388,15 @@ while true; do
 
   if [ -n "$producer_failure_url" ]; then
     cancel_obsolete_consumer
+    [ "$producer_reopened_at" = "$reopened_at" ] || continue
     echo "runner image workflow completed with conclusion=${conclusion}: ${producer_failure_url}" >&2
     exit 1
   fi
 
   # Artifact readiness is checked more often than producer failure. A direct
   # workflow endpoint also avoids resolving the workflow on every gh run list.
-  if [ "$(date +%s)" -ge "$next_run_check" ]; then
-    runs_json=$(api_get "repos/${REPO}/actions/workflows/${WORKFLOW}/runs?head_sha=${LOOKUP_SHA}&per_page=20")
-    selected_run=$(jq -c '.workflow_runs | sort_by(.created_at) | reverse | .[0] // empty' <<<"$runs_json")
-    next_run_check=$(( $(date +%s) + 60 ))
+  if [ -z "$reopened_at" ] && [ "$(date +%s)" -ge "$next_run_check" ]; then
+    refresh_producer
   fi
 
   if [ -n "$selected_run" ]; then
@@ -369,8 +422,6 @@ while true; do
 
   wait_with_deadline "$POLL_SECONDS"
 done
-
-cancel_obsolete_consumer
 
 MANIFEST_PATH="${OUTPUT_DIR}/manifest.json"
 if [ ! -f "$MANIFEST_PATH" ]; then
