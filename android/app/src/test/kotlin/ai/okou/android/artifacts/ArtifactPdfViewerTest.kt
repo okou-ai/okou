@@ -590,7 +590,7 @@ internal class ArtifactPdfViewerTest {
         val pdfFile = temporary.newFile("locked-async.pdf").apply { writeText("%PDF-locked") }
         val lateHandle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
         var wrongAttemptGate: CompletableDeferred<PdfDocument>? = null
-        var cancelAttemptGate: CompletableDeferred<PdfDocument>? = null
+        val cancelAttemptGate = CompletableDeferred<PdfDocument>()
         val cancelAttemptStarted = CompletableDeferred<Unit>()
         val opener = PdfDocumentOpener { _, _, password ->
             when (password) {
@@ -598,7 +598,7 @@ internal class ArtifactPdfViewerTest {
                 "wrong-pass" -> checkNotNull(wrongAttemptGate).await()
                 "slow-pass" -> {
                     cancelAttemptStarted.complete(Unit)
-                    withContext(NonCancellable) { checkNotNull(cancelAttemptGate).await() }
+                    withContext(NonCancellable) { cancelAttemptGate.await() }
                 }
                 else -> lateHandle.document
             }
@@ -645,21 +645,24 @@ internal class ArtifactPdfViewerTest {
         compose.onNodeWithText("Unlock").assertIsEnabled()
 
         // Submit and dismiss while verification is still in flight -> cancels & closes late doc.
-        cancelAttemptGate = CompletableDeferred()
-        compose.onNodeWithText("Unlock").performClick()
-        compose.waitUntil(5_000) { cancelAttemptStarted.isCompleted }
-        compose.onNodeWithText("Cancel").performClick()
-        compose.waitUntilExactlyOneExists(hasText("This PDF is password-protected"), 5_000)
+        try {
+            compose.onNodeWithText("Unlock").performClick()
+            compose.waitUntil(5_000) { cancelAttemptStarted.isCompleted }
+            compose.onNodeWithText("Cancel").performClick()
+            compose.waitUntilExactlyOneExists(hasText("This PDF is password-protected"), 5_000)
 
-        cancelAttemptGate.complete(lateHandle.document)
-        compose.waitUntil(5_000) { lateHandle.closed.get() }
-        compose.waitForIdle()
-        assertTrue(
-            "Expected late PdfDocument closed when dismissed during unlock",
-            lateHandle.closed.get(),
-        )
-        compose.onNodeWithTag("artifact_pdf_surface").assertDoesNotExist()
-        compose.onNodeWithText("This PDF is password-protected").assertIsDisplayed()
+            cancelAttemptGate.complete(lateHandle.document)
+            compose.waitUntil(5_000) { lateHandle.closed.get() }
+            compose.waitForIdle()
+            assertTrue(
+                "Expected late PdfDocument closed when dismissed during unlock",
+                lateHandle.closed.get(),
+            )
+            compose.onNodeWithTag("artifact_pdf_surface").assertDoesNotExist()
+            compose.onNodeWithText("This PDF is password-protected").assertIsDisplayed()
+        } finally {
+            cancelAttemptGate.cancel()
+        }
     }
 
     @Test
