@@ -329,7 +329,19 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
         "turn/completed",
         json!({"threadId":child,"turn":{"id":"a","status":"completed"}}),
     );
+    // Parent and child notifications are delivered by separate listeners.
+    observe(
+        "item/completed",
+        json!({"threadId":root,"turnId":"root-turn","completedAtMs":99,
+        "item":{"id":"subagent-completed-a","type":"subAgentActivity","kind":"completed",
+        "agentThreadId":child,"agentPath":"/root/reviewer"}}),
+    );
+    observe(
+        "item/started",
+        json!({"threadId":child,"turnId":"b","item":{"id":"edit","type":"fileChange"}}),
+    );
     let resumed = next(&mut lines).await;
+    assert_eq!(resumed["subagents"][0]["activity"], "editing");
     assert_eq!(resumed["subagents"][0]["status"], "running");
     assert_eq!(resumed["subagents"].as_array().unwrap().len(), 1);
     observe(

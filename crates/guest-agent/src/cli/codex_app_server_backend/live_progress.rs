@@ -34,9 +34,13 @@ impl LiveProgress {
             .iter()
             .take(MAX_STEPS)
             .map(|item| {
-                let mut chars = item["step"].as_str().unwrap_or_default().chars();
-                let step: String = chars.by_ref().take(MAX_CHARS).collect();
-                truncated |= chars.next().is_some();
+                let mut step = item["step"].clone();
+                if let Value::String(text) = &mut step
+                    && let Some((end, _)) = text.char_indices().nth(MAX_CHARS)
+                {
+                    text.truncate(end);
+                    truncated = true;
+                }
                 let status = &item["status"];
                 let status = if status == "in_progress" {
                     json!("inProgress")
@@ -141,6 +145,14 @@ impl Agents {
             let child = canonical_codex_thread_id(item["agentThreadId"].as_str()?)?;
             let kind = item["kind"].as_str()?;
             let agent = self.get_or_add(child, root)?;
+            // Codex attaches the completed child turn ID to this parent item.
+            // A follow-up turn may have started before the parent reports it.
+            if kind == "completed"
+                && let Some(turn) = agent.turn.as_deref()
+                && item["id"].as_str()?.strip_prefix("subagent-completed-") != Some(turn)
+            {
+                return None;
+            }
             if let Some(task) = label(&item["agentPath"]) {
                 agent.task = Some(task);
             }
