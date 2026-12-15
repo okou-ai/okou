@@ -490,13 +490,14 @@ The check uses the project's Kotlin compiler to parse syntax trees (PSI)
 in `test`, `sharedTest` and `androidTest` across app and core modules. It reports
 the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
 `TimeUnit.SECONDS.sleep` (including other units). It also flags Compose idle
-waits in the same block after moving
-the rule's Activity to `STARTED`, `CREATED` or `DESTROYED`. It recognizes
-`rule.activityRule.scenario` and local `val` aliases, using the last state in
-a chain of `moveToState` calls. A move to a dynamic state clears the known
-pause. The check visits calls in string templates and ignores literal text.
-It does not resolve types or follow control flow across blocks and helpers.
-Review those transitions manually.
+waits in the same block after moving the rule's Activity to `STARTED`,
+`CREATED` or `DESTROYED`. It recognizes `rule.activityRule.scenario` and local
+`val` aliases, using the last state in a chain of `moveToState` calls. A move
+to a dynamic state clears the known pause. The check tracks lifecycle moves
+separately inside local functions and lambdas stored in local properties.
+It visits calls in string templates and ignores literal text. It does not
+resolve types or follow control flow across blocks and helpers. Review those
+transitions manually.
 
 ### Saved-state policy
 

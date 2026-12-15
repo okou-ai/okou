@@ -109,6 +109,48 @@ class TestWaitsTest {
     }
 
     @Test
+    fun functionAndLambdaDeclarationsDoNotRunTheirBodies() {
+        checkLines(
+            """
+            fun example() {
+                val scenario = ui.activityRule.scenario
+                scenario.moveToState(State.STARTED)
+                fun read() = ui.runOnIdle { players.current }
+                fun resume() { scenario.moveToState(State.RESUMED) }
+                ui.waitForIdle()
+                val restore = { scenario.moveToState(State.RESUMED) }
+                ui.awaitIdle()
+                scenario.moveToState(State.RESUMED)
+                read()
+                fun pauseAgain() {
+                    scenario.moveToState(State.CREATED)
+                    ui.waitForIdle()
+                }
+            }
+            """,
+            6,
+            8,
+            13,
+        )
+    }
+
+    @Test
+    fun parenthesesPreserveTheScenarioAndState() {
+        checkLines(
+            """
+            fun example() {
+                val scenario = (ui.activityRule.scenario)
+                val paused = ((scenario).moveToState((State.STARTED)))
+                ui.waitForIdle()
+                (paused).moveToState(State.RESUMED)
+                ui.waitForIdle()
+            }
+            """,
+            4,
+        )
+    }
+
+    @Test
     fun limitsIdleChecksToThePausedRuleAndBlock() {
         checkLines(
             """
