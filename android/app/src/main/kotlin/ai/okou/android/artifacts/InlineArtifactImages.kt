@@ -6,7 +6,6 @@ import coil3.memory.MemoryCache
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-internal const val ExternalImagePreviewPrefix = "external-image:"
 private const val MaxRecentImages = 256
 
 internal fun inlineImageSource(destination: String): String? =
@@ -16,7 +15,7 @@ internal fun inlineImageSource(destination: String): String? =
         is MessageArtifact.AuthenticatedFile ->
             artifact.canonicalLink.takeIf { artifact.mayRenderInlineMedia }
         is MessageArtifact.PublishedFile ->
-            "$ExternalImagePreviewPrefix${artifact.url}".takeIf { artifact.mayRenderInlineMedia }
+            externalMediaPreviewId(artifact.url).takeIf { artifact.mayRenderInlineMedia }
         is MessageArtifact.PublishedSite,
         is MessageArtifact.HostedSite -> null
         null ->
@@ -25,7 +24,7 @@ internal fun inlineImageSource(destination: String): String? =
                     it.url.isHttps &&
                         (!it.hasParentTraversal || parseMessageArtifact(it.url.toString()) == null)
                 }
-                ?.let { "$ExternalImagePreviewPrefix${it.url}" }
+                ?.let { externalMediaPreviewId(it.url) }
     }
 
 internal data class InlineImageRequest(val threadId: String, val source: String, val width: Int)
@@ -332,11 +331,7 @@ internal class InlineArtifactImages(
         }
 
     fun knownVisualKind(source: String, threadId: String? = null): ArtifactKind? {
-        if (
-            isExternalVideoSource(source) ||
-                isChatAttachmentVideo(source) ||
-                parseMessageArtifact(source)?.kind == ArtifactKind.Video
-        ) {
+        if (parsePreviewTarget(source).isVideo) {
             return ArtifactKind.Video
         }
         val grant =

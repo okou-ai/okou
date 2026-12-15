@@ -1,14 +1,13 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.ConversationLink
 import ai.okou.android.rememberContentPresentationSkeleton
-import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactPageState
@@ -16,9 +15,7 @@ import ai.okou.android.state.rememberArtifactImageViewerState
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactWebScroll
-import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
-import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,13 +30,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -48,7 +45,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -56,9 +52,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
-import java.io.File
 import java.io.IOException
-import okhttp3.HttpUrl
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ArtifactVisibilityLifecycle(model: ArtifactCatalogModel?) {
@@ -210,18 +207,15 @@ internal fun ArtifactDetailPane(
                             )
                         ArtifactPreviewMode.Standard ->
                             ArtifactPreview(
-                                preview = null,
+                                source = ViewerMediaSource.Remote(preview = null, model = null),
                                 position = rememberScrollState(),
                                 wide = wide,
-                                source = null,
+                                sourceChat = null,
                                 restoreSourceFocus = false,
                                 onSourceFocusRestored = {},
                                 onSource = {},
-                                saveResult = null,
-                                sharing = false,
-                                shareSnackbar = null,
+                                chrome = ViewerPageChrome(startupLoading = startupPreviewLoading),
                                 onBrowserLaunchFailure = null,
-                                startupLoading = startupPreviewLoading,
                             )
                     }
                 }
@@ -281,335 +275,59 @@ internal fun ArtifactSelectionPreview(
     if (gallery != null) {
         key(gallery) {
             ArtifactPreviewSequence(
-                model,
-                gallery,
-                wide,
-                onBack,
-                backLabel,
-                page,
-                saveLauncher,
-                threads,
-                onSource,
-                scopeTitle,
+                model = model,
+                visit = gallery,
+                wide = wide,
+                onBack = onBack,
+                backLabel = backLabel,
+                page = page,
+                saveLauncher = saveLauncher,
+                threads = threads,
+                onSource = onSource,
+                scopeTitle = scopeTitle,
                 chatReturn = chatReturn,
             )
         }
         return
     }
     key(selectedId) {
-        val id = selectedId
-        ArtifactDocumentHost(model, wide) {
-            val contentInteractive = LocalDestinationInteractive.current
-            val restoreSourceFocus = page.restoreSourceArtifactId == id
-            val preview =
-                remember(model, id) { model.observePreview(id) }.collectAsStateWithLifecycle().value
-            val original = preview?.access?.save.takeUnless { preview?.problem.isImageUnavailable }
-            val imagePreview = preview ?: ArtifactPreviewState(id, null)
-            val export =
-                rememberArtifactExportControls(
-                    model,
-                    page,
-                    id,
-                    saveLauncher,
-                    original,
-                )
-            val previewMarkdownRevision =
-                (preview?.content as? ArtifactContent.Text)?.markdown?.revision
-            val previewHasContent = preview?.content != null
-            val previewUnavailable = preview?.content == null && preview?.problem != null
-            LaunchedEffect(
-                chatReturn,
-                id,
-                previewMarkdownRevision,
-                previewHasContent,
-                previewUnavailable,
-            ) {
-                chatReturn?.reconcile(
-                    id,
-                    previewMarkdownRevision,
-                    previewHasContent,
-                    previewUnavailable,
+        val visit =
+            remember(selectedId) {
+                ArtifactPreviewVisit(
+                    threadId = null,
+                    entries = listOf(ArtifactPreviewEntry(selectedId, "")),
+                    start = 0,
                 )
             }
-            LaunchedWhenInteractive(chatReturn, id) { chatReturn?.onArtifactSelected(id) }
-            val unavailableChat =
-                chatReturn?.pending?.takeIf {
-                    it.chatUnavailable &&
-                        it.artifactId == id &&
-                        !it.isStale(
-                            previewMarkdownRevision,
-                            previewHasContent,
-                            previewUnavailable,
-                        )
-                }
-            LaunchedWhenInteractive(unavailableChat) {
-                if (unavailableChat != null) {
-                    export.onLinkCopyFeedback(
-                        CopyFeedbackNotice(R.string.conversation_link_unavailable, isError = true),
-                    )
-                    chatReturn.consumeUnavailable(id)
-                }
-            }
-            val source =
-                preview
-                    ?.info
-                    ?.sourceChatId
-                    ?.takeIf {
-                        onSource != null &&
-                            (preview.isHosted || !preview.problem.isImageUnavailable)
-                    }
-                    ?.let { sourceId ->
-                        threads.firstOrNull { it.id == sourceId && it.hidden != true }
-                    }
-            val openSource: (ConfirmedChat) -> Unit = {
-                export.leavePreview()
-                page.restoreSourceArtifactId = id
-                model.clearDocumentReturn()
-                onSource?.invoke(
-                    ArtifactChatSourceRequest(
-                        ConversationLink.Chat(it.id, null),
-                        ArtifactDocumentChatOrigin(id),
-                    ),
-                )
-            }
-            val finishSourceReturn: () -> Unit = {
-                if (page.restoreSourceArtifactId == id) page.restoreSourceArtifactId = null
-                chatReturn?.clearSourceChat(id)
-            }
-            ArtifactLinkControls(
-                id,
-                preview?.linkSource.takeUnless { preview?.problem.isImageUnavailable },
-                preview?.item?.title.orEmpty(),
-                model,
-                export.onLinkCopyFeedback,
-            ) { links ->
-                val expanded = rememberImageViewerExpanded()
-                val mode = resolveArtifactPreviewMode(imagePreview, openingMode)
-                val markdown =
-                    if (mode == ArtifactPreviewMode.Standard) {
-                        (preview?.content as? ArtifactContent.Text)?.markdown
-                    } else null
-                if (contentInteractive && markdown?.hasInlineMedia == true) {
-                    LifecycleResumeEffect(model, id) {
-                        model.inlineImages.revisit(artifactDocumentImageScope(id))
-                        onPauseOrDispose {}
-                    }
-                }
-                val documentActions =
-                    if (markdown != null)
-                        rememberDocumentActions(
-                            model = model,
-                            id = id,
-                            revision = markdown.revision,
-                            expanded = expanded.value,
-                            export = export,
-                            threads = threads,
-                            onSource = onSource,
-                            active = true,
-                            chatReturn = chatReturn,
-                        )
-                    else null
-                ArtifactStandalonePreviewSurface(
-                    preview = preview,
-                    viewportPreview = imagePreview,
-                    mode = mode,
-                    wide = wide,
-                    backLabel = backLabel,
-                    onBack = onBack,
-                    saveEnabled = export.enabled,
-                    onSave = original?.let { { export.save(it) } },
-                    saveResult = export.result,
-                    onShare = export.share,
-                    sharing = export.sharing,
-                    shareSnackbar = export.snackbar,
-                    links = links,
-                    source = source,
-                    onSource = openSource,
-                    restoreSourceFocus = restoreSourceFocus,
-                    onSourceFocusRestored = finishSourceReturn,
-                    onBrowserLaunchFailure = export.onBrowserLaunchFailure,
-                    scopeTitle = scopeTitle,
-                    expandedState = expanded,
-                    model = model,
-                    documentActions = documentActions,
-                    startupLoading = startupLoading,
-                    startupBackFocus = startupBackFocus,
-                    onRenewMediaAccess = { model.renewMediaAccess(id) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ArtifactStandalonePreviewSurface(
-    preview: ArtifactPreviewState?,
-    viewportPreview: ArtifactPreviewState,
-    mode: ArtifactPreviewMode,
-    wide: Boolean,
-    @StringRes backLabel: Int,
-    onBack: () -> Unit,
-    saveEnabled: Boolean,
-    onSave: (() -> Unit)?,
-    saveResult: ArtifactSaveResult?,
-    onShare: (() -> Unit)?,
-    sharing: Boolean,
-    shareSnackbar: SnackbarHostState,
-    links: ArtifactLinkActions?,
-    source: ConfirmedChat?,
-    onSource: ((ConfirmedChat) -> Unit)?,
-    restoreSourceFocus: Boolean,
-    onSourceFocusRestored: () -> Unit,
-    onBrowserLaunchFailure: (() -> Unit)?,
-    scopeTitle: String?,
-    expandedState: MutableState<Boolean> = rememberImageViewerExpanded(),
-    model: ArtifactCatalogModel? = null,
-    documentActions: ArtifactDocumentActions? = null,
-    startupLoading: Boolean? = null,
-    startupBackFocus: ArtifactPreviewBackFocus? = null,
-    onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-) {
-    var expanded by expandedState
-    val context = LocalContext.current
-    val animationScale = rememberSystemAnimationScale()
-    val toolbarSource =
-        if (mode.isFullViewport) {
-            source?.let { chat -> onSource?.let { open -> { open(chat) } } }
-        } else null
-    val presentationBrowserUrl =
-        viewportPreview.info?.browserUrl.takeIf {
-            mode == ArtifactPreviewMode.Presentation && !viewportPreview.problem.isImageUnavailable
-        }
-    val browserFocus =
-        rememberArtifactBrowserFocusController(
-            enabled = mode == ArtifactPreviewMode.Presentation,
-            hasBrowserUrl = presentationBrowserUrl != null,
+        ArtifactPreviewSequence(
+            model = model,
+            visit = visit,
+            wide = wide,
+            onBack = onBack,
+            backLabel = backLabel,
+            page = page,
+            saveLauncher = saveLauncher,
+            threads = threads,
+            onSource = onSource,
+            scopeTitle = scopeTitle,
+            chatReturn = chatReturn,
+            standalone = true,
+            fallbackMode = openingMode,
+            startupLoading = startupLoading,
+            startupBackFocus = startupBackFocus,
         )
-    val onOpenInBrowser = presentationBrowserUrl?.let { url ->
-        { browserFocus.launch(context, url, onBrowserLaunchFailure) }
-    }
-    val toolbarSave = if (mode == ArtifactPreviewMode.Presentation) null else onSave
-    val toolbarShare = if (mode == ArtifactPreviewMode.Presentation) null else onShare
-    val hasToolbarActions =
-        toolbarSave != null || toolbarSource != null || links != null || onOpenInBrowser != null
-    val actionsAvailable by rememberUpdatedState(hasToolbarActions)
-    val restoreToolbarFocus =
-        (restoreSourceFocus && mode.isFullViewport) ||
-            browserFocus.shouldRestoreActionFocus(hasToolbarActions)
-    val restoreViewportForSource =
-        restoreSourceFocus &&
-            mode.isFullViewport &&
-            viewportPreview.hasReadResult &&
-            !hasToolbarActions
-    val restoreViewportForBrowser =
-        browserFocus.shouldFallbackFocus(
-            eligible = mode == ArtifactPreviewMode.Presentation,
-            hasAction = hasToolbarActions,
-            readSettled = viewportPreview.hasReadResult,
-            unavailable = viewportPreview.problem.isImageUnavailable,
-        )
-    val onViewportFocusRestored: (() -> Unit)? =
-        if (!restoreViewportForSource && !restoreViewportForBrowser) null
-        else {
-            {
-                if (restoreViewportForSource) onSourceFocusRestored()
-                if (restoreViewportForBrowser) browserFocus.onFallbackFocusRestored()
-            }
-        }
-    ImageViewerSurface(
-        wide,
-        expanded,
-        { expanded = it },
-        onBack,
-        toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel,
-                onBack,
-                wide,
-                fullWindow,
-                toggle,
-                saveEnabled = mode != ArtifactPreviewMode.Presentation && saveEnabled,
-                onSave = toolbarSave,
-                onShare = toolbarShare,
-                onSource = toolbarSource,
-                links = links,
-                restoreSourceFocus = restoreToolbarFocus,
-                onSourceFocusRestored = {
-                    if (restoreSourceFocus && mode.isFullViewport) onSourceFocusRestored()
-                    browserFocus.onActionFocusRestored()
-                },
-                scopeTitle = scopeTitle,
-                imageActions = mode == ArtifactPreviewMode.Image,
-                wideDetailInset = !mode.isFullViewport,
-                startupBackFocus = startupBackFocus,
-                onOpenInBrowser = onOpenInBrowser,
-                onActionsFocusChanged = { focused ->
-                    if (mode == ArtifactPreviewMode.Presentation) {
-                        browserFocus.onActionFocusChanged(focused, actionsAvailable)
-                    }
-                },
-            )
-        },
-    ) { modifier ->
-        if (mode == ArtifactPreviewMode.Standard) {
-            val position = rememberScrollState()
-            val mediaOpened = rememberArtifactMediaOpened()
-            val mediaPosition = rememberArtifactMediaPosition()
-            val mediaState =
-                remember(mediaOpened, mediaPosition) {
-                    ArtifactPreviewMediaState(mediaOpened, mediaPosition)
-                }
-            ArtifactPreview(
-                preview,
-                position,
-                wide && !expanded,
-                source,
-                restoreSourceFocus = restoreSourceFocus,
-                onSourceFocusRestored = onSourceFocusRestored,
-                onSource = onSource ?: {},
-                saveResult = saveResult,
-                sharing = sharing,
-                shareSnackbar = shareSnackbar,
-                onBrowserLaunchFailure = onBrowserLaunchFailure,
-                modifier = modifier,
-                documentActions = documentActions,
-                startupLoading = startupLoading,
-                mediaState = mediaState,
-                onRenewMediaAccess = onRenewMediaAccess,
-            )
-        } else {
-            ArtifactPreviewViewportBody(
-                mode = mode,
-                preview = viewportPreview,
-                model = model,
-                description = viewportPreview.item?.title,
-                modifier = modifier,
-                active = true,
-                animationScale = animationScale,
-                preserveEntryFocus = {
-                    restoreSourceFocus ||
-                        browserFocus.restoreBrowserFocus ||
-                        startupBackFocus?.isFocused == true
-                },
-                onViewportFocusRestored = onViewportFocusRestored,
-                saveResult = saveResult,
-                shareSnackbar = shareSnackbar,
-                sharing = sharing,
-                startupLoading = startupLoading,
-                onRenewMediaAccess = onRenewMediaAccess,
-            )
-        }
     }
 }
 
 internal fun resolveArtifactPreviewMode(
-    preview: ArtifactPreviewState,
+    preview: ArtifactPreviewState?,
     fallbackMode: ArtifactPreviewMode,
 ): ArtifactPreviewMode =
     when {
-        preview.isImage || isChatAttachmentImage(preview.id) -> ArtifactPreviewMode.Image
-        preview.isVideo || isChatAttachmentVideo(preview.id) -> ArtifactPreviewMode.Video
-        preview.isPdf || isChatAttachmentPdf(preview.id) -> ArtifactPreviewMode.Pdf
+        preview == null -> fallbackMode
+        preview.isImage -> ArtifactPreviewMode.Image
+        preview.isVideo -> ArtifactPreviewMode.Video
+        preview.isPdf -> ArtifactPreviewMode.Pdf
         preview.isHosted -> ArtifactPreviewMode.Presentation
         preview.item == null -> fallbackMode
         else -> ArtifactPreviewMode.Standard
@@ -642,33 +360,21 @@ internal fun artifactPreviewDescription(
 @Composable
 internal fun ArtifactPreviewViewportBody(
     mode: ArtifactPreviewMode,
-    preview: ArtifactPreviewState?,
-    model: ArtifactCatalogModel?,
+    source: ViewerMediaSource,
     description: String?,
     modifier: Modifier,
     active: Boolean,
     animationScale: Float,
-    preserveEntryFocus: () -> Boolean,
-    onViewportFocusRestored: (() -> Unit)?,
-    saveResult: ArtifactSaveResult?,
-    shareSnackbar: SnackbarHostState?,
-    sharing: Boolean,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
     zoom: ZoomState? = null,
     imageViewer: ArtifactImageViewerState? = null,
     paging: Boolean = false,
     autoPlay: Boolean = false,
-    localFile: File? = null,
-    thumbnail: Bitmap? = null,
-    pagingActions: List<CustomAccessibilityAction> = emptyList(),
-    focusForPaging: Boolean = false,
-    startupLoading: Boolean? = null,
     mediaState: ArtifactPreviewMediaState? = null,
     webScrollPosition: MutableIntState? = null,
-    onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-    onLocalPdfFailed: () -> Unit = {},
     onPdfLockPagingChanged: (Boolean) -> Unit = {},
 ) {
-    val localState = localFile?.let(LocalFileState::Ready)
     when (mode) {
         ArtifactPreviewMode.Image -> {
             val resolvedZoom = if (active) zoom ?: rememberZoomState() else null
@@ -676,87 +382,55 @@ internal fun ArtifactPreviewViewportBody(
                 imageViewer ?: rememberArtifactImageViewerState(it.zoomable::viewpoint)
             }
             ImageViewerPage(
-                preview = preview,
-                model = model,
+                source = source,
                 description = description,
                 zoom = resolvedZoom,
                 viewer = resolvedViewer,
                 modifier = modifier,
                 animationScale = animationScale,
-                localFile = localState,
-                thumbnail = thumbnail,
-                pagingActions = pagingActions,
-                focusForPaging = focusForPaging,
-                preserveEntryFocus = preserveEntryFocus,
-                onViewportFocusRestored = onViewportFocusRestored,
-                saveResult = saveResult,
-                shareSnackbar = shareSnackbar,
-                sharing = sharing,
-                startupLoading = startupLoading,
+                pagingFocus = pagingFocus,
+                chrome = chrome,
             )
         }
         ArtifactPreviewMode.Video -> {
             val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
             val position = mediaState?.position ?: rememberArtifactMediaPosition()
             VideoViewerPage(
-                preview = preview,
-                model = requireNotNull(model),
+                source = source,
                 description = description,
                 modifier = modifier,
                 active = active,
                 paging = paging,
                 autoPlay = autoPlay,
                 animationScale = animationScale,
-                localFile = localState,
-                thumbnail = thumbnail,
-                pagingActions = pagingActions,
-                focusForPaging = focusForPaging,
-                preserveEntryFocus = preserveEntryFocus,
-                onViewportFocusRestored = onViewportFocusRestored,
-                saveResult = saveResult,
-                shareSnackbar = shareSnackbar,
-                sharing = sharing,
-                startupLoading = startupLoading,
+                pagingFocus = pagingFocus,
+                chrome = chrome,
                 playerOpened = opened,
                 playbackPosition = position,
-                onRenewMediaAccess = onRenewMediaAccess,
             )
         }
         ArtifactPreviewMode.Pdf -> {
             PdfViewerPage(
-                preview = preview,
-                model = requireNotNull(model),
+                source = source,
                 description = description,
                 modifier = modifier,
                 active = active,
                 animationScale = animationScale,
-                localFile = localState,
-                pagingActions = pagingActions,
-                focusForPaging = focusForPaging,
-                preserveEntryFocus = preserveEntryFocus,
-                onViewportFocusRestored = onViewportFocusRestored,
-                saveResult = saveResult,
-                shareSnackbar = shareSnackbar,
-                sharing = sharing,
-                startupLoading = startupLoading,
-                onLocalFileFailed = onLocalPdfFailed,
+                pagingFocus = pagingFocus,
+                chrome = chrome,
                 onLockPagingChanged = onPdfLockPagingChanged,
             )
         }
         ArtifactPreviewMode.Presentation -> {
             val scrollPosition = webScrollPosition ?: rememberArtifactWebScroll()
             PresentationViewerPage(
-                preview = preview,
+                preview = source.preview,
                 description = description,
                 modifier = modifier,
                 active = active,
                 animationScale = animationScale,
-                pagingActions = pagingActions,
-                focusForPaging = focusForPaging,
-                preserveEntryFocus = preserveEntryFocus,
-                onViewportFocusRestored = onViewportFocusRestored,
-                shareSnackbar = shareSnackbar,
-                startupLoading = startupLoading,
+                pagingFocus = pagingFocus,
+                chrome = chrome,
                 scrollPosition = scrollPosition,
             )
         }
@@ -809,64 +483,92 @@ internal fun rememberArtifactExportControls(
 ): ArtifactExportControls =
     key(id) {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val snackbar = remember { SnackbarHostState() }
+        val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
+        var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
+        var sharing by remember { mutableStateOf(false) }
+        var launchFailed by remember { mutableStateOf(false) }
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
-        val pickerTarget =
-            remember(page) {
-                object : PreviewPickerTarget {
-                    override val activeKey: String?
-                        get() = page.pickerArtifactId
+        val effectiveSaveResult =
+            if (launchFailed) id to ArtifactSaveResult.Failed else saveResult
 
-                    override fun begin(key: String) {
-                        page.pickerArtifactId = key
-                    }
+        ArtifactExportFeedback(
+            snackbar = snackbar,
+            failure = actionFailures.firstOrNull(),
+            dismissFailure = { actionFailures.remove(it) },
+            saveResult = effectiveSaveResult,
+            dismissSaved = model::dismissSaveSuccess,
+            copyResult = copyResult,
+            dismissCopied = { if (copyResult === it) copyResult = null },
+        )
 
-                    override fun consume(): String? {
-                        val current = page.pickerArtifactId
-                        page.pickerArtifactId = null
-                        return current
-                    }
+        fun reportFailure(@StringRes message: Int) {
+            copyResult = null
+            model.saveResult.value
+                ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
+                ?.let(model::dismissSaveSuccess)
+            actionFailures.add(FeedbackReceipt(message))
+        }
 
-                    override fun clear() {
-                        page.pickerArtifactId = null
+        fun isBusyNow(): Boolean =
+            model.saveResult.value?.second == ArtifactSaveResult.Saving ||
+                sharing ||
+                page.pickerArtifactId != null
+
+        val share: (() -> Unit)? = shareableOriginal?.let { file ->
+            {
+                if (!isBusyNow()) {
+                    model.clearSaveConfirmation()
+                    launchFailed = false
+                    sharing = true
+                    scope.launch {
+                        val outcome =
+                            try {
+                                shareArtifactOriginal(context, model, id, file)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                ArtifactSaveResult.Failed
+                            } finally {
+                                sharing = false
+                            }
+                        outcome.toShareFailureMessageRes()?.let(::reportFailure)
                     }
                 }
             }
-        val export =
-            rememberPreviewExportController(
-                activeKey = id,
-                pickerTarget = pickerTarget,
-                externalSaveLauncher = saveLauncher,
-                externalSaveResult = saveResult,
-                dismissExternalSaved = model::dismissSaveSuccess,
-                dismissActiveExternalSaved = {
-                    model.saveResult.value
-                        ?.takeIf { it.first == id && it.second == ArtifactSaveResult.Saved }
-                        ?.let(model::dismissSaveSuccess)
-                },
-                externalBusy = saving,
-                isExternalBusyNow = { model.saveResult.value?.second == ArtifactSaveResult.Saving },
-                onBeforeExport = model::clearSaveConfirmation,
-                onPickerLaunchStarted = { model.expectSaveConfirmation(id) },
-                onPickerLaunchFailed = { model.clearSaveConfirmation() },
-                showSavingStatus = false,
-            )
-        val share: (() -> Unit)? = shareableOriginal?.let { file ->
-            { export.share(id) { shareArtifactOriginal(context, model, id, file) } }
         }
         ArtifactExportControls(
-            enabled = export.enabled,
-            sharing = export.sharing,
-            snackbar = export.snackbar,
-            result = export.saveResultFor(id),
-            save = { file -> export.save(id, file.filename, file.contentType) },
+            enabled = !saving && !sharing && page.pickerArtifactId == null,
+            sharing = sharing,
+            snackbar = snackbar,
+            result = effectiveSaveResult?.second,
+            save = { file ->
+                if (!isBusyNow()) {
+                    model.clearSaveConfirmation()
+                    launchFailed = false
+                    page.pickerArtifactId = id
+                    model.expectSaveConfirmation(id)
+                    if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
+                        page.pickerArtifactId = null
+                        model.clearSaveConfirmation()
+                        launchFailed = true
+                    }
+                }
+            },
             share = share,
-            onLinkCopyFeedback = export::reportCopyFeedback,
-            onBrowserLaunchFailure = { export.reportFailure(R.string.browser_unavailable) },
+            onLinkCopyFeedback = { notice ->
+                if (notice.isError) reportFailure(notice.message)
+                else copyResult = FeedbackReceipt(notice.message)
+            },
+            onBrowserLaunchFailure = { reportFailure(R.string.browser_unavailable) },
             leavePreview = {
                 model.clearSaveConfirmation()
-                export.cancelAndClearFeedback()
+                scope.coroutineContext.cancelChildren()
+                actionFailures.clear()
+                copyResult = null
             },
         )
     }

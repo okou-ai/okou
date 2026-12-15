@@ -9,7 +9,6 @@ import ai.okou.android.rememberReducedMotion
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
-import android.graphics.Bitmap
 import androidx.annotation.OptIn
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
@@ -44,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,42 +50,47 @@ import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
-import okhttp3.HttpUrl
 
 private val VideoControlsBarHeight = 72.dp
 
 @OptIn(UnstableApi::class)
 @Composable
 internal fun VideoViewerPage(
-    preview: ArtifactPreviewState?,
-    model: ArtifactCatalogModel?,
+    source: ViewerMediaSource,
     description: String?,
     modifier: Modifier,
     active: Boolean,
     paging: Boolean,
     autoPlay: Boolean,
     animationScale: Float = rememberSystemAnimationScale(),
-    localFile: LocalFileState? = null,
-    thumbnail: Bitmap? = null,
-    pagingActions: List<CustomAccessibilityAction> = emptyList(),
-    focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    preserveEntryFocus: () -> Boolean = { false },
-    onViewportFocusRestored: (() -> Unit)? = null,
-    saveResult: ArtifactSaveResult? = null,
-    shareSnackbar: SnackbarHostState? = null,
-    sharing: Boolean = false,
-    startupLoading: Boolean? = null,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
     playerOpened: MutableState<Boolean> = rememberArtifactMediaOpened(),
     playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
-    onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
-    val unavailable = localFile is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
+    val preview = source.preview
+    val model = source.model
+    val localState = source.localState
+    val thumbnail = source.thumbnail
+    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile
+    val hybridReadability = rememberLocalFileReadability(hybridLocal)
+    val unavailable =
+        localState is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
     val content = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video && !unavailable }
-    val localReady = (localFile as? LocalFileState.Ready)?.file
-    val verifyLocal = preview != null || model != null
-    val readableLocal = localReady?.takeIf {
-        !unavailable && (!verifyLocal || (it.isFile && it.canRead()))
-    }
+    val readableLocal =
+        when (source) {
+            is ViewerMediaSource.Local ->
+                (source.file as? LocalFileState.Ready)?.file?.takeUnless { unavailable }
+            is ViewerMediaSource.Hybrid ->
+                source.localFile.takeIf {
+                    !unavailable && hybridReadability == LocalFileReadability.Readable
+                }
+            is ViewerMediaSource.Remote -> null
+        }
+    val checkingLocal =
+        source is ViewerMediaSource.Hybrid &&
+            !unavailable &&
+            hybridReadability == LocalFileReadability.Checking
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
 
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
@@ -111,7 +113,7 @@ internal fun VideoViewerPage(
             playerOpened = playerOpened,
             playbackPosition = playbackPosition,
             failed = playbackFailed,
-            onRenewMediaAccess = onRenewMediaAccess,
+            onRenewMediaAccess = source.onRenewMediaAccess,
             onPlaybackFailure = {
                 val failed = currentContent
                 if (failed != null) failedRead = failed else failedWithoutRemote = true
@@ -155,7 +157,8 @@ internal fun VideoViewerPage(
                 preview?.problem?.videoProblemLabel() ?: R.string.artifact_preview_unavailable
             playbackFailed -> R.string.artifact_preview_unavailable
             preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
-            !hasPlayableSource && preview?.problem != null -> preview.problem.videoProblemLabel()
+            !hasPlayableSource && !checkingLocal && preview?.problem != null ->
+                preview.problem.videoProblemLabel()
             else -> null
         }
 
@@ -164,8 +167,9 @@ internal fun VideoViewerPage(
     val waitingForMetadata = !adjacent && !hasPlayableSource && failureLabel == null
     val metadataLoading =
         when {
-            startupLoading != null -> waitingForMetadata && startupLoading
-            model == null -> rememberPreparationSkeleton(preparing = waitingForMetadata)
+            chrome.startupLoading != null -> waitingForMetadata && chrome.startupLoading
+            source is ViewerMediaSource.Local ->
+                rememberPreparationSkeleton(preparing = waitingForMetadata)
             else ->
                 rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForMetadata })
         }
@@ -175,7 +179,8 @@ internal fun VideoViewerPage(
             (metadataLoading || adjacent || showEarlySkeleton)
     val preparingSpinner = rememberPreparationSkeleton(controller.preparing)
 
-    val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
+    val needsViewportFocus =
+        pagingFocus.focusForPaging || pagingFocus.onViewportFocusRestored != null
     val fallbackLabel =
         if (preview?.item?.kind == ArtifactKind.Avatar) R.string.artifact_avatar
         else R.string.artifact_video
@@ -184,10 +189,14 @@ internal fun VideoViewerPage(
         Modifier.viewportPagingFocus(
             enabled = needsViewportFocus,
             contentDescription = label,
-            pagingActions = pagingActions,
+            pagingActions = pagingFocus.actions,
             focusOnEntry =
-                rememberEntryFocusPredicate(focusForPaging, adjacent, preserveEntryFocus),
-            onFocusRestored = onViewportFocusRestored,
+                rememberEntryFocusPredicate(
+                    pagingFocus.focusForPaging,
+                    adjacent,
+                    pagingFocus.preserveEntryFocus,
+                ),
+            onFocusRestored = pagingFocus.onViewportFocusRestored,
         )
 
     val posterDescription = description?.takeIf { it.isNotBlank() && !needsViewportFocus }
@@ -278,8 +287,8 @@ internal fun VideoViewerPage(
 
             val feedback =
                 resolveViewerActionFeedback(
-                    sharing = sharing,
-                    saveResult = saveResult,
+                    sharing = chrome.sharing,
+                    saveResult = chrome.saveResult,
                     fallbackMessage =
                         if (failureLabel == null && hasPlayableSource) {
                             preview?.problem?.videoProblemLabel()
@@ -290,7 +299,7 @@ internal fun VideoViewerPage(
                 )
             ViewerActionFeedbackOverlay(
                 feedback = feedback,
-                snackbar = shareSnackbar,
+                snackbar = chrome.shareSnackbar,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }

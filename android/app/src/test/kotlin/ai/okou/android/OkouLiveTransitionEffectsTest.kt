@@ -9,6 +9,8 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.VideoViewerPage
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPagingFocus
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.BankingActionCard
 import ai.okou.android.chat.BankingActionModel
@@ -1071,25 +1073,29 @@ internal class OkouLiveTransitionEffectsTest {
                                 Text("Sibling")
                             }
                             VideoViewerPage(
-                                preview = preview,
-                                model = null,
+                                source = ViewerMediaSource.Remote(preview, model = null),
                                 description = "Clip",
                                 modifier = Modifier.size(360.dp, 400.dp),
                                 active = true,
                                 paging = false,
                                 autoPlay = false,
                                 animationScale = 0f,
-                                pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
-                                focusForPaging = true,
-                                preserveEntryFocus = {
-                                    // Simulate focus reservation changing between mount and effect.
-                                    if (!mountRead) {
-                                        mountRead = true
-                                        false
-                                    } else {
-                                        preserve
-                                    }
-                                },
+                                pagingFocus =
+                                    ViewerPagingFocus(
+                                        actions =
+                                            listOf(CustomAccessibilityAction("Next") { true }),
+                                        focusForPaging = true,
+                                        preserveEntryFocus = {
+                                            // Simulate focus reservation changing between mount and
+                                            // effect.
+                                            if (!mountRead) {
+                                                mountRead = true
+                                                false
+                                            } else {
+                                                preserve
+                                            }
+                                        },
+                                    ),
                             )
                         }
                     }

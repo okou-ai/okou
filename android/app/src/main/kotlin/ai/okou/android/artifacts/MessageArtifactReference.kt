@@ -341,7 +341,10 @@ private fun normalizedLegacyArtifactUrl(url: HttpUrl, webOrigin: String): HttpUr
 internal const val MAX_SAVED_ARTIFACT_LINK_CHARS = 512
 
 internal fun String.isInMemoryOnlyArtifactLink(): Boolean {
-    if (startsWith(ExternalImagePreviewPrefix) || length > MAX_SAVED_ARTIFACT_LINK_CHARS) {
+    if (
+        parsePreviewTarget(this) is PreviewTarget.ExternalMedia ||
+            length > MAX_SAVED_ARTIFACT_LINK_CHARS
+    ) {
         return true
     }
     val host = toHttpUrlOrNull()?.host?.lowercase(Locale.ROOT) ?: return false

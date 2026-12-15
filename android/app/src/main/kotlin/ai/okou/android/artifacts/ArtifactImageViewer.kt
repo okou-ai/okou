@@ -19,7 +19,6 @@ import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
 import ai.okou.android.updateFocusOutline
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.annotation.DrawableRes
@@ -187,40 +186,50 @@ internal fun ImageViewerSurface(
 
 @Composable
 internal fun ImageViewerPage(
-    preview: ArtifactPreviewState?,
-    model: ArtifactCatalogModel?,
+    source: ViewerMediaSource,
     description: String?,
     zoom: ZoomState?,
     viewer: ArtifactImageViewerState?,
     modifier: Modifier,
     animationScale: Float,
-    localFile: LocalFileState? = null,
-    thumbnail: Bitmap? = null,
-    pagingActions: List<CustomAccessibilityAction> = emptyList(),
-    focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    preserveEntryFocus: () -> Boolean = { false },
-    onViewportFocusRestored: (() -> Unit)? = null,
-    saveResult: ArtifactSaveResult? = null,
-    shareSnackbar: SnackbarHostState? = null,
-    sharing: Boolean = false,
-    startupLoading: Boolean? = null,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
 ) {
+    val preview = source.preview
+    val model = source.model
+    val localState = source.localState
+    val thumbnail = source.thumbnail
+    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile
+    val hybridReadability = rememberLocalFileReadability(hybridLocal)
+    val currentOnLocalFileFailed by rememberUpdatedState(source.onLocalFileFailed)
+    if (hybridLocal != null && hybridReadability == LocalFileReadability.Unreadable) {
+        LaunchedEffect(hybridLocal) { currentOnLocalFileFailed?.invoke() }
+    }
     var imageSize by remember { mutableStateOf(IntSize.Zero) }
     val adjacent = zoom == null
     // Keep a return target reserved on mount, and check for focus changes during the image read.
-    val focusOnEntry = rememberEntryFocusPredicate(enabled = true, adjacent, preserveEntryFocus)
+    val focusOnEntry =
+        rememberEntryFocusPredicate(enabled = true, adjacent, pagingFocus.preserveEntryFocus)
     val showEarlySkeleton = remember { adjacent }
-    val unavailable = localFile is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
+    val unavailable =
+        localState is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
     val originalUnavailable = preview?.problem == ArtifactProblem.OriginalUnavailable
-    val source = (preview?.content as? ArtifactContent.OriginalImage).takeUnless { unavailable }
+    val remoteOriginal =
+        (preview?.content as? ArtifactContent.OriginalImage).takeUnless { unavailable }
     val bitmap = preview?.content?.previewBitmap
     val useOpeningThumbnail = preview == null || model?.canUseOpeningThumbnail(preview.id) != false
-    val sourceFile = source?.source
+    val sourceFile = remoteOriginal?.source
     DisposableEffect(sourceFile) {
         val pin = sourceFile?.pin?.invoke()
         onDispose { pin?.close() }
     }
-    val localReady = (localFile as? LocalFileState.Ready)?.file
+    val localReady =
+        when (source) {
+            is ViewerMediaSource.Local -> (source.file as? LocalFileState.Ready)?.file
+            is ViewerMediaSource.Hybrid ->
+                source.localFile.takeIf { hybridReadability == LocalFileReadability.Readable }
+            is ViewerMediaSource.Remote -> null
+        }
     val data = (sourceFile?.file ?: localReady).takeUnless { unavailable || originalUnavailable }
     val decoded =
         data
@@ -271,10 +280,10 @@ internal fun ImageViewerPage(
         LaunchedEffect(zoom, data, original) {
             zoom.setSubsamplingImage(tileSource.takeIf { original != null })
             val decodedBitmap = (original?.result?.image as? BitmapImage)?.bitmap
-            if (preview != null && source != null && decodedBitmap != null)
+            if (preview != null && remoteOriginal != null && decodedBitmap != null)
                 model?.retainDecodedImage(
                     preview.id,
-                    source,
+                    remoteOriginal,
                     decodedBitmap,
                     original.result.memoryCacheKey,
                 )
@@ -287,27 +296,28 @@ internal fun ImageViewerPage(
                 else R.string.artifact_image_unavailable
             preview?.problem != null ||
                 preview?.content == ArtifactContent.Unsupported ||
-                decoded is AsyncImagePainter.State.Error && (source != null || model == null) ->
+                decoded is AsyncImagePainter.State.Error &&
+                    (remoteOriginal != null || source is ViewerMediaSource.Local) ->
                 R.string.artifact_image_load_failed
             else -> null
         }
     val emptyPageFocus =
         Modifier.viewportPagingFocus(
-            enabled = image == null && focusForPaging,
+            enabled = image == null && pagingFocus.focusForPaging,
             contentDescription =
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)
                 else description,
-            pagingActions = pagingActions,
+            pagingActions = pagingFocus.actions,
             focusOnEntry = focusOnEntry,
             // Let a pending source return reach the image once it replaces the loading state.
-            onFocusRestored = onViewportFocusRestored.takeIf { problem != null },
+            onFocusRestored = pagingFocus.onViewportFocusRestored.takeIf { problem != null },
             focusOnCondition = unavailable,
         )
     val waiting = !adjacent && image == null && problem == null
     val loading =
         when {
-            startupLoading != null -> waiting && startupLoading
-            model == null || localFile != null ->
+            chrome.startupLoading != null -> waiting && chrome.startupLoading
+            source is ViewerMediaSource.Local || localReady != null ->
                 rememberPreparationSkeleton(preparing = waiting, preparationScope = localReady)
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
         }
@@ -324,9 +334,9 @@ internal fun ImageViewerPage(
         skeletonAnimationScale = if (adjacent) 0f else animationScale,
         loadingLabel = loading,
         previewOnly = preview?.access?.previewOnly == true,
-        saveResult = saveResult,
-        shareSnackbar = shareSnackbar,
-        sharing = sharing,
+        saveResult = chrome.saveResult,
+        shareSnackbar = chrome.shareSnackbar,
+        sharing = chrome.sharing,
         modifier = modifier.then(emptyPageFocus),
     ) {
         val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
@@ -338,9 +348,9 @@ internal fun ImageViewerPage(
                     zoom,
                     viewport,
                     viewer,
-                    pagingActions,
+                    pagingFocus.actions,
                     focusOnEntry,
-                    onViewportFocusRestored,
+                    pagingFocus.onViewportFocusRestored,
                     reducedMotion = animationScale == 0f,
                 )
             } else if (image != null) {
@@ -404,7 +414,6 @@ internal fun ImageViewerToolbar(
     wideDetailInset: Boolean = false,
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     onOpenInBrowser: (() -> Unit)? = null,
-    onActionsFocusChanged: ((Boolean) -> Unit)? = null,
 ) {
     val actionsFocus = remember { FocusRequester() }
     val hasActions = onOpenInBrowser != null || onSave != null || onSource != null || links != null
@@ -514,7 +523,6 @@ internal fun ImageViewerToolbar(
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,
-                onFocusChanged = onActionsFocusChanged,
             )
         } else {
             Spacer(Modifier.size(48.dp))

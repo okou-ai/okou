@@ -13,8 +13,9 @@ import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.artifacts.ChatArtifactLinkPreview
 import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
+import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.chatAttachment
+import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.artifacts.previewMode
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.AssistantRecoveryModel
@@ -722,7 +723,7 @@ internal fun OkouApp(
         }.takeIf {
             val composerPreview =
                 it != null &&
-                    chatAttachment(it) != null &&
+                    parsePreviewTarget(it) is PreviewTarget.ChatAttachment &&
                     (target is WorkspaceTarget.NewChat ||
                         target == WorkspaceTarget.ForYou ||
                         listWidth != null && target == WorkspaceTarget.List)

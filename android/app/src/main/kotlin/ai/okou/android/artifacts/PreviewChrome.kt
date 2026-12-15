@@ -19,18 +19,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -128,50 +124,20 @@ internal fun Modifier.viewportPagingFocus(
     focusOnEntry: (() -> Boolean)? = null,
     onFocusRestored: (() -> Unit)? = null,
     focusOnCondition: Boolean = false,
-    keepFocusAfterRestore: Boolean = false,
-    active: Boolean = true,
-    fallbackContentDescription: Boolean = false,
 ): Modifier {
-    var keepFocus by remember { mutableStateOf(false) }
-    if (keepFocusAfterRestore) {
-        LaunchedEffect(active) { if (!active) keepFocus = false }
-    }
-    val restoring by rememberUpdatedState(onFocusRestored != null)
-    val latestOnFocusRestored by rememberUpdatedState(onFocusRestored)
-    val effectiveEnabled =
-        active && (enabled || (keepFocusAfterRestore && (onFocusRestored != null || keepFocus)))
-    return if (effectiveEnabled) {
-        val focus = remember { FocusRequester() }
-        val restoreCallback: (() -> Unit)? =
-            if (onFocusRestored != null) {
-                {
-                    if (keepFocusAfterRestore) keepFocus = true
-                    latestOnFocusRestored?.invoke()
-                }
-            } else null
-        ViewportFocusEffects(
-            focus = focus,
-            focusOnEntry = focusOnEntry,
-            onFocusRestored = restoreCallback,
-            focusOnCondition = focusOnCondition,
-        )
-        val withFocus = focusRequester(focus)
-        val tracked =
-            if (keepFocusAfterRestore) {
-                withFocus.onFocusChanged { if (!it.hasFocus && !restoring) keepFocus = false }
-            } else {
-                withFocus
-            }
-        tracked.focusable().semantics {
-            if (contentDescription != null) {
-                this.contentDescription = contentDescription
-            }
-            if (pagingActions.isNotEmpty()) customActions = pagingActions
+    if (!enabled) return this
+    val focus = remember { FocusRequester() }
+    ViewportFocusEffects(
+        focus = focus,
+        focusOnEntry = focusOnEntry,
+        onFocusRestored = onFocusRestored,
+        focusOnCondition = focusOnCondition,
+    )
+    return focusRequester(focus).focusable().semantics {
+        if (contentDescription != null) {
+            this.contentDescription = contentDescription
         }
-    } else if (fallbackContentDescription && contentDescription != null) {
-        semantics { this.contentDescription = contentDescription }
-    } else {
-        this
+        if (pagingActions.isNotEmpty()) customActions = pagingActions
     }
 }
 

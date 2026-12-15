@@ -11,9 +11,10 @@ import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
-import ai.okou.android.artifacts.PreviewPickerTarget
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPageChrome
 import ai.okou.android.artifacts.openDocumentOutputStream
-import ai.okou.android.artifacts.rememberPreviewExportController
+import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.state.rememberImageViewerExpanded
@@ -30,6 +31,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,22 +131,10 @@ internal class MermaidDiagramVisit(
     var image by mutableStateOf<Bitmap?>(null)
         private set
 
-    var picking by mutableStateOf(false)
-        private set
+    internal val pickerTarget: MutableState<String?> = mutableStateOf(null)
 
-    fun beginPicker() {
-        picking = true
-    }
-
-    fun clearPicker() {
-        picking = false
-    }
-
-    fun finishPicker(): Bitmap? {
-        if (!picking) return null
-        picking = false
-        return image
-    }
+    val picking: Boolean
+        get() = pickerTarget.value != null
 
     suspend fun prepare() {
         if (image == null) image = renderer.renderViewer(request) ?: preview
@@ -182,32 +172,12 @@ internal fun ChatDiagramViewer(
 
     val bitmap = diagram.image ?: diagram.preview
     val context = LocalContext.current
-    val pickerTarget =
-        remember(diagram) {
-            object : PreviewPickerTarget {
-                override val activeKey: String?
-                    get() = if (diagram.picking) MermaidChatImageSource else null
-
-                override fun begin(key: String) {
-                    diagram.beginPicker()
-                }
-
-                override fun consume(): String? =
-                    if (diagram.finishPicker() != null) MermaidChatImageSource else null
-
-                override fun clear() {
-                    diagram.clearPicker()
-                }
-            }
-        }
     val export =
-        rememberPreviewExportController(
+        rememberLocalPreviewExport(
             activeKey = MermaidChatImageSource,
-            pickerTarget = pickerTarget,
+            pickerTarget = diagram.pickerTarget,
             canStartExport = { diagram.image != null && canExport() },
-            clearFailuresOnStart = true,
-            requireContentScheme = false,
-            acceptSaveDestination = { _, _ -> canExport() },
+            acceptSaveDestination = { _, _ -> diagram.image != null && canExport() },
             writeSave = { _, uri ->
                 val selected = diagram.image
                 if (selected == null) {
@@ -217,7 +187,6 @@ internal fun ChatDiagramViewer(
                 }
             },
             shouldPublishSaveResult = { _, _ -> current() },
-            distinguishShareDenied = false,
             shouldReportShareFailure = { canExport() },
         )
     val preview =
@@ -260,16 +229,18 @@ internal fun ChatDiagramViewer(
         },
     ) { _, zoom, viewer, _, modifier, animationScale ->
         ImageViewerPage(
-            preview,
-            null,
-            description,
-            zoom,
-            viewer,
-            modifier,
-            animationScale,
-            saveResult = export.saveResultFor(MermaidChatImageSource),
-            sharing = export.sharing,
-            shareSnackbar = export.snackbar,
+            source = ViewerMediaSource.Remote(preview = preview, model = null),
+            description = description,
+            zoom = zoom,
+            viewer = viewer,
+            modifier = modifier,
+            animationScale = animationScale,
+            chrome =
+                ViewerPageChrome(
+                    saveResult = export.saveResultFor(MermaidChatImageSource),
+                    sharing = export.sharing,
+                    shareSnackbar = export.snackbar,
+                ),
         )
     }
 }

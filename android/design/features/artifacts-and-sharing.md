@@ -482,9 +482,7 @@ Share, and link controls.
   mixed-sequence end-slot geometry stays uniform and compact `320dp` / `200%`
   layouts avoid crowding. Report browser launch failure in the viewer Snackbar
   and restore keyboard focus to `more_vert` when returning from the system
-  browser, or hand focus to the presentation viewport when access is revoked and
-  `more_vert` is no longer available (preserving manual focus if the reader
-  moved focus away before revocation finished).
+  browser while that action remains available.
 - **Isolation and lifecycle**: Preserve the isolated `WebView` contract
   (server-authorized HTTPS origin only, no app token, `allowFileAccess = false`,
   `allowContentAccess = false`, `MIXED_CONTENT_NEVER_ALLOW`, no native bridge,

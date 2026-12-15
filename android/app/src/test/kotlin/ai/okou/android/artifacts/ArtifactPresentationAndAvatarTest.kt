@@ -19,7 +19,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -32,7 +31,6 @@ import androidx.compose.runtime.tooling.CompositionObserver
 import androidx.compose.runtime.tooling.ObservableComposition
 import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -52,9 +50,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.width
 import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
@@ -172,8 +168,7 @@ class ArtifactPresentationAndAvatarTest {
                 CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
                     OkouTheme(false) {
                         VideoViewerPage(
-                            preview = preview,
-                            model = null,
+                            source = ViewerMediaSource.Remote(preview, model = null),
                             description = avatar.title,
                             modifier = Modifier.fillMaxSize(),
                             active = true,
@@ -202,85 +197,114 @@ class ArtifactPresentationAndAvatarTest {
 
     @Test
     fun hostedPresentationFillsFullViewportAndRestoresBrowserFocusThroughMoreActions() {
-        val item = ArtifactItem("slides-1", "Quarterly deck", ArtifactKind.Presentation, null)
-        val siteUrl = "https://slides.okou.app/deck".toHttpUrl()
-        val info = ArtifactInfo(item, null, ArtifactResource.Site(siteUrl), browserUrl = siteUrl)
-        val ready =
-            ArtifactPreviewState(
-                item.id,
-                item,
-                info = info,
-                content = ArtifactContent.HostedPresentation(siteUrl, remainingRetries = 2),
-            )
-        assertTrue(ready.isHosted)
-        assertFalse(ready.isFullScreenMedia)
-
-        val previewState = mutableStateOf(ready)
-        lateinit var lifecycle: TestLifecycleOwner
-        compose.setContent {
-            lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                OkouTheme(false) {
-                    ArtifactStandalonePreviewSurface(
-                        preview = previewState.value,
-                        viewportPreview = previewState.value,
-                        mode = ArtifactPreviewMode.Presentation,
-                        wide = false,
-                        backLabel = R.string.artifact_return_list,
-                        onBack = {},
-                        saveEnabled = false,
-                        onSave = null,
-                        saveResult = null,
-                        onShare = null,
-                        sharing = false,
-                        shareSnackbar = remember { SnackbarHostState() },
-                        links = null,
-                        source = null,
-                        onSource = null,
-                        restoreSourceFocus = false,
-                        onSourceFocusRestored = {},
-                        onBrowserLaunchFailure = null,
-                        scopeTitle = "Presentations",
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val viewModels = ViewModelStore()
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides =
+                    ArtifactItem(
+                        fixture.slides.id,
+                        fixture.slides.title,
+                        ArtifactKind.Presentation,
+                        null,
                     )
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries = listOf(slides.previewEntry()),
+                        start = 0,
+                    )
+                val model = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            select(slides.id, slides)
+                        }
                 }
+                val page = ArtifactPageState(selectedId = slides.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                compose.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            ArtifactPreviewSequence(
+                                model = model,
+                                visit = visit,
+                                wide = false,
+                                onBack = {},
+                                backLabel = R.string.artifact_return_list,
+                                page = page,
+                                saveLauncher = saveLauncher,
+                                scopeTitle = "Presentations",
+                                standalone = true,
+                                fallbackMode = ArtifactPreviewMode.Presentation,
+                            )
+                        }
+                    }
+                }
+
+                val moreActions =
+                    compose.onNode(
+                        hasContentDescription("More actions") and
+                            hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+                    )
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodes(
+                            hasContentDescription("More actions") and
+                                hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+                        )
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                val loaded = checkNotNull(model.observePreview(slides.id).value)
+                assertTrue(loaded.isHosted)
+                assertFalse(loaded.isFullScreenMedia)
+
+                val previewBounds =
+                    compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
+                val toolbarBounds =
+                    compose.onNodeWithTag("artifact_image_toolbar").getUnclippedBoundsInRoot()
+                val surfaceBounds =
+                    compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
+                assertEquals(previewBounds.left, surfaceBounds.left)
+                assertEquals(previewBounds.right, surfaceBounds.right)
+                assertEquals(toolbarBounds.bottom, surfaceBounds.top)
+                assertEquals(previewBounds.bottom, surfaceBounds.bottom)
+
+                moreActions.performClick()
+                compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+
+                val activity = shadowOf(compose.activity)
+                val intent = checkNotNull(activity.nextStartedActivity)
+                assertEquals(Intent.ACTION_VIEW, intent.action)
+                assertEquals(loaded.info?.browserUrl?.toString(), intent.dataString)
+                assertFalse(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+                moreActions.assertIsFocused()
+                assertNull(activity.nextStartedActivity)
             }
+        } finally {
+            compose.runOnUiThread { viewModels.clear() }
+            instrumentation.resetInTouchMode()
         }
-
-        val previewBounds = compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
-        val toolbarBounds =
-            compose.onNodeWithTag("artifact_image_toolbar").getUnclippedBoundsInRoot()
-        val surfaceBounds =
-            compose.onNodeWithTag("artifact_preview_surface").getUnclippedBoundsInRoot()
-        assertEquals(previewBounds.left, surfaceBounds.left)
-        assertEquals(previewBounds.right, surfaceBounds.right)
-        assertEquals(toolbarBounds.bottom, surfaceBounds.top)
-        assertEquals(previewBounds.bottom, surfaceBounds.bottom)
-
-        val moreActions =
-            compose.onNode(
-                hasContentDescription("More actions") and
-                    hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
-            )
-        moreActions.performClick()
-        compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
-
-        val activity = shadowOf(compose.activity)
-        val intent = checkNotNull(activity.nextStartedActivity)
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals(siteUrl.toString(), intent.dataString)
-        assertFalse(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-
-        // Simulate returning while access is still refreshing, then finishing refresh.
-        compose.runOnIdle {
-            lifecycle.currentState = Lifecycle.State.STARTED
-            previewState.value = ready.copy(info = null, content = null)
-        }
-        compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
-        moreActions.assertDoesNotExist()
-
-        compose.runOnIdle { previewState.value = ready }
-        moreActions.assertIsFocused()
-        assertNull(activity.nextStartedActivity)
     }
 
     @Test
@@ -658,14 +682,13 @@ class ArtifactPresentationAndAvatarTest {
         compose.setContent {
             OkouTheme(false) {
                 VideoViewerPage(
-                    preview = preview,
-                    model = null,
+                    source = ViewerMediaSource.Remote(preview, model = null),
                     description = "",
                     modifier = Modifier.fillMaxSize(),
                     active = true,
                     paging = false,
                     autoPlay = false,
-                    focusForPaging = true,
+                    pagingFocus = ViewerPagingFocus(focusForPaging = true),
                 )
             }
         }
@@ -675,7 +698,7 @@ class ArtifactPresentationAndAvatarTest {
     }
 
     @Test
-    fun sequencePresentationBrowserReturnMovesFocusToViewportAfterRestoreAccessLoss() {
+    fun sequencePresentationBrowserReturnShowsDeniedStateAfterRestoreAccessLoss() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         val viewModels = ViewModelStore()
@@ -775,11 +798,9 @@ class ArtifactPresentationAndAvatarTest {
                 compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
                 moreActions.assertDoesNotExist()
                 compose.onNodeWithText("You don’t have access to this artifact").assertIsDisplayed()
-                compose
-                    .onNodeWithContentDescription(fixture.slides.title)
-                    .assertIsFocused()
-                    .performKeyInput { pressKey(Key.DirectionRight) }
-                compose.waitUntil(5_000) { compose.runOnIdle { visit.selectedIndex == 1 } }
+                val back = compose.onNodeWithContentDescription("Back to artifacts")
+                back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                back.assertIsFocused()
             }
         } finally {
             compose.runOnUiThread { viewModels.clear() }
@@ -788,7 +809,7 @@ class ArtifactPresentationAndAvatarTest {
     }
 
     @Test
-    fun sequencePresentationBrowserReturnHandsFocusToViewportOnInFlightAccessLoss() =
+    fun sequencePresentationBrowserReturnKeepsMoreActionsFocusedUntilInFlightAccessLoss() =
         verifySequencePresentationInFlightAccessLoss(moveFocus = false)
 
     @Test
@@ -909,11 +930,8 @@ class ArtifactPresentationAndAvatarTest {
                     back.assertIsFocused()
                     compose.onNodeWithContentDescription(fixture.slides.title).assertIsNotFocused()
                 } else {
-                    compose
-                        .onNodeWithContentDescription(fixture.slides.title)
-                        .assertIsFocused()
-                        .performKeyInput { pressKey(Key.DirectionRight) }
-                    compose.waitUntil(5_000) { compose.runOnIdle { visit.selectedIndex == 1 } }
+                    back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                    back.assertIsFocused()
                 }
             }
         } finally {
@@ -924,81 +942,112 @@ class ArtifactPresentationAndAvatarTest {
     }
 
     @Test
-    fun standalonePresentationBrowserReturnKeepsViewportFocusedAfterAccessLoss() {
+    fun standalonePresentationBrowserReturnShowsDeniedStateAfterAccessLoss() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
+        val viewModels = ViewModelStore()
         try {
             compose.activityRule.scenario.recreate()
-            val item = ArtifactItem("slides-2", "Quarterly deck", ArtifactKind.Presentation, null)
-            val siteUrl = "https://slides.okou.app/deck".toHttpUrl()
-            val info =
-                ArtifactInfo(item, null, ArtifactResource.Site(siteUrl), browserUrl = siteUrl)
-            val ready =
-                ArtifactPreviewState(
-                    item.id,
-                    item,
-                    info = info,
-                    content = ArtifactContent.HostedPresentation(siteUrl, remainingRetries = 2),
-                )
-            val previewState = mutableStateOf(ready)
-            lateinit var lifecycle: TestLifecycleOwner
-            compose.setContent {
-                lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-                CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                    OkouTheme(false) {
-                        ArtifactStandalonePreviewSurface(
-                            preview = previewState.value,
-                            viewportPreview = previewState.value,
-                            mode = ArtifactPreviewMode.Presentation,
-                            wide = false,
-                            backLabel = R.string.artifact_return_list,
-                            onBack = {},
-                            saveEnabled = false,
-                            onSave = null,
-                            saveResult = null,
-                            onShare = null,
-                            sharing = false,
-                            shareSnackbar = remember { SnackbarHostState() },
-                            links = null,
-                            source = null,
-                            onSource = null,
-                            restoreSourceFocus = false,
-                            onSourceFocusRestored = {},
-                            onBrowserLaunchFailure = null,
-                            scopeTitle = "Presentations",
-                        )
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides =
+                    ArtifactItem(
+                        fixture.slides.id,
+                        fixture.slides.title,
+                        ArtifactKind.Presentation,
+                        null,
+                    )
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries = listOf(slides.previewEntry()),
+                        start = 0,
+                    )
+                val model = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            select(slides.id, slides)
+                        }
+                }
+                val page = ArtifactPageState(selectedId = slides.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                compose.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            ArtifactPreviewSequence(
+                                model = model,
+                                visit = visit,
+                                wide = false,
+                                onBack = {},
+                                backLabel = R.string.artifact_return_list,
+                                page = page,
+                                saveLauncher = saveLauncher,
+                                scopeTitle = "Presentations",
+                                standalone = true,
+                                fallbackMode = ArtifactPreviewMode.Presentation,
+                            )
+                        }
                     }
                 }
-            }
 
-            val moreActions =
-                compose.onNode(
+                val moreActionsMatcher =
                     hasContentDescription("More actions") and
-                        hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
-                )
-            moreActions.performClick()
-            compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
-            val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-            assertEquals(Intent.ACTION_VIEW, intent.action)
+                        hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+                val moreActions = compose.onNode(moreActionsMatcher)
+                compose.waitUntil(5_000) {
+                    compose.onAllNodes(moreActionsMatcher).fetchSemanticsNodes().isNotEmpty()
+                }
+                moreActions.performClick()
+                compose.onNodeWithText("Open in browser").assertIsEnabled().performClick()
+                val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+                assertEquals(Intent.ACTION_VIEW, intent.action)
 
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
-            moreActions.assertIsFocused()
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+                moreActions.assertIsFocused()
 
-            compose.runOnIdle {
-                previewState.value =
-                    ArtifactPreviewState(item.id, item, problem = ArtifactProblem.Denied)
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    if (
+                        request.requestUrl?.encodedPath ==
+                            "/api/artifacts/catalog/${fixture.slides.id}"
+                    ) {
+                        MockResponse().setResponseCode(403)
+                    } else previous(request)
+                }
+                compose.runOnIdle {
+                    model.pause()
+                    model.resume()
+                }
+                compose.waitUntil(5_000) {
+                    compose.runOnIdle {
+                        model.observePreview(fixture.slides.id).value?.problem ==
+                            ArtifactProblem.Denied
+                    }
+                }
+                moreActions.assertDoesNotExist()
+                compose.onNodeWithText("You don’t have access to this artifact").assertIsDisplayed()
+
+                val back = compose.onNodeWithContentDescription("Back to artifacts")
+                back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                back.assertIsFocused()
             }
-            moreActions.assertDoesNotExist()
-            compose.onNodeWithText("You don’t have access to this artifact").assertIsDisplayed()
-            val viewport = compose.onNodeWithContentDescription(item.title)
-            viewport.assertIsFocused()
-
-            val back = compose.onNodeWithContentDescription("Back to artifacts")
-            back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            back.assertIsFocused()
-            viewport.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
         } finally {
+            compose.runOnUiThread { viewModels.clear() }
             instrumentation.resetInTouchMode()
         }
     }
@@ -1084,84 +1133,109 @@ class ArtifactPresentationAndAvatarTest {
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun standaloneWidePresentationPreservesWebScrollAcrossExpandAndCollapse() {
-        val item = ArtifactItem("slides-wide", "Quarterly deck", ArtifactKind.Presentation, null)
-        val siteUrl = "https://slides.okou.app/deck".toHttpUrl()
-        val info = ArtifactInfo(item, null, ArtifactResource.Site(siteUrl), browserUrl = siteUrl)
-        val ready =
-            ArtifactPreviewState(
-                item.id,
-                item,
-                info = info,
-                content = ArtifactContent.HostedPresentation(siteUrl, remainingRetries = 2),
-            )
-        compose.setContent {
-            val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-            CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                OkouTheme(false) {
-                    WorkspaceTwoPaneLayout(
-                        listWidth = 360,
-                        showList = true,
-                        showDetail = true,
-                        animateNavigation = false,
-                        list = { modifier -> Box(modifier) { Text("Artifacts list") } },
-                        detail = { modifier ->
-                            Box(modifier) {
-                                ArtifactStandalonePreviewSurface(
-                                    preview = ready,
-                                    viewportPreview = ready,
-                                    mode = ArtifactPreviewMode.Presentation,
-                                    wide = true,
-                                    backLabel = R.string.artifact_return_list,
-                                    onBack = {},
-                                    saveEnabled = false,
-                                    onSave = null,
-                                    saveResult = null,
-                                    onShare = null,
-                                    sharing = false,
-                                    shareSnackbar = remember { SnackbarHostState() },
-                                    links = null,
-                                    source = null,
-                                    onSource = null,
-                                    restoreSourceFocus = false,
-                                    onSourceFocusRestored = {},
-                                    onBrowserLaunchFailure = null,
-                                    scopeTitle = "Presentations",
-                                )
-                            }
-                        },
+        val viewModels = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides =
+                    ArtifactItem(
+                        fixture.slides.id,
+                        fixture.slides.title,
+                        ArtifactKind.Presentation,
+                        null,
                     )
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries = listOf(slides.previewEntry()),
+                        start = 0,
+                    )
+                val model = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            select(slides.id, slides)
+                        }
+                }
+                val page = ArtifactPageState(selectedId = slides.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                compose.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            WorkspaceTwoPaneLayout(
+                                listWidth = 360,
+                                showList = true,
+                                showDetail = true,
+                                animateNavigation = false,
+                                list = { modifier -> Box(modifier) { Text("Artifacts list") } },
+                                detail = { modifier ->
+                                    Box(modifier) {
+                                        ArtifactPreviewSequence(
+                                            model = model,
+                                            visit = visit,
+                                            wide = true,
+                                            onBack = {},
+                                            backLabel = R.string.artifact_return_list,
+                                            page = page,
+                                            saveLauncher = saveLauncher,
+                                            scopeTitle = "Presentations",
+                                            standalone = true,
+                                            fallbackMode = ArtifactPreviewMode.Presentation,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                compose.waitUntil(5_000) { activeWebView() != null }
+                val preview = compose.onNodeWithTag("artifact_preview")
+                val paneWidth = preview.getUnclippedBoundsInRoot().width
+                val initialView = checkNotNull(activeWebView())
+                val initialUrl =
+                    checkNotNull(compose.runOnIdle { shadowOf(initialView).lastLoadedUrl })
+                compose.runOnIdle {
+                    initialView.webViewClient.onPageCommitVisible(initialView, initialUrl)
+                    initialView.webViewClient.onPageFinished(initialView, initialUrl)
+                    initialView.scrollTo(0, 120)
+                    assertEquals(120, initialView.scrollY)
+                }
+
+                compose.onNodeWithContentDescription("Expand preview").performClick()
+                compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
+                assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
+                compose.runOnIdle {
+                    val expandedView = checkNotNull(activeWebView())
+                    assertSame(initialView, expandedView)
+                    assertEquals(120, expandedView.scrollY)
+                    expandedView.scrollTo(0, 240)
+                    assertEquals(240, expandedView.scrollY)
+                }
+
+                compose.onNodeWithContentDescription("Collapse preview").performClick()
+                compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
+                assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
+                compose.runOnIdle {
+                    val collapsedView = checkNotNull(activeWebView())
+                    assertSame(initialView, collapsedView)
+                    assertEquals(240, collapsedView.scrollY)
                 }
             }
-        }
-        compose.waitUntil(5_000) { activeWebView() != null }
-        val preview = compose.onNodeWithTag("artifact_preview")
-        val paneWidth = preview.getUnclippedBoundsInRoot().width
-        val initialView = checkNotNull(activeWebView())
-        compose.runOnIdle {
-            initialView.webViewClient.onPageCommitVisible(initialView, siteUrl.toString())
-            initialView.webViewClient.onPageFinished(initialView, siteUrl.toString())
-            initialView.scrollTo(0, 120)
-            assertEquals(120, initialView.scrollY)
-        }
-
-        compose.onNodeWithContentDescription("Expand preview").performClick()
-        compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
-        assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
-        compose.runOnIdle {
-            val expandedView = checkNotNull(activeWebView())
-            assertSame(initialView, expandedView)
-            assertEquals(120, expandedView.scrollY)
-            expandedView.scrollTo(0, 240)
-            assertEquals(240, expandedView.scrollY)
-        }
-
-        compose.onNodeWithContentDescription("Collapse preview").performClick()
-        compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
-        assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
-        compose.runOnIdle {
-            val collapsedView = checkNotNull(activeWebView())
-            assertSame(initialView, collapsedView)
-            assertEquals(240, collapsedView.scrollY)
+        } finally {
+            compose.runOnUiThread { viewModels.clear() }
         }
     }
 

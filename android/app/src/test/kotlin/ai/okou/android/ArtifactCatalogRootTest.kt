@@ -4470,7 +4470,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     @Test
-    fun browserReturnFocusesTheTitleWhenWebsiteAccessIsLost() =
+    fun browserReturnShowsDeniedStateWhenWebsiteAccessIsLost() =
         verifyBrowserReturnAfterAccessLoss(moveFocus = false)
 
     @Test
@@ -4516,7 +4516,10 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
             awaitText("Source unavailable")
             browser.assertDoesNotExist()
             compose.onNode(cover).assertDoesNotExist()
-            compose.onNodeWithTag("artifact_preview_title").assertIsFocused()
+            compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+            val back = compose.onNodeWithContentDescription("Back")
+            back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            back.assertIsFocused()
         } finally {
             release.countDown()
             instrumentation.resetInTouchMode()
@@ -4625,14 +4628,11 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
             awaitText("You don’t have access to this artifact")
             val title = compose.onNodeWithTag("artifact_preview_title")
             title.assertTextContains(fixture.site.title)
-            if (moveFocus) back.assertIsFocused()
-            else {
-                title.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
-                compose.waitUntilExactlyOneExists(
-                    hasTestTag("artifact_preview_title") and hasText(fixture.coverlessSite.title),
-                    10_000,
-                )
-                awaitText("Open in browser")
+            if (moveFocus) {
+                back.assertIsFocused()
+            } else {
+                back.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                back.assertIsFocused()
             }
         } finally {
             release.countDown()

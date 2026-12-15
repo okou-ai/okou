@@ -16,7 +16,6 @@ import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -68,7 +67,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -87,7 +85,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.io.File
-import okhttp3.HttpUrl
 
 internal const val PreviewAspectRatio = 16f / 9f
 internal val AudioPreviewHeight = 96.dp
@@ -181,60 +178,45 @@ internal fun ArtifactReadingPreviewFrame(
 /** Preview body shared by sequence pages and one-off artifact links. */
 @Composable
 internal fun ArtifactPreview(
-    preview: ArtifactPreviewState?,
+    source: ViewerMediaSource,
     position: ScrollState,
     wide: Boolean,
-    source: ConfirmedChat?,
+    sourceChat: ConfirmedChat?,
     restoreSourceFocus: Boolean,
     onSourceFocusRestored: () -> Unit,
     onSource: (ConfirmedChat) -> Unit,
-    saveResult: ArtifactSaveResult?,
-    sharing: Boolean,
-    shareSnackbar: SnackbarHostState?,
+    chrome: ViewerPageChrome,
     onBrowserLaunchFailure: (() -> Unit)?,
     modifier: Modifier = Modifier,
     active: Boolean = true,
     paging: Boolean = false,
-    localFile: File? = null,
     documentActions: ArtifactDocumentActions? = null,
-    startupLoading: Boolean? = null,
     mediaState: ArtifactPreviewMediaState? = null,
-    onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
+    val preview = source.preview
     val dates = rememberLocalActivityDates()
     val context = LocalContext.current
     val sourceFocus = remember { FocusRequester() }
     val titleFocus = remember { FocusRequester() }
     val browserFocusRequester = remember { FocusRequester() }
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
-    val browserActionAvailable by rememberUpdatedState(browserUrl != null)
-    val website = preview?.item?.kind == ArtifactKind.Website
     val focusActive = active && LocalDestinationInteractive.current
     val browserFocus =
-        rememberArtifactBrowserFocusController(
+        rememberBrowserReturnFocus(
             enabled = true,
             hasBrowserUrl = browserUrl != null,
             observeLifecycle = focusActive,
+            resetKey = preview?.id,
         )
-    LaunchedWhenInteractive(active, source?.id, restoreSourceFocus) {
-        if (active && source != null && restoreSourceFocus && sourceFocus.requestFocus()) {
+    LaunchedWhenInteractive(active, sourceChat?.id, restoreSourceFocus) {
+        if (active && sourceChat != null && restoreSourceFocus && sourceFocus.requestFocus()) {
             onSourceFocusRestored()
         }
     }
-    val returnToTitle =
-        browserFocus.shouldFallbackFocus(
-            eligible = website,
-            hasAction = browserUrl != null,
-            readSettled = preview?.problem.isImageUnavailable == true,
-            unavailable = preview?.problem.isImageUnavailable == true,
-        )
-    val returnToBrowserAction = browserFocus.shouldRestoreActionFocus(browserUrl != null)
-    LaunchedWhenInteractive(active, browserUrl, returnToBrowserAction, returnToTitle) {
-        if (!active) return@LaunchedWhenInteractive
-        when {
-            returnToTitle -> if (titleFocus.requestFocus()) browserFocus.onFallbackFocusRestored()
-            returnToBrowserAction ->
-                if (browserFocusRequester.requestFocus()) browserFocus.onActionFocusRestored()
+    val returnToBrowserAction = browserFocus.shouldRestore(browserUrl != null)
+    LaunchedWhenInteractive(active, browserUrl, returnToBrowserAction) {
+        if (active && returnToBrowserAction && browserFocusRequester.requestFocus()) {
+            browserFocus.consume()
         }
     }
     // Keep a saved offset until the page has a reading range again.
@@ -256,12 +238,7 @@ internal fun ArtifactPreview(
                     )
                 } else baseMetadata
             val titleModifier =
-                if (website) {
-                    Modifier.focusRequester(titleFocus)
-                        .workspaceSearchFocusOutline(MaterialTheme.shapes.extraSmall)
-                        .focusProperties { canFocus = focusActive }
-                        .focusable()
-                } else if (documentActions != null) {
+                if (documentActions != null) {
                     Modifier.focusRequester(titleFocus)
                         .focusProperties { canFocus = focusActive }
                         .focusable()
@@ -276,9 +253,9 @@ internal fun ArtifactPreview(
     ArtifactReadingPreviewFrame(
         header = header,
         wide = wide,
-        saveResult = saveResult,
-        sharing = sharing,
-        shareSnackbar = shareSnackbar,
+        saveResult = chrome.saveResult,
+        sharing = chrome.sharing,
+        shareSnackbar = chrome.shareSnackbar,
         modifier =
             modifier
                 .focusProperties {
@@ -289,7 +266,7 @@ internal fun ArtifactPreview(
         scrollState = position,
         scrollEnabled = scrollEnabled,
         headerExtra =
-            source?.let { chat ->
+            sourceChat?.let { chat ->
                 {
                     ArtifactSourceAction(chat, Modifier.focusRequester(sourceFocus), active) {
                         onSource(chat)
@@ -303,14 +280,9 @@ internal fun ArtifactPreview(
                         R.string.artifact_open_website,
                         R.drawable.ic_open_in_new,
                         modifier =
-                            Modifier.focusRequester(browserFocusRequester)
-                                .onFocusChanged {
-                                    browserFocus.onActionFocusChanged(
-                                        it.hasFocus,
-                                        browserActionAvailable,
-                                    )
-                                }
-                                .focusProperties { canFocus = active },
+                            Modifier.focusRequester(browserFocusRequester).focusProperties {
+                                canFocus = active
+                            },
                     ) {
                         if (!active) return@ArtifactAction
                         browserFocus.launch(context, url, onBrowserLaunchFailure)
@@ -319,26 +291,25 @@ internal fun ArtifactPreview(
             },
     ) {
         PreviewContent(
-            preview,
-            active,
-            paging,
-            localFile,
-            documentActions?.copy(
-                media =
-                    documentActions.media.copy(
-                        restoreReply = {
-                            if (titleFocus.requestFocus()) {
-                                documentActions.media.restored()
-                                documentActions.code.returning?.let(
-                                    documentActions.code.restored,
-                                )
-                            }
-                        },
-                    ),
-            ),
-            startupLoading,
-            mediaState,
-            onRenewMediaAccess,
+            source = source,
+            active = active,
+            paging = paging,
+            documentActions =
+                documentActions?.copy(
+                    media =
+                        documentActions.media.copy(
+                            restoreReply = {
+                                if (titleFocus.requestFocus()) {
+                                    documentActions.media.restored()
+                                    documentActions.code.returning?.let(
+                                        documentActions.code.restored,
+                                    )
+                                }
+                            },
+                        ),
+                ),
+            startupLoading = chrome.startupLoading,
+            mediaState = mediaState,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -395,8 +366,8 @@ internal fun ArtifactExportFeedback(
     dismissFailure: (FeedbackReceipt<Int>) -> Unit,
     saveResult: Pair<String, ArtifactSaveResult>?,
     dismissSaved: (Pair<String, ArtifactSaveResult>) -> Unit,
-    copyResult: FeedbackReceipt<Int>?,
-    dismissCopied: (FeedbackReceipt<Int>) -> Unit,
+    copyResult: FeedbackReceipt<Int>? = null,
+    dismissCopied: (FeedbackReceipt<Int>) -> Unit = {},
 ) {
     if (!LocalDestinationInteractive.current) return
     PaneFeedback(
@@ -482,18 +453,29 @@ private fun ArtifactAction(
 
 @Composable
 private fun PreviewContent(
-    preview: ArtifactPreviewState?,
+    source: ViewerMediaSource,
     active: Boolean,
     paging: Boolean,
-    localFile: File?,
     documentActions: ArtifactDocumentActions?,
     startupLoading: Boolean?,
     mediaState: ArtifactPreviewMediaState?,
-    onRenewMediaAccess: (suspend () -> HttpUrl?)?,
 ) {
+    val preview = source.preview
     val content = preview?.content
     val problem = preview?.problem
-    val waiting = problem == null && content == null
+    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile
+    val localReadability = rememberLocalFileReadability(hybridLocal)
+    val readableLocalAudio =
+        preview?.item?.kind == ArtifactKind.Audio &&
+            hybridLocal != null &&
+            localReadability == LocalFileReadability.Readable &&
+            !problem.isImageUnavailable
+    val checkingLocalAudio =
+        preview?.item?.kind == ArtifactKind.Audio &&
+            hybridLocal != null &&
+            localReadability == LocalFileReadability.Checking &&
+            !problem.isImageUnavailable
+    val waiting = problem == null && content == null && !readableLocalAudio
     val waited =
         startupLoading ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
     var preparedNeighbor by remember { mutableStateOf(!active) }
@@ -538,27 +520,24 @@ private fun PreviewContent(
                 surface.aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height),
                 contentScale = ContentScale.Fit,
             )
-        (content is ArtifactContent.Media && !content.video) ||
-            (preview?.item?.kind == ArtifactKind.Audio &&
-                localFile?.takeIf { it.isFile && it.canRead() } != null &&
-                !problem.isImageUnavailable) ->
-            key(preview.id) {
+        (content is ArtifactContent.Media && !content.video) || readableLocalAudio ->
+            key(preview?.id) {
                 AudioMediaPreview(
+                    source = source,
                     content = content as? ArtifactContent.Media,
-                    localFile = localFile,
                     active = active,
                     paging = paging,
                     problem = problem,
                     mediaState = mediaState,
-                    onRenewMediaAccess = onRenewMediaAccess,
                     modifier = surface,
                 )
             }
+        checkingLocalAudio -> Unit
         problem != null || content == ArtifactContent.Unsupported ->
             Box(surface) {
                 PreviewStatus(
                     problem?.previewLabel() ?: R.string.artifact_preview_unsupported,
-                    ratio = preview.item?.kind != ArtifactKind.Audio,
+                    ratio = preview?.item?.kind != ArtifactKind.Audio,
                 )
             }
         showLoading ->
@@ -636,13 +615,12 @@ internal fun ArtifactProblem.previewLabel(): Int =
 
 @Composable
 private fun AudioMediaPreview(
+    source: ViewerMediaSource,
     content: ArtifactContent.Media?,
-    localFile: File?,
     active: Boolean,
     paging: Boolean,
     problem: ArtifactProblem?,
     mediaState: ArtifactPreviewMediaState?,
-    onRenewMediaAccess: (suspend () -> HttpUrl?)?,
     modifier: Modifier,
 ) {
     val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
@@ -664,15 +642,13 @@ private fun AudioMediaPreview(
             PreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
         } else {
             AudioArtifactPreview(
-                content = content,
+                source = source,
                 active = active,
                 playerOpened = opened,
                 playbackPosition = position,
                 failed = failed,
                 onPlaybackFailure = onPlaybackFailure,
-                localFile = localFile,
                 paging = paging,
-                onRenewMediaAccess = onRenewMediaAccess,
             )
         }
     }

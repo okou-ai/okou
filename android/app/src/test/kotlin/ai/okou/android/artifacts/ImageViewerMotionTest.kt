@@ -127,8 +127,7 @@ class ImageViewerMotionTest {
                     if (open.value) {
                         Surface(Modifier.size(320.dp, 300.dp)) {
                             ImageViewerPage(
-                                preview = null,
-                                model = null,
+                                source = ViewerMediaSource.Remote(preview = null, model = null),
                                 description = "Photo",
                                 zoom = rememberZoomState(),
                                 viewer = null,
@@ -181,8 +180,7 @@ class ImageViewerMotionTest {
                 MaterialTheme(colorScheme = colors) {
                     Surface(Modifier.size(320.dp, 300.dp)) {
                         VideoViewerPage(
-                            preview = null,
-                            model = null,
+                            source = ViewerMediaSource.Remote(preview = null, model = null),
                             description = "Walkthrough",
                             modifier = Modifier,
                             active = active.value,

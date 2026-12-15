@@ -67,7 +67,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -240,40 +239,39 @@ internal fun ArtifactPdfStartupPlaceholder(loading: Boolean, modifier: Modifier)
 @OptIn(ExperimentalPdfApi::class)
 @Composable
 internal fun PdfViewerPage(
-    preview: ArtifactPreviewState?,
-    model: ArtifactCatalogModel?,
+    source: ViewerMediaSource,
     description: String?,
     modifier: Modifier,
     active: Boolean = true,
     animationScale: Float = rememberSystemAnimationScale(),
-    localFile: LocalFileState? = null,
-    pagingActions: List<CustomAccessibilityAction> = emptyList(),
-    focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    preserveEntryFocus: () -> Boolean = { false },
-    onViewportFocusRestored: (() -> Unit)? = null,
-    saveResult: ArtifactSaveResult? = null,
-    shareSnackbar: SnackbarHostState? = null,
-    sharing: Boolean = false,
-    startupLoading: Boolean? = null,
-    onLocalFileFailed: (() -> Unit)? = null,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
     onLockPagingChanged: (Boolean) -> Unit = {},
 ) {
+    val preview = source.preview
+    val model = source.model
+    val localState = source.localState
     val context = LocalContext.current
     val dark = LocalOkouDarkMode.current
     val scope = rememberCoroutineScope()
     val opener = LocalPdfDocumentOpener.current
     val passwordUnlockSupported = LocalPdfPasswordUnlockSupported.current
     val linkLauncher = LocalPdfExternalLinkLauncher.current
-    val snackbar = shareSnackbar ?: remember { SnackbarHostState() }
+    val snackbar = chrome.shareSnackbar ?: remember { SnackbarHostState() }
     val browserUnavailable = stringResource(R.string.browser_unavailable)
     val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
     val linkUnsupported = stringResource(R.string.artifact_pdf_link_unsupported)
-    val currentOnLocalFileFailed by rememberUpdatedState(onLocalFileFailed)
+    val currentOnLocalFileFailed by rememberUpdatedState(source.onLocalFileFailed)
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
-    val unavailableLocal = localFile is LocalFileState.Unavailable
-    val loadingLocal = localFile is LocalFileState.Loading
-    val localReady = (localFile as? LocalFileState.Ready)?.file
+    val unavailableLocal = localState is LocalFileState.Unavailable
+    val loadingLocal = localState is LocalFileState.Loading
+    val localReady =
+        when (source) {
+            is ViewerMediaSource.Local -> (source.file as? LocalFileState.Ready)?.file
+            is ViewerMediaSource.Hybrid -> source.localFile
+            is ViewerMediaSource.Remote -> null
+        }
     val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
     val destinationActivated = rememberDestinationActivated()
     val shouldOpen = active && destinationActivated
@@ -327,11 +325,11 @@ internal fun PdfViewerPage(
         }
         val readable = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
         if (!readable) {
-            if (usingLocal && (model != null || preview != null)) {
+            if (usingLocal && source is ViewerMediaSource.Hybrid) {
                 localFailed = true
                 currentOnLocalFileFailed?.invoke()
                     ?: preview?.let { model?.fallbackFromLocalPdf(it.id) }
-            } else if (preview == null && model == null) {
+            } else if (source is ViewerMediaSource.Local) {
                 loadState = PdfDocumentLoadState.LocalUnavailable
             } else {
                 if (pinnedSource != null && preview != null) {
@@ -370,7 +368,7 @@ internal fun PdfViewerPage(
                 }
         } catch (_: Exception) {
             opened?.close()
-            if (usingLocal && (model != null || preview != null)) {
+            if (usingLocal && source is ViewerMediaSource.Hybrid) {
                 localFailed = true
                 currentOnLocalFileFailed?.invoke()
                     ?: preview?.let { model?.fallbackFromLocalPdf(it.id) }
@@ -396,7 +394,7 @@ internal fun PdfViewerPage(
                 R.string.artifact_preview_unsupported
             activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
             activeFile == null && sourceFile != null -> R.string.artifact_pdf_open_failed
-            preview == null && model == null && activeFile == null && !loadingLocal ->
+            source is ViewerMediaSource.Local && activeFile == null && !loadingLocal ->
                 R.string.artifact_pdf_unavailable
             loadState is PdfDocumentLoadState.PasswordUnsupported ->
                 R.string.artifact_pdf_password_unsupported
@@ -410,8 +408,8 @@ internal fun PdfViewerPage(
         !adjacent && failureLabel == null && loadState is PdfDocumentLoadState.Loading
     val contentLoading =
         when {
-            startupLoading != null -> waitingForContent && startupLoading
-            model == null || usingLocal ->
+            chrome.startupLoading != null -> waitingForContent && chrome.startupLoading
+            source is ViewerMediaSource.Local || usingLocal ->
                 rememberPreparationSkeleton(
                     preparing = waitingForContent,
                     preparationScope = localReady,
@@ -423,16 +421,21 @@ internal fun PdfViewerPage(
             loadState is PdfDocumentLoadState.Loading &&
             (contentLoading || adjacent || showEarlySkeleton)
 
-    val needsViewportFocus = focusForPaging || onViewportFocusRestored != null
+    val needsViewportFocus =
+        pagingFocus.focusForPaging || pagingFocus.onViewportFocusRestored != null
     val label = description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_pdf)
     val pagingModifier =
         Modifier.viewportPagingFocus(
             enabled = needsViewportFocus,
             contentDescription = label,
-            pagingActions = pagingActions,
+            pagingActions = pagingFocus.actions,
             focusOnEntry =
-                rememberEntryFocusPredicate(focusForPaging, adjacent, preserveEntryFocus),
-            onFocusRestored = onViewportFocusRestored,
+                rememberEntryFocusPredicate(
+                    pagingFocus.focusForPaging,
+                    adjacent,
+                    pagingFocus.preserveEntryFocus,
+                ),
+            onFocusRestored = pagingFocus.onViewportFocusRestored,
         )
 
     val readyDocument = (loadState as? PdfDocumentLoadState.Ready)?.document
@@ -588,8 +591,8 @@ internal fun PdfViewerPage(
 
         val feedback =
             resolveViewerActionFeedback(
-                sharing = sharing,
-                saveResult = saveResult,
+                sharing = chrome.sharing,
+                saveResult = chrome.saveResult,
                 fallbackMessage =
                     if (failureLabel == null && readyDocument != null) {
                         preview?.problem?.pdfProblemLabel()

@@ -17,12 +17,14 @@ import ai.okou.android.artifacts.PreviewAspectRatio
 import ai.okou.android.artifacts.PreviewLoading
 import ai.okou.android.artifacts.PreviewStatus
 import ai.okou.android.artifacts.VideoViewerPage
-import ai.okou.android.artifacts.asPreviewPickerTarget
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPageChrome
+import ai.okou.android.artifacts.ViewerPagingFocus
 import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.isMarkdownDocument
 import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.openDocumentOutputStream
-import ai.okou.android.artifacts.rememberPreviewExportController
+import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberArtifactMediaOpened
@@ -242,14 +244,12 @@ internal fun LocalFileViewer(
 
     val expandedState = rememberImageViewerExpanded()
     val pickerTargetState = rememberLocalFileSaveTarget()
-    val pickerTarget = remember(pickerTargetState) { pickerTargetState.asPreviewPickerTarget() }
     val export =
-        rememberPreviewExportController(
+        rememberLocalPreviewExport(
             activeKey = selectedItem.accessKey,
-            pickerTarget = pickerTarget,
+            pickerTarget = pickerTargetState,
             feedbackKey = selectedItem.accessKey,
             canStartExport = ::canExport,
-            clearFailuresOnStart = true,
             acceptSaveDestination = { key, _ -> currentItems.any { it.accessKey == key } },
             writeSave = { key, uri ->
                 val targetFile = targetFileFor(key)
@@ -345,52 +345,48 @@ internal fun LocalFileViewer(
         val pageSaveResult = export.saveResultFor(item.accessKey)
         val pageSnackbar = export.snackbar.takeIf { index == selectedIndex }
         val pageSharing = export.isSharing(item.accessKey) && index == selectedIndex
+        val pageSource = ViewerMediaSource.Local(pageFile)
+        val pageChrome =
+            ViewerPageChrome(
+                saveResult = pageSaveResult,
+                sharing = pageSharing,
+                shareSnackbar = pageSnackbar,
+            )
+        val pagePagingFocus = ViewerPagingFocus(actions = pagingActions)
         key(item.accessKey, item.kind) {
             when (item.kind) {
                 LocalFilePreviewKind.Image ->
                     ImageViewerPage(
-                        preview = null,
-                        model = null,
+                        source = pageSource,
                         description = item.filename.takeIf { it.isNotBlank() },
                         zoom = zoom,
                         viewer = viewer,
                         modifier = pageModifier,
                         animationScale = animationScale,
-                        localFile = pageFile,
-                        pagingActions = pagingActions,
-                        saveResult = pageSaveResult,
-                        shareSnackbar = pageSnackbar,
-                        sharing = pageSharing,
+                        pagingFocus = pagePagingFocus,
+                        chrome = pageChrome,
                     )
                 LocalFilePreviewKind.Pdf ->
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = pageSource,
                         description = item.filename,
                         modifier = pageModifier,
                         active = index == selectedIndex,
                         animationScale = animationScale,
-                        localFile = pageFile,
-                        pagingActions = pagingActions,
-                        saveResult = pageSaveResult,
-                        shareSnackbar = pageSnackbar,
-                        sharing = pageSharing,
+                        pagingFocus = pagePagingFocus,
+                        chrome = pageChrome,
                     )
                 LocalFilePreviewKind.Video ->
                     VideoViewerPage(
-                        preview = null,
-                        model = null,
+                        source = pageSource,
                         description = item.filename,
                         modifier = pageModifier,
                         active = index == selectedIndex,
                         paging = pager.isScrollInProgress,
                         autoPlay = false,
                         animationScale = animationScale,
-                        localFile = pageFile,
-                        pagingActions = pagingActions,
-                        saveResult = pageSaveResult,
-                        shareSnackbar = pageSnackbar,
-                        sharing = pageSharing,
+                        pagingFocus = pagePagingFocus,
+                        chrome = pageChrome,
                     )
                 LocalFilePreviewKind.Audio ->
                     LocalAudioPreviewPage(
@@ -477,13 +473,12 @@ private fun LocalAudioPreviewPage(
                     PreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
                 else ->
                     AudioArtifactPreview(
-                        content = null,
+                        source = ViewerMediaSource.Local(file),
                         active = true,
                         playerOpened = opened,
                         playbackPosition = position,
                         failed = playbackFailed,
                         onPlaybackFailure = { playbackFailed = true },
-                        localFile = readyFile,
                     )
             }
         }

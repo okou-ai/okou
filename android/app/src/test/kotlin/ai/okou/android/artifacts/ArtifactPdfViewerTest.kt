@@ -188,12 +188,10 @@ internal class ArtifactPdfViewerTest {
                 OkouTheme {
                     if (visible.value) {
                         PdfViewerPage(
-                            preview = null,
-                            model = null,
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                             description = "Sample PDF",
                             modifier = Modifier.fillMaxSize(),
                             active = true,
-                            localFile = LocalFileState.Ready(pdfFile),
                         )
                     }
                 }
@@ -228,12 +226,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                         onLockPagingChanged = { lockStates.add(it) },
                     )
                 }
@@ -277,12 +273,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -310,12 +304,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Old API PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -339,12 +331,10 @@ internal class ArtifactPdfViewerTest {
             CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Corrupt PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -370,12 +360,12 @@ internal class ArtifactPdfViewerTest {
         compose.setContent {
             OkouTheme {
                 PdfViewerPage(
-                    preview = previewState.value,
-                    model = null,
+                    source =
+                        localFile.value?.let(ViewerMediaSource::Local)
+                            ?: ViewerMediaSource.Remote(previewState.value, model = null),
                     description = item.title,
                     modifier = Modifier.fillMaxSize(),
                     active = true,
-                    localFile = localFile.value,
                 )
             }
         }
@@ -411,13 +401,11 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Links PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
-                        shareSnackbar = remember { SnackbarHostState() },
+                        chrome = ViewerPageChrome(shareSnackbar = remember { SnackbarHostState() }),
                     )
                 }
             }
@@ -496,12 +484,10 @@ internal class ArtifactPdfViewerTest {
         compose.setContent {
             OkouTheme {
                 PdfViewerPage(
-                    preview = null,
-                    model = null,
+                    source = ViewerMediaSource.Local(LocalFileState.Ready(missing)),
                     description = "Deleted draft",
                     modifier = Modifier.fillMaxSize(),
                     active = true,
-                    localFile = LocalFileState.Ready(missing),
                 )
             }
         }
@@ -529,12 +515,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Predictive Back PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -612,12 +596,10 @@ internal class ArtifactPdfViewerTest {
             ) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Async Locked PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -690,12 +672,13 @@ internal class ArtifactPdfViewerTest {
             CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = previewState.value,
-                        model = null,
+                        source =
+                            localState.value?.let {
+                                ViewerMediaSource.Hybrid(previewState.value, model = null, it)
+                            } ?: ViewerMediaSource.Remote(previewState.value, model = null),
                         description = item.title,
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = localState.value?.let(LocalFileState::Ready),
                     )
                 }
             }
@@ -770,8 +753,7 @@ internal class ArtifactPdfViewerTest {
         compose.setContent {
             OkouTheme {
                 PdfViewerPage(
-                    preview = previewState.value,
-                    model = null,
+                    source = ViewerMediaSource.Remote(previewState.value, model = null),
                     description = item.title,
                     modifier = Modifier.fillMaxSize(),
                     active = true,
@@ -815,12 +797,10 @@ internal class ArtifactPdfViewerTest {
                 OkouTheme {
                     if (mounted.value) {
                         PdfViewerPage(
-                            preview = null,
-                            model = null,
+                            source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                             description = "Dispose Race PDF",
                             modifier = Modifier.fillMaxSize(),
                             active = true,
-                            localFile = LocalFileState.Ready(pdfFile),
                         )
                     }
                 }
@@ -879,12 +859,13 @@ internal class ArtifactPdfViewerTest {
                     CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                         OkouTheme {
                             PdfViewerPage(
-                                preview = previewState.value,
-                                model = model,
+                                source =
+                                    localState.value?.let {
+                                        ViewerMediaSource.Hybrid(previewState.value, model, it)
+                                    } ?: ViewerMediaSource.Remote(previewState.value, model),
                                 description = item.title,
                                 modifier = Modifier.fillMaxSize(),
                                 active = true,
-                                localFile = localState.value?.let(LocalFileState::Ready),
                             )
                         }
                     }
@@ -958,12 +939,10 @@ internal class ArtifactPdfViewerTest {
             CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                 OkouTheme(dark = darkMode.value) {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Themed PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }
@@ -1010,12 +989,10 @@ internal class ArtifactPdfViewerTest {
             CompositionLocalProvider(LocalPdfDocumentOpener provides opener) {
                 OkouTheme {
                     PdfViewerPage(
-                        preview = null,
-                        model = null,
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
                         description = "Large PDF",
                         modifier = Modifier.fillMaxSize(),
                         active = true,
-                        localFile = LocalFileState.Ready(pdfFile),
                     )
                 }
             }

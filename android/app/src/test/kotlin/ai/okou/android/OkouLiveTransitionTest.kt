@@ -28,6 +28,9 @@ import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerSurface
 import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.ViewerPageChrome
+import ai.okou.android.artifacts.ViewerPagingFocus
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentReference
@@ -573,16 +576,14 @@ internal class OkouLiveTransitionTest {
                     onSourceFocusRestored = { toolbarRestored++ },
                 )
                 ArtifactPreview(
-                    preview = preview,
+                    source = ViewerMediaSource.Remote(preview, model = null),
                     position = rememberScrollState(),
                     wide = false,
-                    source = source,
+                    sourceChat = source,
                     restoreSourceFocus = previewRestored == 0,
                     onSourceFocusRestored = { previewRestored++ },
                     onSource = {},
-                    saveResult = null,
-                    sharing = false,
-                    shareSnackbar = null,
+                    chrome = ViewerPageChrome(),
                     onBrowserLaunchFailure = null,
                 )
             }
@@ -1598,23 +1599,27 @@ internal class OkouLiveTransitionTest {
                                 Text("Sibling")
                             }
                             ImageViewerPage(
-                                preview = preview,
-                                model = null,
+                                source =
+                                    localFile?.let { ViewerMediaSource.Local(it) }
+                                        ?: ViewerMediaSource.Remote(preview, model = null),
                                 description = "Photo",
                                 zoom = null,
                                 viewer = null,
                                 modifier = Modifier.size(360.dp, 400.dp),
                                 animationScale = 0f,
-                                localFile = localFile,
-                                pagingActions = listOf(CustomAccessibilityAction("Next") { true }),
-                                focusForPaging = true,
-                                onViewportFocusRestored =
-                                    if (restorePending) {
-                                        {
-                                            restorePending = false
-                                            restored++
-                                        }
-                                    } else null,
+                                pagingFocus =
+                                    ViewerPagingFocus(
+                                        actions =
+                                            listOf(CustomAccessibilityAction("Next") { true }),
+                                        focusForPaging = true,
+                                        onViewportFocusRestored =
+                                            if (restorePending) {
+                                                {
+                                                    restorePending = false
+                                                    restored++
+                                                }
+                                            } else null,
+                                    ),
                             )
                         }
                     }

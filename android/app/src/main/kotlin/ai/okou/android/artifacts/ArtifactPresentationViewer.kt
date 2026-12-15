@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
@@ -46,7 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -60,107 +60,64 @@ import okhttp3.HttpUrl
 private const val PresentationSkeletonAspectRatio = 16f / 9f
 
 @Stable
-internal class ArtifactBrowserFocusController(
-    private val restoreReturnState: MutableState<Boolean>,
-) {
-    var restoreBrowserFocus: Boolean
+internal class BrowserReturnFocus(private val restoreReturnState: MutableState<Boolean>) {
+    var restorePending: Boolean
         get() = restoreReturnState.value
         private set(value) {
             restoreReturnState.value = value
         }
 
-    var browserReturned by mutableStateOf(false)
-        private set
-
-    var actionFocused by mutableStateOf(false)
+    var returned by mutableStateOf(false)
         private set
 
     fun onResume() {
-        browserReturned = restoreBrowserFocus
+        returned = restorePending
     }
 
     fun onPause() {
-        browserReturned = false
+        returned = false
     }
 
     fun launch(context: Context, url: HttpUrl, onLaunchFailure: (() -> Unit)?) {
-        browserReturned = false
-        restoreBrowserFocus = true
+        returned = false
+        restorePending = true
         if (!openInSystemBrowser(context, url)) {
-            restoreBrowserFocus = false
+            restorePending = false
             onLaunchFailure?.invoke()
         }
     }
 
-    fun onActionFocusChanged(focused: Boolean, actionAvailable: Boolean) {
-        // Losing the control on access loss still requires a focus handoff.
-        if (focused || actionAvailable) actionFocused = focused
+    fun shouldRestore(hasAction: Boolean): Boolean = returned && hasAction
+
+    fun consume() {
+        returned = false
+        restorePending = false
     }
-
-    fun onActionFocusRestored() {
-        if (browserReturned) {
-            browserReturned = false
-            restoreBrowserFocus = false
-        }
-    }
-
-    fun onFallbackFocusRestored() {
-        browserReturned = false
-        restoreBrowserFocus = false
-        actionFocused = false
-    }
-
-    fun reset() {
-        browserReturned = false
-        restoreBrowserFocus = false
-        actionFocused = false
-    }
-
-    fun shouldRestoreActionFocus(hasAction: Boolean): Boolean = browserReturned && hasAction
-
-    fun shouldFallbackFocus(
-        eligible: Boolean,
-        hasAction: Boolean,
-        readSettled: Boolean,
-        unavailable: Boolean,
-    ): Boolean =
-        eligible &&
-            !hasAction &&
-            ((browserReturned && readSettled) || (actionFocused && unavailable))
 }
 
 private class BrowserFocusResetKey(var value: Any?)
 
 @Composable
-internal fun rememberArtifactBrowserFocusController(
+internal fun rememberBrowserReturnFocus(
     enabled: Boolean,
     hasBrowserUrl: Boolean,
     observeLifecycle: Boolean = LocalDestinationInteractive.current,
     resetKey: Any? = Unit,
-): ArtifactBrowserFocusController {
+): BrowserReturnFocus {
     val restoreReturn = rememberArtifactBrowserFocusReturn()
-    val controller = remember(restoreReturn) { ArtifactBrowserFocusController(restoreReturn) }
+    val controller = remember(restoreReturn) { BrowserReturnFocus(restoreReturn) }
     val lastResetKey = remember { BrowserFocusResetKey(resetKey) }
-    if (lastResetKey.value != resetKey) {
+    if (resetKey != null && lastResetKey.value != resetKey) {
+        val hadPrevious = lastResetKey.value != null
         lastResetKey.value = resetKey
-        controller.reset()
+        if (hadPrevious) controller.consume()
     }
-    LaunchedEffect(
-        enabled,
-        controller.browserReturned,
-        controller.restoreBrowserFocus,
-        controller.actionFocused,
-    ) {
-        if (
-            !enabled &&
-                (controller.browserReturned ||
-                    controller.restoreBrowserFocus ||
-                    controller.actionFocused)
-        ) {
-            controller.reset()
+    LaunchedEffect(enabled, controller.returned, controller.restorePending) {
+        if (!enabled && (controller.returned || controller.restorePending)) {
+            controller.consume()
         }
     }
-    if (observeLifecycle && (hasBrowserUrl || controller.restoreBrowserFocus)) {
+    if (observeLifecycle && (hasBrowserUrl || controller.restorePending)) {
         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { controller.onResume() }
         LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { controller.onPause() }
     }
@@ -174,12 +131,8 @@ internal fun PresentationViewerPage(
     modifier: Modifier,
     active: Boolean,
     animationScale: Float = rememberSystemAnimationScale(),
-    pagingActions: List<CustomAccessibilityAction> = emptyList(),
-    focusForPaging: Boolean = pagingActions.isNotEmpty(),
-    preserveEntryFocus: () -> Boolean = { false },
-    onViewportFocusRestored: (() -> Unit)? = null,
-    shareSnackbar: SnackbarHostState? = null,
-    startupLoading: Boolean? = null,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
     scrollPosition: MutableIntState = rememberArtifactWebScroll(),
 ) {
     val content = preview?.content
@@ -189,7 +142,8 @@ internal fun PresentationViewerPage(
     val waitingForDocument = documentUrl != null && !documentVisible
     val waiting = problem == null && (content == null || waitingForDocument)
     val waited =
-        startupLoading ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
+        chrome.startupLoading
+            ?: rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
     var preparedNeighbor by remember { mutableStateOf(!active) }
     LaunchedEffect(active) { if (!active) preparedNeighbor = true }
     val showLoading = waiting && (!active || preparedNeighbor || waited)
@@ -199,18 +153,25 @@ internal fun PresentationViewerPage(
 
     val label =
         description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_presentation)
+    val pagingEnabled =
+        active && (pagingFocus.focusForPaging || pagingFocus.onViewportFocusRestored != null)
     val pagingModifier =
-        Modifier.viewportPagingFocus(
-            enabled = focusForPaging,
-            contentDescription = label,
-            pagingActions = pagingActions,
-            focusOnEntry =
-                rememberEntryFocusPredicate(active && focusForPaging, adjacent, preserveEntryFocus),
-            onFocusRestored = onViewportFocusRestored,
-            keepFocusAfterRestore = true,
-            active = active,
-            fallbackContentDescription = true,
-        )
+        if (pagingEnabled) {
+            Modifier.viewportPagingFocus(
+                enabled = true,
+                contentDescription = label,
+                pagingActions = pagingFocus.actions,
+                focusOnEntry =
+                    rememberEntryFocusPredicate(
+                        enabled = pagingFocus.focusForPaging,
+                        key = adjacent,
+                        preserveEntryFocus = pagingFocus.preserveEntryFocus,
+                    ),
+                onFocusRestored = pagingFocus.onViewportFocusRestored,
+            )
+        } else {
+            Modifier.semantics { contentDescription = label }
+        }
 
     Box(modifier.fillMaxSize().then(pagingModifier)) {
         BoxWithConstraints(
@@ -253,7 +214,7 @@ internal fun PresentationViewerPage(
             val refreshFeedback = if (documentVisible) problem?.previewLabel() else null
             ViewerActionFeedbackOverlay(
                 feedback = refreshFeedback,
-                snackbar = shareSnackbar,
+                snackbar = chrome.shareSnackbar,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }

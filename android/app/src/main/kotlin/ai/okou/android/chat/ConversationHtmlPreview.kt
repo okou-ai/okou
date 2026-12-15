@@ -1,9 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.artifacts.ExternalImagePreviewPrefix
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
+import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.inlineImageSource
+import ai.okou.android.artifacts.parsePreviewTarget
 import android.graphics.Bitmap
 import android.util.Base64
 import android.view.MotionEvent
@@ -62,7 +63,7 @@ internal fun ConversationHtmlPreview(
                     val images = artifacts?.images ?: return@staticChatDocument null
                     val managed =
                         inlineImageSource(url)?.takeUnless {
-                            it.startsWith(ExternalImagePreviewPrefix)
+                            parsePreviewTarget(it) is PreviewTarget.ExternalMedia
                         } ?: return@staticChatDocument null
                     val image =
                         images

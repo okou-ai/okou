@@ -18,6 +18,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -83,11 +85,7 @@ class PreviewChromePrimitivesTest {
 
         assertEquals(
             R.string.artifact_share_denied,
-            ArtifactSaveResult.Denied.toShareFailureMessageRes(distinguishDenied = true),
-        )
-        assertEquals(
-            R.string.artifact_share_failed,
-            ArtifactSaveResult.Denied.toShareFailureMessageRes(distinguishDenied = false),
+            ArtifactSaveResult.Denied.toShareFailureMessageRes(),
         )
         assertEquals(
             R.string.artifact_share_failed,
@@ -209,7 +207,7 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
-    fun viewportPagingFocusKeepsFocusAfterRestoreAndFallsBackToContentDescription() {
+    fun viewportPagingFocusRestoresFocusAndAllowsFocusToLeave() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         val restorePending = mutableStateOf(false)
@@ -226,7 +224,7 @@ class PreviewChromePrimitivesTest {
                             val sized = Modifier.size(360.dp, 240.dp)
                             val focusModifier =
                                 sized.viewportPagingFocus(
-                                    enabled = false,
+                                    enabled = true,
                                     contentDescription = "Slides",
                                     pagingActions = emptyList(),
                                     onFocusRestored =
@@ -236,9 +234,6 @@ class PreviewChromePrimitivesTest {
                                                 restored++
                                             }
                                         } else null,
-                                    keepFocusAfterRestore = true,
-                                    active = true,
-                                    fallbackContentDescription = true,
                                 )
                             Box(focusModifier)
                         }
@@ -248,9 +243,7 @@ class PreviewChromePrimitivesTest {
 
             val slides = compose.onNodeWithContentDescription("Slides")
             val sibling = compose.onNodeWithTag("sibling")
-            slides
-                .assertExists()
-                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+            slides.assertExists().assertIsNotFocused()
 
             compose.runOnIdle { restorePending.value = true }
             compose.waitForIdle()
@@ -260,28 +253,24 @@ class PreviewChromePrimitivesTest {
 
             sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             sibling.assertIsFocused()
-            slides
-                .assertExists()
-                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
+            slides.assertIsNotFocused()
         } finally {
             instrumentation.resetInTouchMode()
         }
     }
 
     @Test
-    fun previewExportControllerGatesBusyActionsAndSeparatesSaveAndShareChannels() {
+    fun localPreviewExportGatesBusyActionsAndSeparatesSaveAndShareChannels() {
         val writeGate = CompletableDeferred<ArtifactSaveResult>()
         val shareGate = CompletableDeferred<ArtifactSaveResult>()
         var shareStarts = 0
-        lateinit var export: PreviewExportController
+        lateinit var export: LocalPreviewExport
         compose.setContent {
             CompositionLocalProvider(LocalDestinationInteractive provides true) {
                 OkouTheme(dark = false) {
-                    val pickerTarget = remember {
-                        mutableStateOf<String?>(null).asPreviewPickerTarget()
-                    }
+                    val pickerTarget = remember { mutableStateOf<String?>(null) }
                     export =
-                        rememberPreviewExportController(
+                        rememberLocalPreviewExport(
                             activeKey = "item-1",
                             pickerTarget = pickerTarget,
                             writeSave = { _, _ -> writeGate.await() },
@@ -334,14 +323,14 @@ class PreviewChromePrimitivesTest {
         }
         compose.waitUntilExactlyOneExists(hasText(savingLabel), 5_000)
         compose.runOnIdle {
-            assertTrue(export.writing)
+            assertEquals(ArtifactSaveResult.Saving, export.saveResultFor("item-1"))
             assertFalse(export.enabled)
         }
 
         writeGate.complete(ArtifactSaveResult.Saved)
         compose.waitUntilExactlyOneExists(hasText(savedLabel), 5_000)
         compose.runOnIdle {
-            assertFalse(export.writing)
+            assertEquals(ArtifactSaveResult.Saved, export.saveResultFor("item-1"))
             assertTrue(export.enabled)
             export.share("item-1") {
                 shareStarts++
@@ -362,21 +351,18 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
-    fun previewExportControllerClearsPickerTargetAndReportsFailureWhenPickerCannotLaunch() {
-        var failedCount = 0
-        lateinit var pickerTarget: PreviewPickerTarget
-        lateinit var export: PreviewExportController
+    fun localPreviewExportClearsPickerTargetAndReportsFailureWhenPickerCannotLaunch() {
+        lateinit var pickerTarget: MutableState<String?>
+        lateinit var export: LocalPreviewExport
         compose.setContent {
             CompositionLocalProvider(LocalDestinationInteractive provides true) {
                 OkouTheme(dark = false) {
-                    pickerTarget = remember {
-                        mutableStateOf<String?>(null).asPreviewPickerTarget()
-                    }
+                    pickerTarget = remember { mutableStateOf<String?>(null) }
                     export =
-                        rememberPreviewExportController(
+                        rememberLocalPreviewExport(
                             activeKey = "item-2",
                             pickerTarget = pickerTarget,
-                            onPickerLaunchFailed = { failedCount++ },
+                            writeSave = { _, _ -> ArtifactSaveResult.Saved },
                         )
                 }
             }
@@ -388,8 +374,7 @@ class PreviewChromePrimitivesTest {
             compose.runOnIdle { export.save("item-2", "doc.pdf", "application/pdf") }
             compose.waitForIdle()
             compose.runOnIdle {
-                assertNull(pickerTarget.activeKey)
-                assertEquals(1, failedCount)
+                assertNull(pickerTarget.value)
                 assertTrue(export.enabled)
                 assertEquals(ArtifactSaveResult.Failed, export.saveResultFor("item-2"))
             }

@@ -103,9 +103,7 @@ internal fun rememberArtifactMediaPlayer(
     var opened by playerOpened
     var positionMs by playbackPosition
     var localFailed by remember(localFile) { mutableStateOf(false) }
-    val readableLocal = localFile?.takeIf {
-        !localFailed && (content == null || (it.isFile && it.canRead()))
-    }
+    val readableLocal = localFile?.takeUnless { localFailed }
     val mediaKey =
         when {
             readableLocal != null -> "local:${readableLocal.path}"

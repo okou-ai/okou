@@ -12,8 +12,8 @@ import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
-import ai.okou.android.artifacts.isExternalVideoSource
 import ai.okou.android.artifacts.parseMessageArtifact
+import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -362,8 +362,7 @@ internal fun ConversationInlineImage(
 }
 
 private fun isKnownInlineVideoSource(source: String): Boolean {
-    if (isExternalVideoSource(source)) return true
-    if (parseMessageArtifact(source)?.kind == ArtifactKind.Video) return true
+    if (parsePreviewTarget(source).isVideo) return true
     val filename = source.substringBefore('#').substringAfterLast('/')
     return fileArtifactKind("", filename) == ArtifactKind.Video
 }
