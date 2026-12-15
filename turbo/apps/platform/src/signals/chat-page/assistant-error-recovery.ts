@@ -10,6 +10,7 @@ import type {
 } from "@okouai/api-contracts/contracts/model-providers";
 import { v2ModelProviderToSubscriptionType } from "@okouai/api-contracts/contracts/v2-model-helpers";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { personalSubscriptionsContract } from "@okouai/api-contracts/client/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/client/third-party-subscriptions";
 import {
   normalizeRunFailureReason,
@@ -272,6 +273,20 @@ function latestAssistantErrorCandidate(groups: readonly ChatEventGroup[]) {
   return null;
 }
 
+function isUsageWindowExhausted(
+  value:
+    | NonNullable<ModelProviderResponse["subscriptionUsage"]>["fiveHour"]
+    | null
+    | undefined,
+): boolean {
+  return (
+    value !== null &&
+    value !== undefined &&
+    (value.remainingPercent === 0 ||
+      (value.usedPercent !== null && value.usedPercent >= 100))
+  );
+}
+
 function exhaustedUsageWindows(
   provider: ModelProviderResponse,
 ): readonly SubscriptionReset[] {
@@ -284,12 +299,26 @@ function exhaustedUsageWindows(
     { limitWindow: "weekly" as const, value: usage.weekly },
   ];
   return windows.flatMap(({ limitWindow, value }) => {
-    const exhausted =
-      value !== null &&
-      (value.remainingPercent === 0 ||
-        (value.usedPercent !== null && value.usedPercent >= 100));
-    return exhausted ? [{ limitWindow, resetAt: value.resetAt ?? null }] : [];
+    return isUsageWindowExhausted(value)
+      ? [{ limitWindow, resetAt: value?.resetAt ?? null }]
+      : [];
   });
+}
+
+function needsTargetedUsageLimitRefresh(
+  provider: ModelProviderResponse,
+  limitWindow: AssistantErrorRecoveryWindow | null,
+): boolean {
+  if (limitWindow === "five-hour") {
+    return !isUsageWindowExhausted(provider.subscriptionUsage?.fiveHour);
+  }
+  if (limitWindow === "weekly") {
+    return !isUsageWindowExhausted(provider.subscriptionUsage?.weekly);
+  }
+  if (limitWindow === "unknown") {
+    return exhaustedUsageWindows(provider).length === 0;
+  }
+  return false;
 }
 
 function providerSubscriptionResets(
@@ -453,6 +482,22 @@ function createFailureAccountsComputed(
   });
 }
 
+function providerRefreshFingerprint(provider: ModelProviderResponse): string {
+  const fiveHour = provider.subscriptionUsage?.fiveHour;
+  const weekly = provider.subscriptionUsage?.weekly;
+  return JSON.stringify([
+    provider.updatedAt,
+    provider.needsReconnect,
+    provider.subscriptionResetCredits ?? null,
+    fiveHour?.usedPercent ?? null,
+    fiveHour?.remainingPercent ?? null,
+    fiveHour?.resetAt ?? null,
+    weekly?.usedPercent ?? null,
+    weekly?.remainingPercent ?? null,
+    weekly?.resetAt ?? null,
+  ]);
+}
+
 /**
  * The account the next run would spend: the active account of the current
  * route's subscription type. A limit on another framework says nothing about
@@ -465,10 +510,29 @@ function createPersonalSubscriptionRecoveryComputed(
   >,
   failureAccounts$: Computed<Promise<readonly ModelProviderResponse[]>>,
 ): Computed<Promise<PersonalSubscriptionRecovery>> {
+  // Deduplicate in-flight and settled targeted detail refreshes per active
+  // (failure event, account) inside this thread's recovery closure so revision
+  // bumps that return the same cached account snapshot never issue duplicate or
+  // looping GET /subscriptions/:id calls, while real account mutations
+  // (reconnects or quota resets) and transient failures remain refreshable.
+  let cachedRefresh: {
+    readonly key: string;
+    readonly sourceFingerprint: string;
+    readonly refreshedFingerprint: string | null;
+    readonly value: PersonalSubscriptionRecovery;
+  } | null = null;
+  let inFlightRefresh: {
+    readonly key: string;
+    readonly token: object;
+    readonly promise: Promise<PersonalSubscriptionRecovery>;
+  } | null = null;
+
   return computed(async (get): Promise<PersonalSubscriptionRecovery> => {
     const none = { personalSubscription: null, provider: undefined } as const;
     const classified = await get(classifiedAssistantError$);
     if (classified?.kind !== "usage-limit") {
+      cachedRefresh = null;
+      inFlightRefresh = null;
       return none;
     }
     const subscription = await get(currentPersonalSubscription$);
@@ -476,18 +540,81 @@ function createPersonalSubscriptionRecoveryComputed(
       subscription === null ||
       subscription.framework !== classified.framework
     ) {
+      cachedRefresh = null;
+      inFlightRefresh = null;
       return none;
     }
-    const provider = (await get(failureAccounts$)).find((candidate) => {
+    const accounts = await get(failureAccounts$);
+    const provider = accounts.find((candidate) => {
       return (
         candidate.type === subscription.providerType &&
         candidate.isActive !== false
       );
     });
     if (!provider || provider.needsReconnect) {
+      cachedRefresh = null;
+      inFlightRefresh = null;
       return { personalSubscription: "disconnected", provider: undefined };
     }
-    return { personalSubscription: "connected", provider };
+    if (!needsTargetedUsageLimitRefresh(provider, classified.limitWindow)) {
+      cachedRefresh = null;
+      inFlightRefresh = null;
+      return { personalSubscription: "connected", provider };
+    }
+
+    const refreshKey = `${classified.sourceEventId}:${provider.id}`;
+    const currentFingerprint = providerRefreshFingerprint(provider);
+    if (
+      cachedRefresh?.key === refreshKey &&
+      (cachedRefresh.sourceFingerprint === currentFingerprint ||
+        (cachedRefresh.refreshedFingerprint !== null &&
+          cachedRefresh.refreshedFingerprint === currentFingerprint))
+    ) {
+      return cachedRefresh.value;
+    }
+    const inFlightKey = `${refreshKey}:${currentFingerprint}`;
+    if (inFlightRefresh?.key === inFlightKey) {
+      return await inFlightRefresh.promise;
+    }
+
+    const client = get(apiClient$)(personalSubscriptionsContract);
+    const token = {};
+    const request = (async (): Promise<PersonalSubscriptionRecovery> => {
+      const response = await accept(
+        client.get({ params: { id: provider.id } }),
+        [200, 404, 500],
+        undefined,
+        { showErrorToast: false },
+      );
+      if (response.status === 500) {
+        return { personalSubscription: "connected", provider };
+      }
+      const refreshed: PersonalSubscriptionRecovery =
+        response.status === 404 || response.body.needsReconnect
+          ? { personalSubscription: "disconnected", provider: undefined }
+          : { personalSubscription: "connected", provider: response.body };
+      if (inFlightRefresh?.token === token) {
+        cachedRefresh = {
+          key: refreshKey,
+          sourceFingerprint: currentFingerprint,
+          refreshedFingerprint:
+            response.status === 200
+              ? providerRefreshFingerprint(response.body)
+              : null,
+          value: refreshed,
+        };
+      }
+      return refreshed;
+    })();
+    inFlightRefresh = { key: inFlightKey, token, promise: request };
+    const [settled] = await Promise.allSettled([request]);
+    if (inFlightRefresh?.token === token) {
+      inFlightRefresh = null;
+    }
+    if (settled.status === "rejected") {
+      throw settled.reason;
+    }
+    return settled.value;
   });
 }
 

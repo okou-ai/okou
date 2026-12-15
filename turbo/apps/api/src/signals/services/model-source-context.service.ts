@@ -14,6 +14,7 @@ import { computed } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { array, object, string, unknown as zUnknown } from "zod";
 import { zodDriverValueDecoder } from "../../lib/db-structured-result";
+import { now } from "../../lib/time";
 import {
   contextJsonProjection,
   contextProjectionSchema,
@@ -23,6 +24,7 @@ import { usagePricingByKey } from "./built-in-route-pricing";
 import { personalSubscriptionAccountAccessCondition } from "./model-provider-account.service";
 import type { ModelSourceSnapshot } from "./execution-model-source.service";
 import type { MemberModelBootstrap } from "./model-bootstrap.service";
+import { isSubscriptionUsageCacheDue } from "./subscription-usage-cache";
 
 function providerProjection() {
   return {
@@ -79,6 +81,8 @@ const accountSourceColumns = Object.freeze({
   isActive: modelProviderAccounts.isActive,
   needsReconnect: modelProviderAccounts.needsReconnect,
   externalAccountId: modelProviderAccounts.externalAccountId,
+  subscriptionUsageCache: modelProviderAccounts.subscriptionUsageCache,
+  subscriptionUsageCachedAt: modelProviderAccounts.subscriptionUsageCachedAt,
 });
 
 type AccountSourceRow = Pick<
@@ -162,11 +166,16 @@ export function memberAccountSourceFromSnapshot(
   if (!first) {
     return null;
   }
+  const subscriptionUsageDue =
+    first.account.type === "codex-oauth-token"
+      ? isSubscriptionUsageCacheDue(first.account, now())
+      : false;
   return {
     identity: {
       kind: "member",
       accountId,
       externalAccountId: first.account.externalAccountId,
+      subscriptionUsageDue,
     },
     configuration: {
       providerType: first.account.type,

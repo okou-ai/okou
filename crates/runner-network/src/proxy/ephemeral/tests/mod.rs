@@ -33,9 +33,25 @@ try:
     assert sys.stdin.readline() == 'observe\n'
     entry = registry.lookup('10.200.0.1')
     assert entry is not None
+    assert entry.rules[0].capture_response_body is True
     assert registry.admit(entry, 'api.example.com', 'GET', '/v1/usage') == (True, 0)
-    registry.finish(entry.client_ip, entry.registration, 0, 429, retry_after_seconds=45)
+    registry.finish(
+        entry.client_ip,
+        entry.registration,
+        0,
+        200,
+        response_body='{"plan_type":"pro"}',
+    )
     assert registry.admit(entry, 'api.example.com', 'GET', '/v1/usage') == (True, 1)
+    registry.finish(
+        entry.client_ip,
+        entry.registration,
+        1,
+        429,
+        retry_after_seconds=45,
+        response_body_truncated=True,
+    )
+    assert registry.admit(entry, 'api.example.com', 'GET', '/v1/usage') == (True, 2)
     registry.deny(entry)
     print('observed')
     assert sys.stdin.readline() == 'stop\n'
@@ -80,6 +96,7 @@ finally:
             Zeroizing::new("Bearer fixture".into()),
         )]),
         strip_headers: vec!["x-old-token".into()],
+        capture_response_body: true,
     }];
     owner
         .register(task_id, client_ip, 60_000, &rules, deadline())
@@ -113,8 +130,19 @@ finally:
                     host: "api.example.com".into(),
                     method: "GET".into(),
                     path: "/v1/usage".into(),
+                    status: Some(200),
+                    retry_after_seconds: None,
+                    response_body: Some(r#"{"plan_type":"pro"}"#.into()),
+                    response_body_truncated: None,
+                },
+                EphemeralEgressObservation {
+                    host: "api.example.com".into(),
+                    method: "GET".into(),
+                    path: "/v1/usage".into(),
                     status: Some(429),
                     retry_after_seconds: Some(45),
+                    response_body: None,
+                    response_body_truncated: Some(true),
                 },
                 EphemeralEgressObservation {
                     host: "api.example.com".into(),
@@ -122,6 +150,8 @@ finally:
                     path: "/v1/usage".into(),
                     status: None,
                     retry_after_seconds: None,
+                    response_body: None,
+                    response_body_truncated: None,
                 },
             ],
             requests_truncated: false,

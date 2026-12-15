@@ -1,10 +1,11 @@
-//! Isolated Codex app-server subscription-usage collector.
+//! Isolated Codex app-server subscription-usage probe.
 //!
 //! Spawns a fresh `/usr/bin/codex app-server --listen stdio://` child with its
 //! own pipes, isolated `HOME`/`CODEX_HOME`/`TMPDIR`/cwd, hardened config,
 //! proxy CA environment, and placeholder auth omitting `chatgpt_plan_type`.
-//! Enforces strict runtime, line, total-byte, and notification bounds, and
-//! guarantees process-group termination and workspace removal on every exit.
+//! Runs `account/rateLimits/read` so official CLI traffic flows through the
+//! host MITM proxy, enforces strict runtime and output bounds, and guarantees
+//! process-group termination and workspace removal on every exit.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -13,9 +14,6 @@ use std::time::Duration;
 use chrono::Utc;
 use guest_contracts::runtime_environment::SYSTEM_PATH;
 use guest_contracts::runtime_paths;
-use guest_contracts::subscription_usage::{
-    SubscriptionUsageFailureCode, SubscriptionUsageProvider, SubscriptionUsageResult,
-};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -26,9 +24,9 @@ use tokio_util::sync::CancellationToken;
 use crate::cli::line_reader::{BoundedLineError, read_bounded_utf8_line};
 use crate::cli::process_group::ChildProcessGroup;
 use crate::codex_auth::{REFRESH_TOKEN_NOOP_URL, reconcile_codex_usage_probe_auth};
+use crate::workload_containment::WorkloadContainment;
 
 use super::CodexSubscriptionUsageRequest;
-use super::mapping::{RawRateLimitsResponse, classify_rpc_error, map_rate_limits_response};
 use super::workspace::IsolatedWorkspace;
 
 const TRUSTED_CODEX_BINARY: &str = "/usr/bin/codex";
@@ -95,77 +93,32 @@ impl Drop for ManagedCodexChild {
     }
 }
 
-enum ProbeError {
-    Classified(SubscriptionUsageFailureCode, Option<u16>),
-}
-
-impl ProbeError {
-    const fn simple(code: SubscriptionUsageFailureCode) -> Self {
-        Self::Classified(code, None)
-    }
-
-    const fn into_result(self) -> SubscriptionUsageResult {
-        match self {
-            Self::Classified(code, upstream_status) => SubscriptionUsageResult::error(
-                SubscriptionUsageProvider::Codex,
-                code,
-                upstream_status,
-            ),
-        }
-    }
-}
-
-pub(super) async fn collect(
+pub(super) async fn trigger(
     request: &CodexSubscriptionUsageRequest,
+    containment: Option<&WorkloadContainment>,
     cancel: CancellationToken,
-) -> SubscriptionUsageResult {
+) -> bool {
     if cancel.is_cancelled() {
-        return SubscriptionUsageResult::error(
-            SubscriptionUsageProvider::Codex,
-            SubscriptionUsageFailureCode::Cancelled,
-            None,
-        );
+        return false;
     }
 
-    let now = request.now.unwrap_or_else(Utc::now);
+    let now = Utc::now();
     let temp_parent = resolve_temp_parent();
-    let workspace = match IsolatedWorkspace::create(&temp_parent) {
-        Ok(workspace) => workspace,
-        Err(_) => {
-            return SubscriptionUsageResult::error(
-                SubscriptionUsageProvider::Codex,
-                SubscriptionUsageFailureCode::SetupFailed,
-                None,
-            );
-        }
+    let Ok(workspace) = IsolatedWorkspace::create(&temp_parent) else {
+        return false;
     };
 
-    if prepare_codex_files(&workspace, now, request.account_id.as_deref()).is_err() {
+    if prepare_codex_files(&workspace, now, request.account_id.as_deref()).is_err()
+        || cancel.is_cancelled()
+    {
         let _ = workspace.remove();
-        return SubscriptionUsageResult::error(
-            SubscriptionUsageProvider::Codex,
-            SubscriptionUsageFailureCode::SetupFailed,
-            None,
-        );
-    }
-
-    if cancel.is_cancelled() {
-        let _ = workspace.remove();
-        return SubscriptionUsageResult::error(
-            SubscriptionUsageProvider::Codex,
-            SubscriptionUsageFailureCode::Cancelled,
-            None,
-        );
+        return false;
     }
 
     let deadline = Instant::now() + request.timeout;
-    let outcome = run_isolated_probe(&workspace, request, now.timestamp(), deadline, &cancel).await;
+    let outcome = run_isolated_probe(&workspace, request, containment, deadline, &cancel).await;
     let _ = workspace.remove();
-
-    match outcome {
-        Ok(snapshot) => SubscriptionUsageResult::ok(SubscriptionUsageProvider::Codex, snapshot),
-        Err(error) => error.into_result(),
-    }
+    outcome.is_ok()
 }
 
 fn prepare_codex_files(
@@ -202,7 +155,8 @@ fn build_config_toml(chatgpt_base_url_override: Option<&str>) -> String {
          plugins = false\n\
          hooks = false\n\
          apps = false\n\
-         goals = false\n",
+         goals = false\n\
+         memories = false\n",
     );
     config
 }
@@ -225,6 +179,11 @@ fn quote_toml_basic_string(value: &str) -> String {
     }
     quoted.push('"');
     quoted
+}
+
+#[cfg(debug_assertions)]
+pub(super) fn has_test_codex_binary_override() -> bool {
+    std::env::var_os(TEST_CODEX_BIN_ENV).is_some_and(|v| !v.is_empty())
 }
 
 fn resolve_codex_binary() -> PathBuf {
@@ -259,10 +218,10 @@ fn resolve_temp_parent() -> PathBuf {
 async fn run_isolated_probe(
     workspace: &IsolatedWorkspace,
     request: &CodexSubscriptionUsageRequest,
-    now_epoch_seconds: i64,
+    containment: Option<&WorkloadContainment>,
     deadline: Instant,
     cancel: &CancellationToken,
-) -> Result<guest_contracts::subscription_usage::SubscriptionUsageSnapshot, ProbeError> {
+) -> Result<(), ()> {
     let binary = resolve_codex_binary();
     let mut command = Command::new(&binary);
     command
@@ -283,23 +242,17 @@ async fn run_isolated_probe(
     for (name, value) in request.proxy_ca_env.entries() {
         command.env(name, value);
     }
+    if let Some(containment) = containment {
+        containment
+            .configure_command(&mut command)
+            .map_err(|_| ())?;
+    }
 
-    let mut child = command
-        .spawn()
-        .map_err(|_| ProbeError::simple(SubscriptionUsageFailureCode::SpawnFailed))?;
+    let mut child = command.spawn().map_err(|_| ())?;
     let group = ChildProcessGroup::from_group_leader_child(&child);
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| ProbeError::simple(SubscriptionUsageFailureCode::SpawnFailed))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| ProbeError::simple(SubscriptionUsageFailureCode::SpawnFailed))?;
-    let stderr = child
-        .stderr
-        .take()
-        .ok_or_else(|| ProbeError::simple(SubscriptionUsageFailureCode::SpawnFailed))?;
+    let mut stdin = child.stdin.take().ok_or(())?;
+    let stdout = child.stdout.take().ok_or(())?;
+    let stderr = child.stderr.take().ok_or(())?;
 
     let stderr_task = tokio::spawn(drain_discard(stderr));
     let managed_child = ManagedCodexChild {
@@ -313,7 +266,6 @@ async fn run_isolated_probe(
         &mut stdin,
         stdout,
         request.exclude_reset_credit_details,
-        now_epoch_seconds,
         deadline,
         cancel,
     )
@@ -338,10 +290,9 @@ async fn execute_rpc_exchange(
     stdin: &mut ChildStdin,
     stdout: ChildStdout,
     exclude_reset_credit_details: bool,
-    now_epoch_seconds: i64,
     deadline: Instant,
     cancel: &CancellationToken,
-) -> Result<guest_contracts::subscription_usage::SubscriptionUsageSnapshot, ProbeError> {
+) -> Result<(), ()> {
     let mut reader = BufReader::new(stdout);
     let mut partial_line = Vec::new();
     let mut total_stdout_bytes = 0usize;
@@ -402,13 +353,14 @@ async fn execute_rpc_exchange(
     )
     .await?;
 
-    let raw: RawRateLimitsResponse = serde_json::from_value(rate_limits_value)
-        .map_err(|_| ProbeError::simple(SubscriptionUsageFailureCode::ProtocolError))?;
-    Ok(map_rate_limits_response(
-        raw,
-        exclude_reset_credit_details,
-        now_epoch_seconds,
-    ))
+    if rate_limits_value
+        .get("rateLimits")
+        .is_some_and(Value::is_object)
+    {
+        Ok(())
+    } else {
+        Err(())
+    }
 }
 
 async fn write_json_line(
@@ -416,19 +368,18 @@ async fn write_json_line(
     payload: &Value,
     deadline: Instant,
     cancel: &CancellationToken,
-) -> Result<(), ProbeError> {
-    let mut encoded = serde_json::to_vec(payload)
-        .map_err(|_| ProbeError::simple(SubscriptionUsageFailureCode::ProtocolError))?;
+) -> Result<(), ()> {
+    let mut encoded = serde_json::to_vec(payload).map_err(|_| ())?;
     encoded.push(b'\n');
 
     tokio::select! {
         biased;
-        () = cancel.cancelled() => Err(ProbeError::simple(SubscriptionUsageFailureCode::Cancelled)),
-        () = tokio::time::sleep_until(deadline) => Err(ProbeError::simple(SubscriptionUsageFailureCode::Timeout)),
+        () = cancel.cancelled() => Err(()),
+        () = tokio::time::sleep_until(deadline) => Err(()),
         result = async {
             stdin.write_all(&encoded).await?;
             stdin.flush().await
-        } => result.map_err(|_| ProbeError::simple(SubscriptionUsageFailureCode::ChildExited)),
+        } => result.map_err(|_| ()),
     }
 }
 
@@ -440,54 +391,38 @@ async fn wait_for_response(
     expected_id: i64,
     deadline: Instant,
     cancel: &CancellationToken,
-) -> Result<Value, ProbeError> {
+) -> Result<Value, ()> {
     let mut non_response_messages = 0usize;
 
     loop {
         let next_line = tokio::select! {
             biased;
-            () = cancel.cancelled() => return Err(ProbeError::simple(SubscriptionUsageFailureCode::Cancelled)),
-            () = tokio::time::sleep_until(deadline) => return Err(ProbeError::simple(SubscriptionUsageFailureCode::Timeout)),
+            () = cancel.cancelled() => return Err(()),
+            () = tokio::time::sleep_until(deadline) => return Err(()),
             result = read_bounded_utf8_line(reader, partial_line, MAX_STDOUT_LINE_BYTES) => result,
         };
 
         let line = match next_line {
             Ok(Some(line)) => line,
-            Ok(None) => {
-                return Err(ProbeError::simple(
-                    SubscriptionUsageFailureCode::ChildExited,
-                ));
-            }
-            Err(BoundedLineError::TooLong) => {
-                return Err(ProbeError::simple(
-                    SubscriptionUsageFailureCode::OutputLimitExceeded,
-                ));
-            }
-            Err(BoundedLineError::InvalidUtf8 { .. } | BoundedLineError::Io(_)) => {
-                return Err(ProbeError::simple(
-                    SubscriptionUsageFailureCode::ProtocolError,
-                ));
-            }
+            Ok(None)
+            | Err(
+                BoundedLineError::TooLong
+                | BoundedLineError::InvalidUtf8 { .. }
+                | BoundedLineError::Io(_),
+            ) => return Err(()),
         };
 
         *total_stdout_bytes = total_stdout_bytes.saturating_add(line.len().saturating_add(1));
         if *total_stdout_bytes > MAX_STDOUT_TOTAL_BYTES {
-            return Err(ProbeError::simple(
-                SubscriptionUsageFailureCode::OutputLimitExceeded,
-            ));
+            return Err(());
         }
 
         if line.trim().is_empty() {
             continue;
         }
 
-        let value: Value = serde_json::from_str(&line)
-            .map_err(|_| ProbeError::simple(SubscriptionUsageFailureCode::ProtocolError))?;
-        let Some(object) = value.as_object() else {
-            return Err(ProbeError::simple(
-                SubscriptionUsageFailureCode::ProtocolError,
-            ));
-        };
+        let value: Value = serde_json::from_str(&line).map_err(|_| ())?;
+        let object = value.as_object().ok_or(())?;
 
         let has_method = object.get("method").and_then(Value::as_str).is_some();
         let id = object.get("id");
@@ -497,9 +432,7 @@ async fn wait_for_response(
             (true, Some(request_id)) => {
                 non_response_messages += 1;
                 if non_response_messages > MAX_NON_RESPONSE_MESSAGES {
-                    return Err(ProbeError::simple(
-                        SubscriptionUsageFailureCode::OutputLimitExceeded,
-                    ));
+                    return Err(());
                 }
                 let rejection = json!({
                     "jsonrpc": "2.0",
@@ -515,38 +448,20 @@ async fn wait_for_response(
             (true, None) => {
                 non_response_messages += 1;
                 if non_response_messages > MAX_NON_RESPONSE_MESSAGES {
-                    return Err(ProbeError::simple(
-                        SubscriptionUsageFailureCode::OutputLimitExceeded,
-                    ));
+                    return Err(());
                 }
             }
             // JSON-RPC response.
             (false, Some(response_id)) => {
                 if response_id.as_i64() != Some(expected_id) {
-                    return Err(ProbeError::simple(
-                        SubscriptionUsageFailureCode::ProtocolError,
-                    ));
+                    return Err(());
                 }
-                if let Some(error) = object.get("error").filter(|v| !v.is_null()) {
-                    let message = error
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    let (code, upstream_status) = classify_rpc_error(message);
-                    return Err(ProbeError::Classified(code, upstream_status));
+                if object.get("error").is_some_and(|v| !v.is_null()) {
+                    return Err(());
                 }
-                if let Some(result) = object.get("result") {
-                    return Ok(result.clone());
-                }
-                return Err(ProbeError::simple(
-                    SubscriptionUsageFailureCode::ProtocolError,
-                ));
+                return object.get("result").cloned().ok_or(());
             }
-            (false, None) => {
-                return Err(ProbeError::simple(
-                    SubscriptionUsageFailureCode::ProtocolError,
-                ));
-            }
+            (false, None) => return Err(()),
         }
     }
 }
@@ -566,6 +481,7 @@ mod tests {
         assert!(config.contains("hooks = false"));
         assert!(config.contains("apps = false"));
         assert!(config.contains("goals = false"));
+        assert!(config.contains("memories = false"));
     }
 
     #[test]

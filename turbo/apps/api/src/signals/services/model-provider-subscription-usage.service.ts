@@ -33,7 +33,12 @@ import {
   type CodexEphemeralUsageMetrics,
 } from "./codex-ephemeral-usage.service";
 import { logger } from "../../lib/log";
-import { now, nowDateSql, timestampWithoutTimeZone } from "../../lib/time";
+import {
+  now,
+  nowDate,
+  nowDateSql,
+  timestampWithoutTimeZone,
+} from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import type { RunnerControlTarget } from "../external/runner-control";
@@ -222,7 +227,7 @@ const readProviderUsage$ = command(
     if (account.type === "codex-oauth-token") {
       const owner = { orgId: account.orgId, userId: account.userId };
       const resetCreditRead = isFeatureEnabled(
-        FeatureSwitchKey.EphemeralSubscriptionUsage,
+        FeatureSwitchKey.SandboxSubscriptionUsage,
         args.featureSwitchContext,
       )
         ? {
@@ -696,7 +701,7 @@ const refreshDueSubscriptions$ = command(
       signal.throwIfAborted();
       if (hasCodexCandidates) {
         codexMode = isFeatureEnabled(
-          FeatureSwitchKey.EphemeralSubscriptionUsage,
+          FeatureSwitchKey.SandboxSubscriptionUsage,
           featureSwitchContext,
         )
           ? "ephemeral"
@@ -893,6 +898,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
         .set({
           subscriptionUsageCache: null,
           subscriptionUsageCachedAt: null,
+          updatedAt: nowDate(),
         })
         .where(
           and(

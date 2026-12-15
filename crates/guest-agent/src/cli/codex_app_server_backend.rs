@@ -297,6 +297,7 @@ async fn run_codex_app_server(
         ..CodexNotificationState::default()
     };
     let mut active_turn = None;
+    let mut subscription_usage_trigger = None;
     let mut inputs = super::codex_voice::CodexInputs::new(runtime, workload_containment);
     let mut client = CodexAppServerClient::spawn(codex_app_server_config(
         runtime,
@@ -391,6 +392,13 @@ async fn run_codex_app_server(
             canonical_thread_id: thread_identity.canonical_id.clone(),
             turn_id: turn_id.clone(),
         });
+        if runtime.should_trigger_codex_subscription_usage() {
+            subscription_usage_trigger = Some(
+                crate::subscription_usage::BackgroundCodexUsageTrigger::start(
+                    workload_containment.cloned(),
+                ),
+            );
+        }
         // The publisher belongs to this turn, including cancellation and early returns.
         let _context_publisher = super::live_context::start(
             runtime,
@@ -521,6 +529,9 @@ async fn run_codex_app_server(
     )
     .await;
     active_input.close_terminal();
+    if let Some(trigger) = subscription_usage_trigger.take() {
+        trigger.cancel_and_cleanup().await;
+    }
 
     let interrupted_terminal = if run_outcome.is_timeout_or_cancellation()
         && let Some(active_turn) = active_turn.as_ref()
