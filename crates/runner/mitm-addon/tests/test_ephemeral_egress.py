@@ -1116,7 +1116,17 @@ async def test_ephemeral_forwards_codex_observations_via_webhook_without_body_in
     }
 
 
-@pytest.mark.parametrize("bad_token", ["", "has space", "bad\ntoken", "a" * 2049, 123, None])
+@pytest.mark.parametrize(
+    "bad_token",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("has space", id="space"),
+        pytest.param("bad\ntoken", id="newline"),
+        pytest.param("a" * 2049, id="too-long"),
+        pytest.param(123, id="non-string"),
+        pytest.param(None, id="none"),
+    ],
+)
 def test_invalid_observation_token_is_rejected_on_control_socket(
     tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry, bad_token: object
 ) -> None:

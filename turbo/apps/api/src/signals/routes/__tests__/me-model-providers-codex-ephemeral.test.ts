@@ -1642,6 +1642,114 @@ describe("Codex ephemeral subscription usage routes", () => {
     ).toBe(55);
   });
 
+  it("returns fresh quota and details to a forced caller joining between ephemeral usage webhook and finalization", async () => {
+    const start = Date.UTC(2030, 5, 5, 12, 0, 0);
+    mockNow(start);
+    const runner = await setupOfficialRunner();
+    const member = await setupMember(true);
+    const direct = blockDirectChatgpt();
+
+    // Seed two Codex accounts while runner is unavailable so both IDs exist.
+    server.use(
+      http.post(runner.url, () => {
+        return HttpResponse.json({ error: "busy" }, { status: 503 });
+      }),
+    );
+    const firstId = await connectCodexAccountViaDeviceAuth(
+      member.actor,
+      "acct-mid-join-1",
+    );
+    const secondId = await connectCodexAccountViaDeviceAuth(
+      member.actor,
+      "acct-mid-join-2",
+    );
+
+    const futureExpiry = new Date(start + 7_200_000).toISOString();
+    const usagePublished = deferred<void>();
+    const releaseDetailsAndFinish = deferred<void>();
+    const dispatched: string[] = [];
+
+    server.use(
+      http.post(runner.url, async ({ request }) => {
+        const body = (await request.json()) as IncomingEphemeralRequest;
+        const externalId = readExternalAccountIdFromBody(body);
+        dispatched.push(externalId);
+        if (externalId === "acct-mid-join-1") {
+          const token = body.egress?.observationToken;
+          expect(token).toMatch(/^vm0_sub_usage_/u);
+
+          await expect(
+            postEphemeralWebhook(token!, {
+              endpoint: "usage",
+              observedAtMs: now(),
+              httpStatus: 200,
+              responseBody: makeChatgptUsageJson({
+                usedPercent: 88,
+                availableCount: 2,
+              }),
+            }),
+          ).resolves.toStrictEqual({ status: "published" });
+          usagePublished.resolve();
+
+          await releaseDetailsAndFinish.promise;
+          await expect(
+            postEphemeralWebhook(token!, {
+              endpoint: "reset_credit_details",
+              observedAtMs: now(),
+              httpStatus: 200,
+              responseBody: makeChatgptDetailsJson(futureExpiry),
+            }),
+          ).resolves.toStrictEqual({ status: "published" });
+
+          return HttpResponse.json(makeEphemeralResponse(body.taskId));
+        }
+        // Dispatching acct-mid-join-2 proves the concurrent forced list already
+        // read acct-mid-join-1's mid-flight row (after usage webhook, before finalize).
+        releaseDetailsAndFinish.resolve();
+        return HttpResponse.json(
+          await simulateSuccessfulEphemeralTask(body, {
+            usedPercent: 12,
+            availableCount: 0,
+            nextExpiresAt: null,
+          }),
+        );
+      }),
+    );
+
+    const firstDetail = member.subscriptionById().get({
+      headers,
+      params: { id: firstId },
+    });
+    await usagePublished.promise;
+
+    const forcedList = member.main().list({
+      headers,
+      query: { refresh: "true" },
+    });
+
+    const [detailRes, listRes] = await Promise.all([
+      accept(firstDetail, [200]),
+      accept(forcedList, [200]),
+    ]);
+    expect(dispatched).toStrictEqual(["acct-mid-join-1", "acct-mid-join-2"]);
+    expect(direct.calls).toBe(0);
+    expect(detailRes.body.subscriptionUsage?.fiveHour?.usedPercent).toBe(88);
+    expect(detailRes.body.subscriptionResetCreditsNextExpiresAt).toBe(
+      futureExpiry,
+    );
+    const listedFirst = listRes.body.modelProviders.find((provider) => {
+      return provider.id === firstId;
+    });
+    const listedSecond = listRes.body.modelProviders.find((provider) => {
+      return provider.id === secondId;
+    });
+    expect(listedFirst?.subscriptionUsage?.fiveHour?.usedPercent).toBe(88);
+    expect(listedFirst?.subscriptionResetCreditsNextExpiresAt).toBe(
+      futureExpiry,
+    );
+    expect(listedSecond?.subscriptionUsage?.fiveHour?.usedPercent).toBe(12);
+  });
+
   it("bounds 3+ due Codex accounts to concurrency 2 active-first while preserving response order", async () => {
     const runner = await setupOfficialRunner();
     const member = await setupMember(true);

@@ -470,6 +470,12 @@ const publishEphemeralUsage$ = command(
     });
     const { lastAttemptId: _ignoredAttemptId, ...usageSnapshot } =
       cacheUpdate.subscriptionUsageCache;
+    const quotaObserved =
+      cacheUpdate.subscriptionUsageCachedAt?.getTime() !==
+      account.subscriptionUsageCachedAt?.getTime();
+    const pendingReadPatch = quotaObserved
+      ? sql`'{"usageObserved":true,"quotaObserved":true}'::jsonb`
+      : sql`'{"usageObserved":true}'::jsonb`;
     const preserveObservedDetailsExpiry =
       parsed.usage.subscriptionResetCredits === 0
         ? sql`'{}'::jsonb`
@@ -489,7 +495,7 @@ const publishEphemeralUsage$ = command(
         subscriptionUsageCache: sql`${sql.param(usageSnapshot, cache)}::jsonb
           || CASE WHEN ${cache} ? 'lastAttemptId' THEN jsonb_build_object('lastAttemptId', ${cache}->'lastAttemptId') ELSE '{}'::jsonb END
           || ${preserveObservedDetailsExpiry}
-          || jsonb_build_object('pendingRead', jsonb_set(${cache}->'pendingRead', '{usageObserved}', 'true'::jsonb, true))`,
+          || jsonb_build_object('pendingRead', (${cache}->'pendingRead') || ${pendingReadPatch})`,
       })
       .where(
         and(

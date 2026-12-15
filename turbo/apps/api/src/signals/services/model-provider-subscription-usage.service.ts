@@ -314,6 +314,31 @@ function readInProgress(account: AccountRow, nowMs: number) {
   );
 }
 
+function hasObservedQuota(account: AccountRow, nowMs: number): boolean {
+  return (
+    account.subscriptionUsageCachedAt !== null &&
+    (account.subscriptionUsageCache?.usageRetryAfterMs ?? 0) <= nowMs
+  );
+}
+
+// A waiting caller that joined after an ephemeral usage webhook already
+// advanced subscriptionUsageCachedAt sees the same cachedAt before and after
+// finalization; treat matching finalized quotaObserved attempts as available.
+function finalizedObservedQuota(
+  account: AccountRow,
+  previous: AccountRow,
+  nowMs: number,
+): boolean {
+  const previousPending = previous.subscriptionUsageCache?.pendingRead;
+  if (!previousPending?.quotaObserved) {
+    return false;
+  }
+  return (
+    account.subscriptionUsageCache?.lastAttemptId === previousPending.id &&
+    hasObservedQuota(account, nowMs)
+  );
+}
+
 function subscriptionReadStatus(
   account: AccountRow,
   previous: AccountRow | undefined,
@@ -342,6 +367,9 @@ function subscriptionReadStatus(
   ) {
     return "available";
   }
+  if (finalizedObservedQuota(account, previous, nowMs)) {
+    return "available";
+  }
   const lastAttemptId = account.subscriptionUsageCache?.lastAttemptId;
   if (
     lastAttemptId !== undefined &&
@@ -350,6 +378,24 @@ function subscriptionReadStatus(
     return "unavailable";
   }
   return readInProgress(account, nowMs) ? "pending" : "unavailable";
+}
+
+function canServeSubscriptionUsage(
+  account: AccountRow,
+  previous: AccountRow | undefined,
+  nowMs: number,
+): boolean {
+  const status = subscriptionReadStatus(account, previous, nowMs);
+  if (status === "available") {
+    return true;
+  }
+  // If polling gave up while finalization/details are still in flight, serve
+  // fresh quota that already landed for this active attempt.
+  return (
+    status === "pending" &&
+    Boolean(account.subscriptionUsageCache?.pendingRead?.quotaObserved) &&
+    hasObservedQuota(account, nowMs)
+  );
 }
 
 const startSubscriptionReads$ = command(
@@ -996,14 +1042,9 @@ export const refreshPersonalModelProviderSubscriptionUsage$ = command(
     return {
       modelProviders: current.map((subscription) => {
         const { account } = subscription;
-        const status = subscriptionReadStatus(
-          account,
-          due.get(account.id),
-          nowMs,
-        );
         return subscriptionResponse(
           subscription,
-          status === "available",
+          canServeSubscriptionUsage(account, due.get(account.id), nowMs),
           nowMs,
         );
       }),
