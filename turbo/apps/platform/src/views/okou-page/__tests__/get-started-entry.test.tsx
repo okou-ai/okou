@@ -21,7 +21,12 @@ import { integrationsSlackContract } from "@okouai/api-contracts/contracts/integ
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
-import { setupPage, click, fill } from "../../../__tests__/page-helper.ts";
+import {
+  setupPage,
+  click,
+  fill,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
@@ -948,6 +953,37 @@ test("native check-in confirms completion with rewards unavailable and no credit
   expect(done).toBeVisible();
   await expect(screen.findByText("5-day streak")).resolves.toBeVisible();
 });
+
+test.each([2, 6])(
+  "the loading menu reserves a row for each of %i quests",
+  async (total) => {
+    const keys: GetStartedQuestKey[] = [
+      "connector",
+      "checkin",
+      "slack",
+      "workflow",
+      "invite",
+      "imessage",
+    ];
+    const data = rewards(keys.slice(0, total));
+    const panel = context.mocks.deferred<void>();
+    serveProgress(data);
+    servePanel(data, () => {
+      return panel.promise;
+    });
+    await home();
+    await open();
+    const popup = screen.getByRole("menu");
+    const menu = within(popup);
+    expect(menu.getAllByTestId("get-started-quest-skeleton")).toHaveLength(
+      total,
+    );
+    expect(queryAllByRoleFast("menuitem", popup)).toHaveLength(0);
+    panel.resolve();
+    await quest("connector");
+    expect(menu.queryByTestId("get-started-quest-skeleton")).toBeNull();
+  },
+);
 
 test("home keeps newer panel progress after dismissal when a completion event is missed", async () => {
   const data = rewards(["connector", "slack", "imessage", "checkin"]);
