@@ -121,7 +121,7 @@ test.each([
     await fill(editor, brief + " /create");
     const menu = await screen.findByTestId("slash-workflow-menu");
     click(await within(menu).findByText("Create", { exact: true }));
-    const types = await screen.findByRole("radiogroup", { name: "Create" });
+    const types = await screen.findByRole("tablist", { name: "Create" });
     click(await within(types).findByText(category));
     const shelf = await screen.findByRole("group", {
       name: category === "Image" ? "Image styles" : category + " templates",
