@@ -3,14 +3,19 @@ import { HttpResponse } from "msw";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { sessionOutputChannelName } from "@okouai/api-contracts/contracts/realtime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedMarkdownReply,
   createMarkdownChatFixture,
 } from "./markdown-page-test-helpers.ts";
+import {
+  mockChatGeometry,
+  requiredElement,
+} from "./chat-conversation-locator-test-helpers.ts";
 
 const context = testContext();
 const featureSwitches = Object.freeze({
@@ -139,6 +144,58 @@ test("Chat defers image loading while streaming and rejects an external image wh
   });
   expect(screen.getByText(content)).toBeInTheDocument();
   expect(requests).toHaveLength(0);
+});
+
+test("Opening a chat follows late HTML preview heights until the reader scrolls up", async () => {
+  mockChatGeometry();
+  await setupPage({
+    context,
+    path: completedMarkdownReply(context, fence + "\n\nLast line."),
+    featureSwitches,
+  });
+  const frame = await screen.findByTitle<HTMLIFrameElement>("HTML content");
+  const pane = requiredElement("[data-scroll-container]");
+  await waitFor(() => {
+    expect(frame.srcdoc).toContain("Growth 24%");
+    expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
+  });
+
+  // Happy DOM has no iframe layout. Model the height the sandbox reports
+  // after the transcript has already aligned to its placeholder.
+  const rest = pane.scrollHeight - Number(frame.height);
+  Object.defineProperty(pane, "scrollHeight", {
+    configurable: true,
+    get() {
+      return rest + Number(frame.height);
+    },
+  });
+  const session = new DOMParser()
+    .parseFromString(frame.srcdoc, "text/html")
+    .querySelector<HTMLScriptElement>("script[data-session]")?.dataset.session;
+  const reportHeight = (height: number) => {
+    fireEvent(
+      window,
+      new MessageEvent("message", {
+        origin: "null",
+        source: frame.contentWindow,
+        data: { type: "markdown-html-height", session, height },
+      }),
+    );
+  };
+
+  reportHeight(1600);
+  await waitFor(() => {
+    expect(frame.height).toBe("1600");
+    expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
+  });
+  fireEvent.scroll(pane);
+  fireEvent.wheel(pane, { deltaY: -pane.scrollTop });
+  pane.scrollTop = 0;
+  fireEvent.scroll(pane);
+  await findFastControl("button", "Scroll to bottom");
+  reportHeight(1800);
+  expect(frame.height).toBe("1800");
+  expect(pane.scrollTop).toBe(0);
 });
 
 test("Chat visuals are isolated from navigation and surrounding code examples", async () => {
