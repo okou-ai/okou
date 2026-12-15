@@ -15,7 +15,10 @@ import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.historyEventWire
+import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
+import android.view.ViewGroup
+import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -32,6 +35,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.core.view.descendants
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -42,6 +46,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -82,7 +87,7 @@ class ConversationMotionRouteTest {
         val first = row(1).getUnclippedBoundsInRoot()
         compose.mainClock.autoAdvance = false
         try {
-            // The route's own history collector can advance before the parent projection.
+            // History can advance before the displayed projection.
             compose.runOnIdle { heldControls.value = checkNotNull(latestControls) }
             publish(2)
             compose.mainClock.advanceTimeByFrame()
@@ -157,20 +162,56 @@ class ConversationMotionRouteTest {
     }
 
     @Test
+    fun workingHeaderStaysWithItsDisplayedPromptUntilTheTerminalReplyIsPresented() {
+        open(initialRows = 1, running = true)
+        val working =
+            compose.onNodeWithText(compose.activity.getString(R.string.conversation_processing))
+        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
+        working.assertIsDisplayed()
+        val bounds = avatar.assertIsDisplayed().getUnclippedBoundsInRoot()
+        compose.runOnIdle { heldControls.value = checkNotNull(latestControls) }
+        publish(2)
+        row(2).assertDoesNotExist()
+        working.assertIsDisplayed()
+        assertEquals(bounds, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
+
+        compose.runOnIdle { heldControls.value = null }
+        compose.waitUntilExactlyOneExists(hasTestTag("message_${eventId(2)}"), 5_000)
+        working.assertDoesNotExist()
+        assertEquals(bounds, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertTrue(animatedAvatars().isEmpty())
+    }
+
+    private fun animatedAvatars() = compose.runOnIdle {
+        (compose.activity.window.decorView as ViewGroup)
+            .descendants
+            .filterIsInstance<ImageView>()
+            .map { it.drawable }
+            .filterIsInstance<AnimatedVectorDrawable>()
+            .toList()
+    }
+
+    @Test
     fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
         open(initialRows = 1, running = true)
+        val avatar = compose.onNodeWithTag("conversation_reply_avatar")
+        val before = avatar.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val animation = animatedAvatars().single()
         val footer =
             compose.onNodeWithText(compose.activity.getString(R.string.conversation_replying))
         val opening = "Opening paragraph"
         compose.mainClock.autoAdvance = false
         try {
             streamChunk(0, opening)
+            assertEquals(before, avatar.assertIsDisplayed().getUnclippedBoundsInRoot())
+            assertSame(animation, animatedAvatars().single())
             val body = compose.onNodeWithText(opening)
             val enteringTop = body.getUnclippedBoundsInRoot().top
             val firstStatus = footer.getUnclippedBoundsInRoot()
             compose.mainClock.advanceTimeBy(224)
             assertTrue(enteringTop > body.getUnclippedBoundsInRoot().top)
             assertEquals(firstStatus, footer.getUnclippedBoundsInRoot())
+            assertSame(animation, animatedAvatars().single())
 
             val reply = row(2)
             val steadyTop = reply.getUnclippedBoundsInRoot().top
@@ -365,17 +406,23 @@ class ConversationMotionRouteTest {
             val rows =
                 ((cursor.seqId.toInt() + 1)..count).map { sequence ->
                     val prompt = sequence == promptSequence
+                    val completed = promptSequence > 0 && sequence == promptSequence + 1
                     HistoryEvent.decode(
                         historyEventWire(
                             id = eventId(sequence),
                             seq = sequence.toLong(),
                             thread = threadId,
-                            type = if (prompt) "input.prompt" else "output.message",
+                            type =
+                                when {
+                                    prompt -> "input.prompt"
+                                    completed -> "run.completed"
+                                    else -> "output.message"
+                                },
                             payload =
                                 if (prompt)
                                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input"}]}}"""
                                 else """{"content":"Reply number $sequence"}""",
-                            run = HISTORY_RUN.takeIf { prompt },
+                            run = HISTORY_RUN.takeIf { prompt || completed },
                         ),
                     )
                 }

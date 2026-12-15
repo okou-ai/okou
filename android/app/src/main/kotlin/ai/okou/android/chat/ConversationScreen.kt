@@ -83,7 +83,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -203,8 +202,12 @@ internal fun ConversationRoute(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-            val state by
-                remember(model, threadId) { model.observe(threadId) }.collectAsStateWithLifecycle()
+            // Activity and rows must advance together when history claims a waiting input.
+            val state =
+                controls?.history
+                    ?: key(model, threadId) {
+                        remember { model.observe(threadId) }.collectAsStateWithLifecycle().value
+                    }
             val mailModel =
                 LocalConversationActionCards.current?.mailDrafts.takeIf { historyAvailable }
             var mailReview by
@@ -741,8 +744,7 @@ internal fun ConversationRoute(
                 if (onNotificationRunUnavailable != null && linkTarget != null) {
                     // Share selection and deferred layout can omit rows from the conversation
                     // history.
-                    val timelineHistory = if (controls == null) state else controls.confirmed
-                    val latestTimelineHistory = rememberUpdatedState(timelineHistory)
+                    val latestTimelineHistory = rememberUpdatedState(state)
                     val latestMissing = rememberUpdatedState(missing)
                     val latestReadingTarget = rememberUpdatedState(readingTarget)
                     val latestTargetMessageId = rememberUpdatedState(targetMessageId)
@@ -757,7 +759,7 @@ internal fun ConversationRoute(
                             when {
                                 latestMissing.value -> true
                                 latestReadingTarget.value !== linkTarget -> null
-                                history?.generation == confirmed.generation &&
+                                history.generation == confirmed.generation &&
                                     (history.confirmation?.revision ?: 0L) >= confirmed.revision &&
                                     history.phase == HistoryPhase.Ready &&
                                     history.source == ChatListSource.Network ->
@@ -1074,16 +1076,12 @@ internal fun ConversationRoute(
                 val reducedMotion = rememberReducedMotion()
                 val motion =
                     if (settledForMotion) {
-                        // Use the read that produced the displayed rows, even when the route and
-                        // its
-                        // parent collect the history flow in different frames.
-                        val presentedHistory = if (controls == null) state else controls.confirmed
                         key(visit) {
                             rememberConversationMotion(
                                 ConversationMotionFrame(
                                     visibleTimeline,
-                                    presentedHistory?.transcript,
-                                    presentedHistory?.liveHistoryAfter,
+                                    transcript,
+                                    state.liveHistoryAfter,
                                     output,
                                     previewId,
                                     followupKey,
@@ -1104,7 +1102,9 @@ internal fun ConversationRoute(
                     }
                 }
                 val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
-                val avatarViewport = remember { LayoutBoundsHolder() }
+                val avatarPlayback =
+                    if (animateCurrentTurn && !reducedMotion) rememberReplyAvatarPlayback()
+                    else null
                 val markdownTimeFormat = rememberMarkdownTimeFormat()
                 Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoxWithConstraints(
@@ -1124,8 +1124,8 @@ internal fun ConversationRoute(
                                     .focusRequester(timelineFocus)
                                     .focusable()
                                     .then(
-                                        if (animateCurrentTurn)
-                                            Modifier.layoutBounds(avatarViewport)
+                                        if (avatarPlayback != null)
+                                            Modifier.layoutBounds(avatarPlayback.viewport)
                                         else Modifier,
                                     )
                                     .then(
@@ -1269,10 +1269,9 @@ internal fun ConversationRoute(
                                             ) {
                                                 if (entry.showHeader) {
                                                     ConversationReplyHeader(
-                                                        animateAvatarIn =
-                                                            avatarViewport.takeIf {
-                                                                animateCurrentTurn &&
-                                                                    entry.runId == activeRun
+                                                        avatarPlayback =
+                                                            avatarPlayback.takeIf {
+                                                                entry.runId == activeRun
                                                             },
                                                     )
                                                 }
@@ -1459,8 +1458,8 @@ internal fun ConversationRoute(
                                                             links = links,
                                                             code = code,
                                                             actionContext = rowActionContext,
-                                                            animateAvatarIn =
-                                                                avatarViewport.takeIf {
+                                                            avatarPlayback =
+                                                                avatarPlayback.takeIf {
                                                                     entry.message.id ==
                                                                         animatedReplyId
                                                                 },

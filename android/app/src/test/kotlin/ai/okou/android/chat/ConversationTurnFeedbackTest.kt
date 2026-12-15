@@ -710,7 +710,7 @@ class ConversationTurnFeedbackTest {
                     runControlsModel,
                     CHAT_PERSONAL,
                     state,
-                    confirmed = null,
+                    history = ConversationUiState(),
                     displayedRunId = HISTORY_RUN,
                     pending = state.pending,
                     presentation = ConversationContent(emptyList(), emptyList(), null, false),

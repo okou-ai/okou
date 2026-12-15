@@ -278,6 +278,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     ) {
         val app = compose.activity.application as ComposerRootApplication
         app.fixture.inputDisposition = if (claimed) "consumed" else "queued"
+        val releaseList = CountDownLatch(if (newChat && claimed) 1 else 0)
+        app.fixture.beforeListReturn = { if (it) releaseList.await() }
         val queueStatusRequested = CountDownLatch(1)
         val releaseQueueStatus = CountDownLatch(1)
         val historyRequested = CountDownLatch(1)
@@ -372,6 +374,23 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val avatar = compose.onNodeWithTag("conversation_reply_avatar", useUnmergedTree = true)
             avatar.assertIsDisplayed()
 
+            if (newChat && claimed) {
+                // Promote while the accepted prompt and waiting header are already visible.
+                // Checking only after idle misses the empty layout during position restoration.
+                compose.mainClock.autoAdvance = false
+                try {
+                    releaseList.countDown()
+                    compose.waitUntil("waiting header through list confirmation", 10_000) {
+                        compose.mainClock.advanceTimeByFrame()
+                        messageText(eventId, prompt).assertIsDisplayed()
+                        avatar.assertIsDisplayed()
+                        compose.onNodeWithText("Waiting to start").assertIsDisplayed()
+                        compose.onNodeWithText("New conversation").isDisplayed()
+                    }
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
             if (!newChat) {
                 // The existing composer checks the last accepted send when its activity resumes.
                 compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
@@ -404,6 +423,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             avatar.assertIsDisplayed()
             assertEquals(1, app.fixture.inputs.size)
         } finally {
+            releaseList.countDown()
             releaseQueueStatus.countDown()
             releaseHistory.countDown()
         }

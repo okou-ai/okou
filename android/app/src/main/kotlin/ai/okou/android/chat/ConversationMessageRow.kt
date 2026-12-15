@@ -62,7 +62,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.layout.LayoutBoundsHolder
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -130,7 +129,7 @@ internal fun ConversationMessageRow(
     links: ConversationLinkActions? = null,
     code: ConversationCodeActions? = null,
     actionContext: ConversationActionContext? = null,
-    animateAvatarIn: LayoutBoundsHolder? = null,
+    avatarPlayback: ReplyAvatarPlayback? = null,
     beforeEarlierRepliesResize: () -> Unit = {},
     beforeDiagramResize: () -> Unit = {},
     alignStoppedTail: Boolean = false,
@@ -166,7 +165,7 @@ internal fun ConversationMessageRow(
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
                 val belowHeader = motion.entrance(entry, ConversationEntrance.ReplyBelowHeader)
                 ConversationReplyHeader(
-                    animateAvatarIn,
+                    avatarPlayback,
                     phase = entry.summary?.phase,
                 )
                 if (entry.summary != null) {
@@ -423,7 +422,7 @@ internal val ReplyHeaderBodyGap = 4.dp
 
 @Composable
 internal fun ConversationReplyHeader(
-    animateAvatarIn: LayoutBoundsHolder? = null,
+    avatarPlayback: ReplyAvatarPlayback? = null,
     phase: ReplyPhase? = null,
 ) {
     Row(
@@ -434,7 +433,7 @@ internal fun ConversationReplyHeader(
         horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ConversationReplyAvatar(phase, animateAvatarIn)
+        ConversationReplyAvatar(phase, avatarPlayback)
         Text(
             stringResource(R.string.app_name),
             Modifier.weight(1f),
