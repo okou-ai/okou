@@ -188,7 +188,7 @@ export async function piSandboxAgentConfigFromEnv(
       runId,
       sessionId: requiredEnv(env, PI_SESSION_ID_ENV),
       launchPayload: await readLaunchPayload(env),
-      ...(env.OKOU_LIVE_AGENT_CONTEXT === "1" ? { liveContext: true } : {}),
+      ...(env.OKOU_SANDBOX_NODE === "1" ? { liveContext: true } : {}),
       reportPreparationTiming: env[PI_PREPARATION_TIMING_ENV] === "1",
       model: await materializeSandboxModel(parsedModel, env),
     };

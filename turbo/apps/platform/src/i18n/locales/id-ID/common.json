@@ -39,6 +39,7 @@
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
+    "statsForNerds": "Statistik untuk nerd",
     "title": "Konteks terpakai",
     "total": "Total token"
   },

@@ -20,6 +20,7 @@ export type PickedThreadInputEvent = Readonly<
     | "contextId"
     | "requiredOfficialWorkflowIds"
     | "modelSelection"
+    | "sourceNodeAccess"
     | "autonomyBudget"
   > &
     Pick<typeof chatThreads.$inferSelect, "userId"> & {

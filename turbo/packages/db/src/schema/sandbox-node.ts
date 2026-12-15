@@ -3,6 +3,7 @@ import {
   boolean,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uuid,
@@ -32,3 +33,30 @@ export const sandboxNodes = pgTable("sandbox_nodes", {
   claimed: boolean("claimed").notNull().default(false),
   leaseUntil: timestamp("lease_until").notNull(),
 });
+
+// Each loopback port has its own one-use relay, independent of Agent Context.
+// nodeId identifies the publisher so a late release cannot remove its successor.
+export const sandboxPorts = pgTable(
+  "sandbox_ports",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(
+        () => {
+          return activeAgentRuns.runId;
+        },
+        { onDelete: "cascade" },
+      ),
+    port: integer("port").notNull(),
+    nodeId: uuid("node_id").notNull(),
+    runnerGeneration: bigint("runner_generation", { mode: "number" }).notNull(),
+    runnerId: uuid("runner_id").notNull(),
+    pipeId: text("pipe_id").notNull(),
+    pipeExp: integer("pipe_exp").notNull(),
+    claimed: boolean("claimed").notNull(),
+    leaseUntil: timestamp("lease_until").notNull(),
+  },
+  (table) => {
+    return [primaryKey({ columns: [table.runId, table.port] })];
+  },
+);

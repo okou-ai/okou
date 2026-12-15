@@ -226,7 +226,6 @@ export interface CreateUsagePackCheckoutSessionArgs {
 }
 
 interface StartUsagePackPurchaseArgs extends CreateUsagePackCheckoutSessionArgs {
-  readonly promotionCodesEnabled: boolean;
   readonly promotionCode?: string;
   readonly supportsInAppPreview: boolean;
   readonly sourceSubscriptionId: string | null;
@@ -1166,7 +1165,7 @@ const createUsagePackPurchasePreview$ = command(
       items,
       {
         code: purchase.promotionCode,
-        showDiscounts: purchase.promotionCodesEnabled,
+        showDiscounts: purchase.supportsInAppPreview,
       },
       signal,
     );
@@ -1230,7 +1229,7 @@ const createUsagePackPurchasePreview$ = command(
               subtotalCents: quote.subtotalCents,
             }
           : {}),
-        ...(purchase.promotionCodesEnabled &&
+        ...(purchase.supportsInAppPreview &&
         !("appliedDiscounts" in quote && quote.appliedDiscounts?.length)
           ? { promotionCodesEnabled: true as const }
           : {}),

@@ -200,6 +200,66 @@ it("shows publish in remote help only for Runs with Sandbox publication", () => 
   }
 });
 
+it("only claims an explicit peer loopback port without resolving a device", async () => {
+  const payload = Buffer.from(
+    JSON.stringify({
+      runId: chatThreadId,
+      scope: "okou",
+      capabilities: ["sandbox-node:publish"],
+    }),
+  ).toString("base64url");
+  vi.stubEnv("OKOU_TOKEN", "vm0_sandbox_header." + payload + ".signature");
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const requests: unknown[] = [];
+  server.use(
+    http.post(
+      "http://localhost:3000/api/node-tunnel/sandbox/port",
+      async ({ request }) => {
+        requests.push(await request.json());
+        return HttpResponse.json(
+          {
+            error: {
+              code: "NOT_FOUND",
+              message: "No matching published Sandbox service",
+            },
+          },
+          { status: 404 },
+        );
+      },
+    ),
+  );
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("process.exit called");
+  });
+  const peer = "a0000000-0000-4000-8000-000000000002";
+  for (const [extra, message] of [
+    [["--connection-id", desktopConnectionId], "either"],
+    [["--remote-host", "example.com"], "127.0.0.1"],
+    [[], "No matching published Sandbox service"],
+  ] as const) {
+    error.mockClear();
+    await expect(
+      createRemoteCommand().parseAsync(
+        [
+          "pipe",
+          "38658",
+          "--run-id",
+          peer,
+          "--remote-port",
+          "38657",
+          "--reason",
+          "Test peer",
+          ...extra,
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("process.exit called");
+    expect(error.mock.calls.flat().join("\n")).toContain(message);
+  }
+  expect(requests).toEqual([{ runId: peer, port: 38657 }]);
+});
+
 it("guides unapproved device access and rejects unsupported connection kinds", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");

@@ -27,6 +27,7 @@ export interface AdmittedExecutionFacts {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
   };
+  readonly nodeAccess: boolean;
   readonly okouToken: string;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];

@@ -286,7 +286,7 @@ internal constructor(
         if (conversationVisible) conversationDebugRefreshedForVisit = true
         val confirmed =
             ConfirmedSetting(conversationSwitches(effective.filterValues { it }.keys), nowMillis())
-        if (!confirmed.value.usageSubscriptionTokens) modelUsage.evictSnapshots()
+        if (!confirmed.value.usageSubscriptionTokens) modelUsage.clearUsage()
         mutable.update {
             it.copy(conversationOptions = SettingsRead(confirmed.value, readAt = confirmed.readAt))
         }
@@ -357,7 +357,7 @@ internal constructor(
                             return@collect
                         }
                         val confirmed = ConfirmedSetting(next, nowMillis())
-                        if (!confirmed.value.usageSubscriptionTokens) modelUsage.evictSnapshots()
+                        if (!confirmed.value.usageSubscriptionTokens) modelUsage.clearUsage()
                         mutable.update {
                             it.copy(
                                 conversationOptions =
@@ -533,7 +533,7 @@ internal constructor(
                         canContinue = ::canReadDebug,
                     ) { data ->
                         if (data.value?.usageSubscriptionTokens == false || data.initialFailure) {
-                            modelUsage.evictSnapshots()
+                            modelUsage.clearUsage()
                         }
                         mutable.update { it.copy(conversationOptions = data) }
                     }

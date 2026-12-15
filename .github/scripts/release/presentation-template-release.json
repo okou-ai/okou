@@ -68,6 +68,12 @@
       "storageId": "6f399d30-86a2-4139-b809-1607c667dda7"
     },
     {
+      "slug": "mediterranean",
+      "resourceId": "template:html-ppt-mediterranean-runbook",
+      "defaultColorSystem": "riviera",
+      "storageId": "6cd9aca3-6830-4ae3-93da-0b61e7862b91"
+    },
+    {
       "slug": "meridian",
       "resourceId": "template:html-ppt-meridian-runbook",
       "defaultColorSystem": "slate_corporate",

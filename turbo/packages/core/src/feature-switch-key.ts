@@ -4,7 +4,6 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  SubscriptionPromotionCodes = "subscriptionPromotionCodes",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerTrayCategories = "composerTrayCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
@@ -47,6 +46,7 @@ export enum FeatureSwitchKey {
   ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
+  SandboxPeerPipes = "sandboxPeerPipes",
   NodeTrickleIce = "nodeTrickleIce",
   WebTerminal = "webTerminal",
   RunEstimate = "runEstimate",

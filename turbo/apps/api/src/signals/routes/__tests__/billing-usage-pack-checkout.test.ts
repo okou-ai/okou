@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 import {
   billingStatusContract,
@@ -585,6 +583,7 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     expect(preview.body).toStrictEqual({
       status: "preview",
       purchaseType: "usage_pack",
+      promotionCodesEnabled: true,
       tier: "pro",
       immediateAmountCents: 2000,
       nextRecurringAmountCents: 4000,
@@ -778,9 +777,6 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     "billing-usage-pack-checkout-030 prices and confirms a %s promotion on the saved card",
     async (duration) => {
       const { admin, customerId, checkout } = setup();
-      await updateFeatureSwitchesForUser(context, admin, {
-        [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-      });
       savedCard(customerId, admin.orgId);
       const stripe = context.mocks.stripe;
       const months = duration === "repeating" ? 3 : null;
@@ -876,9 +872,6 @@ describe("POST /api/billing/usage-pack-checkout", () => {
 
   it("billing-usage-pack-checkout-032 activates a fully discounted first invoice without charging the card", async () => {
     const { admin, customerId, checkout, status } = setup();
-    await updateFeatureSwitchesForUser(context, admin, {
-      [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-    });
     savedCard(customerId, admin.orgId);
     paidSubscription(customerId, 2000);
     const stripe = context.mocks.stripe;
@@ -946,10 +939,6 @@ describe("POST /api/billing/usage-pack-checkout", () => {
         ...redirects,
         promotionCode: "FREE",
       };
-      await accept(checkout.create({ headers, body }), [400]);
-      await updateFeatureSwitchesForUser(context, admin, {
-        [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-      });
       stripe.promotionCodes.list.mockResolvedValue({ data: [] });
       await accept(checkout.create({ headers, body }), [400]);
       stripe.promotionCodes.list.mockResolvedValue({
@@ -1015,9 +1004,6 @@ describe("POST /api/billing/usage-pack-checkout", () => {
     "billing-usage-pack-checkout-033 rejects a promotion with %s without offering an undiscounted confirmation",
     async (reason) => {
       const { admin, customerId, checkout } = setup();
-      await updateFeatureSwitchesForUser(context, admin, {
-        [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-      });
       const stripe = context.mocks.stripe;
       stripe.customers.retrieve.mockResolvedValue({
         id: customerId,

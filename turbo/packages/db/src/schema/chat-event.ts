@@ -6,6 +6,7 @@ import type {
 import type { ChatEventType } from "@okouai/api-contracts/contracts/chat-events";
 import type { RunFailureReasonToken } from "@okouai/api-contracts/contracts/run-failure-reasons";
 import {
+  boolean,
   check,
   pgTable,
   uuid,
@@ -106,6 +107,8 @@ export const chatEvents = pgTable(
      * Claim time applies `childAutonomyBudget` (exhausted when 0, else -1).
      */
     autonomyBudget: integer("autonomy_budget"),
+    /** Private admission receipt for an agent-initiated prompt, preserved across queueing. */
+    sourceNodeAccess: boolean("source_node_access"),
     // Attribution only: identifies the run that consumed or produced this row.
     // A null value on an eligible current unrevoked input identifies pending state.
     runId: uuid("run_id"),

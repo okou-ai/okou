@@ -1,5 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -1775,9 +1773,6 @@ describe("POST /api/billing/concurrency-checkout", () => {
       mockNow(fixedNow);
       const prorationTimestamp = Math.floor(fixedNow / 1000);
       const plan = await seedPlanWorkspace({ tier: "team" });
-      await updateFeatureSwitchesForUser(context, plan, {
-        [FeatureSwitchKey.SubscriptionPromotionCodes]: true,
-      });
       const stripe = context.mocks.stripe;
       const subscription = {
         id: plan.subscriptionId,

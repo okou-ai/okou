@@ -100,6 +100,23 @@ const sandboxOfferSchema = object({
 });
 
 export const nodeTunnelContract = initContract().router({
+  openSandboxPort: {
+    method: "POST",
+    path: "/api/node-tunnel/sandbox/port",
+    headers: authHeadersSchema,
+    body: object({
+      runId: uuid(),
+      port: number().int().min(1).max(65535),
+    }).strict(),
+    responses: {
+      200: object({
+        authorization: nodeTunnelTicketSchema,
+        grant: nodeTunnelPipeGrantSchema,
+      }),
+      ...sandboxErrors,
+    },
+    summary: "Claim one published loopback port on another running Sandbox",
+  },
   openAgentContext: {
     method: "POST",
     path: "/api/node-tunnel/sandbox/context",

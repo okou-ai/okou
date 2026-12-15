@@ -44,12 +44,6 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
-  [FeatureSwitchKey.SubscriptionPromotionCodes]: {
-    maintainer: "yuma@okou.ai",
-    description: "Accept promotion codes in saved-card subscription previews.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.OrgReverification]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -79,6 +73,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Manage personal and shared computers, view active Okou Computers, open connections in the chat sidebar, and choose projects above the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.SandboxPeerPipes]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Forward explicitly published TCP ports between your active Sandbox Runs.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

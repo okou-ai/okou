@@ -13,7 +13,11 @@ export interface ChatDateDividerFormats {
 
 /** Day boundaries for visible messages, using the viewer's local calendar. */
 export function chatThreadDateDividers(
-  events: readonly { readonly id: string; readonly createdAt: string }[],
+  events: readonly {
+    readonly id: string;
+    readonly createdAt: string;
+    readonly inputCreatedAt?: string;
+  }[],
   formats: ChatDateDividerFormats,
 ): ReadonlyMap<string, ChatDateDivider> {
   const today = nowDate();
@@ -22,7 +26,9 @@ export function chatThreadDateDividers(
   const todayKey = today.toDateString();
   const yesterdayKey = yesterday.toDateString();
   const datedEvents = events.map((event) => {
-    return { event, date: new Date(event.createdAt) };
+    // A prompt belongs to the day it was sent, even if delivery was confirmed later.
+    const createdAt = event.inputCreatedAt ?? event.createdAt;
+    return { id: event.id, createdAt, date: new Date(createdAt) };
   });
   const hasYesterday = datedEvents.some(({ date }) => {
     return date.toDateString() === yesterdayKey;
@@ -31,7 +37,7 @@ export function chatThreadDateDividers(
   const dividers = new Map<string, ChatDateDivider>();
   let previousDay: string | undefined;
 
-  for (const { event, date } of datedEvents) {
+  for (const { id, createdAt, date } of datedEvents) {
     const day = date.toDateString();
     if (day === previousDay) {
       continue;
@@ -53,7 +59,7 @@ export function chatThreadDateDividers(
           : formats.monthDay
       ).format(date);
     }
-    dividers.set(event.id, { createdAt: event.createdAt, label });
+    dividers.set(id, { createdAt, label });
   }
 
   return dividers;

@@ -913,3 +913,7 @@ installed catalog.
   exits cleanly to Overview with focus on `Model accounts` on `404` or switch
   disable, and renders cleanly across all 8 palettes (light and dark), `320dp`,
   `200%` font scale, RTL, and all 12 locales.
+- Disable Model usage during a refresh. Verify the totals clear immediately,
+  even if the refresh succeeds before the page closes. Re-enable the switch
+  and reopen the same range and time zone within ten minutes. If the new
+  request fails, verify the initial error appears without the old totals.
