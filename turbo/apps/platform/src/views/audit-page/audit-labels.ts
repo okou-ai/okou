@@ -5,6 +5,7 @@ import type {
   AuditOutcome,
 } from "@okouai/api-contracts/contracts/audit-events";
 import { i18n } from "../../i18n/index.ts";
+import type { AuditTimeRange } from "../../signals/audit-page/audit-page-model.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 
 // Keep every i18n.t selector static so i18next-cli extracts all keys.
@@ -151,7 +152,7 @@ function connectionActionLabel(
   }
 }
 
-function auditActionLabel(action: AuditAction): string {
+function auditActionFilterLabel(action: AuditAction): string {
   switch (action) {
     case "device.created": {
       return i18n.t(($) => {
@@ -205,6 +206,38 @@ function auditActionLabel(action: AuditAction): string {
     }
     default: {
       return otherActionLabel(action);
+    }
+  }
+}
+
+/**
+ * History lists a permission or access change only when something was
+ * allowed, so the event filter uses the same words as the rows it selects.
+ */
+export function auditFilterActionLabel(action: AuditAction): string {
+  switch (action) {
+    case "permission.changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.permissionGranted;
+      });
+    }
+    case "account.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.accountAccessAllowed;
+      });
+    }
+    case "device.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.deviceAccessApproved;
+      });
+    }
+    case "connection.access_changed": {
+      return i18n.t(($) => {
+        return $.auditHistory.eventTitles.connectionAccessAllowed;
+      });
+    }
+    default: {
+      return auditActionFilterLabel(action);
     }
   }
 }
@@ -282,7 +315,7 @@ export function auditEventHeading(event: AuditEvent): string {
           return $.auditHistory.eventTitles.connectionAccessRevoked;
         });
   }
-  return auditActionLabel(event.action);
+  return auditActionFilterLabel(event.action);
 }
 
 export function auditOutcomeText(outcome: AuditOutcome): string {
@@ -321,6 +354,31 @@ export function auditActorText(
     case "system": {
       return i18n.t(($) => {
         return $.auditHistory.actors.system;
+      });
+    }
+  }
+}
+
+export function auditTimeRangeText(range: AuditTimeRange): string {
+  switch (range) {
+    case "any": {
+      return i18n.t(($) => {
+        return $.auditHistory.timeRanges.any;
+      });
+    }
+    case "24h": {
+      return i18n.t(($) => {
+        return $.auditHistory.timeRanges.last24Hours;
+      });
+    }
+    case "7d": {
+      return i18n.t(($) => {
+        return $.auditHistory.timeRanges.last7Days;
+      });
+    }
+    case "30d": {
+      return i18n.t(($) => {
+        return $.auditHistory.timeRanges.last30Days;
       });
     }
   }

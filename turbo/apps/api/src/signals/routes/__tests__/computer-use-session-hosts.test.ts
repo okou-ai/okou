@@ -1402,7 +1402,6 @@ describe("Native Computer Use session authentication", () => {
     const view = (await accept(terminal(), [200])).body;
     expect(view.authorization.localPort).toBeNull();
     expect(view.grant.sub).toBe(owner.orgId + ":" + recipient.userId);
-    expect(view.grant.webRtcToken).toBeTruthy();
     const terminalClaims: unknown = JSON.parse(
       Buffer.from(
         view.authorization.ticket.split(".")[1] ?? "",
@@ -1518,7 +1517,6 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(pipe.body.sub).toBe(owner.orgId + ":" + recipient.userId);
-    expect(pipe.body.webRtcToken).toBeTruthy();
     let available = false;
     const closed: string[] = [];
     server.use(
@@ -1552,7 +1550,6 @@ describe("Native Computer Use session authentication", () => {
       node.createPipe({ headers, body: { connectionId } }),
       [200],
     );
-    expect(ownerPipe.body.webRtcToken).toBeTruthy();
     await accept(revoke(), [204]);
     expect(closed).not.toContain(ownerPipe.body.pipeId);
     const snapshot = await accept(

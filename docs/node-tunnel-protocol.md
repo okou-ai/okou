@@ -94,12 +94,11 @@ Desktop and standalone Node advertise `node.webrtc.v1`. Ordinary sessions on
 hosts reject the entire wake if it carries a signaling token. The host
 derives the same signed member and service binding from the private wake for
 both links. Hello, reauthentication and HTTP bearer checks enforce it. The
-managed direct link ends at the grant deadline. When the host advertises the required
-capabilities, the API includes a different short-lived Ably JWT in each
-half of the authorized pipe grant.
-Old clients ignore the extra field. Old hosts receive ordinary relay wakes.
+managed direct link ends at the grant deadline. When both peers support realtime signaling, the API
+includes a different short-lived Ably JWT in each half of the authorized
+pipe grant.
 
-Web and CLI try WebRTC once per connection when both peers support it.
+The browser tries WebRTC once per connection when both peers support it.
 The grant still wakes the host and lets it wait for a possible Pipe client.
 A browser with an active Ably session can include the optional `rtcSession`
 from its realtime token response when requesting a wake. Local offer creation
@@ -124,10 +123,9 @@ duplicates and accepts sequence numbers 0 through 127. Neither peer waits
 for ICE gathering to finish. Desktop forwards frames over stdin by Pipe ID.
 Subscriptions end when negotiation finishes or is abandoned.
 
-Without `rtcChannels`, including for CLI and older peers, the client publishes
-a bundled SDP offer to `okou-rtc-{pipeId}-offer` and reads the latest answer
-from `okou-rtc-{pipeId}-answer` using Ably REST history. The host has the
-inverse permissions. No negotiation runs both signaling protocols.
+Without realtime signaling, the API issues a Pipe grant without WebRTC
+credentials. CLI sessions use Pipe. Browsers also use Pipe when an older
+API returns a token without `rtcChannels`, releasing any prepared peer.
 
 Peers can learn each other's network addresses. ICE uses host candidates and
 Cloudflare STUN, with no TURN. A failed or timed-out negotiation leaves Pipe

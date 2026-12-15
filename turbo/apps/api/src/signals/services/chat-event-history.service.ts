@@ -18,25 +18,12 @@ import {
   decodeChatEventSnapshotBody,
   validateChatEventSnapshotRows,
 } from "./chat-event-snapshot-body.service";
-import { chatEventRowFromDbRow } from "./chat-event-row-read.service";
+import {
+  chatEventRowFromDbRow,
+  chatEventRowSelection,
+} from "./chat-event-row-read.service";
 
 const gunzipAsync = promisify(gunzip);
-
-const chatEventRowSelection = {
-  id: chatEvents.id,
-  chatThreadId: chatEvents.chatThreadId,
-  runId: chatEvents.runId,
-  revokesEventId: chatEvents.revokesEventId,
-  eventType: chatEvents.eventType,
-  payload: chatEvents.payload,
-  failureReason: chatEvents.failureReason,
-  contextType: chatEvents.contextType,
-  contextId: chatEvents.contextId,
-  runEventSequenceNumber: chatEvents.runEventSequenceNumber,
-  runEventId: chatEvents.runEventId,
-  seqId: chatEvents.seqId,
-  createdAt: chatEvents.createdAt,
-} as const;
 
 /** Shared-thread reader: capture the SQL snapshot before downloading immutable bytes. */
 const readSharedThreadChatEventHistory$ = command(
@@ -72,7 +59,7 @@ const readSharedThreadChatEventHistory$ = command(
       .limit(1)
       .as("shared_history_head");
     const tail = db
-      .select(chatEventRowSelection)
+      .select(chatEventRowSelection())
       .from(chatEvents)
       .where(
         and(
@@ -155,7 +142,7 @@ export const readSelectedThreadEvents$ = command(
     // A revocation can be outside the selection. Each event has at most one
     // revoker, so this join preserves the count used to detect missing rows.
     const selected = await get(db$)
-      .select({ row: chatEventRowSelection, revokedBy: revoker.id })
+      .select({ row: chatEventRowSelection(), revokedBy: revoker.id })
       .from(chatEvents)
       .leftJoin(revoker, eq(revoker.revokesEventId, chatEvents.id))
       .where(

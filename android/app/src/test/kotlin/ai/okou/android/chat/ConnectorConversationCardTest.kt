@@ -413,6 +413,54 @@ class ConnectorConversationCardTest {
     }
 
     @Test
+    fun conflictingMemberLinkLeavesReceiptWithOriginalConnectCard() {
+        ConnectorApiFixture().use { fixture ->
+            val context = ConversationActionContext(threadId)
+            val connect =
+                classifyConversationActionUrl(
+                    "/connectors/$CONNECTOR_CALENDAR/connect?threadId=$threadId&callbackPrompt=Connect",
+                    context,
+                )
+                    as ConversationActionBlock.Connector
+            val id = connectorConversationId(connect, "first")
+            val member =
+                classifyConversationActionUrl(
+                    "/connectors/accounts/$CONNECTOR_CALENDAR_PRIMARY/member-approval" +
+                        "?kind=builtin&connectorSlug=$CONNECTOR_CALENDAR&requestId=$id" +
+                        "&threadId=$threadId&callbackPrompt=Approve",
+                    context,
+                )
+                    as ConversationActionBlock.Connector
+            assertEquals(id, connectorConversationId(member, "second"))
+
+            val showMember = mutableStateOf(false)
+            val chat = memberApprovalChat()
+            val history = MutableStateFlow(ConversationUiState(thread = chat))
+            renderConversation(
+                fixture.service,
+                send = { error("Reading a receipt must not send another follow-up") },
+                history = history,
+            ) {
+                Column {
+                    ConnectorConversationCard(connect, "first", Modifier)
+                    if (showMember.value) ConnectorConversationCard(member, "second", Modifier)
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Continue") and hasClickAction(), 10_000)
+            compose.runOnIdle { showMember.value = true }
+            compose.waitUntilAtLeastOneExists(hasText("Action unavailable"), 5_000)
+            compose.runOnIdle {
+                history.value =
+                    ConversationUiState(thread = chat, transcript = memberApprovalTranscript(id))
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+            compose.onNodeWithText("Follow-up sent").assertIsDisplayed()
+            compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+            assertTrue(fixture.memberApprovals.isEmpty())
+        }
+    }
+
+    @Test
     fun visibleMemberCardRefreshesPolicyAndSettlesFromTheSameChatReceipt() {
         ConnectorApiFixture().use { fixture ->
             val requestId = "30000000-0000-4000-8000-000000000001"
@@ -947,8 +995,8 @@ class ConnectorConversationCardTest {
             val cards = viewModel {
                 ConversationActionCards.forTesting(invalidations) { scope ->
                     ConversationActionCardStores(
-                        connectorConversation =
-                            ConnectorConversationModel(
+                        connectors =
+                            ConnectorCardStores(
                                 service,
                                 composer,
                                 ConversationConnectorAuthorization(auth),

@@ -640,7 +640,7 @@ const wakePipe$ = command(
           }
         : undefined;
     signal.throwIfAborted();
-    const rtc = access.webRtc
+    const rtc = realtime
       ? await createNodeWebRtcTokens(grant.pipeId, grant.exp, realtime)
       : undefined;
     signal.throwIfAborted();

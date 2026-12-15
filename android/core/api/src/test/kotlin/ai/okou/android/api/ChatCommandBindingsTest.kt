@@ -165,7 +165,7 @@ class ChatCommandBindingsTest {
                     wire("created"),
                     json.encodeToJsonElement(checkNotNull(created.body())),
                 )
-                val request = server.takeRequest()
+                val request = server.requireRequest()
                 assertEquals("POST", request.method)
                 assertEquals("/api/chat-threads", request.path)
                 assertEquals("Bearer fixture", request.getHeader("Authorization"))
@@ -183,7 +183,7 @@ class ChatCommandBindingsTest {
                         checkNotNull(created.body()).id,
                         checkNotNull(accepted.body()).threadId,
                     )
-                    val sent = server.takeRequest()
+                    val sent = server.requireRequest()
                     assertEquals("POST", sent.method)
                     assertEquals("/api/chat/events", sent.path)
                     assertEquals("Bearer fixture", sent.getHeader("Authorization"))
@@ -202,7 +202,7 @@ class ChatCommandBindingsTest {
                 assertEquals(503, unavailable.code())
                 assertNull(unavailable.body())
                 unavailable.errorBody()?.close()
-                server.takeRequest()
+                server.requireRequest()
                 val accepted =
                     json.decodeFromJsonElement<AcceptedInput>(wire("acceptedWithoutDate"))
                 assertNull(accepted.createdAt)

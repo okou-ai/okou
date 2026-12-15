@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.20](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.19...runner-lifecycle-v0.20.20) (2026-12-15)
+
+
+### Documentation
+
+* **runner:** clarify idle entry ownership during admission and handoff ([#56544](https://github.com/okou-ai/okou/issues/56544)) ([1bb1b12](https://github.com/okou-ai/okou/commit/1bb1b12b00337849c171734f123d8b93c587348f))
+
+
+### Performance Improvements
+
+* **runner:** validate home cache metadata once per read ([#56545](https://github.com/okou-ai/okou/issues/56545)) ([4b5c211](https://github.com/okou-ai/okou/commit/4b5c211aa6450ce6e8074bb11b0e77fe4124321a))
+
 ## [0.20.19](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.18...runner-lifecycle-v0.20.19) (2026-12-15)
 
 ## [0.20.18](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.17...runner-lifecycle-v0.20.18) (2026-12-15)

@@ -19,11 +19,10 @@ import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { advanceTimeAutomationAfterCompletion } from "./time-automation";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
-import { prepareAutomationDisabledFeedEvent$ } from "./automation-disabled-feed-event.service";
 import {
-  automationDisabledFeedEventInsertSql,
-  automationDisableTransitionColumns,
-} from "./automation-disabled-feed-event-sql";
+  commitAutomationDisableTransition$,
+  prepareAutomationDisabledFeedEvent$,
+} from "./automation-disabled-feed-event.service";
 import { settleMorningBriefScheduleForRun$ } from "./legacy-morning-brief-settlement.service";
 
 const MAX_CONSECUTIVE_FAILURES = 3;
@@ -240,42 +239,29 @@ const attemptUnjournaledWorkflowAutomationCallbackSettlement$ = command(
             signal,
           )
         : null;
-    const transition = db.$with("automation_disable_transition").as(
-      db
-        .update(workflowAutomations)
-        .set(inFlightScheduleAdvanceValues(advance))
-        .where(
-          and(
-            inFlightScheduleAdvanceCondition(advance),
-            eq(workflowAutomations.scheduleType, automation.scheduleType),
-            sql`${workflowAutomations.cronExpression} IS NOT DISTINCT FROM ${automation.cronExpression}`,
-            sql`${workflowAutomations.intervalSeconds} IS NOT DISTINCT FROM ${automation.intervalSeconds}`,
-            eq(workflowAutomations.timezone, automation.timezone),
-            eq(workflowAutomations.orgId, automation.orgId),
-            eq(workflowAutomations.workflowId, automation.workflowId),
-            sql`${workflowAutomations.ownerUserId} IS NOT DISTINCT FROM ${automation.ownerUserId}`,
-            sql`${workflowAutomations.officialBlueprintKey} IS NOT DISTINCT FROM ${automation.officialBlueprintKey}`,
-          ),
-        )
-        .returning(automationDisableTransitionColumns()),
-    );
-    const notice = db
-      .$with("automation_disable_feed_event", {})
-      .as(
-        automationDisabledFeedEventInsertSql(
-          feedEvent,
-          sql.identifier("automation_disable_transition"),
+    const committed = await set(
+      commitAutomationDisableTransition$,
+      {
+        values: inFlightScheduleAdvanceValues(advance),
+        where: and(
+          inFlightScheduleAdvanceCondition(advance),
+          eq(workflowAutomations.scheduleType, automation.scheduleType),
+          sql`${workflowAutomations.cronExpression} IS NOT DISTINCT FROM ${automation.cronExpression}`,
+          sql`${workflowAutomations.intervalSeconds} IS NOT DISTINCT FROM ${automation.intervalSeconds}`,
+          eq(workflowAutomations.timezone, automation.timezone),
+          eq(workflowAutomations.orgId, automation.orgId),
+          eq(workflowAutomations.workflowId, automation.workflowId),
+          sql`${workflowAutomations.ownerUserId} IS NOT DISTINCT FROM ${automation.ownerUserId}`,
+          sql`${workflowAutomations.officialBlueprintKey} IS NOT DISTINCT FROM ${automation.officialBlueprintKey}`,
         ),
-      );
-    const [committed] = await db
-      .with(transition, notice)
-      .select({ id: transition.id, enabled: transition.enabled })
-      .from(transition);
-    signal?.throwIfAborted();
+        feedEvent,
+      },
+      signal,
+    );
     if (committed && !committed.enabled && feedEvent) {
       await publishAgentSuggestionsChangedSafely(feedEvent);
     }
-    return committed !== undefined
+    return committed !== null
       ? { kind: "settled", result: { success: true } }
       : skippedUnjournaledCallbackSettlement();
   },

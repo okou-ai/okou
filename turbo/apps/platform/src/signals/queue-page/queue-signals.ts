@@ -1,4 +1,5 @@
-import { onRef, setLoop } from "../utils.ts";
+import { sidebarActiveThreadIds$ } from "../chat-page/chat-thread-indicators.ts";
+import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
 import { command, computed, state } from "ccstate";
 import { runsQueueContract } from "@okouai/api-contracts/client/run-routes";
 import { apiClient$ } from "../api-client.ts";
@@ -20,29 +21,9 @@ export const reloadQueueData$ = command(({ set }) => {
   });
 });
 
-export const computersData$ = computed(async (get) => {
-  get(queueDataReload$);
-  const client = get(apiClient$)(runsQueueContract);
-  const result = await accept(
-    client.getQueue({ query: { computers: "1" } }),
-    [200],
-  );
-  return result.body;
+export const activeComputerThreads$ = computed(async (get) => {
+  const activeIds = await get(sidebarActiveThreadIds$);
+  return get(eventDrivenChatThreads$).filter((thread) => {
+    return activeIds.has(thread.id);
+  });
 });
-export const monitorComputers$ = onRef(
-  command(({ set }, _host: HTMLElement, signal: AbortSignal) => {
-    let initial = true;
-    setLoop(
-      () => {
-        if (!initial && !document.hidden) {
-          set(reloadQueueData$);
-        }
-        initial = false;
-        return false;
-      },
-      15_000,
-      signal,
-      { testIntervalMs: 15_000 },
-    );
-  }),
-);

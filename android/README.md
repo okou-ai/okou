@@ -353,6 +353,14 @@ export ANDROID_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
+To strip native libraries locally as CI does, install the optional NDK version
+pinned in `app/build.gradle.kts`. Without it, Gradle warns and packages the
+libraries as supplied by their dependencies.
+
+```bash
+"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;29.0.14206865'
+```
+
 Android Studio's ignored `local.properties` can select another SDK for IDE
 builds. Keep SDKs, local paths, keystores, and build outputs out of Git. Windows
 users can install the same platform/build-tools through Android Studio and use
@@ -489,15 +497,19 @@ bash android/scripts/gradle.sh :checks:test
 The check uses the project's Kotlin compiler to parse syntax trees (PSI)
 in `test`, `sharedTest` and `androidTest` across app and core modules. It reports
 the file and line of direct calls to `Thread.sleep`, `SystemClock.sleep` and
-`TimeUnit.SECONDS.sleep` (including other units). It also flags Compose idle
-waits in the same block after moving the rule's Activity to `STARTED`,
-`CREATED` or `DESTROYED`. It recognizes `rule.activityRule.scenario` and local
+`TimeUnit.SECONDS.sleep` (including other units), and zero-argument `takeRequest()`
+calls. It flags `runOnIdle`, `waitForIdle` and `awaitIdle` in the same block
+before a direct `setContent` on that rule or after moving its Activity to
+`STARTED`, `CREATED` or `DESTROYED`. During a known pause the check also covers
+the immediate condition of that rule's `waitUntil`.
+
+It recognizes `rule.activityRule.scenario` and local
 `val` aliases, using the last state in a chain of `moveToState` calls. A move
 to a dynamic state clears the known pause. Local functions and lambdas stored
 in local properties track lifecycle moves separately. A local declaration or
 explicit parameter can shadow a rule or scenario without changing the outer
 binding. The check visits calls in string templates and ignores literal text.
-It does not resolve types or follow control flow across blocks and helpers.
+It matches call names without resolving types and does not trace setup through helpers.
 Review those transitions manually.
 
 ### Saved-state policy

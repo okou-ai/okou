@@ -9,7 +9,7 @@ import {
 } from "@okouai/db/schema/morning-brief-schedule-claim";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, max, sql } from "drizzle-orm";
 import { boolean, literal, object } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { pgTextDecoder } from "../../lib/db-structured-result";
@@ -74,39 +74,40 @@ const prepareMorningBriefScheduleSettlement$ = command(
     signal?: AbortSignal,
   ): Promise<SettleMorningBriefScheduleArgs | null> => {
     const db = set(writeDb$);
-    const [binding] = await db
-      .select({
-        orgId: morningBriefScheduleClaims.orgId,
-        userId: morningBriefScheduleClaims.ownerUserId,
-        workflowId: morningBriefScheduleClaims.workflowId,
-      })
-      .from(morningBriefScheduleClaims)
-      .where(settlementClaimCondition(args))
-      .limit(1);
+    const inspectCreditError =
+      args.isCreditError === undefined &&
+      args.subject.kind === "run" &&
+      args.settlement !== "completed";
+    // The exact journal binding authorizes this read; no unrelated Run is inspected.
+    const [binding] = inspectCreditError
+      ? await db
+          .select({
+            id: morningBriefScheduleClaims.id,
+            failureReason: chatEvents.failureReason,
+          })
+          .from(morningBriefScheduleClaims)
+          .leftJoin(
+            chatEvents,
+            and(
+              eq(chatEvents.runId, morningBriefScheduleClaims.runId),
+              chatEventTerminalPredicate(chatEvents.eventType),
+            ),
+          )
+          .where(settlementClaimCondition(args))
+          .limit(1)
+      : await db
+          .select({ id: morningBriefScheduleClaims.id })
+          .from(morningBriefScheduleClaims)
+          .where(settlementClaimCondition(args))
+          .limit(1);
     signal?.throwIfAborted();
     if (!binding) {
       return null;
     }
-    let isCreditError = args.isCreditError ?? false;
-    if (
-      args.isCreditError === undefined &&
-      args.subject.kind === "run" &&
-      args.settlement !== "completed"
-    ) {
-      // The exact journal binding authorizes this read; no unrelated Run is inspected.
-      const [terminal] = await db
-        .select({ failureReason: chatEvents.failureReason })
-        .from(chatEvents)
-        .where(
-          and(
-            eq(chatEvents.runId, args.subject.runId),
-            chatEventTerminalPredicate(chatEvents.eventType),
-          ),
-        )
-        .limit(1);
-      signal?.throwIfAborted();
-      isCreditError = terminal?.failureReason === "insufficient_credits";
-    }
+    const isCreditError = inspectCreditError
+      ? "failureReason" in binding &&
+        binding.failureReason === "insufficient_credits"
+      : (args.isCreditError ?? false);
     return { ...args, isCreditError };
   },
 );
@@ -201,32 +202,38 @@ const prepareMorningBriefSchedulePublication$ = command(
     args: SettleMorningBriefScheduleArgs,
   ): Promise<PreparedMorningBriefScheduleSettlement | null> => {
     const db = set(writeDb$);
+    const latestClaim = db
+      .select({
+        maxClaimSequence: max(morningBriefScheduleClaims.claimSequence)
+          .mapWith(morningBriefScheduleClaims.claimSequence)
+          .as("max_claim_sequence"),
+      })
+      .from(morningBriefScheduleClaims)
+      .where(eq(morningBriefScheduleClaims.automationId, args.automationId))
+      .as("latest_claim");
     const [observed] = await db
       .select({
         automation: workflowAutomationColumns(),
         revision: sql`${workflowAutomations}.xmin::text`.mapWith(pgTextDecoder),
+        claim: getTableColumns(morningBriefScheduleClaims),
+        maxClaimSequence: latestClaim.maxClaimSequence,
       })
       .from(workflowAutomations)
+      .innerJoin(
+        morningBriefScheduleClaims,
+        and(
+          eq(morningBriefScheduleClaims.automationId, workflowAutomations.id),
+          settlementClaimCondition(args),
+        ),
+      )
+      .leftJoin(latestClaim, sql`true`)
       .where(eq(workflowAutomations.id, args.automationId))
       .limit(1);
-    if (!observed) {
-      return null;
-    }
-    const [claim] = await db
-      .select()
-      .from(morningBriefScheduleClaims)
-      .where(settlementClaimCondition(args))
-      .limit(1);
-    if (!claim || claim.settlement !== "unsettled") {
-      return null;
-    }
-    const [current] = await db
-      .select({ claimSequence: morningBriefScheduleClaims.claimSequence })
-      .from(morningBriefScheduleClaims)
-      .where(eq(morningBriefScheduleClaims.automationId, args.automationId))
-      .orderBy(desc(morningBriefScheduleClaims.claimSequence))
-      .limit(1);
-    if (current?.claimSequence !== claim.claimSequence) {
+    if (
+      !observed ||
+      observed.claim.settlement !== "unsettled" ||
+      observed.maxClaimSequence !== observed.claim.claimSequence
+    ) {
       return null;
     }
     const settledAt = nowDate();
@@ -244,7 +251,7 @@ const prepareMorningBriefSchedulePublication$ = command(
       : null;
     return {
       automationRevision: observed.revision,
-      claim,
+      claim: observed.claim,
       settledAt,
       plan,
       feedEvent,

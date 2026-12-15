@@ -102,6 +102,47 @@ class ArtifactPdfDetectionTest {
     }
 
     @Test
+    fun resolvesPreviewableDocumentExtensionsToConcreteMimeTypes() {
+        val expected =
+            mapOf(
+                "txt" to "text/plain",
+                "log" to "text/plain",
+                "md" to "text/markdown",
+                "markdown" to "text/markdown",
+                "csv" to "text/csv",
+                "tsv" to "text/tab-separated-values",
+                "json" to "application/json",
+            )
+        for ((extension, mime) in expected) {
+            assertEquals(mime, artifactFileType("application/octet-stream", extension))
+            assertEquals(mime, artifactFileType("", extension))
+            assertTrue(isPreviewableDocument("application/octet-stream", "sample.$extension"))
+            assertTrue(isPreviewableDocument("", "SAMPLE.${extension.uppercase()}"))
+        }
+
+        assertEquals("application/zip", artifactFileType("application/zip", "md"))
+        assertFalse(isPreviewableDocument("application/zip", "fake.md"))
+        assertFalse(isPreviewableDocument("image/png", "notes.txt"))
+
+        assertEquals(
+            "application/octet-stream",
+            artifactFileType("application/octet-stream", "html"),
+        )
+        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
+        assertFalse(isPreviewableDocument("application/octet-stream", "archive.zip"))
+
+        assertEquals(
+            "text/markdown",
+            DraftChatAttachment("k5", "brief.md", "application/octet-stream").resolvedContentType(),
+        )
+        assertEquals(
+            "application/json",
+            DraftChatAttachment("k6", "payload.json", "application/octet-stream")
+                .resolvedContentType(),
+        )
+    }
+
+    @Test
     fun supportsPdfPasswordUnlockMatchesApiLevelAndSExtensionMatrix() {
         assertFalse(supportsPdfPasswordUnlock(sdkInt = 28) { 0 })
         assertFalse(supportsPdfPasswordUnlock(sdkInt = 29) { 0 })

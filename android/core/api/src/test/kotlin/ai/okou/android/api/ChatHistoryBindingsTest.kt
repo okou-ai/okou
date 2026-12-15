@@ -196,12 +196,12 @@ class ChatHistoryBindingsTest {
                 )
                 assertEquals(
                     "/api/chat-threads/thread%2Fpart%20%3F/event-snapshot",
-                    server.takeRequest().path,
+                    server.requireRequest().path,
                 )
 
                 server.enqueue(MockResponse().setBody(wire("pageEmpty").toString()))
                 api.rows("Bearer fixture", threadId, RowsQueryVariant1(CanonicalZero, 50.0))
-                val cold = server.takeRequest()
+                val cold = server.requireRequest()
                 assertEquals(
                     "/api/chat-threads/$threadId/event-rows?sinceSeqId=0&limit=50.0",
                     cold.path,
@@ -217,18 +217,18 @@ class ChatHistoryBindingsTest {
                 )
                 assertEquals(
                     "/api/chat-threads/$threadId/event-rows?sinceSeqId=37&sinceEventId=$eventId&limit=12.5",
-                    server.takeRequest().path,
+                    server.requireRequest().path,
                 )
 
                 server.enqueue(MockResponse().setBody(wire("detail").toString()))
                 assertNull(api.detail("Bearer fixture", threadId).body()!!.lastReadAt)
-                assertEquals("/api/chat-threads/$threadId", server.takeRequest().path)
+                assertEquals("/api/chat-threads/$threadId", server.requireRequest().path)
                 server.enqueue(MockResponse().setBody(wire("readState").toString()))
                 assertEquals(
                     "2026-11-13T00:00:00.000Z",
                     api.markRead("Bearer fixture", threadId).body()!!.lastReadAt,
                 )
-                val read = server.takeRequest()
+                val read = server.requireRequest()
                 assertEquals("POST", read.method)
                 assertEquals("/api/chat-threads/$threadId/mark-read", read.path)
                 assertEquals(0L, read.bodySize)

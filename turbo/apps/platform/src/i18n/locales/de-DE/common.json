@@ -96,7 +96,6 @@
         "works": "Einsatzorte von {{assistantName}}"
       },
       "rail": {
-        "audit": "Audit",
         "workflows": "Workflows",
         "works": "Kanäle"
       },
@@ -557,9 +556,9 @@
       "deviceCreated": "Gerät hinzugefügt",
       "deviceDeleted": "Gerät gelöscht",
       "deviceRenamed": "Gerät umbenannt",
-      "nodeAdded": "Node hinzugefügt",
-      "nodeRemoved": "Node entfernt",
-      "nodeShared": "Node geteilt",
+      "nodeAdded": "Computer hinzugefügt",
+      "nodeRemoved": "Computer entfernt",
+      "nodeShared": "Computer geteilt",
       "operationCompleted": "Remote-Vorgang abgeschlossen",
       "permissionChanged": "Berechtigung aktualisiert",
       "requestCompleted": "Konnektor-Anfrage abgeschlossen",
@@ -581,15 +580,15 @@
       "yesterday": "Gestern, {{date}}"
     },
     "deletedMarker": "Gelöscht",
+    "description": "Konnektor-Berechtigungen, Konten und Geräte, denen du Zugriff gewährt hast. Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
     "detail": {
       "access": "Zugriff",
       "accessAllowed": "Zugelassen",
       "accessBlocked": "Deaktiviert",
-      "actor": "Akteur",
-      "ariaLabel": "Details zum Audit-Ereignis",
+      "account": "Konto",
+      "actor": "Ausgeführt von",
       "authMethod": "Auth-Methode",
       "changedFields": "Geänderte Felder",
-      "close": "Ereignisdetails schließen",
       "conversation": "Unterhaltung",
       "copyEventId": "Ereignis-ID kopieren",
       "copyRequestId": "Anfrage-ID kopieren",
@@ -597,18 +596,19 @@
       "copySessionId": "Sitzungs-ID kopieren",
       "eventId": "Ereignis-ID",
       "exitCode": "Exit-Code",
+      "expired": "Abgelaufen",
       "expiresAt": "Bis {{date}}",
+      "filterByRun": "Aktivität nach dieser Ausführung filtern",
+      "manageConnector": "In Integrationen verwalten",
+      "manageDevice": "Gerät verwalten",
       "occurredAt": "Zeitpunkt",
       "operation": "Vorgang",
       "permission": "Berechtigung",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Berechtigungen",
       "reason": "Grund",
       "request": "Anfrage",
       "requestId": "Anfrage-ID",
-      "resource": "Ressource",
       "run": "Ausführung",
-      "scopeNotice": "Es wird nur Ihre Aktivität in diesem Arbeitsbereich angezeigt.",
       "sessionId": "Sitzungs-ID",
       "status": "Status",
       "technicalDetails": "Technische Details"
@@ -632,19 +632,22 @@
       "conversation": "Unterhaltung {{id}}",
       "remoteDevice": "Remote-Gerät"
     },
-    "inspectEventAriaLabel": "{{event}} auf {{resource}}",
+    "filters": {
+      "allEvents": "Alle Ereignisse",
+      "allResources": "Alle Ressourcen",
+      "clearRunFilter": "Ausführungsfilter entfernen",
+      "deletedResourceOption": "{{name}} (Gelöscht)",
+      "eventLabel": "Ereignis",
+      "resourceLabel": "Konnektor oder Gerät",
+      "runChip": "Ausführung {{id}}",
+      "timeRangeLabel": "Zeitraum",
+      "typeAriaLabel": "Typ"
+    },
+    "loadMore": "Mehr laden",
     "outcomes": {
       "denied": "Abgelehnt",
       "failure": "Fehlgeschlagen",
       "success": "Erfolgreich"
-    },
-    "pagination": {
-      "loading": "Ereignisse werden geladen…",
-      "next": "Weiter",
-      "previous": "Zurück",
-      "rows": "Zeilen",
-      "rowsPerPage": "Zeilen pro Seite",
-      "showing": "{{start}}–{{end}} angezeigt"
     },
     "permissionActions": {
       "allow": "zulassen",
@@ -652,24 +655,34 @@
       "deny": "ablehnen"
     },
     "states": {
-      "emptyDescription": "Hier erscheinen Kontoänderungen und Zugriffsberechtigungen für Konnektoren und Remotegeräte.",
-      "emptyFooter": "Keine Ergebnisse",
-      "emptyTitle": "Noch keine Sicherheitsereignisse",
-      "errorDescription": "Versuche erneut, das Protokoll zu laden.",
-      "errorFooter": "Protokoll nicht verfügbar",
-      "errorTitle": "Sicherheitsauditprotokoll konnte nicht geladen werden",
-      "loadingFooter": "Ereignisse werden geladen…",
-      "noResultsTitle": "Keine passenden Ereignisse",
-      "showAll": "Alle Sicherheitsereignisse anzeigen",
+      "clearFilters": "Filter zurücksetzen",
+      "emptyDescription": "Sobald du ein Konto oder Gerät verbindest oder eine Berechtigung erlaubst, erscheint es hier.",
+      "emptyTitle": "Noch keine Aktivität",
+      "errorDescription": "Versuchen Sie es erneut. Ihre Filter bleiben gespeichert.",
+      "errorTitle": "Aktivität konnte nicht geladen werden",
+      "loading": "Aktivität wird geladen…",
+      "noResultsDescription": "Versuche einen anderen Zeitraum oder Filter.",
+      "noResultsTitle": "Keine passende Aktivität",
       "tryAgain": "Erneut versuchen",
       "viewConnectors": "Konnektoren ansehen"
     },
-    "title": "Sicherheitsauditprotokoll",
+    "tabs": {
+      "all": "Alle Aktivitäten",
+      "connectors": "Konnektoren",
+      "remoteDevices": "Remote-Geräte"
+    },
+    "timeRanges": {
+      "any": "Beliebiger Zeitraum",
+      "last24Hours": "Letzte 24 Stunden",
+      "last30Days": "Letzte 30 Tage",
+      "last7Days": "Letzte 7 Tage"
+    },
+    "title": "Zugriffsverlauf",
     "upgrade": {
       "action": "Auf Team upgraden",
       "description": "Dein Tarif zeigt nur die letzten 3 Ereignisse.",
       "memberHint": "Bitte einen Workspace-Admin um ein Upgrade auf Team.",
-      "title": "Vollständiges Auditprotokoll ansehen"
+      "title": "Vollständigen Zugriffsverlauf ansehen"
     }
   },
   "auth": {
@@ -4925,7 +4938,6 @@
     "folderAlreadyLinked": "Dieser Ordner ist bereits mit „{{name}}“ verknüpft.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Pfad ausblenden",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Lokaler Ordner (optional)",
     "localFolderAccessActive": "Zugriff aktiv",
     "localFolderNeedsAccess": "Zugriff erforderlich",

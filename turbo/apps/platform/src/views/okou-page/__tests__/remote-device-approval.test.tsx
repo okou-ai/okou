@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -1600,7 +1601,7 @@ test("Add node provides a direct Mac download and copies the Linux installer ver
   });
 });
 
-test("an offline node opens last seen information", async () => {
+test("an offline node opens last seen information and its history stays scoped to that device", async () => {
   mockResourceDirectory();
   const offline = mockResourceHost();
   await setupPage({
@@ -1608,6 +1609,7 @@ test("an offline node opens last seen information", async () => {
     path: "/connectors?scope=remote-control&keywords=other",
     featureSwitches: {
       [FeatureSwitchKey.RemoteNodeSidebar]: true,
+      [FeatureSwitchKey.AuditEvents]: true,
     },
   });
   await findFastControl("link", /Build Mac.*Online/);
@@ -1617,6 +1619,19 @@ test("an offline node opens last seen information", async () => {
   expect(queryFastControl("link", "Desktop")).toBeNull();
   const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
   expect(within(dialog).getByText(/Last seen/)).toBeInTheDocument();
+  click(await findFastControl("button", "Close", dialog));
+  const historyQueries: { type?: string; deviceId?: string }[] = [];
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    historyQueries.push({ type: query.type, deviceId: query.deviceId });
+    return respond(200, { events: [], nextCursor: null });
+  });
+  click(await screen.findByLabelText("More options for Build Mac"));
+  click(await findFastControl("menuitem", "Access history"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByRole("heading", { name: "Access history" });
+  await waitFor(() => {
+    expect(historyQueries).toContainEqual({ type: "remote_device", deviceId });
+  });
 });
 
 test("a malformed device approval URL explains why access cannot be granted", async () => {
@@ -1836,33 +1851,26 @@ test("Computers is unavailable by direct URL without the beta", async () => {
 });
 
 test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
+  const chat = mockChatLifecycle(context, {
+    threadId: context.resourceId,
+    threadTitle: "Review launch notes",
+    activeRunIds: [runId],
+  });
   mockResourceDevice();
   mockResourceHost();
-  context.mocks.api(runsQueueContract.getQueue, ({ query, respond }) => {
+  context.mocks.api(runsQueueContract.getQueue, ({ respond }) => {
     return respond(200, {
       concurrency: {
         tier: "team",
         limit: 10,
-        active: 2,
-        available: 8,
+        active: 3,
+        available: 7,
         memberUsage: [
-          { userId: "self", displayName: "Alex", active: 1 },
+          { userId: "test-user-123", displayName: "Alex", active: 2 },
           { userId: "peer", displayName: "Jules", active: 1 },
         ],
       },
       runningTasks: [],
-      ...(query.computers === "1"
-        ? {
-            myComputers: [
-              {
-                runId,
-                threadId: deviceId,
-                title: "Review launch notes",
-                activeSince: "2026-10-01T12:00:00.000Z",
-              },
-            ],
-          }
-        : {}),
     });
   });
   await setupPage({
@@ -1870,10 +1878,15 @@ test("Computers separates workspace capacity from personal chats and opens a dev
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  await screen.findByText("2 / 10 active in workspace");
+  await screen.findByText("3 / 10 active in workspace");
+  await screen.findByText("You · 2");
+  await screen.findByRole("heading", { name: "My active Okou Computers 1" });
   await expect(
-    findFastControl("link", /Review launch notes/),
-  ).resolves.toHaveAttribute("href", "/chats/" + deviceId);
+    findFastControl("link", "Review launch notes"),
+  ).resolves.toHaveAttribute("href", "/chats/" + context.resourceId);
+  chat.completeRun();
+  await screen.findByText("No active Okou Computers");
+  expect(screen.getByText("You · 2")).toBeInTheDocument();
   const usage = await findFastControl("button", "View usage");
   await click(usage);
   expect(usage).toHaveAttribute("aria-expanded", "true");

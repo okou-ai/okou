@@ -6,7 +6,6 @@ import type { ComponentProps, ReactNode } from "react";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
-  ClipboardList,
   Laptop,
   Monitor,
   LayoutGrid,
@@ -24,7 +23,6 @@ import {
   handleAccountAction$,
 } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
-import { auditEventsEnabled$ } from "../../signals/audit-page/audit-enabled.ts";
 import { ROUTES, type RouteKey } from "../../signals/route-paths.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import {
@@ -56,8 +54,7 @@ type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
 
 const slackIcon = settingsIconAssetUrl("slack");
 
-type ManageNavId =
-  "artifacts" | "audit" | "computers" | "connectors" | "workflows";
+type ManageNavId = "artifacts" | "computers" | "connectors" | "workflows";
 type SidebarNavId = ManageNavId | "chat" | "works";
 
 interface ManageNavItem {
@@ -94,12 +91,6 @@ const MANAGE_NAV: readonly ManageNavItem[] = [
     icon: Monitor as NavIcon,
   },
   {
-    id: "audit",
-    activeKeys: ["audit"],
-    pathname: "/audit",
-    icon: ClipboardList as NavIcon,
-  },
-  {
     id: "artifacts",
     activeKeys: ["artifacts"],
     pathname: "/artifacts",
@@ -131,18 +122,12 @@ const FOOTER_NAV: readonly FooterNavItem[] = [
 function useManageNavItems() {
   const { t } = useTranslation();
   const computers = useLastResolved(computersEnabled$);
-  const auditEnabled = useLastResolved(auditEventsEnabled$) === true;
 
   const manageLabel = (id: ManageNavId): string => {
     switch (id) {
       case "artifacts": {
         return t(($) => {
           return $.appShell.sidebar.navigation.artifacts;
-        });
-      }
-      case "audit": {
-        return t(($) => {
-          return $.auditHistory.title;
         });
       }
       case "computers": {
@@ -163,10 +148,7 @@ function useManageNavItems() {
     }
   };
   return MANAGE_NAV.filter((item) => {
-    if (item.id === "computers") {
-      return computers === true;
-    }
-    return item.id !== "audit" || auditEnabled;
+    return item.id !== "computers" || computers === true;
   }).map((item) => {
     return { ...item, label: manageLabel(item.id) };
   });
@@ -230,11 +212,6 @@ function LabeledRailLink({
   const { t } = useTranslation();
   const caption = (() => {
     switch (id) {
-      case "audit": {
-        return t(($) => {
-          return $.appShell.sidebar.rail.audit;
-        });
-      }
       case "workflows": {
         return t(($) => {
           return $.appShell.sidebar.rail.workflows;

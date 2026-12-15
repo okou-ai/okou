@@ -1,3 +1,4 @@
+import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
 import { computersEnabled$ } from "../computers.ts";
 import { NotFoundPage } from "../../views/not-found-page.tsx";
 import { command } from "ccstate";
@@ -34,6 +35,7 @@ export const setupComputersPage$ = command(
     const enabled = await get(computersEnabled$);
     signal.throwIfAborted();
     if (enabled) {
+      set(reloadQueueData$);
       set(updatePage$, createElement(ConnectorsPage), "sidebar");
       set(
         updateDocumentTitle$,

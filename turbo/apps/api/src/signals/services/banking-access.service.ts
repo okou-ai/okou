@@ -38,14 +38,6 @@ type BankingAccessResult =
   | { readonly ok: true; readonly access: AuthorizedBankingAccess }
   | { readonly ok: false; readonly response: BankingErrorResponse };
 
-interface BankingGrantContext {
-  readonly connectionId: string;
-  readonly providerCustomerId: string;
-  readonly accountProviderIds: readonly string[];
-  readonly operationScopes: readonly BankingOperationScope[];
-  readonly allowAutomationRuns: boolean;
-}
-
 function forbidden(message: string): BankingErrorResponse {
   return {
     status: 403,
@@ -90,53 +82,6 @@ export const recordBankingAudit$ = command(
   },
 );
 
-function bankingRunColumns() {
-  return {
-    runId: activeAgentRuns.runId,
-    triggerSource: activeAgentRuns.triggerSource,
-  };
-}
-
-function bankingRunPredicate(auth: BankingAuth) {
-  return and(
-    eq(activeAgentRuns.runId, auth.runId),
-    eq(activeAgentRuns.orgId, auth.orgId),
-    eq(activeAgentRuns.userId, auth.userId),
-  );
-}
-
-function bankingGrantColumns() {
-  return {
-    connectionId: bankingConnections.id,
-    providerCustomerId: bankingConnections.providerCustomerId,
-    accountProviderIds: bankingAgentEnablements.accountProviderIds,
-    operationScopes: bankingAgentEnablements.operationScopes,
-    allowAutomationRuns: bankingAgentEnablements.allowAutomationRuns,
-  };
-}
-
-function bankingGrantPredicate(auth: BankingAuth, nowValue: Date) {
-  return and(
-    eq(bankingConnections.orgId, auth.orgId),
-    eq(bankingConnections.userId, auth.userId),
-    eq(bankingConnections.provider, PROVIDER),
-    or(
-      eq(bankingConnections.status, "active"),
-      eq(bankingConnections.status, "repair_required"),
-    ),
-    isNull(bankingConnections.revokedAt),
-    isNull(bankingConnections.deletedAt),
-    or(
-      isNull(bankingConnections.consentExpiresAt),
-      gt(bankingConnections.consentExpiresAt, nowValue),
-    ),
-    eq(bankingAgentEnablements.orgId, auth.orgId),
-    eq(bankingAgentEnablements.userId, auth.userId),
-    isNull(bankingAgentEnablements.revokedAt),
-    gt(bankingAgentEnablements.expiresAt, nowValue),
-  );
-}
-
 const denyBankingAccess$ = command(
   async (
     { set },
@@ -166,19 +111,63 @@ const denyBankingAccess$ = command(
   },
 );
 
-function bankingAccountsPredicate(
-  auth: BankingAuth,
-  grant: BankingGrantContext,
-) {
-  return and(
-    eq(bankingAccounts.connectionId, grant.connectionId),
-    eq(bankingAccounts.orgId, auth.orgId),
-    eq(bankingAccounts.userId, auth.userId),
-    eq(bankingAccounts.enabled, true),
-    isNull(bankingAccounts.repairRequiredAt),
-    inArray(bankingAccounts.providerAccountId, grant.accountProviderIds),
-  );
-}
+const loadBankingAccessContext$ = command(
+  async ({ get }, auth: BankingAuth) => {
+    const db = get(db$);
+    const nowValue = nowDate();
+    const [[run], grants] = await Promise.all([
+      db
+        .select({
+          runId: activeAgentRuns.runId,
+          triggerSource: activeAgentRuns.triggerSource,
+        })
+        .from(activeAgentRuns)
+        .where(
+          and(
+            eq(activeAgentRuns.runId, auth.runId),
+            eq(activeAgentRuns.orgId, auth.orgId),
+            eq(activeAgentRuns.userId, auth.userId),
+          ),
+        )
+        .limit(1),
+      db
+        .select({
+          connectionId: bankingConnections.id,
+          providerCustomerId: bankingConnections.providerCustomerId,
+          accountProviderIds: bankingAgentEnablements.accountProviderIds,
+          operationScopes: bankingAgentEnablements.operationScopes,
+          allowAutomationRuns: bankingAgentEnablements.allowAutomationRuns,
+        })
+        .from(bankingConnections)
+        .innerJoin(
+          bankingAgentEnablements,
+          eq(bankingAgentEnablements.connectionId, bankingConnections.id),
+        )
+        .where(
+          and(
+            eq(bankingConnections.orgId, auth.orgId),
+            eq(bankingConnections.userId, auth.userId),
+            eq(bankingConnections.provider, PROVIDER),
+            or(
+              eq(bankingConnections.status, "active"),
+              eq(bankingConnections.status, "repair_required"),
+            ),
+            isNull(bankingConnections.revokedAt),
+            isNull(bankingConnections.deletedAt),
+            or(
+              isNull(bankingConnections.consentExpiresAt),
+              gt(bankingConnections.consentExpiresAt, nowValue),
+            ),
+            eq(bankingAgentEnablements.orgId, auth.orgId),
+            eq(bankingAgentEnablements.userId, auth.userId),
+            isNull(bankingAgentEnablements.revokedAt),
+            gt(bankingAgentEnablements.expiresAt, nowValue),
+          ),
+        ),
+    ]);
+    return { run, grants };
+  },
+);
 
 export const authorizeBankingAccess$ = command(
   async (
@@ -188,27 +177,13 @@ export const authorizeBankingAccess$ = command(
     providerAccountId: string | undefined,
   ): Promise<BankingAccessResult> => {
     const db = get(db$);
-    const [run] = await db
-      .select(bankingRunColumns())
-      .from(activeAgentRuns)
-      .where(bankingRunPredicate(auth))
-      .limit(1);
+    const { run, grants } = await set(loadBankingAccessContext$, auth);
     if (!run) {
       return await set(denyBankingAccess$, auth, action, providerAccountId, {
         failureCode: "RUN_NOT_FOUND",
         message: "Banking access requires a current Okou run",
       });
     }
-
-    const nowValue = nowDate();
-    const grants = await db
-      .select(bankingGrantColumns())
-      .from(bankingConnections)
-      .innerJoin(
-        bankingAgentEnablements,
-        eq(bankingAgentEnablements.connectionId, bankingConnections.id),
-      )
-      .where(bankingGrantPredicate(auth, nowValue));
     const [connection] = grants;
     if (!connection) {
       return await set(denyBankingAccess$, auth, action, providerAccountId, {
@@ -281,7 +256,16 @@ export const authorizeBankingAccess$ = command(
     const accounts: readonly BankingAccountRow[] = await db
       .select()
       .from(bankingAccounts)
-      .where(bankingAccountsPredicate(auth, grant));
+      .where(
+        and(
+          eq(bankingAccounts.connectionId, grant.connectionId),
+          eq(bankingAccounts.orgId, auth.orgId),
+          eq(bankingAccounts.userId, auth.userId),
+          eq(bankingAccounts.enabled, true),
+          isNull(bankingAccounts.repairRequiredAt),
+          inArray(bankingAccounts.providerAccountId, grant.accountProviderIds),
+        ),
+      );
     const account = providerAccountId
       ? accounts.find((row) => {
           return row.providerAccountId === providerAccountId;

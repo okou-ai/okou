@@ -97,7 +97,6 @@
         "works": "Dónde trabaja {{assistantName}}"
       },
       "rail": {
-        "audit": "Auditoría",
         "workflows": "Flujos de trabajo",
         "works": "Integraciones"
       },
@@ -561,9 +560,9 @@
       "deviceCreated": "Dispositivo añadido",
       "deviceDeleted": "Dispositivo eliminado",
       "deviceRenamed": "Dispositivo renombrado",
-      "nodeAdded": "Nodo añadido",
-      "nodeRemoved": "Nodo eliminado",
-      "nodeShared": "Nodo compartido",
+      "nodeAdded": "Equipo añadido",
+      "nodeRemoved": "Equipo eliminado",
+      "nodeShared": "Equipo compartido",
       "operationCompleted": "Operación remota completada",
       "permissionChanged": "Permiso actualizado",
       "requestCompleted": "Solicitud de conector completada",
@@ -585,15 +584,15 @@
       "yesterday": "Ayer, {{date}}"
     },
     "deletedMarker": "Eliminado",
+    "description": "Permisos de conectores, cuentas y dispositivos a los que has dado acceso. Solo se muestra tu actividad en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
       "accessAllowed": "Permitido",
       "accessBlocked": "Desactivado",
-      "actor": "Actor",
-      "ariaLabel": "Detalles del evento de auditoría",
+      "account": "Cuenta",
+      "actor": "Realizado por",
       "authMethod": "Método de autenticación",
       "changedFields": "Campos modificados",
-      "close": "Cerrar detalles del evento",
       "conversation": "Conversación",
       "copyEventId": "Copiar ID del evento",
       "copyRequestId": "Copiar ID de solicitud",
@@ -601,18 +600,19 @@
       "copySessionId": "Copiar ID de sesión",
       "eventId": "ID del evento",
       "exitCode": "Código de salida",
+      "expired": "Caducado",
       "expiresAt": "Hasta {{date}}",
-      "occurredAt": "Ocurrido el",
+      "filterByRun": "Filtrar actividad por esta ejecución",
+      "manageConnector": "Gestionar en Conectores",
+      "manageDevice": "Gestionar dispositivo",
+      "occurredAt": "Fecha",
       "operation": "Operación",
       "permission": "Permiso",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Permisos",
       "reason": "Motivo",
       "request": "Solicitud",
       "requestId": "ID de solicitud",
-      "resource": "Recurso",
       "run": "Ejecución",
-      "scopeNotice": "Solo se muestra tu actividad en este espacio de trabajo.",
       "sessionId": "ID de sesión",
       "status": "Estado",
       "technicalDetails": "Detalles técnicos"
@@ -636,19 +636,22 @@
       "conversation": "Conversación {{id}}",
       "remoteDevice": "Dispositivo remoto"
     },
-    "inspectEventAriaLabel": "{{event}} en {{resource}}",
+    "filters": {
+      "allEvents": "Todos los eventos",
+      "allResources": "Todos los recursos",
+      "clearRunFilter": "Quitar filtro de ejecución",
+      "deletedResourceOption": "{{name}} (Eliminado)",
+      "eventLabel": "Evento",
+      "resourceLabel": "Conector o dispositivo",
+      "runChip": "Ejecución {{id}}",
+      "timeRangeLabel": "Periodo",
+      "typeAriaLabel": "Tipo"
+    },
+    "loadMore": "Cargar más",
     "outcomes": {
       "denied": "Denegado",
       "failure": "Fallido",
       "success": "Correcto"
-    },
-    "pagination": {
-      "loading": "Cargando eventos…",
-      "next": "Siguiente",
-      "previous": "Anterior",
-      "rows": "Filas",
-      "rowsPerPage": "Filas por página",
-      "showing": "Mostrando {{start}}–{{end}}"
     },
     "permissionActions": {
       "allow": "permitir",
@@ -656,24 +659,34 @@
       "deny": "denegar"
     },
     "states": {
-      "emptyDescription": "Aquí aparecerán los cambios en las cuentas y los permisos de acceso a conectores y dispositivos remotos.",
-      "emptyFooter": "Sin resultados",
-      "emptyTitle": "Aún no hay eventos de seguridad",
-      "errorDescription": "Intenta cargar el registro de nuevo.",
-      "errorFooter": "Registro no disponible",
-      "errorTitle": "No se pudo cargar el registro de seguridad",
-      "loadingFooter": "Cargando eventos…",
-      "noResultsTitle": "No hay eventos que coincidan",
-      "showAll": "Ver todos los eventos de seguridad",
+      "clearFilters": "Limpiar filtros",
+      "emptyDescription": "Cuando conectes una cuenta o un dispositivo o concedas un permiso, aparecerá aquí.",
+      "emptyTitle": "Aún no hay actividad",
+      "errorDescription": "Inténtalo de nuevo para cargar tu actividad. Tus filtros se mantienen.",
+      "errorTitle": "No se pudo cargar la actividad",
+      "loading": "Cargando actividad…",
+      "noResultsDescription": "Prueba con otro periodo o filtro.",
+      "noResultsTitle": "No hay actividad coincidente",
       "tryAgain": "Reintentar",
       "viewConnectors": "Ver conectores"
     },
-    "title": "Registro de auditoría de seguridad",
+    "tabs": {
+      "all": "Toda la actividad",
+      "connectors": "Conectores",
+      "remoteDevices": "Dispositivos remotos"
+    },
+    "timeRanges": {
+      "any": "Cualquier fecha",
+      "last24Hours": "Últimas 24 horas",
+      "last30Days": "Últimos 30 días",
+      "last7Days": "Últimos 7 días"
+    },
+    "title": "Historial de accesos",
     "upgrade": {
       "action": "Mejorar a Team",
       "description": "Tu plan solo muestra los 3 eventos más recientes.",
       "memberHint": "Pide a un administrador del espacio de trabajo que cambie al plan Team.",
-      "title": "Ver el registro de auditoría completo"
+      "title": "Ver el historial de accesos completo"
     }
   },
   "auth": {
@@ -4982,7 +4995,6 @@
     "folderAlreadyLinked": "Esta carpeta ya está vinculada a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Ocultar ruta",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Carpeta local (opcional)",
     "localFolderAccessActive": "Acceso activo",
     "localFolderNeedsAccess": "Requiere acceso",

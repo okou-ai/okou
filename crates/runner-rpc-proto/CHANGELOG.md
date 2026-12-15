@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/okou-ai/okou/compare/runner-rpc-proto-v0.6.0...runner-rpc-proto-v0.6.1) (2026-12-15)
+
+
+### Performance Improvements
+
+* **runner:** avoid per-frame payload copies in debug event rpc batches ([#56548](https://github.com/okou-ai/okou/issues/56548)) ([440492d](https://github.com/okou-ai/okou/commit/440492dfaf6dc3ceef88bd0454b67b1c4cc1ee6d))
+
 ## [0.6.0](https://github.com/okou-ai/okou/compare/runner-rpc-proto-v0.5.2...runner-rpc-proto-v0.6.0) (2026-12-09)
 
 

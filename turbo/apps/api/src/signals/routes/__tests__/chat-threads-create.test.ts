@@ -493,24 +493,36 @@ describe("POST /api/chat-threads", () => {
         signIn(member.userId, orgId),
         "Member OpenAI",
       );
-
-      await accept(
-        runConnectorAccountsApi.select({
+      const selection = {
+        target: openaiTarget,
+        connectionId: memberConnectionId,
+      };
+      const select = () => {
+        return runConnectorAccountsApi.select({
           headers: tokenHeaders,
-          body: { target: openaiTarget, connectionId: memberConnectionId },
-        }),
-        [200],
-      );
+          body: selection,
+        });
+      };
+      await accept(select(), [200]);
+
+      async function reselectDuringDeletion() {
+        // A single request often finishes before deletion reaches the account.
+        for (let i = 0; i < 4; i++) {
+          const result = await accept(select(), [200, 400]);
+          if (result.status === 400) {
+            expect(result.body.error).toStrictEqual({
+              code: "BAD_REQUEST",
+              message:
+                "Account is unavailable or not allowed in this Chat; request owner approval first",
+            });
+            return;
+          }
+          expect(result.body).toStrictEqual(selection);
+        }
+      }
 
       const memberSessionHeaders = signIn(member.userId, orgId);
-      const [racedSelect, racedDelete] = await Promise.all([
-        accept(
-          runConnectorAccountsApi.select({
-            headers: tokenHeaders,
-            body: { target: openaiTarget, connectionId: memberConnectionId },
-          }),
-          [200, 400],
-        ),
+      const [racedDelete] = await Promise.all([
         accept(
           connectorAccountsApi.delete({
             headers: memberSessionHeaders,
@@ -519,8 +531,8 @@ describe("POST /api/chat-threads", () => {
           }),
           [200],
         ),
+        reselectDuringDeletion(),
       ]);
-      expect([200, 400]).toContain(racedSelect.status);
       expect(racedDelete.body.deletedConnectionId).toBe(memberConnectionId);
 
       const afterRace = await accept(

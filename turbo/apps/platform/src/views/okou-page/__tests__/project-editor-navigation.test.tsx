@@ -4,6 +4,7 @@ import {
   type Project,
 } from "@okouai/api-contracts/contracts/projects";
 import {
+  chatListEvent,
   chatListThread,
   chatListAuth,
   cachedChatListEvents,
@@ -36,6 +37,7 @@ import {
   queryMenuItemByText,
 } from "./sidebar-test-helpers.tsx";
 import {
+  chatThreadByIdContract,
   chatThreadsContract,
   chatThreadPinOrderContract,
   type ChatThreadSnapshotProjection,
@@ -194,55 +196,53 @@ test("A second project rename replaces the rejected draft with the persisted lab
   expect(location.pathname).toBe("/chats/" + ws.ordinary);
 });
 
-test.each([1, 3, 101])(
-  "Deleting a project with %i conversations previews the named threads",
-  async (count) => {
-    const collection = project("Field notes");
-    const records = Array.from({ length: count }, (_, index) => {
-      return chatListThread(index + 1, "Field record " + (index + 1), {
-        archived: true,
-        projectId: collection.id,
-      });
+test("Project deletion previews ten titles and deletes all eleven confirmed threads, including archived chats", async () => {
+  const collection = project("Field notes");
+  const records = Array.from({ length: 11 }, (_, index) => {
+    return chatListThread(index + 1, "Field record " + (index + 1), {
+      archived: index === 0,
+      projectId: collection.id,
     });
-    await projectEditor(context, [collection], { threads: records });
-    const confirmGate = context.mocks.deferred<void>();
-    context.mocks.api(projectsContract.threads, async ({ query, respond }) => {
-      await confirmGate.promise;
-      if (query.archived === "false") {
-        return respond(200, { threads: [], nextAfter: null });
-      }
-      const start =
-        records.findIndex((item) => {
-          return item.id === query.after;
-        }) + 1;
-      const page = records.slice(start, start + query.limit);
-      return respond(200, {
-        threads: page,
-        nextAfter: start + page.length < count ? page.at(-1)!.id : null,
-      });
+  });
+  await projectEditor(context, [collection], { threads: records });
+  const deleted: string[] = [];
+  context.mocks.api(chatThreadByIdContract.delete, ({ params, respond }) => {
+    deleted.push(params.id);
+    return respond(204);
+  });
+  context.mocks.api(chatThreadsContract.events, ({ query, respond }) => {
+    const events = deleted.map((id, index) => {
+      return chatListEvent(719, index + 2, "deleted", id);
     });
-    const choices = await options(collection.name, "Delete");
-    const label =
-      count === 1
-        ? "Delete project and 1 thread"
-        : "Delete project and " + count + " threads";
-    const deleteWithThreads = await findFastControl("button", label, choices);
-    expect(deleteWithThreads).toBeEnabled();
-    click(deleteWithThreads);
-    await waitFor(() => {
-      expect(deleteWithThreads).toBeDisabled();
+    return respond(200, {
+      events: events.filter((event) => {
+        return event.seqId > (query.sinceSeqId ?? 0);
+      }),
+      hasMore: false,
     });
-    expect(deleteWithThreads).toHaveTextContent(label);
-    confirmGate.resolve();
-    const review = await screen.findByRole("dialog", {
-      name: "Delete project and threads?",
-    });
-    expect(
-      within(review).getByText("Field record " + count, { exact: true }),
-    ).toBeInTheDocument();
-    expect(within(review).getAllByRole("listitem")).toHaveLength(count);
-  },
-);
+  });
+  const choices = await options(collection.name, "Delete");
+  click(
+    await findFastControl("button", "Delete project and 11 threads", choices),
+  );
+  const review = await screen.findByRole("dialog", {
+    name: "Delete project and threads?",
+  });
+  expect(review).toHaveAccessibleDescription(/11 threads/);
+  expect(within(review).getAllByRole("listitem")).toHaveLength(10);
+  expect(within(review).getByText("Field record 11")).toBeInTheDocument();
+  click(await findFastControl("button", "Permanently delete", review));
+  await waitFor(() => {
+    expect(review).not.toBeInTheDocument();
+  });
+  expect(deleted.sort()).toStrictEqual(
+    records
+      .map((thread) => {
+        return thread.id;
+      })
+      .sort(),
+  );
+});
 
 test("Deleting an empty project offers only project-only deletion", async () => {
   const empty = project("Empty notes");
@@ -254,44 +254,32 @@ test("Deleting an empty project offers only project-only deletion", async () => 
   expect(queryFastControl("button", /Delete project and/, choices)).toBeNull();
 });
 
-test("Retrying a failed project thread confirmation loads the review dialog without resetting the choice label", async () => {
+test("Moving the last thread out before permanent deletion requires a fresh confirmation", async () => {
   const collection = project("Harbor logs");
   const entry = chatListThread(1, "Harbor entry", {
     archived: true,
     projectId: collection.id,
   });
   await projectEditor(context, [collection], { threads: [entry] });
-  let failNext = true;
-  context.mocks.api(projectsContract.threads, ({ respond }) => {
-    if (failNext) {
-      failNext = false;
-      return respond(500, {
-        error: { code: "INTERNAL_ERROR", message: "Thread listing failed" },
-      });
-    }
-    return respond(200, { threads: [entry], nextAfter: null });
-  });
   const choices = await options(collection.name, "Delete");
-  const deleteWithThreads = await findFastControl(
-    "button",
-    "Delete project and 1 thread",
-    choices,
+  click(
+    await findFastControl("button", "Delete project and 1 thread", choices),
   );
-  click(deleteWithThreads);
-  await expect(
-    within(choices).findByText(
-      "Could not load all threads. Try again before deleting them.",
-    ),
-  ).resolves.toBeInTheDocument();
-  expect(deleteWithThreads).toBeEnabled();
-  expect(deleteWithThreads).toHaveTextContent("Delete project and 1 thread");
-  click(deleteWithThreads);
   const review = await screen.findByRole("dialog", {
     name: "Delete project and threads?",
   });
-  expect(
-    within(review).getByText("Harbor entry", { exact: true }),
-  ).toBeInTheDocument();
+  expect(within(review).getByText("Harbor entry")).toBeInTheDocument();
+  context.mocks.api(chatThreadsContract.events, ({ respond }) => {
+    return respond(200, {
+      events: [
+        chatListEvent(719, 2, "project_updated", entry.id, { projectId: null }),
+      ],
+      hasMore: false,
+    });
+  });
+  click(await findFastControl("button", "Permanently delete", review));
+  await within(review).findByText(/Review the updated list and confirm again/);
+  expect(review).toHaveAccessibleDescription(/0 threads/);
 });
 
 function chatListProject(name: string, sortOrder: string): Project {
@@ -313,14 +301,6 @@ async function open(
       projects,
       latestSeqId: 1,
       latestEventId: crypto.randomUUID(),
-    });
-  });
-  context.mocks.api(projectsContract.threads, ({ params, respond }) => {
-    return respond(200, {
-      threads: threads.filter((t) => {
-        return t.projectId === params.id;
-      }),
-      nextAfter: null,
     });
   });
   installChatListStream(context, { caseId: 848, snapshot: threads });

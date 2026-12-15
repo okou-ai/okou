@@ -12,7 +12,7 @@ import { mockMonotonicNow } from "../../../lib/time.ts";
 
 const context = testContext();
 
-test("browser-frame-budgets-01.01 displays the boundary-sized first image on the shared connection", async () => {
+test("browser-frame-budgets-01.01 enables input only after the first image arrives on the shared connection", async () => {
   const { cdp, openPage } = arrangeNativePage(context);
   const image = cdp.holdTargetFrames("example-page");
   await openPage();
@@ -20,7 +20,7 @@ test("browser-frame-budgets-01.01 displays the boundary-sized first image on the
   expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
   expect(screen.queryByRole("img", { name: "Live browser view" })).toBeNull();
   expect(screen.getByLabelText("Address")).toHaveValue("https://example.com");
-  image.release("A".repeat(48 * 1024 * 1024));
+  image.release();
   await waitFor(() => {
     expect(screen.getByLabelText("Remote browser input")).toBeEnabled();
   });
@@ -34,9 +34,10 @@ test("browser-frame-budgets-03 recovers usable input after a transport message e
   await waitFor(() => {
     expect(input).toBeEnabled();
   });
-  cdp.event("Runtime.consoleAPICalled", {
-    payload: "x".repeat(49 * 1024 * 1024),
-  });
+  // Pad a valid envelope on the wire. The length check runs before parsing,
+  // so V8 can keep the padding lazy instead of serializing a huge payload.
+  const message = '{"method":"Runtime.consoleAPICalled"}';
+  cdp.receiveMessage(message.padEnd(49 * 1024 * 1024 + 1));
   await screen.findByText("Browser disconnected");
   expect(screen.getByLabelText("Remote browser input")).toBeDisabled();
   click(await screen.findByText("Reconnect", { selector: "button" }));

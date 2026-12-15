@@ -96,7 +96,6 @@
         "works": "{{assistantName}} 的工作渠道"
       },
       "rail": {
-        "audit": "审计",
         "workflows": "工作流",
         "works": "渠道"
       },
@@ -556,9 +555,9 @@
       "deviceCreated": "已添加设备",
       "deviceDeleted": "已删除设备",
       "deviceRenamed": "已重命名设备",
-      "nodeAdded": "已添加节点",
-      "nodeRemoved": "已删除节点",
-      "nodeShared": "已分享节点",
+      "nodeAdded": "已添加电脑",
+      "nodeRemoved": "已移除电脑",
+      "nodeShared": "已分享电脑",
       "operationCompleted": "远程操作已完成",
       "permissionChanged": "已更新操作权限",
       "requestCompleted": "连接器请求已完成",
@@ -580,15 +579,15 @@
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已删除",
+    "description": "你授予过访问权限的连接器、账号和设备。仅显示你在当前工作区中的活动。",
     "detail": {
       "access": "访问状态",
       "accessAllowed": "已允许",
       "accessBlocked": "已关闭",
-      "actor": "操作者",
-      "ariaLabel": "审计事件详情",
+      "account": "账号",
+      "actor": "操作人",
       "authMethod": "认证方式",
       "changedFields": "变更字段",
-      "close": "关闭事件详情",
       "conversation": "对话",
       "copyEventId": "复制事件 ID",
       "copyRequestId": "复制请求 ID",
@@ -596,18 +595,19 @@
       "copySessionId": "复制会话 ID",
       "eventId": "事件 ID",
       "exitCode": "退出码",
+      "expired": "已过期",
       "expiresAt": "有效期至 {{date}}",
-      "occurredAt": "发生时间",
+      "filterByRun": "按此 Run 筛选活动",
+      "manageConnector": "在连接器中管理",
+      "manageDevice": "管理设备",
+      "occurredAt": "时间",
       "operation": "操作",
       "permission": "权限",
-      "permissionGrantItem": "{{permission}}（{{action}}）",
-      "permissions": "权限变更",
+      "permissions": "权限",
       "reason": "原因",
       "request": "请求",
       "requestId": "请求 ID",
-      "resource": "资源",
       "run": "Run",
-      "scopeNotice": "仅显示你在当前工作区中的活动。",
       "sessionId": "会话 ID",
       "status": "状态码",
       "technicalDetails": "技术详情"
@@ -631,19 +631,22 @@
       "conversation": "对话 {{id}}",
       "remoteDevice": "远程设备"
     },
-    "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
+    "filters": {
+      "allEvents": "全部事件",
+      "allResources": "全部资源",
+      "clearRunFilter": "清除 Run 筛选",
+      "deletedResourceOption": "{{name}}（已删除）",
+      "eventLabel": "事件",
+      "resourceLabel": "连接器或设备",
+      "runChip": "Run {{id}}",
+      "timeRangeLabel": "时间范围",
+      "typeAriaLabel": "类型"
+    },
+    "loadMore": "加载更多",
     "outcomes": {
       "denied": "已拒绝",
       "failure": "失败",
       "success": "成功"
-    },
-    "pagination": {
-      "loading": "正在加载事件…",
-      "next": "下一页",
-      "previous": "上一页",
-      "rows": "每页",
-      "rowsPerPage": "每页条数",
-      "showing": "第 {{start}}–{{end}} 条"
     },
     "permissionActions": {
       "allow": "允许",
@@ -651,24 +654,34 @@
       "deny": "拒绝"
     },
     "states": {
-      "emptyDescription": "这里会显示账号变更，以及连接器和远程设备的访问权限记录。",
-      "emptyFooter": "无结果",
-      "emptyTitle": "暂无安全事件",
-      "errorDescription": "请重试以加载日志。",
-      "errorFooter": "日志不可用",
-      "errorTitle": "无法加载安全审计日志",
-      "loadingFooter": "正在加载事件…",
-      "noResultsTitle": "没有匹配的事件",
-      "showAll": "查看全部安全事件",
+      "clearFilters": "清除筛选",
+      "emptyDescription": "连接账号或设备、允许权限后，记录会显示在这里。",
+      "emptyTitle": "暂无活动记录",
+      "errorDescription": "请重试加载活动，当前筛选条件会保留。",
+      "errorTitle": "无法加载活动",
+      "loading": "正在加载活动…",
+      "noResultsDescription": "换个时间范围或筛选条件试试。",
+      "noResultsTitle": "没有匹配的活动",
       "tryAgain": "重试",
       "viewConnectors": "查看连接器"
     },
-    "title": "安全审计日志",
+    "tabs": {
+      "all": "全部活动",
+      "connectors": "连接器",
+      "remoteDevices": "远程设备"
+    },
+    "timeRanges": {
+      "any": "全部时间",
+      "last24Hours": "过去 24 小时",
+      "last30Days": "过去 30 天",
+      "last7Days": "过去 7 天"
+    },
+    "title": "授权记录",
     "upgrade": {
       "action": "升级到 Team",
       "description": "当前套餐仅显示最近 3 条记录。",
       "memberHint": "请联系工作区管理员升级到 Team。",
-      "title": "查看完整审计日志"
+      "title": "查看完整授权记录"
     }
   },
   "auth": {
@@ -4894,7 +4907,6 @@
     "folderAlreadyLinked": "该文件夹已绑定到项目「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隐藏路径",
-    "loadThreadsError": "无法加载全部对话，请重试后再删除。",
     "localFolder": "本地文件夹（可选）",
     "localFolderAccessActive": "已授权访问",
     "localFolderNeedsAccess": "需要授权",

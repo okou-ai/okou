@@ -89,7 +89,7 @@ run_setup() {
 
   DATABASE_URL="postgresql://postgres:postgres@localhost:5432/postgres" \
     HOME="$workspace/home" \
-    PATH="$workspace/fake-bin:$workspace/home/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+    PATH="$workspace/fake-bin:$workspace/home/.local/bin:/usr/bin:/bin" \
     PSQL_CALLS_LOG="$workspace/psql.log" \
     SUDO_CALLS_LOG="$workspace/sudo.log" \
     CURL_CALLS_LOG="$workspace/curl.log" \
@@ -332,6 +332,37 @@ test_dcz_command_wiring() {
     || fail "dcz did not pass the 1Password token under its vendor-standard name"
 }
 
+test_host_browser_ports() {
+  local fixture="$TEST_ROOT/ports"
+  mkdir -p "$fixture"
+  cat > "$fixture/docker" <<'SCRIPT'
+#!/usr/bin/env bash
+case "$1" in
+  ps) printf 'first\nsecond\n' ;;
+  inspect) echo "${!#}" ;;
+  port)
+    case "$2" in
+      first) echo "127.0.0.1:8443" ;;
+      second) echo "127.0.0.1:18443" ;;
+    esac
+    ;;
+esac
+SCRIPT
+  cat > "$fixture/socat" <<'SCRIPT'
+#!/usr/bin/env bash
+echo "$*"
+SCRIPT
+  chmod +x "$fixture/docker" "$fixture/socat"
+  local PATH="$fixture:/usr/bin:/bin"
+
+  bash "$REPO_ROOT/bin/dcl" | grep -Eq '^second +https://app[.]vm7[.]ai:18443$' \
+    || fail "dcl did not list the secondary app URL"
+  bash "$REPO_ROOT/bin/dcpf" first | grep -Fq 'https://app.vm7.ai:8443' \
+    || fail "dcpf did not report the existing host endpoint"
+  bash "$REPO_ROOT/bin/dcpf" second | grep -Fxq 'TCP-LISTEN:8443,bind=127.0.0.1,fork,reuseaddr TCP:127.0.0.1:18443' \
+    || fail "dcpf did not forward the selected workspace on loopback"
+}
+
 test_dev_cli_required_inputs() {
   local fixture="$TEST_ROOT/dev-cli-required-inputs"
   local workspaces="$fixture/home/workspaces"
@@ -366,6 +397,7 @@ test_uv_setup_rejects_installed_version_mismatch
 test_devcontainer_postgresql_config
 test_dcu_command_wiring
 test_dcz_command_wiring
+test_host_browser_ports
 test_dev_cli_required_inputs
 
 echo "Devcontainer integration tests passed"
