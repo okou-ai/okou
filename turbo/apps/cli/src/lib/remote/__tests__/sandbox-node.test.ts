@@ -348,3 +348,134 @@ it.for([
     }
   },
 );
+
+it("streams Pi live subagents only to opted-in viewers and keeps them out of completion diagnostics", async ({
+  onTestFinished,
+}) => {
+  const runDir = await mkdtemp(join(tmpdir(), "pi-agents-context-"));
+  const controller = new AbortController();
+  onTestFinished(async () => {
+    controller.abort();
+    await rm(runDir, { recursive: true, force: true });
+  });
+
+  const agentDir = join(runDir, "1");
+  const stdoutPath = join(agentDir, "stdout");
+  await mkdir(agentDir, { recursive: true });
+  await writeFile(
+    join(agentDir, "task"),
+    JSON.stringify({
+      handle: "00000000-0000-4000-8000-000000000001",
+      pid: 4242,
+      name: "Reviewer",
+      task: "Check test coverage",
+    }),
+  );
+  await writeFile(
+    stdoutPath,
+    JSON.stringify({ type: "agent_start" }) +
+      "\n" +
+      JSON.stringify({
+        type: "tool_execution_start",
+        toolCallId: "t1",
+        toolName: "bash",
+        args: { command: "SECRET_COMMAND" },
+      }) +
+      "\n",
+  );
+
+  const context = piContextService(() => {
+    return {
+      tokens: 120,
+      contextWindow: 1000,
+      systemPrompt: "sys",
+      messages: [{ role: "user", content: "hi" }],
+    };
+  }, runDir);
+  context.start(controller.signal);
+
+  let enabled = false;
+  const frames = new PassThrough({ objectMode: true });
+  const writing = context.stream(
+    controller.signal,
+    (chunk) => {
+      frames.write(chunk);
+      return Promise.resolve();
+    },
+    () => {
+      return enabled;
+    },
+  );
+
+  try {
+    const iterator = frames[Symbol.asyncIterator]();
+    const read = async () => {
+      const frame: Buffer = (await iterator.next()).value;
+      return liveRunDiagnosticsSchema.parse(JSON.parse(frame.toString()));
+    };
+
+    const legacy = await read();
+    expect(legacy.context?.runtime).toBe("pi");
+    expect(legacy.subagents).toBeUndefined();
+    expect(legacy.plan).toBeUndefined();
+
+    enabled = true;
+    let live = await read();
+    while (!live.subagents) {
+      live = await read();
+    }
+    expect(live.subagents).toEqual([
+      {
+        id: 0,
+        name: "Reviewer",
+        task: "Check test coverage",
+        status: "running",
+        activity: "command",
+        elapsed: expect.any(Number),
+      },
+    ]);
+    expect(live.plan).toBeUndefined();
+    expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
+    expect(
+      runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
+    ).toBe(false);
+
+    await appendFile(
+      stdoutPath,
+      JSON.stringify({
+        type: "tool_execution_end",
+        toolCallId: "t1",
+        toolName: "bash",
+        isError: false,
+      }) +
+        "\n" +
+        JSON.stringify({
+          type: "message_end",
+          message: { role: "assistant", stopReason: "stop" },
+        }) +
+        "\n" +
+        JSON.stringify({ type: "agent_end" }) +
+        "\n",
+    );
+    await rm(agentDir, { recursive: true, force: true });
+
+    let finished = await read();
+    while (finished.subagents?.[0]?.status !== "completed") {
+      finished = await read();
+    }
+    expect(finished.subagents).toEqual([
+      {
+        id: 0,
+        name: "Reviewer",
+        task: "Check test coverage",
+        status: "completed",
+        activity: null,
+        elapsed: expect.any(Number),
+      },
+    ]);
+  } finally {
+    controller.abort();
+    frames.destroy();
+    await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+  }
+});

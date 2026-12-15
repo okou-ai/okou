@@ -2589,7 +2589,6 @@ function createThreadSubmitMessageSignal({
       const features = runFeatures ?? (await get(featureSwitches$));
       signal.throwIfAborted();
       const document = submission.editorDocument.toMessageDocument({
-        selectedTemplate: submission.generationTemplate,
         attachments: result.attachments,
       });
       const userMessage = document ? trimUserMessageForSend(document) : null;

@@ -1,7 +1,17 @@
+import { captureHeights } from "../../signals/remote-desktop-client.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
   Button,
   ToggleButton,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRadioItemIndicator,
   DropdownMenuCheckboxItem,
   DropdownMenuCheckboxItemIndicator,
   DropdownMenuItem,
@@ -100,11 +110,97 @@ function DesktopControl({
   );
 }
 
+function CaptureResolution({
+  signals,
+  connectionId,
+  compact,
+}: Pick<DesktopProps, "signals" | "connectionId"> & {
+  readonly compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const current = useGet(signals.resolution$);
+  const select = useSet(signals.selectResolution$);
+  if (current === undefined) {
+    return null;
+  }
+  const label = t(($) => {
+    return $.remoteDesktop.resolution;
+  });
+  const automatic = t(($) => {
+    return $.remoteDesktop.automatic;
+  });
+  function format(height: number) {
+    return height === 0 ? automatic : height === 2160 ? "4K" : `${height}p`;
+  }
+  const choices = (
+    <>
+      <div className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground">
+        {t(($) => {
+          return $.remoteDesktop.resolutionHint;
+        })}
+      </div>
+      <DropdownMenuRadioGroup
+        value={String(current)}
+        onValueChange={(next: string) => {
+          const height = captureHeights.find((value) => {
+            return String(value) === next;
+          });
+          if (height !== undefined) {
+            select(connectionId, height);
+          }
+        }}
+      >
+        {captureHeights.map((height) => {
+          return (
+            <DropdownMenuRadioItem
+              key={height}
+              value={String(height)}
+              closeOnClick
+            >
+              {format(height)}
+              <DropdownMenuRadioItemIndicator />
+            </DropdownMenuRadioItem>
+          );
+        })}
+      </DropdownMenuRadioGroup>
+    </>
+  );
+  if (compact) {
+    return (
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>
+          <Monitor />
+          {label}
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>{choices}</DropdownMenuSubContent>
+      </DropdownMenuSub>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={label}
+        title={label}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        <Monitor size={16} aria-hidden />
+        {format(current)}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" localPortal>
+        {choices}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function DesktopMenu({
   signals,
+  connectionId,
   active,
   onClose,
-}: Pick<DesktopProps, "signals" | "onClose"> & { readonly active: boolean }) {
+}: Pick<DesktopProps, "signals" | "onClose" | "connectionId"> & {
+  readonly active: boolean;
+}) {
   const { t } = useTranslation();
   const toggle = useSet(signals.toggle$);
   return (
@@ -120,6 +216,11 @@ function DesktopMenu({
         })}
         <DropdownMenuCheckboxItemIndicator className="text-primary" />
       </DropdownMenuCheckboxItem>
+      <CaptureResolution
+        signals={signals}
+        connectionId={connectionId}
+        compact
+      />
       <Collapsible.Root>
         <DropdownMenuItem
           closeOnClick={false}
@@ -203,6 +304,7 @@ export function RemoteDesktop({
           statistics={<DesktopStatistics signals={signals} />}
           menu={
             <DesktopMenu
+              connectionId={connectionId}
               signals={signals}
               active={phase === "controlling"}
               onClose={onClose}
@@ -210,6 +312,7 @@ export function RemoteDesktop({
           }
         >
           <div className="flex items-center gap-2">
+            <CaptureResolution signals={signals} connectionId={connectionId} />
             <DesktopControl
               signals={signals}
               active={phase === "controlling"}

@@ -17,7 +17,6 @@ import {
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 import type {
-  GenerationTemplateRequest,
   PersistedAttachment,
   UserMessageDocument,
   ImageAnnotation,
@@ -741,11 +740,6 @@ export interface DraftSignals {
   peekRestoredUserMessage$: Command<UserMessageDocument | null, []>;
   readEditorDocument$: Command<EditorDocumentSnapshot | null, []>;
   setEditorDocument$: Command<void, [EditorDocumentSnapshot | null]>;
-  generationTemplate$: Computed<GenerationTemplateRequest | undefined>;
-  setGenerationTemplate$: Command<
-    void,
-    [GenerationTemplateRequest | undefined]
-  >;
   attachments$: Computed<ChatAttachment[]>;
   usableAttachments$: Computed<Promise<ChatAttachment[]>>;
   attachmentUploadsReady$: Computed<Promise<boolean>>;
@@ -782,7 +776,6 @@ interface DraftSeed {
   suggestionDirection?: SuggestionDirection;
   content: string;
   userMessage: UserMessageDocument | null;
-  generationTemplate: GenerationTemplateRequest | undefined;
   attachments: ChatAttachment[];
 }
 
@@ -1102,7 +1095,6 @@ function createReconcileRestoredAttachments(
 function createDraftLifecycleSignals({
   draftInput,
   draftDocument,
-  internalGenerationTemplate$,
   internalAttachments$,
   internalVoiceClipIds$,
   internalDragOver$,
@@ -1110,7 +1102,6 @@ function createDraftLifecycleSignals({
 }: {
   draftInput: ReturnType<typeof createDraftInputSignals>;
   draftDocument: ReturnType<typeof createDraftDocumentSignals>;
-  internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
   internalAttachments$: State<ChatAttachment[]>;
   internalVoiceClipIds$: State<readonly string[]>;
   internalDragOver$: State<boolean>;
@@ -1123,7 +1114,6 @@ function createDraftLifecycleSignals({
     set(draftInput.setInput$, "");
     set(draftDocument.setRestoredUserMessage$, null);
     set(draftDocument.setEditorDocument$, null);
-    set(internalGenerationTemplate$, undefined);
     const attachments = get(internalAttachments$);
     for (const attachment of attachments) {
       set(attachment.cancel$);
@@ -1141,7 +1131,6 @@ function createDraftLifecycleSignals({
     ({ set }, value: DraftSeed, signal: AbortSignal): Promise<boolean> => {
       signal.throwIfAborted();
       set(draftDocument.setEditorDocument$, null);
-      set(internalGenerationTemplate$, value.generationTemplate);
       set(internalAttachments$, value.attachments);
       set(
         internalVoiceClipIds$,
@@ -1167,14 +1156,12 @@ function createComposerDraftPrepend(
   {
     draftInput,
     draftDocument,
-    internalGenerationTemplate$,
     internalAttachments$,
     internalVoiceClipIds$,
     seed$,
   }: {
     draftInput: ReturnType<typeof createDraftInputSignals>;
     draftDocument: ReturnType<typeof createDraftDocumentSignals>;
-    internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
     internalAttachments$: State<ChatAttachment[]>;
     internalVoiceClipIds$: State<readonly string[]>;
     clear$: Command<void, []>;
@@ -1193,12 +1180,10 @@ function createComposerDraftPrepend(
       const voiceClipIds = get(internalVoiceClipIds$);
       const hadLocalDraft =
         get(draftInput.hasLocalInput$) ||
-        get(internalGenerationTemplate$) !== undefined ||
         get(internalAttachments$).length > 0 ||
         voiceClipIds.length > 0;
       const current =
         set(draftDocument.readEditorDocument$)?.toMessageDocument({
-          selectedTemplate: get(internalGenerationTemplate$),
           voiceClipIds,
         }) ??
         set(draftDocument.peekRestoredUserMessage$) ??
@@ -1241,7 +1226,6 @@ function createComposerDraftPrepend(
           suggestionDirection: value.suggestionPreset
             ? { ...value.suggestionPreset, direction_type: "preset" }
             : undefined,
-          generationTemplate: get(internalGenerationTemplate$),
           attachments: [
             ...get(internalAttachments$),
             ...(value.draftAttachments ?? []).map(createRestoredAttachment),
@@ -1273,7 +1257,6 @@ function createComposerDraftReconcile(
 function createComposerDraftHandoffSignals({
   draftInput,
   draftDocument,
-  internalGenerationTemplate$,
   internalAttachments$,
   internalVoiceClipIds$,
   clear$,
@@ -1282,7 +1265,6 @@ function createComposerDraftHandoffSignals({
 }: {
   draftInput: ReturnType<typeof createDraftInputSignals>;
   draftDocument: ReturnType<typeof createDraftDocumentSignals>;
-  internalGenerationTemplate$: State<GenerationTemplateRequest | undefined>;
   internalAttachments$: State<ChatAttachment[]>;
   internalVoiceClipIds$: State<readonly string[]>;
   clear$: Command<void, []>;
@@ -1310,7 +1292,6 @@ function createComposerDraftHandoffSignals({
     {
       draftInput,
       draftDocument,
-      internalGenerationTemplate$,
       internalAttachments$,
       internalVoiceClipIds$,
       clear$,
@@ -1368,7 +1349,6 @@ function createComposerDraftHandoffSignals({
               suggestionDirection: get(draftInput.suggestionDirection$),
               content: mergedContent,
               userMessage: mergedDocument,
-              generationTemplate: get(internalGenerationTemplate$),
               attachments: [
                 ...get(internalAttachments$),
                 ...restored.attachments.map(createRestoredAttachment),
@@ -1538,21 +1518,9 @@ export function createDraftSignals(): DraftSignals {
   const threadIdentity = createDraftThreadIdentitySignals();
   const draftDocument = createDraftDocumentSignals();
   const draftInput = createDraftInputSignals(draftDocument);
-  const internalGenerationTemplate$ = state<
-    GenerationTemplateRequest | undefined
-  >(undefined);
   const draftAttachments = createDraftAttachmentSignals();
   const voiceClips = createDraftVoiceClipSignals();
   const internalDragOver$ = state(false);
-
-  const generationTemplate$ = computed((get) => {
-    return get(internalGenerationTemplate$);
-  });
-  const setGenerationTemplate$ = command(
-    ({ set }, value: GenerationTemplateRequest | undefined) => {
-      set(internalGenerationTemplate$, value);
-    },
-  );
 
   const dragOver$ = computed((get) => {
     return get(internalDragOver$);
@@ -1564,7 +1532,6 @@ export function createDraftSignals(): DraftSignals {
   const { clear$, seed$ } = createDraftLifecycleSignals({
     draftInput,
     draftDocument,
-    internalGenerationTemplate$,
     internalAttachments$: draftAttachments.internalAttachments$,
     internalVoiceClipIds$: voiceClips.internalVoiceClipIds$,
     internalDragOver$,
@@ -1581,7 +1548,6 @@ export function createDraftSignals(): DraftSignals {
   } = createComposerDraftHandoffSignals({
     draftInput,
     draftDocument,
-    internalGenerationTemplate$,
     internalAttachments$: draftAttachments.internalAttachments$,
     internalVoiceClipIds$: voiceClips.internalVoiceClipIds$,
     clear$,
@@ -1601,8 +1567,6 @@ export function createDraftSignals(): DraftSignals {
     peekRestoredUserMessage$: draftDocument.peekRestoredUserMessage$,
     readEditorDocument$: draftDocument.readEditorDocument$,
     setEditorDocument$: draftDocument.setEditorDocument$,
-    generationTemplate$,
-    setGenerationTemplate$,
     ...draftAttachments.signals,
     ...voiceClips.signals,
     dragOver$,

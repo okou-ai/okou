@@ -350,15 +350,7 @@ function availableStoredConnectorSecretNames(
 function storedConnectorEnvironmentFromSnapshot(
   snapshot: StoredConnectorMaterializationSnapshot | null,
   declaredPlaceholders: Readonly<Record<string, string>> | undefined,
-): Pick<
-  BuiltinConnectorRuntimeContext,
-  | "vars"
-  | "storedEnvironment"
-  | "secretConnectorMap"
-  | "secretConnectorMetadataMap"
-> & {
-  readonly environmentSecretPlaceholders: Record<string, string> | undefined;
-} {
+) {
   if (!snapshot) {
     return {
       vars: undefined,

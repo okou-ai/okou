@@ -620,28 +620,6 @@ export const discordClient = Object.freeze({
       signal,
     );
   },
-  editDiscordMessage(
-    args: DiscordBotCredentials & {
-      readonly channelId: string;
-      readonly messageId: string;
-      readonly content: string;
-    },
-    signal: AbortSignal,
-  ): Promise<DiscordApiResult<DiscordMessage>> {
-    return requestDiscord(
-      {
-        botToken: args.botToken,
-        path: `/channels/${snowflake(args.channelId)}/messages/${snowflake(args.messageId)}`,
-        method: "PATCH",
-        schema: discordMessageSchema,
-        body: JSON.stringify({
-          content: string().min(1).max(2000).parse(args.content),
-          allowed_mentions: allowedMentions,
-        }),
-      },
-      signal,
-    );
-  },
   openDiscordDm(
     args: DiscordBotCredentials & { readonly userId: string },
     signal: AbortSignal,

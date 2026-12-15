@@ -301,7 +301,6 @@ const prepareDirectionComposer$ = command(
           ...session.impression,
           direction_type: "custom",
         },
-        generationTemplate: undefined,
         attachments: files.map(createRestoredAttachment),
       },
       signal,
@@ -402,7 +401,6 @@ const sendAgentSuggestionOption$ = command(
         content: prompt,
         suggestionDirection: direction,
         userMessage,
-        generationTemplate: undefined,
         attachments: (option.draft.draftAttachments ?? []).map(
           createRestoredAttachment,
         ),
@@ -417,7 +415,6 @@ const sendAgentSuggestionOption$ = command(
         draft,
         preserveWorkspaceDraft: true,
         prompt,
-        generationTemplate: undefined,
         editorDocument: createMessageDocumentSnapshot(userMessage),
         onOptimisticSend: (threadId) => {
           showSuggestionSent();

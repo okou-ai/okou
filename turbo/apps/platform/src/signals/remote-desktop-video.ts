@@ -134,6 +134,76 @@ async function accept(
   return new Processor({ track: receiver.track, maxBufferSize: 1 }).readable;
 }
 
+// WebRTC reports cumulative seconds. Show the last interval per picture,
+// leaving unsupported measurements and idle intervals blank.
+function perFrame(
+  total?: number,
+  count?: number,
+  previousTotal?: number,
+  previousCount?: number,
+) {
+  if (
+    total === undefined ||
+    count === undefined ||
+    previousTotal === undefined ||
+    previousCount === undefined ||
+    count <= previousCount ||
+    total < previousTotal
+  ) {
+    return undefined;
+  }
+  return (1000 * (total - previousTotal)) / (count - previousCount);
+}
+
+type Feedback = (data: Uint8Array<ArrayBuffer>) => void;
+
+function measurement(value: number | undefined) {
+  return value === undefined || !Number.isFinite(value)
+    ? 65_535
+    : Math.min(65_534, Math.max(0, Math.round(value)));
+}
+
+function reportFeedback(
+  send: Feedback,
+  entry: RTCInboundRtpStreamStats,
+  last: RTCInboundRtpStreamStats,
+  bufferMs?: number,
+  decodeMs?: number,
+) {
+  if (
+    entry.packetsReceived === undefined ||
+    last.packetsReceived === undefined ||
+    entry.timestamp - last.timestamp > 2000
+  ) {
+    return;
+  }
+  const received = entry.packetsReceived - last.packetsReceived;
+  const lost =
+    entry.packetsLost === undefined || last.packetsLost === undefined
+      ? undefined
+      : Math.max(0, entry.packetsLost - last.packetsLost);
+  // Static desktops have no continuous stream. A handful of packets cannot
+  // establish a useful loss rate, and an idle interval must not imply recovery.
+  if (received <= 0) {
+    return;
+  }
+  const loss =
+    lost !== undefined && received + lost >= 20
+      ? (1000 * lost) / (received + lost)
+      : undefined;
+  const data = new Uint8Array(9);
+  const view = new DataView(data.buffer);
+  data[0] = 4;
+  view.setUint16(1, measurement(loss));
+  view.setUint16(
+    3,
+    measurement(entry.jitter === undefined ? undefined : entry.jitter * 1000),
+  );
+  view.setUint16(5, measurement(bufferMs));
+  view.setUint16(7, measurement(decodeMs));
+  send(data);
+}
+
 // SDP authenticates both DTLS fingerprints via the paired channel. Select
 // exactly one path before capture starts. Never replay input on a new link.
 export async function desktopVideo(
@@ -141,7 +211,7 @@ export async function desktopVideo(
   flags: number,
   codec: number,
   signal: AbortSignal,
-  stop: () => void,
+  { stop, feedback }: { stop: () => void; feedback: Feedback | undefined },
 ) {
   if (!(flags & TRACK) || codec === 3) {
     await channel.write(new Uint8Array(4));
@@ -181,17 +251,35 @@ export async function desktopVideo(
           { signal },
         );
         let received = 0;
+        let previous: RTCInboundRtpStreamStats | undefined;
+        let bufferMs: number | undefined;
+        let decodeMs: number | undefined;
         setLoop(
           async () => {
             const report = await peer.getStats();
-            for (const entry of report.values() as Iterable<{
-              type: string;
-              bytesReceived?: number;
-            }>) {
-              if (entry.type === "inbound-rtp") {
-                received = entry.bytesReceived ?? received;
-              }
+            const entry = Array.from(
+              report.values() as Iterable<RTCInboundRtpStreamStats>,
+            ).find((item) => {
+              return item.type === "inbound-rtp" && item.kind === "video";
+            });
+            received = entry?.bytesReceived ?? received;
+            const last = entry?.id === previous?.id ? previous : undefined;
+            bufferMs = perFrame(
+              entry?.jitterBufferDelay,
+              entry?.jitterBufferEmittedCount,
+              last?.jitterBufferDelay,
+              last?.jitterBufferEmittedCount,
+            );
+            decodeMs = perFrame(
+              entry?.totalDecodeTime,
+              entry?.framesDecoded,
+              last?.totalDecodeTime,
+              last?.framesDecoded,
+            );
+            if (feedback && entry && last && !signal.aborted) {
+              reportFeedback(feedback, entry, last, bufferMs, decodeMs);
             }
+            previous = entry;
             return false;
           },
           500,
@@ -199,6 +287,12 @@ export async function desktopVideo(
         );
         return {
           stream: answer.value,
+          get bufferMs() {
+            return bufferMs;
+          },
+          get decodeMs() {
+            return decodeMs;
+          },
           get received() {
             return received;
           },

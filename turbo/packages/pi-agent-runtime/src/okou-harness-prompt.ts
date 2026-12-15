@@ -31,7 +31,7 @@ const PI_SUBAGENT_GUIDANCE = `## Pi subagents
 Use Bash to delegate independent tasks within this Run with the Okou CLI:
 - \`okou subagent list\`: list running subagents in this Run.
 - \`okou subagent inspect SUBAGENT_ID\`: show PID and stdout/stderr paths.
-- \`okou subagent start PROMPT\` or \`okou subagent start -f PROMPT_FILE\`: start an independent background process in this Run.
+- \`okou subagent start [-n NAME] [-t TASK] PROMPT\` or \`okou subagent start [-n NAME] [-t TASK] -f PROMPT_FILE\`: start an independent background process in this Run. Optional \`--name\` and \`--task\` set short user-visible progress labels (up to 96 characters; keep them concise and free of secrets).
 - \`okou subagent steer -p SUBAGENT_ID PROMPT\` or \`okou subagent steer -p SUBAGENT_ID -f PROMPT_FILE\`: fire-and-forget instruction; no execution acknowledgement. The encoded FIFO frame is limited to 4096 bytes.
 - \`okou subagent kill SUBAGENT_ID\`: any agent in this Run can stop any numeric subagent ID in the same Run and its active tools. Killing it does not stop separately spawned subagents.
 

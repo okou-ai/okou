@@ -105,6 +105,27 @@ class ScreenTest(unittest.TestCase):
         self.addCleanup(proc.kill)
         return proc
 
+    def test_capture_limits_keep_the_source_aspect_ratio(self):
+        for flags, source, expected in [
+            (0, "3840x2160", (1920, 1080)),
+            (5, "3840x2160", (3840, 2160)),
+            (13, "3840x2160", (1920, 1080)),
+            (16, "3840x2400", (2304, 1440)),
+            (24, "4096x2160", (3840, 2024)),
+            (24, "1280x720", (1280, 720)),
+        ]:
+            with self.subTest(flags=flags, source=source):
+                # EOF before the transport choice stops capture after the header.
+                header = subprocess.check_output(
+                    [
+                        "xvfb-run", "-a", "-s", f"-screen 0 {source}x24",
+                        "/usr/bin/python3", "-I", "-u", str(SCREEN),
+                    ],
+                    input=f"{flags}\n".encode(),
+                    timeout=10,
+                )
+                self.assertEqual(struct.unpack(">HHB", header)[:2], expected)
+
     def test_greeter_frame_and_seat_change(self):
         with (
             tempfile.TemporaryDirectory() as root,

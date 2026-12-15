@@ -227,7 +227,9 @@ export const readHostedSitePolicy$ = command(
   },
 );
 
-type SitePolicy = Awaited<ReturnType<typeof readHostedSitePolicy$.write>>;
+export type SitePolicy = Awaited<
+  ReturnType<typeof readHostedSitePolicy$.write>
+>;
 
 /** Evaluate the policy snapshot already read for this admission. */
 export const checkHostedSitePolicyAccess$ = command(
@@ -320,7 +322,7 @@ function publishedDeployment() {
   );
 }
 
-const readManageableSitePolicy$ = command(
+export const readManageableSitePolicy$ = command(
   async ({ get, set }, owner: Owner, signal: AbortSignal) => {
     const database = get(db$);
     const policy = await set(

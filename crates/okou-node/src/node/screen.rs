@@ -1,6 +1,8 @@
 //! One paired screen protocol. The helper writes a display header followed
 //! by complete access units, never a network socket. See docs/node-tunnel-protocol.md.
+mod direct_rate;
 mod video;
+use direct_rate::{DirectRate, Sample};
 use std::io;
 use std::process::Stdio;
 use std::time::Duration;
@@ -17,6 +19,15 @@ const KEY: u8 = 1;
 const DELTA: u8 = 2;
 const CURSOR: u8 = 3;
 type Size = (u16, u16);
+
+pub(super) fn features() -> Vec<String> {
+    vec![
+        "resolution".into(),
+        "rtpFeedback".into(),
+        #[cfg(target_os = "macos")]
+        "pixelScroll".into(),
+    ]
+}
 
 fn invalid() -> io::Error {
     io::ErrorKind::InvalidData.into()
@@ -66,7 +77,8 @@ fn helper() -> io::Result<Command> {
 pub(super) async fn serve(mut stream: DuplexStream) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
     let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
-    if flags > 7 {
+    // Bits 3–4 select the capture ceiling. Older viewers leave both unset.
+    if flags > 0x1f {
         return Err(invalid());
     }
     let mut child = helper()?
@@ -117,9 +129,10 @@ pub(super) async fn serve(mut stream: DuplexStream) -> io::Result<()> {
     } else {
         input.write_all(b"D\n").await?;
     }
+    let direct_rate = video.as_ref().map(|_| DirectRate::new(size));
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
-        result = events(reader, input, size, pending, requests) => result,
+        result = events(reader, input, size, pending, requests, direct_rate) => result,
         result = frames(output, writer, video, sent) => result,
         result = video::feedback(feedback, refresh) => result,
     }
@@ -174,6 +187,7 @@ async fn events(
     (w, h): Size,
     mut pending: mpsc::Receiver<(Instant, usize)>,
     mut requests: mpsc::Receiver<()>,
+    mut direct_rate: Option<DirectRate>,
 ) -> io::Result<()> {
     let mut rate = Rate::new();
     loop {
@@ -206,6 +220,21 @@ async fn events(
                 let x = reader.read_u16().await?.min(w - 1);
                 let y = reader.read_u16().await?.min(h - 1);
                 format!("P {mask} {x} {y}\n")
+            }
+            4 => {
+                let controller = direct_rate.as_mut().ok_or_else(invalid)?;
+                let sample = Sample::read(&mut reader).await?;
+                let Some(target) = controller.observe(sample, Instant::now()) else {
+                    continue;
+                };
+                format!("B {target}\n")
+            }
+            5 if cfg!(target_os = "macos") => {
+                let x = reader.read_u16().await?.min(w - 1);
+                let y = reader.read_u16().await?.min(h - 1);
+                let dx = reader.read_i16().await?;
+                let dy = reader.read_i16().await?;
+                format!("W {x} {y} {dx} {dy}\n")
             }
             _ => return Err(invalid()),
         };
@@ -286,15 +315,110 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            events(host, input, (8, 8), mpsc::channel(1).1, mpsc::channel(1).1)
-                .await
-                .unwrap_err()
-                .kind(),
+            events(
+                host,
+                input,
+                (8, 8),
+                mpsc::channel(1).1,
+                mpsc::channel(1).1,
+                None
+            )
+            .await
+            .unwrap_err()
+            .kind(),
             io::ErrorKind::InvalidData
         );
         let mut text = String::new();
         helper.read_to_string(&mut text).await.unwrap();
         assert_eq!(text, "K 1 65293\nP 1 7 3\n");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn pixel_scroll_clamps_the_point_and_preserves_signed_distances() {
+        let (host, mut client) = duplex(64);
+        let (input, mut helper) = duplex(64);
+        client
+            .write_all(&[5, 0, 10, 0, 3, 255, 248, 1, 2])
+            .await
+            .unwrap();
+        client.shutdown().await.unwrap();
+        let result = events(
+            host,
+            input,
+            (8, 8),
+            mpsc::channel(1).1,
+            mpsc::channel(1).1,
+            None,
+        )
+        .await;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        let mut text = String::new();
+        helper.read_to_string(&mut text).await.unwrap();
+        assert_eq!(text, "W 7 3 -8 258\n");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn direct_feedback_updates_the_encoder_without_blocking_input() {
+        let (host, mut client) = duplex(64);
+        let (input, mut helper) = duplex(64);
+        let size = (1920, 1080);
+        let receive = events(
+            host,
+            input,
+            size,
+            mpsc::channel(1).1,
+            mpsc::channel(1).1,
+            Some(DirectRate::new(size)),
+        );
+        let exercise = async {
+            // High jitter, then elevated buffer and decode time. The
+            // interleaved pointer command must reach the helper immediately.
+            client
+                .write_all(&[4, 0, 0, 0, 30, 0, 0, 0, 0, 3, 0, 0, 5, 0, 6])
+                .await
+                .unwrap();
+            let mut position = [0; 8];
+            helper.read_exact(&mut position).await.unwrap();
+            assert_eq!(&position, b"P 0 5 6\n");
+            tokio::time::advance(Duration::from_millis(500)).await;
+            client
+                .write_all(&[4, 0, 0, 0, 0, 0, 30, 0, 25])
+                .await
+                .unwrap();
+            let mut rate = [0; 11];
+            helper.read_exact(&mut rate).await.unwrap();
+            assert_eq!(&rate, b"B 11200000\n");
+        };
+        tokio::select! {
+            result = receive => panic!("unexpected input end: {result:?}"),
+            result = timeout(Duration::from_secs(2), exercise) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn feedback_cannot_change_the_tunnel_bitrate_or_send_arbitrary_rates() {
+        for (rate, loss) in [(None, 10_u16), (Some(DirectRate::new((8, 8))), 1001)] {
+            let [hi, lo] = loss.to_be_bytes();
+            let (host, mut client) = duplex(64);
+            let (input, mut helper) = duplex(64);
+            client
+                .write_all(&[4, hi, lo, 0, 1, 0, 1, 0, 1])
+                .await
+                .unwrap();
+            client.shutdown().await.unwrap();
+            let result = events(
+                host,
+                input,
+                (8, 8),
+                mpsc::channel(1).1,
+                mpsc::channel(1).1,
+                rate,
+            )
+            .await;
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert_eq!(helper.read(&mut [0; 1]).await.unwrap(), 0);
+        }
     }
 
     #[tokio::test]
@@ -311,7 +435,7 @@ mod tests {
             .await
             .unwrap();
         let send = frames(output, writer, None, sent);
-        let receive = events(reader, input, (8, 8), pending, mpsc::channel(1).1);
+        let receive = events(reader, input, (8, 8), pending, mpsc::channel(1).1, None);
         let exercise = async {
             let mut frame = [0; 12];
             client.read_exact(&mut frame).await.unwrap();

@@ -20,9 +20,8 @@ import {
 import { findActiveArtifactForFile$ } from "./artifact-file-share-access.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
 import {
-  getHostedSiteVisibility$,
   isClerkOrgMember$,
-  readHostedSitePolicy$,
+  readManageableSitePolicy$,
 } from "./hosted-site-access.service";
 
 export type ChannelSharingResource = {
@@ -162,28 +161,25 @@ export const channelSharingResource$ = command(
     ) {
       return null;
     }
-    const [policy, livePolicy] = await Promise.all([
-      set(
-        getHostedSiteVisibility$,
-        { siteId: site.id, userId: site.userId, orgId: site.orgId },
-        signal,
-      ),
-      set(readHostedSitePolicy$, site.id, signal),
-    ]);
+    const policy = await set(
+      readManageableSitePolicy$,
+      { siteId: site.id, userId: site.userId, orgId: site.orgId },
+      signal,
+    );
     signal.throwIfAborted();
-    if (!policy || !livePolicy?.artifactId) {
+    if (!policy?.artifactId) {
       return null;
     }
     const shares = await set(
       loadArtifactShares$,
-      { artifactId: livePolicy.artifactId, orgId: site.orgId },
+      { artifactId: policy.artifactId, orgId: site.orgId },
       signal,
     );
     return {
       kind: "site",
       title: site.publicSlug,
       id: site.id,
-      artifactId: livePolicy.artifactId,
+      artifactId: policy.artifactId,
       userId: site.userId,
       orgId: site.orgId,
       url: `${hostedLinkOrigin("current", site.publicSlug)}/`,

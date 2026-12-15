@@ -388,6 +388,9 @@ jobs:
         timeout-minutes: 20
         env:
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          GRADLE_OPTS: >-
+            ${{ env.GRADLE_OPTS }}
+            -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
         run: exec bash android/scripts/test-release.sh --install-emulator
       - name: Verify the Release artifact pair exists
         id: release-artifacts

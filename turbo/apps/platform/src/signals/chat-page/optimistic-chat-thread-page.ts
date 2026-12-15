@@ -70,7 +70,7 @@ interface SendNewThreadMessageRequest {
   prompt: string;
   /** Undefined uses the composer selection; null resolves the member default. */
   modelSelection?: ModelProviderSelection | null;
-  generationTemplate: GenerationTemplateRequest | undefined;
+  generationTemplate?: GenerationTemplateRequest;
   generationTemplateTitleSnapshot?: string;
   editorDocument?: EditorDocumentSnapshot;
   routeSearchParams?: URLSearchParams;
@@ -100,7 +100,6 @@ function userMessageForNewThread(
   }
   const userMessage = request.editorDocument
     ? request.editorDocument.toMessageDocument({
-        selectedTemplate: generationTemplate,
         attachments: prepared.attachments,
       })
     : textToMessageDocument(
@@ -401,7 +400,6 @@ const clearSubmittedNewThreadDraft$ = command(
       readonly submittedInput: string;
       readonly submittedDocument: EditorDocumentSnapshot | null;
       readonly submittedAttachments: readonly ChatAttachment[];
-      readonly submittedTemplate: GenerationTemplateRequest | undefined;
     },
     signal: AbortSignal,
   ) => {
@@ -409,8 +407,7 @@ const clearSubmittedNewThreadDraft$ = command(
     const unchanged =
       get(draft.input$) === args.submittedInput &&
       set(draft.readEditorDocument$) === args.submittedDocument &&
-      get(draft.attachments$) === args.submittedAttachments &&
-      get(draft.generationTemplate$) === args.submittedTemplate;
+      get(draft.attachments$) === args.submittedAttachments;
     if (!unchanged) {
       return;
     }
@@ -468,7 +465,6 @@ const sendNewThreadMessage$ = command(
     const submittedInput = get(draft.input$);
     const submittedDocument = set(draft.readEditorDocument$);
     const submittedAttachments = get(draft.attachments$);
-    const submittedTemplate = get(draft.generationTemplate$);
     const resolved = await set(
       resolveNewThreadModelSelection$,
       request.modelSelection,
@@ -554,7 +550,6 @@ const sendNewThreadMessage$ = command(
         submittedInput,
         submittedDocument,
         submittedAttachments,
-        submittedTemplate,
       },
       signal,
     );

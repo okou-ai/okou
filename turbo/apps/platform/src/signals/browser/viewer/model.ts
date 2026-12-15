@@ -35,19 +35,6 @@ export type ViewerTransition =
   | { type: "failed"; error: ViewerError }
   | ImageEvent
   | { type: "disconnected"; established: boolean; error: ViewerError };
-export type ViewerIntentTransition = Extract<
-  ViewerTransition,
-  {
-    type:
-      | "pause"
-      | "select"
-      | "target-lost"
-      | "failed"
-      | "discovery-failed"
-      | "closed"
-      | "disconnected";
-  }
->;
 type SnapshotTransition = Exclude<ViewerTransition, ImageEvent>;
 
 type ViewerLifecycle = Omit<ViewerSnapshot, "inventory">;
@@ -475,13 +462,7 @@ function createModelTransitions(
     set(toolbarChanged$);
     return undefined;
   });
-  const commitIntent$ = command(
-    ({ get, set }, event: ViewerIntentTransition) => {
-      set(transition$, event);
-      return get(intentState$);
-    },
-  );
-  return { transition$, commitIntent$ };
+  return { transition$ };
 }
 
 function createFaviconActions(atoms: ModelAtoms) {

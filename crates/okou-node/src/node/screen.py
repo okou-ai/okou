@@ -294,7 +294,8 @@ def main():
     flags = int(capabilities)
     w, h = desktop.size
     fast = flags & 4 and flags & 1
-    scale = min(1, (3840 if fast else 1920) / w, (2160 if fast else 1080) / h)
+    limit = (2160 if fast else 1080, 1080, 1440, 2160)[flags >> 3]
+    scale = min(1, (limit * 16 // 9) / w, limit / h)
     width, height = max(2, int(w * scale) & ~1), max(2, int(h * scale) & ~1)
     source = desktop.source
     if fast and not wayland:

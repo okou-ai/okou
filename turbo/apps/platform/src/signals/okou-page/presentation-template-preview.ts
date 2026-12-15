@@ -86,9 +86,6 @@ function createTemplatePreviewSignals() {
   const item$ = computed((get) => {
     return get(internalItem$);
   });
-  const templateId$ = computed((get) => {
-    return get(internalItem$)?.slug ?? null;
-  });
   const selection$ = computed((get) => {
     const item = get(item$);
     const selection = get(internalSelection$);
@@ -141,7 +138,6 @@ function createTemplatePreviewSignals() {
   });
   return {
     item$,
-    templateId$,
     template$,
     selection$,
     slideDocuments$,
@@ -155,7 +151,6 @@ export function createPresentationTemplatePreviewSignals() {
   const opened = createTemplatePreviewSignals();
   return {
     openedTemplateItem$: opened.item$,
-    openedTemplateId$: opened.templateId$,
     openedTemplate$: opened.template$,
     openedTemplateSelection$: opened.selection$,
     openedTemplateSlideDocuments$: opened.slideDocuments$,

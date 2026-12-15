@@ -18,7 +18,6 @@ import {
   type ComposerVoiceInputSignals,
 } from "./composer-voice-input.ts";
 import type {
-  GenerationTemplateRequest,
   ImageAnnotation,
   UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -186,7 +185,6 @@ type ComposerTemplateUiSignals = ComposerUiSignalGroups["template"];
 
 export interface ComposerSubmission {
   readonly prompt: string;
-  readonly generationTemplate: GenerationTemplateRequest | undefined;
   readonly editorDocument: WorkflowComposerSubmissionSnapshot["editorDocument"];
 }
 
@@ -276,11 +274,6 @@ interface ComposerQueueSignals {
 
 interface ComposerTemplateSignals
   extends ComposerTemplateEditorSignals, ComposerTemplateUiSignals {
-  readonly generationTemplate$: Computed<GenerationTemplateRequest | undefined>;
-  readonly setGenerationTemplate$: Command<
-    void,
-    [GenerationTemplateRequest | undefined]
-  >;
   readonly selectTemplateAndSave$: ReturnType<
     typeof createComposerTemplateSelection
   >;
@@ -618,7 +611,6 @@ function createComposerVoiceInput(
 
 function createPaidToolHints(
   create: ComposerCreateSignals,
-  draft: DraftSignals,
   composer: WorkflowComposerSignals,
 ) {
   return computed((get) => {
@@ -627,11 +619,7 @@ function createPaidToolHints(
     if (mode === "image") {
       tools.add("image-generation");
     }
-    const selectedTemplate = get(draft.generationTemplate$);
-    const templates = get(composer.templateRequests$);
-    for (const template of selectedTemplate
-      ? [...templates, selectedTemplate]
-      : templates) {
+    for (const template of get(composer.templateRequests$)) {
       const tool = templatePaidTool(template);
       if (tool) {
         tools.add(tool);
@@ -732,7 +720,7 @@ export function createComposerSignals(
         set(subscribeProjectSkillsRealtime$, signal);
       }
     }),
-    paidToolHints$: createPaidToolHints(create, draft, workflowComposer),
+    paidToolHints$: createPaidToolHints(create, workflowComposer),
     create,
     addMenu: ui.addMenu,
     googleDrivePicker,
@@ -781,8 +769,6 @@ export function createComposerSignals(
       ),
       ...composerTemplateSignals(workflowComposer),
       ...ui.template,
-      generationTemplate$: draft.generationTemplate$,
-      setGenerationTemplate$: draft.setGenerationTemplate$,
     },
     ...annotation,
     setLifecycleRef$: createComposerLifecycleRef(
@@ -1149,7 +1135,6 @@ function createSubmitCurrentInput({
           : submission.editorDocument;
       const nextSubmission: ComposerSubmission = {
         prompt: visiblePrompt,
-        generationTemplate: get(draft.generationTemplate$),
         editorDocument,
       };
       if (!(await set(checkPaidToolForCreation$, mode, signal))) {

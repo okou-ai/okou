@@ -222,30 +222,24 @@ const releaseActivityClaim$ = command(
 const generateSummary$ = command(
   async (
     { set },
-    identity: ActivityRunIdentity,
-    prompt: string,
-    runnerTarget: RunnerControlTarget | null,
+    args: {
+      readonly identity: ActivityRunIdentity;
+      readonly summary: string | null;
+      readonly summaryRevision: string | null;
+      readonly prompt: string;
+      readonly runnerTarget: RunnerControlTarget | null;
+    },
     signal: AbortSignal,
   ): Promise<ActivitySummaryResponse> => {
+    const { identity, runnerTarget } = args;
+    if (runnerTarget === null) {
+      return storedOrUnavailable(identity.runId, args.summary);
+    }
     const db = set(writeDb$);
     const active = and(
       eq(activeAgentRuns.runId, identity.runId),
       eq(activeAgentRuns.userId, identity.userId),
     );
-    const [row] = await db
-      .select({
-        summary: activeAgentRuns.summary,
-        summaryRevision: activeAgentRuns.summaryRevision,
-      })
-      .from(activeAgentRuns)
-      .where(active);
-    signal.throwIfAborted();
-    if (!row) {
-      return emptyResponse(identity.runId, "ineligible");
-    }
-    if (runnerTarget === null) {
-      return storedOrUnavailable(identity.runId, row.summary);
-    }
     const claimId = randomUUID();
     const [claimed] = await db
       .update(activeAgentRuns)
@@ -272,7 +266,7 @@ const generateSummary$ = command(
     if (!claimed) {
       // Another viewer holds the attempt, or it is cooling down. Show whatever
       // batch exists; the next poll picks up a fresh one.
-      return storedOrUnavailable(identity.runId, row.summary);
+      return storedOrUnavailable(identity.runId, args.summary);
     }
 
     const snapshot = await fetchRunnerActivitySnapshot(
@@ -282,15 +276,15 @@ const generateSummary$ = command(
     );
     if (!snapshot) {
       await set(releaseActivityClaim$, identity.runId, claimId, signal);
-      return storedOrUnavailable(identity.runId, row.summary);
+      return storedOrUnavailable(identity.runId, args.summary);
     }
 
-    if (snapshot.revision === row.summaryRevision) {
+    if (snapshot.revision === args.summaryRevision) {
       await set(releaseActivityClaim$, identity.runId, claimId, signal);
-      return storedResponse(identity.runId, row.summary);
+      return storedResponse(identity.runId, args.summary);
     }
 
-    const trimmed = prompt.trim();
+    const trimmed = args.prompt.trim();
     const phrase = await generatePhrase(
       identity,
       {
@@ -351,6 +345,8 @@ export const requestActivitySummary$ = command(
         runnerHostname: activeAgentRuns.runnerHostname,
         runnerHeartbeatGeneration: activeAgentRuns.runnerHeartbeatGeneration,
         runnerGroup: activeAgentRuns.runnerGroup,
+        summary: activeAgentRuns.summary,
+        summaryRevision: activeAgentRuns.summaryRevision,
       })
       .from(chatThreads)
       .leftJoin(
@@ -397,9 +393,15 @@ export const requestActivitySummary$ = command(
         : null;
     const response = await set(
       generateSummary$,
-      identity,
-      row.userMessage ? projectUserMessage(row.userMessage).agentPrompt : "",
-      runnerTarget,
+      {
+        identity,
+        summary: row.summary,
+        summaryRevision: row.summaryRevision,
+        prompt: row.userMessage
+          ? projectUserMessage(row.userMessage).agentPrompt
+          : "",
+        runnerTarget,
+      },
       signal,
     );
     if (response.status === "ineligible") {

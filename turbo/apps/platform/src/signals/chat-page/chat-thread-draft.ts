@@ -17,7 +17,6 @@ export function createThreadDraftLoad(
   const hasLocalDraft$ = computed((get) => {
     return (
       get(draft.hasLocalInput$) ||
-      get(draft.generationTemplate$) !== undefined ||
       get(draft.attachments$).length > 0 ||
       get(draft.voiceClipIds$).length > 0
     );
@@ -94,7 +93,6 @@ export function createThreadDraftLoad(
             : undefined,
           content: restoredDraft.content,
           userMessage: restoredDraft.userMessage,
-          generationTemplate: undefined,
           attachments: restoredAttachments,
         },
         signal,

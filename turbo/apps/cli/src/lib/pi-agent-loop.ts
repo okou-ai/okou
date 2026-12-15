@@ -21,6 +21,7 @@ import {
   writePiPreparationTiming,
 } from "./pi-startup-timing";
 
+import { piSubagentRunDirectory } from "./pi-subagents";
 import { piContextService } from "./remote/agent-context";
 import { publishSandbox } from "./remote/sandbox-node";
 import { PI_EFFECTIVE_THINKING_ENV } from "./pi-session-env";
@@ -256,11 +257,17 @@ export async function runPiSandboxAgentLoop(args: {
       ? {
           onContextReady(read) {
             const controller = new AbortController();
+            let subagentsDirectory: string | undefined;
+            try {
+              subagentsDirectory = piSubagentRunDirectory(args.config.runId);
+            } catch {
+              // Keep optional live subagent progress from affecting context reporting.
+            }
             // Keep optional transport failures off the RPC stdout channel.
             void publishSandbox(
               {
                 ports: [],
-                context: piContextService(read),
+                context: piContextService(read, subagentsDirectory),
                 log: console.error,
                 ready: () => {
                   return undefined;

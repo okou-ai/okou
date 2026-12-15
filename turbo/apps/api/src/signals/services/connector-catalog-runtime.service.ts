@@ -47,7 +47,6 @@ import type {
   ConnectorCatalogExecutionConnector,
   ConnectorCatalogRuntimeConnector,
 } from "./connector-catalog-columns";
-import { ConnectorCatalogLoadTiming } from "./connector-catalog-load-timing.service";
 import {
   createAcceptedConnectorServerFirewallCatalogFromConnectors,
   selectConnectorServerFirewalls,
@@ -738,10 +737,10 @@ function materializeConnectorRuntimeEntry(
   return connector;
 }
 
-function connectorRuntimeState(
-  acceptedSnapshot: ConnectorCatalogView,
-  timing: ConnectorCatalogLoadTiming | undefined,
-): { readonly state: ConnectorRuntimeState; readonly created: boolean } {
+function connectorRuntimeState(acceptedSnapshot: ConnectorCatalogView): {
+  readonly state: ConnectorRuntimeState;
+  readonly created: boolean;
+} {
   const key = runtimeCatalogKey(acceptedSnapshot.identity);
   const cache = runtimeCatalogCache();
   if (cache.key === key && cache.state !== undefined) {
@@ -768,14 +767,7 @@ function connectorRuntimeState(
   const state: ConnectorRuntimeState = {
     acceptedSnapshot,
     connectors,
-    serverFirewalls: timing
-      ? timing.measureSync(
-          "api_dispatch_connector_catalog_materialize_server_firewalls",
-          () => {
-            return createServerFirewalls();
-          },
-        )
-      : createServerFirewalls(),
+    serverFirewalls: createServerFirewalls(),
     snapshot: undefined,
   };
   cache.key = key;
@@ -932,7 +924,7 @@ export function materializeConnectorRuntimeLookup<
 export function materializeConnectorRuntimeSnapshot(
   acceptedSnapshot: AcceptedConnectorCatalogSnapshot,
 ): ConnectorRuntimeSnapshot {
-  const { state } = connectorRuntimeState(acceptedSnapshot, undefined);
+  const { state } = connectorRuntimeState(acceptedSnapshot);
   if (state.snapshot !== undefined) {
     return state.snapshot;
   }

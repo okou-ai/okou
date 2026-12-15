@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -86,6 +87,12 @@ android_workflow = json.loads(subprocess.check_output(
 android = android_workflow['jobs']
 smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') == 'release-smoke')
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
+smoke_opts = smoke['env']['GRADLE_OPTS'].replace(
+    '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
+assert shlex.split(smoke_opts) == [
+    *shlex.split(publisher['env']['GRADLE_OPTS']),
+    '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
+]
 screenshot_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-screenshots.yml')], text=True))
 screenshots = screenshot_workflow['jobs']['capture']

@@ -11,6 +11,7 @@ import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
 import { glob, open } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { streamPiSubagents } from "./pi-live-subagents";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { uuid } from "zod";
 
@@ -187,6 +188,14 @@ class DiagnosticsReader {
   }
 }
 
+type LiveProgress = ReturnType<typeof liveProgressSchema.parse>;
+type ProgressSource =
+  | Readable
+  | ((
+      signal: AbortSignal,
+      update: (value: LiveProgress) => void,
+    ) => Promise<void>);
+
 // A single producer per sandbox, independent of viewers. Only changed aggregate
 // context is sent to the Runner while nobody is reading the live panel.
 function publisher(
@@ -194,12 +203,12 @@ function publisher(
     signal: AbortSignal,
     update: (value: ContextSnapshot) => void,
   ) => Promise<void>,
-  input?: Readable,
+  progressSource?: ProgressSource,
 ): ContextSource {
   let context: ContextSnapshot | undefined;
   let usage: LiveRunDiagnostics["usage"];
   let liveRates: LiveRunDiagnostics["liveRates"];
-  let progress: ReturnType<typeof liveProgressSchema.parse> | undefined;
+  let progress: LiveProgress | undefined;
   let observedAt = 0;
   function snapshot() {
     const seconds = Math.floor((performance.now() - observedAt) / 1000);
@@ -239,8 +248,20 @@ function publisher(
       }
     },
     start(signal: AbortSignal) {
-      if (input) {
-        const lines = createInterface({ input, signal });
+      if (typeof progressSource === "function") {
+        void progressSource(signal, (value) => {
+          try {
+            progress = liveProgressSchema.parse(value);
+            observedAt = performance.now();
+          } catch {
+            // Isolate a malformed optional feed from usage reporting.
+            progress = undefined;
+          }
+        }).catch(() => {
+          if (!signal.aborted) progress = undefined;
+        });
+      } else if (progressSource) {
+        const lines = createInterface({ input: progressSource, signal });
         lines.on("line", (line) => {
           try {
             progress = liveProgressSchema.parse(JSON.parse(line));
@@ -399,14 +420,17 @@ export function contextService(
   }, progress);
 }
 
-function snapshotService(read: () => ContextSnapshot | undefined) {
+function snapshotService(
+  read: () => ContextSnapshot | undefined,
+  progress?: ProgressSource,
+) {
   return publisher(async (signal, update) => {
     while (!signal.aborted) {
       const snapshot = read();
       if (snapshot) update(snapshot);
       await delay(750, undefined, { signal });
     }
-  });
+  }, progress);
 }
 
 export function acpContextService(
@@ -441,7 +465,13 @@ export function piContextService(
         messages: readonly unknown[];
       }
     | undefined,
+  subagentsDirectory?: string,
 ) {
+  const progress: ProgressSource | undefined = subagentsDirectory
+    ? (signal, update) => {
+        return streamPiSubagents(subagentsDirectory, signal, update);
+      }
+    : undefined;
   return snapshotService(() => {
     const data = read();
     if (!data) return undefined;
@@ -462,5 +492,5 @@ export function piContextService(
       window: data.contextWindow,
       bytes,
     };
-  });
+  }, progress);
 }
