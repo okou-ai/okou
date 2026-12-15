@@ -486,8 +486,9 @@ class TestErrorHandler:
 
         with usage_webhook_api() as webhook:
             mitm_addon.error(flow)
+            usage.flush_usage_events(trigger="test")
 
-        assert webhook.request_count == 0
+        assert webhook.usage_events() == []
         assert flow.response.stream is False
         assert stream_capture.captured_response_stream_body(flow) is None
         assert "_connector_response_finalizer" not in flow.metadata
