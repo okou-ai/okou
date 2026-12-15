@@ -470,6 +470,22 @@ class TestRegistryBuiltinCatalogResolution:
             builtin_host_policy.CompiledBuiltinHostPolicy,
         )
 
+    def test_policy_only_builtin_retains_raw_policy_without_credential_state(self, tmp_path):
+        firewall = github_cache_firewall()
+        policy = {"kind": "publicDestination"}
+        firewall["apis"][0]["hostPolicy"] = policy
+        _, cache_path = write_registry_with_cache(tmp_path, {}, {"github": firewall})
+
+        resolved = registry_firewalls.resolve_firewall_entries(
+            builtin_sandbox("run-policy-only", "github"),
+            builtin_firewall_catalog_cache_path=str(cache_path),
+        )
+
+        assert resolved.entries is not None
+        api = resolved.entries[0].firewall["apis"][0]
+        assert api["hostPolicy"] == policy
+        assert builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER not in api
+
     def test_catalog_api_ids_are_reassigned_per_sandbox(self, tmp_path, mitm_ctx):
         registry_path = tmp_path / "registry.json"
         cache_path = tmp_path / "builtin-firewall-catalog-cache.json"
