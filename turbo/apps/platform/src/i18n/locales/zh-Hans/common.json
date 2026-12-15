@@ -5038,7 +5038,6 @@
     "frames": "画面更新",
     "fullscreen": "切换全屏",
     "history": "下行速率 · 60 秒",
-    "idle": "近期画面无变化",
     "input": "远程控制",
     "latency": "往返延迟",
     "nativeUnavailable": "无法共享屏幕。请确认远端电脑已登录图形桌面并允许屏幕控制。",

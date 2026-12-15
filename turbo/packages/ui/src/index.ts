@@ -94,6 +94,8 @@ export {
   Popover,
   PopoverTrigger,
   PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
   PopoverClose,
   PopoverItem,
   PopoverLabel,

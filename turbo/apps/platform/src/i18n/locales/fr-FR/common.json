@@ -5129,7 +5129,6 @@
     "frames": "Actualisation de l’écran",
     "fullscreen": "Basculer en plein écran",
     "history": "Débit descendant · 60 s",
-    "idle": "Aucun changement récent à l’écran",
     "input": "Contrôle à distance",
     "latency": "Aller-retour",
     "nativeUnavailable": "Partage d’écran impossible. Vérifiez la session graphique et les autorisations de contrôle sur l’ordinateur.",

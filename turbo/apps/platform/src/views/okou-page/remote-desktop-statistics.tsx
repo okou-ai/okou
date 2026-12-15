@@ -2,6 +2,9 @@ import {
   Popover,
   PopoverClose,
   PopoverContent,
+  PopoverHeader,
+  PopoverSeparator,
+  PopoverTitle,
   PopoverTrigger,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -107,11 +110,10 @@ export function DesktopStatistics({
         <PopoverContent
           portalContainer={host}
           positionerClassName="z-10"
-          aria-label={name}
           className="grid max-h-(--available-height) max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto text-sm"
         >
-          <div className="flex items-center justify-between">
-            <span className="font-medium">{name}</span>
+          <PopoverHeader className="flex-row items-center justify-between">
+            <PopoverTitle>{name}</PopoverTitle>
             <PopoverClose
               className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
               aria-label={t(($) => {
@@ -120,39 +122,32 @@ export function DesktopStatistics({
             >
               <X size={16} aria-hidden />
             </PopoverClose>
-          </div>
+          </PopoverHeader>
           <DesktopMenuStats signals={signals} />
-          {stats?.fps === 0 && (
-            <p className="text-xs text-muted-foreground">
-              {t(($) => {
-                return $.remoteDesktop.idle;
-              })}
-            </p>
-          )}
-          <div className="border-y py-2 font-mono text-xs tabular-nums text-muted-foreground">
+          <PopoverSeparator className="m-0" />
+          <div className="font-mono text-xs tabular-nums text-muted-foreground">
             {t(($) => {
               return $.remoteDesktop.history;
             })}
             <DownloadChart history={stats?.history ?? []} />
           </div>
-          <dl className="grid grid-cols-[1fr_auto] gap-2 text-xs">
-            <dt>
-              {t(($) => {
-                return $.remoteDesktop.received;
-              })}
-            </dt>
-            <dd className="text-right font-mono tabular-nums">
-              {total(stats?.received)}
-            </dd>
-            <dt>
-              {t(($) => {
-                return $.remoteDesktop.sent;
-              })}
-            </dt>
-            <dd className="text-right font-mono tabular-nums">
-              {total(stats?.sent)}
-            </dd>
-          </dl>
+          <PopoverSeparator className="m-0" />
+          <StatList
+            rows={[
+              [
+                t(($) => {
+                  return $.remoteDesktop.received;
+                }),
+                total(stats?.received),
+              ],
+              [
+                t(($) => {
+                  return $.remoteDesktop.sent;
+                }),
+                total(stats?.sent),
+              ],
+            ]}
+          />
         </PopoverContent>
       </Popover>
     </div>
@@ -175,7 +170,7 @@ export function DesktopMenuStats({
   const { t } = useTranslation();
   const stats = useGet(signals.stats$);
   const { latency, fps, download } = summary(stats);
-  const rows = [
+  const rows: StatRow[] = [
     [
       t(($) => {
         return $.remoteDesktop.video;
@@ -195,7 +190,7 @@ export function DesktopMenuStats({
           : "—",
     ],
     ...(stats?.transport === "RTP"
-      ? [
+      ? ([
           [
             t(($) => {
               return $.remoteDesktop.buffer;
@@ -212,7 +207,7 @@ export function DesktopMenuStats({
               ? "—"
               : `${stats.decodeMs.toFixed(1)} ms`,
           ],
-        ]
+        ] as const)
       : []),
     [
       t(($) => {
@@ -239,8 +234,14 @@ export function DesktopMenuStats({
       bandwidth(stats?.upload),
     ],
   ];
+  return <StatList rows={rows} />;
+}
+
+type StatRow = readonly [label: string, value: string];
+
+function StatList({ rows }: { readonly rows: readonly StatRow[] }) {
   return (
-    <dl className="grid grid-cols-[1fr_auto] gap-2 px-2 py-1.5 text-xs">
+    <dl className="grid grid-cols-[1fr_auto] gap-2 text-xs">
       {rows.map(([label, value]) => {
         return (
           <div className="contents" key={label}>
