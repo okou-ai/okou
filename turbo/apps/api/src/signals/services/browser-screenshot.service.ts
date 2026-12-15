@@ -94,6 +94,13 @@ interface BrowserScreenshotPublication {
   readonly sizeBytes: number;
 }
 
+const SCREENSHOT_FAILURE_KINDS: Readonly<Record<string, string>> = {
+  "Browser Use CDP returned no page target": "no_page_target",
+  "No target with given id found": "target_disappeared",
+  "Browser Use CDP connection failed": "connection_failed",
+  "Browser Use CDP connection closed": "connection_closed",
+};
+
 function browserScreenshotFailureKind(error: unknown): string {
   if (!(error instanceof Error)) {
     return "other";
@@ -106,23 +113,10 @@ function browserScreenshotFailureKind(error: unknown): string {
   ) {
     return "timeout";
   }
-  switch (error.message) {
-    case "Browser Use CDP returned no page target": {
-      return "no_page_target";
-    }
-    case "No target with given id found": {
-      return "target_disappeared";
-    }
-    case "Browser Use CDP connection failed": {
-      return "connection_failed";
-    }
-    case "Browser Use CDP connection closed": {
-      return "connection_closed";
-    }
-    default: {
-      return error.name === "AbortError" ? "aborted" : "other";
-    }
-  }
+  return (
+    SCREENSHOT_FAILURE_KINDS[error.message] ??
+    (error.name === "AbortError" ? "aborted" : "other")
+  );
 }
 
 async function recordBrowserScreenshotResult(result: {

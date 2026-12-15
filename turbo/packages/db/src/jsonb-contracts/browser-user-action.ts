@@ -1,4 +1,15 @@
 import {
+  array,
+  boolean,
+  literal,
+  looseObject,
+  number,
+  object,
+  string,
+  uuid,
+  enum as zEnum,
+} from "zod";
+import {
   BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH,
   BROWSER_USER_ACTION_MAX_FIELDS,
   BROWSER_USER_ACTION_MAX_KEY_LENGTH,
@@ -7,9 +18,13 @@ import {
   BROWSER_USER_ACTION_MAX_REASON_LENGTH,
   BROWSER_USER_ACTION_MAX_TARGET_ID_LENGTH,
   BROWSER_USER_ACTION_MAX_TITLE_LENGTH,
+  browserUserActionFieldKindSchema,
   type BrowserUserActionFieldKind,
 } from "@okouai/api-contracts/contracts/browser-user-actions";
-import type { BrowserWindowContext } from "@okouai/api-contracts/contracts/browser";
+import {
+  browserWindowContextSchema,
+  type BrowserWindowContext,
+} from "@okouai/api-contracts/contracts/browser";
 
 export interface BrowserUserActionCallbackIdentity {
   readonly clientEventId: string;
@@ -54,6 +69,24 @@ export interface BrowserUserActionPayload {
   readonly target: BrowserUserActionInputTarget;
 }
 
+const SUPPORTED_INPUT_TYPES: Record<
+  BrowserUserActionFieldKind,
+  readonly string[]
+> = {
+  text: ["text", "email", "tel", "url", "search"],
+  username: ["text", "email", "tel"],
+  password: ["password"],
+  one_time_code: ["text", "tel", "number"],
+  number: ["number"],
+  range: ["range"],
+  color: ["color"],
+  date_time: ["date", "time", "datetime-local", "month", "week"],
+  checkbox: ["checkbox"],
+  radio: ["radio"],
+  file: ["file"],
+  select: [],
+};
+
 export function browserUserActionFieldSupportsTarget(
   fieldKind: BrowserUserActionFieldKind,
   fingerprint: BrowserUserActionInputField["fingerprint"],
@@ -67,355 +100,132 @@ export function browserUserActionFieldSupportsTarget(
       ["select-one", "select-multiple"].includes(fingerprint.inputType)
     );
   }
-  switch (fieldKind) {
-    case "text":
-      return ["text", "email", "tel", "url", "search"].includes(
-        fingerprint.inputType,
-      );
-    case "username":
-      return ["text", "email", "tel"].includes(fingerprint.inputType);
-    case "password":
-      return fingerprint.inputType === "password";
-    case "one_time_code":
-      return ["text", "tel", "number"].includes(fingerprint.inputType);
-    case "number":
-      return fingerprint.inputType === "number";
-    case "range":
-      return fingerprint.inputType === "range";
-    case "color":
-      return fingerprint.inputType === "color";
-    case "date_time":
-      return ["date", "time", "datetime-local", "month", "week"].includes(
-        fingerprint.inputType,
-      );
-    case "checkbox":
-      return fingerprint.inputType === "checkbox";
-    case "radio":
-      return fingerprint.inputType === "radio";
-    case "file":
-      return fingerprint.inputType === "file";
-    case "select":
-      return false;
-  }
+  return SUPPORTED_INPUT_TYPES[fieldKind].includes(fingerprint.inputType);
 }
 
-function objectValue(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function boundedString(
-  value: unknown,
-  minimum: number,
-  maximum: number,
-): value is string {
-  return (
-    typeof value === "string" &&
-    value.length >= minimum &&
-    value.length <= maximum
-  );
-}
-
-function hasOnlyKeys(
-  value: Record<string, unknown>,
-  allowed: readonly string[],
-): boolean {
-  const allowedKeys = new Set(allowed);
-  return Object.keys(value).every((key) => {
-    return allowedKeys.has(key);
-  });
-}
-
-function uuid(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
-      value,
-    )
-  );
-}
-
-function decodeCallbackIdentity(
-  value: unknown,
-): BrowserUserActionCallbackIdentity | null {
-  const identity = objectValue(value);
-  if (
-    !identity ||
-    !hasOnlyKeys(identity, ["clientEventId", "chatThreadSortEventId"]) ||
-    !uuid(identity.clientEventId) ||
-    !uuid(identity.chatThreadSortEventId)
-  ) {
-    return null;
-  }
-  return {
-    clientEventId: identity.clientEventId,
-    chatThreadSortEventId: identity.chatThreadSortEventId,
-  };
-}
-
-function decodeCallbackIds(
-  value: unknown,
-): BrowserUserActionCallbackIds | null {
-  const callbackIds = objectValue(value);
-  if (!callbackIds || !hasOnlyKeys(callbackIds, ["success", "cancellation"])) {
-    return null;
-  }
-  const success = decodeCallbackIdentity(callbackIds.success);
-  const cancellation = decodeCallbackIdentity(callbackIds.cancellation);
-  return success && cancellation ? { success, cancellation } : null;
-}
-
-function decodeFieldFingerprint(
-  value: unknown,
-): BrowserUserActionInputField["fingerprint"] | null {
-  const fingerprint = objectValue(value);
-  if (
-    !fingerprint ||
-    !hasOnlyKeys(fingerprint, ["tagName", "inputType"]) ||
-    (fingerprint.tagName !== "INPUT" &&
-      fingerprint.tagName !== "TEXTAREA" &&
-      fingerprint.tagName !== "SELECT") ||
-    !boundedString(fingerprint.inputType, 0, 64)
-  ) {
-    return null;
-  }
-  return {
-    tagName: fingerprint.tagName,
-    inputType: fingerprint.inputType,
-  };
-}
-
-function validRadioMemberIds(field: Record<string, unknown>): boolean {
-  const ids = field.radioMemberNodeIds;
-  if (field.fieldKind !== "radio") {
-    return ids === undefined;
-  }
-  return (
-    Array.isArray(ids) &&
-    ids.length >= 1 &&
-    ids.length <= BROWSER_USER_ACTION_MAX_RADIO_MEMBERS &&
-    ids.includes(field.backendNodeId) &&
-    new Set(ids).size === ids.length &&
-    ids.every((id: unknown) => {
-      return Number.isSafeInteger(id) && Number(id) > 0;
-    })
-  );
-}
-
-function decodeField(value: unknown): BrowserUserActionInputField | null {
-  const field = objectValue(value);
-  const safeFingerprint = decodeFieldFingerprint(field?.fingerprint);
-  if (
-    !field ||
-    !hasOnlyKeys(field, [
-      "key",
-      "label",
-      "description",
-      "fieldKind",
-      "required",
-      "backendNodeId",
-      "fingerprint",
-      "radioMemberNodeIds",
-    ]) ||
-    !boundedString(field.key, 1, BROWSER_USER_ACTION_MAX_KEY_LENGTH) ||
-    !boundedString(field.label, 1, BROWSER_USER_ACTION_MAX_LABEL_LENGTH) ||
-    (field.description !== undefined &&
-      !boundedString(
-        field.description,
-        0,
-        BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH,
-      )) ||
-    ![
-      "text",
-      "username",
-      "password",
-      "one_time_code",
-      "number",
-      "range",
-      "color",
-      "date_time",
-      "select",
-      "checkbox",
-      "radio",
-      "file",
-    ].includes(String(field.fieldKind)) ||
-    typeof field.required !== "boolean" ||
-    !Number.isSafeInteger(field.backendNodeId) ||
-    Number(field.backendNodeId) <= 0 ||
-    !safeFingerprint ||
-    !validRadioMemberIds(field)
-  ) {
-    return null;
-  }
-  const fieldKind = field.fieldKind as BrowserUserActionFieldKind;
-  if (!browserUserActionFieldSupportsTarget(fieldKind, safeFingerprint)) {
-    return null;
-  }
-  return {
-    key: field.key,
-    label: field.label,
-    ...(field.description === undefined
-      ? {}
-      : { description: field.description as string }),
-    fieldKind,
-    required: field.required,
-    backendNodeId: Number(field.backendNodeId),
-    ...(fieldKind === "radio"
-      ? { radioMemberNodeIds: field.radioMemberNodeIds as number[] }
-      : {}),
-    fingerprint: safeFingerprint,
-  };
-}
-
-function httpOrigin(value: unknown): value is string {
-  if (typeof value !== "string") {
-    return false;
-  }
+function isHttpOrigin(value: string): boolean {
   try {
-    const url = new URL(value);
+    const parsed = new URL(value);
     return (
-      (url.protocol === "http:" || url.protocol === "https:") &&
-      value === url.origin
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      value === parsed.origin
     );
   } catch {
     return false;
   }
 }
 
-function validInputWindow(value: unknown): value is BrowserWindowContext {
-  const window = objectValue(value);
-  return (
-    !!window &&
-    hasOnlyKeys(window, ["instanceId", "primaryWindowId"]) &&
-    uuid(window.instanceId) &&
-    Number.isSafeInteger(window.primaryWindowId) &&
-    Number(window.primaryWindowId) >= 0
-  );
-}
+const nonblankBounded = (maximum: number) => {
+  return string()
+    .min(1)
+    .max(maximum)
+    .refine((value) => {
+      return value.trim().length > 0;
+    });
+};
 
-function decodeInputTarget(
-  value: unknown,
-): BrowserUserActionInputTarget | null {
-  const target = objectValue(value);
-  if (
-    !target ||
-    !hasOnlyKeys(target, [
-      "window",
-      "pageTargetId",
-      "documentLoaderId",
-      "siteOrigin",
-      "pageUrlHash",
-      "fields",
-    ]) ||
-    !boundedString(
-      target.pageTargetId,
-      1,
-      BROWSER_USER_ACTION_MAX_TARGET_ID_LENGTH,
-    ) ||
-    !boundedString(
-      target.documentLoaderId,
-      1,
-      BROWSER_USER_ACTION_MAX_TARGET_ID_LENGTH,
-    ) ||
-    !httpOrigin(target.siteOrigin) ||
-    typeof target.pageUrlHash !== "string" ||
-    !/^[0-9a-f]{64}$/u.test(target.pageUrlHash) ||
-    !Array.isArray(target.fields) ||
-    target.fields.length < 1 ||
-    target.fields.length > BROWSER_USER_ACTION_MAX_FIELDS
-  ) {
-    return null;
-  }
-  const window = target.window;
-  if (!validInputWindow(window)) {
-    return null;
-  }
-  const fields = target.fields.map(decodeField);
-  if (
-    fields.some((field) => {
-      return field === null;
-    })
-  ) {
-    return null;
-  }
-  const decoded = fields as BrowserUserActionInputField[];
-  if (
-    new Set(
-      decoded.map((field) => {
-        return field.key;
-      }),
-    ).size !== decoded.length
-  ) {
-    return null;
-  }
-  if (
-    new Set(
-      decoded.map((field) => {
-        return field.backendNodeId;
-      }),
-    ).size !== decoded.length
-  ) {
-    return null;
-  }
-  return {
-    pageTargetId: target.pageTargetId,
-    window: {
-      instanceId: window.instanceId,
-      primaryWindowId: window.primaryWindowId,
-    },
-    documentLoaderId: target.documentLoaderId,
-    siteOrigin: target.siteOrigin,
-    pageUrlHash: target.pageUrlHash,
-    fields: decoded,
-  };
-}
+const callbackIdentitySchema = object({
+  clientEventId: uuid(),
+  chatThreadSortEventId: uuid(),
+}).strict();
+
+const callbackIdsSchema = object({
+  success: callbackIdentitySchema,
+  cancellation: callbackIdentitySchema,
+}).strict();
+
+const inputFieldSchema = object({
+  key: string().min(1).max(BROWSER_USER_ACTION_MAX_KEY_LENGTH),
+  label: string().min(1).max(BROWSER_USER_ACTION_MAX_LABEL_LENGTH),
+  description: string()
+    .max(BROWSER_USER_ACTION_MAX_DESCRIPTION_LENGTH)
+    .optional(),
+  fieldKind: browserUserActionFieldKindSchema,
+  required: boolean(),
+  backendNodeId: number().int().positive().safe(),
+  radioMemberNodeIds: array(number().int().positive().safe())
+    .min(1)
+    .max(BROWSER_USER_ACTION_MAX_RADIO_MEMBERS)
+    .optional(),
+  fingerprint: object({
+    tagName: zEnum(["INPUT", "TEXTAREA", "SELECT"]),
+    inputType: string().max(64),
+  }).strict(),
+})
+  .strict()
+  .refine((field) => {
+    if (
+      !browserUserActionFieldSupportsTarget(field.fieldKind, field.fingerprint)
+    ) {
+      return false;
+    }
+    if (field.fieldKind !== "radio") {
+      return field.radioMemberNodeIds === undefined;
+    }
+    const ids = field.radioMemberNodeIds;
+    return (
+      ids !== undefined &&
+      ids.includes(field.backendNodeId) &&
+      new Set(ids).size === ids.length
+    );
+  });
+
+const inputTargetSchema = object({
+  window: browserWindowContextSchema,
+  pageTargetId: string().min(1).max(BROWSER_USER_ACTION_MAX_TARGET_ID_LENGTH),
+  documentLoaderId: string()
+    .min(1)
+    .max(BROWSER_USER_ACTION_MAX_TARGET_ID_LENGTH),
+  siteOrigin: string().refine(isHttpOrigin),
+  pageUrlHash: string().regex(/^[0-9a-f]{64}$/u),
+  fields: array(inputFieldSchema)
+    .min(1)
+    .max(BROWSER_USER_ACTION_MAX_FIELDS)
+    .refine((fields) => {
+      return (
+        new Set(
+          fields.map((field) => {
+            return field.key;
+          }),
+        ).size === fields.length &&
+        new Set(
+          fields.map((field) => {
+            return field.backendNodeId;
+          }),
+        ).size === fields.length
+      );
+    }),
+}).strict();
+
+const payloadSchema = object({
+  version: literal(1),
+  kind: literal("input"),
+  title: nonblankBounded(BROWSER_USER_ACTION_MAX_TITLE_LENGTH).optional(),
+  reason: nonblankBounded(BROWSER_USER_ACTION_MAX_REASON_LENGTH).optional(),
+  callbackIds: callbackIdsSchema,
+  target: inputTargetSchema,
+})
+  .strict()
+  .refine((payload) => {
+    return (payload.title === undefined) === (payload.reason === undefined);
+  });
+
+const versionEnvelopeSchema = looseObject({ version: literal(1) });
+const callbackEnvelopeSchema = looseObject({ callbackIds: callbackIdsSchema });
 
 /** Reject unknown versions and unsafe shapes instead of guessing at old data. */
 export function parseBrowserUserActionPayload(
   value: unknown,
 ): BrowserUserActionPayload {
-  const payload = objectValue(value);
-  if (!payload || payload.version !== 1) {
+  if (!versionEnvelopeSchema.safeParse(value).success) {
     throw new Error("Unsupported Browser user-action payload version");
   }
-  const callbackIds = decodeCallbackIds(payload.callbackIds);
-  if (!callbackIds) {
+  if (!callbackEnvelopeSchema.safeParse(value).success) {
     throw new Error("Invalid Browser user-action callback identities");
   }
-  if (
-    payload.kind === "input" &&
-    hasOnlyKeys(payload, [
-      "version",
-      "kind",
-      "title",
-      "reason",
-      "callbackIds",
-      "target",
-    ]) &&
-    (payload.title === undefined) === (payload.reason === undefined) &&
-    (payload.title === undefined ||
-      (boundedString(payload.title, 1, BROWSER_USER_ACTION_MAX_TITLE_LENGTH) &&
-        payload.title.trim().length > 0)) &&
-    (payload.reason === undefined ||
-      (boundedString(
-        payload.reason,
-        1,
-        BROWSER_USER_ACTION_MAX_REASON_LENGTH,
-      ) &&
-        payload.reason.trim().length > 0))
-  ) {
-    const target = decodeInputTarget(payload.target);
-    if (target) {
-      return {
-        version: 1,
-        kind: payload.kind,
-        ...(payload.title === undefined ? {} : { title: payload.title }),
-        ...(payload.reason === undefined ? {} : { reason: payload.reason }),
-        callbackIds,
-        target,
-      };
-    }
+  const parsed = payloadSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error("Invalid Browser user-action payload");
   }
-  throw new Error("Invalid Browser user-action payload");
+  return parsed.data;
 }

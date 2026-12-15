@@ -138,11 +138,15 @@ const browserViewerQuerySchema = object({
   viewer: literal("native").optional(),
 }).optional();
 
-const commonErrorResponses = {
-  400: apiErrorSchema,
+const emptyBodySchema = object({});
+const authorizationBaseErrors = {
   401: apiErrorSchema,
   403: apiErrorSchema,
   404: apiErrorSchema,
+} as const;
+const commonErrorResponses = {
+  400: apiErrorSchema,
+  ...authorizationBaseErrors,
   409: apiErrorSchema,
   502: apiErrorSchema,
   503: apiErrorSchema,
@@ -153,7 +157,7 @@ export const browserContract = c.router({
     method: "POST",
     path: "/api/browsers/lease",
     headers: authHeadersSchema,
-    body: object({}),
+    body: emptyBodySchema,
     responses: {
       200: browserResponseSchema,
       ...commonErrorResponses,
@@ -165,7 +169,7 @@ export const browserContract = c.router({
     path: "/api/chat-threads/:threadId/browser/lease",
     headers: authHeadersSchema,
     pathParams: browserThreadParamsSchema,
-    body: object({}),
+    body: emptyBodySchema,
     responses: {
       200: browserResponseSchema,
       ...commonErrorResponses,
@@ -194,9 +198,9 @@ export const browserContract = c.router({
     path: "/api/chat-threads/:threadId/browser/close",
     headers: authHeadersSchema,
     pathParams: browserThreadParamsSchema,
-    body: object({}),
+    body: emptyBodySchema,
     responses: {
-      200: object({}),
+      200: emptyBodySchema,
       ...commonErrorResponses,
     },
     summary: "Record that the managed browser sidebar was closed",
@@ -242,13 +246,11 @@ export const browserAuthorizationRequestsContract = c.router({
     method: "POST",
     path: "/api/browser/authorization-requests",
     headers: authHeadersSchema,
-    body: object({}),
+    body: emptyBodySchema,
     responses: {
       200: browserAuthorizationRequestCreateResponseSchema,
       400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
+      ...authorizationBaseErrors,
       409: apiErrorSchema,
     },
     summary:
@@ -261,9 +263,7 @@ export const browserAuthorizationRequestsContract = c.router({
     pathParams: browserAuthorizationRequestTokenPathParamsSchema,
     responses: {
       200: browserAuthorizationRequestResponseSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
+      ...authorizationBaseErrors,
       410: apiErrorSchema,
     },
     summary: "Read a cloud browser authorization request",
@@ -273,13 +273,11 @@ export const browserAuthorizationRequestsContract = c.router({
     path: "/api/browser/authorization-requests/:requestToken/apply",
     headers: authHeadersSchema,
     pathParams: browserAuthorizationRequestTokenPathParamsSchema,
-    body: object({}),
+    body: emptyBodySchema,
     responses: {
       200: browserAuthorizationRequestApplyResponseSchema,
       400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
+      ...authorizationBaseErrors,
       410: apiErrorSchema,
     },
     summary: "Enable the cloud browser for a delegated authorization request",
