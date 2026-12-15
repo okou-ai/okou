@@ -40,20 +40,6 @@
     "secondsAgo": "30s ago",
     "speedHistory": "Output speed",
     "statsForNerds": "Stats for nerds",
-    "subagents": {
-      "agent": "Agent {{number}}",
-      "command": "Running a command",
-      "completed": "Done",
-      "editing": "Editing files",
-      "failed": "Failed",
-      "interrupted": "Interrupted",
-      "running": "Running",
-      "search": "Searching",
-      "thinking": "Thinking",
-      "title": "Subagents",
-      "tool": "Using a tool",
-      "writing": "Writing"
-    },
     "title": "Context used",
     "total": "Total tokens"
   },

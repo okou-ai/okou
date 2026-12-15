@@ -1,6 +1,6 @@
 import {
   liveRunDiagnosticsSchema,
-  liveSubagentsSchema,
+  liveCodexProgressSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
@@ -19,7 +19,7 @@ export interface ContextSource {
   stream(
     signal: AbortSignal,
     write: (chunk: Buffer) => Promise<void>,
-    wantsSubagents?: () => boolean,
+    wantsProgress?: () => boolean,
   ): Promise<void>;
 }
 function record(value: unknown): value is Record<string, unknown> {
@@ -199,11 +199,11 @@ function publisher(
   let context: ContextSnapshot | undefined;
   let usage: LiveRunDiagnostics["usage"];
   let liveRates: LiveRunDiagnostics["liveRates"];
-  let children: LiveRunDiagnostics["subagents"];
+  let progress: ReturnType<typeof liveCodexProgressSchema.parse> | undefined;
   let observedAt = 0;
   function snapshot() {
     const seconds = Math.floor((performance.now() - observedAt) / 1000);
-    return children?.map((agent) => {
+    return progress?.subagents.map((agent) => {
       return agent.status === "running"
         ? { ...agent, elapsed: agent.elapsed + seconds }
         : agent;
@@ -211,18 +211,20 @@ function publisher(
   }
   let viewers = 0;
   return {
-    async stream(signal, write, wantsSubagents) {
+    async stream(signal, write, wantsProgress) {
       viewers++;
       try {
         let last = "";
         while (!signal.aborted) {
-          const subagents = wantsSubagents?.() ? snapshot() : undefined;
+          const includeProgress = wantsProgress?.();
+          const subagents = includeProgress ? snapshot() : undefined;
           if (context || usage || liveRates || subagents || last) {
             const next = JSON.stringify({
               context,
               usage,
               liveRates,
               subagents,
+              plan: includeProgress ? progress?.plan : undefined,
             });
             if (next !== last) {
               await write(Buffer.from(next + "\n"));
@@ -241,11 +243,11 @@ function publisher(
         const lines = createInterface({ input, signal });
         lines.on("line", (line) => {
           try {
-            children = liveSubagentsSchema.parse(JSON.parse(line));
+            progress = liveCodexProgressSchema.parse(JSON.parse(line));
             observedAt = performance.now();
           } catch {
             // Isolate a malformed optional feed from usage reporting.
-            children = undefined;
+            progress = undefined;
           }
         });
       }
@@ -377,7 +379,7 @@ export function contextService(
   home: string,
   thread: string,
   claude = false,
-  subagents?: Readable,
+  progress?: Readable,
 ): ContextSource {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
     throw new Error("Invalid session ID");
@@ -396,7 +398,7 @@ export function contextService(
         );
       }
     },
-    claude ? undefined : subagents,
+    claude ? undefined : progress,
   );
 }
 

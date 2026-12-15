@@ -1,4 +1,4 @@
-import { SUBAGENT_SNAPSHOT_REQUEST } from "@okouai/core/node-tunnel/agent-context";
+import { CODEX_PROGRESS_REQUEST } from "@okouai/core/node-tunnel/agent-context";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "./external/feature-switch.ts";
 import {
@@ -16,12 +16,13 @@ import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { createDeferredPromise, resetSignal, setLoop } from "./utils.ts";
 
-const MAX_FRAME_LENGTH = 32 * 1024;
+// A plan can contain 64 × 256 characters, each escaped to six JSON characters.
+const MAX_FRAME_LENGTH = 128 * 1024;
 
 async function readContext(
   issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
   signal: AbortSignal,
-  subagents: boolean,
+  progress: boolean,
   update: (snapshot: LiveRunDiagnostics) => void,
 ) {
   const session = await openRelayTunnel({
@@ -37,13 +38,11 @@ async function readContext(
   signal.addEventListener("abort", close, { once: true });
   const consume = async () => {
     const stream = await session.openStream("svc:agent", { signal });
-    if (subagents) {
+    if (progress) {
       const writer = stream.writable.getWriter();
-      await writer
-        .write(Uint8Array.of(SUBAGENT_SNAPSHOT_REQUEST))
-        .finally(() => {
-          writer.releaseLock();
-        });
+      await writer.write(Uint8Array.of(CODEX_PROGRESS_REQUEST)).finally(() => {
+        writer.releaseLock();
+      });
     }
     const reader = stream.readable.getReader();
     const decoder = new TextDecoder();
@@ -67,8 +66,9 @@ async function readContext(
         }
         const frame: unknown = JSON.parse(line);
         const snapshot = liveRunDiagnosticsSchema.parse(frame);
-        if (!subagents) {
+        if (!progress) {
           delete snapshot.subagents;
+          delete snapshot.plan;
         }
         update(snapshot);
       }
@@ -149,7 +149,7 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           await readContext(
             response.body,
             signal,
-            flags[FeatureSwitchKey.CodexSubagents],
+            flags[FeatureSwitchKey.CodexLiveProgress],
             (value) => {
               if (!signal.aborted && get(liveRunId$) === runId) {
                 misses = 0;

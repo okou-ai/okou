@@ -237,7 +237,7 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
         .unwrap();
     let mut lines = BufReader::new(echo.stdout.take().unwrap()).lines();
     let mut state = CodexNotificationState {
-        subagents: subagents::LiveSubagents::new(echo),
+        progress: live_progress::LiveProgress::new(echo),
         ..Default::default()
     };
     let mut observe = |method: &str, params: Value| {
@@ -256,7 +256,10 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
             assert!(!prepared.active_input_ready);
         } else {
             assert_eq!(prepared.events.len(), 1);
-            assert_eq!(prepared.events[0]["item"]["type"], "sub_agent_activity");
+            assert!(
+                prepared.events[0]["item"]["type"] == "sub_agent_activity"
+                    || prepared.events[0]["type"] == "turn.plan.updated"
+            );
             assert_eq!(prepared.events[0]["thread_id"], root);
         }
         assert!(prepared.terminal_exit_code.is_none());
@@ -290,26 +293,45 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
         serde_json::from_str(&line).unwrap()
     }
     let active = next(&mut lines).await;
+    assert!(active.get("plan").is_none());
     assert_eq!(
-        active,
+        active["subagents"],
         json!([{"id":0,"name":"Ada","task":"reviewer","status":"running",
-        "activity":"command","elapsed":active[0]["elapsed"]}])
+        "activity":"command","elapsed":active["subagents"][0]["elapsed"]}])
+    );
+    let steps = json!([
+        {"step":"Read","status":"completed"},
+        {"step":"Review","status":"inProgress"},
+        {"step":"Verify","status":"pending"}
+    ]);
+    observe(
+        "turn/plan/updated",
+        json!({"threadId":root,"turnId":"root-turn",
+        "explanation":"private","plan":steps}),
+    );
+    let planned = next(&mut lines).await;
+    assert_eq!(planned["plan"], json!({"steps":steps,"truncated":false}));
+    assert_eq!(planned["subagents"][0]["activity"], "command");
+    observe(
+        "turn/plan/updated",
+        json!({"threadId":child,"turnId":"a","plan":[]}),
     );
     observe(
         "turn/completed",
         json!({"threadId":child,"turn":{"id":"a","status":"failed"}}),
     );
     let failed = next(&mut lines).await;
-    assert_eq!(failed[0]["status"], "failed");
-    assert!(failed[0]["activity"].is_null());
+    assert_eq!(failed["plan"], planned["plan"]);
+    assert_eq!(failed["subagents"][0]["status"], "failed");
+    assert!(failed["subagents"][0]["activity"].is_null());
     observe("turn/started", json!({"threadId":child,"turn":{"id":"b"}}));
     observe(
         "turn/completed",
         json!({"threadId":child,"turn":{"id":"a","status":"completed"}}),
     );
     let resumed = next(&mut lines).await;
-    assert_eq!(resumed[0]["status"], "running");
-    assert_eq!(resumed.as_array().unwrap().len(), 1);
+    assert_eq!(resumed["subagents"][0]["status"], "running");
+    assert_eq!(resumed["subagents"].as_array().unwrap().len(), 1);
     observe(
         "item/completed",
         json!({"threadId":root,"turnId":"root-turn","completedAtMs":100,
@@ -317,6 +339,23 @@ async fn secondary_notifications_only_publish_related_live_metadata() {
         "agentThreadId":other,"agentPath":"/root/inspect"}}),
     );
     let announced = next(&mut lines).await;
-    assert_eq!(announced[1]["task"], "inspect");
-    assert_eq!(announced[1]["name"], Value::Null);
+    assert_eq!(announced["subagents"][1]["task"], "inspect");
+    assert_eq!(announced["subagents"][1]["name"], Value::Null);
+    observe(
+        "turn/plan/updated",
+        json!({"threadId":root,"turnId":"root-turn","plan":[
+        {"step":"界".repeat(300),"status":"completed"}]}),
+    );
+    let replaced = next(&mut lines).await;
+    assert_eq!(
+        replaced["plan"],
+        json!({"steps":[{"step":"界".repeat(256),"status":"completed"}],"truncated":true})
+    );
+    observe(
+        "turn/plan/updated",
+        json!({"threadId":root,"turnId":"root-turn","plan":[]}),
+    );
+    let cleared = next(&mut lines).await;
+    assert_eq!(cleared["plan"], json!({"steps":[],"truncated":false}));
+    assert_eq!(cleared["subagents"].as_array().unwrap().len(), 2);
 }

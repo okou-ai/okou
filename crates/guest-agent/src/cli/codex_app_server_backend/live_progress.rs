@@ -7,17 +7,52 @@ use std::time::Instant;
 
 const MAX_AGENTS: usize = 32;
 
-pub(super) struct LiveSubagents {
+pub(super) struct LiveProgress {
     agents: Agents,
     publisher: SnapshotPublisher,
 }
 
-impl LiveSubagents {
+impl LiveProgress {
     pub(super) fn new(child: tokio::process::Child) -> Option<Self> {
         Some(Self {
             agents: Agents::default(),
-            publisher: SnapshotPublisher::new(child, json!([]))?,
+            publisher: SnapshotPublisher::new(child, json!({"subagents":[]}))?,
         })
+    }
+
+    // Called only after the main thread and active turn have passed validation.
+    // Replace the entire plan, including an explicit empty list. Do not copy
+    // explanations or other event fields into the live channel.
+    pub(super) fn replace_plan(&self, event: &Value) {
+        const MAX_STEPS: usize = 64;
+        const MAX_CHARS: usize = 256;
+        let Some(plan) = event.get("plan").and_then(Value::as_array) else {
+            return;
+        };
+        let mut truncated = plan.len() > MAX_STEPS;
+        let steps: Vec<_> = plan
+            .iter()
+            .take(MAX_STEPS)
+            .map(|item| {
+                let mut chars = item["step"].as_str().unwrap_or_default().chars();
+                let step: String = chars.by_ref().take(MAX_CHARS).collect();
+                truncated |= chars.next().is_some();
+                let status = &item["status"];
+                let status = if status == "in_progress" {
+                    json!("inProgress")
+                } else {
+                    status.clone()
+                };
+                json!({"step": step, "status": status})
+            })
+            .collect();
+        // A fresh frame resets the CLI's elapsed-time baseline for running agents.
+        let agents = self.agents.snapshot();
+        let plan = json!({"steps": steps, "truncated": truncated});
+        self.publisher.tx.send_modify(|snapshot| {
+            snapshot["subagents"] = agents;
+            snapshot["plan"] = plan;
+        });
     }
 
     pub(super) fn observe(&mut self, notification: &ServerNotification, thread: &str, root: &str) {
@@ -27,7 +62,10 @@ impl LiveSubagents {
                 .update(&notification.method, params, thread, root)
                 .is_some()
         {
-            self.publisher.tx.send_replace(self.agents.snapshot());
+            let agents = self.agents.snapshot();
+            self.publisher
+                .tx
+                .send_modify(|snapshot| snapshot["subagents"] = agents);
         }
     }
 }

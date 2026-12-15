@@ -249,7 +249,7 @@ it("passes the most recent ACP window to the local node and stops on malformed f
   input.destroy();
 });
 
-it("sends only the latest Codex subagents to opted-in viewers and keeps them out of completion diagnostics", async ({
+it("sends only the latest Codex subagents and plan to opted-in viewers and keeps them out of completion diagnostics", async ({
   onTestFinished,
 }) => {
   const home = await mkdtemp(join(tmpdir(), "codex-agents-"));
@@ -277,8 +277,14 @@ it("sends only the latest Codex subagents to opted-in viewers and keeps them out
     elapsed: 42,
     activity: null,
   };
-  input.write(JSON.stringify([{ ...agent, status: "running" }]) + "\n");
-  input.write(JSON.stringify([agent]) + "\n");
+  const plan = {
+    steps: [{ step: "Inspect", status: "inProgress" }],
+    truncated: false,
+  };
+  input.write(
+    JSON.stringify({ subagents: [{ ...agent, status: "running" }] }) + "\n",
+  );
+  input.write(JSON.stringify({ subagents: [agent], plan }) + "\n");
   let enabled = false;
   const frames = new PassThrough({ objectMode: true });
   const writing = context.stream(
@@ -297,11 +303,17 @@ it("sends only the latest Codex subagents to opted-in viewers and keeps them out
       const frame: Buffer = (await iterator.next()).value;
       return liveRunDiagnosticsSchema.parse(JSON.parse(frame.toString()));
     };
-    expect((await read()).subagents).toBeUndefined();
+    const legacy = await read();
+    expect(legacy.subagents).toBeUndefined();
+    expect(legacy.plan).toBeUndefined();
     enabled = true;
-    const { subagents } = await read();
-    expect(subagents).toEqual([agent]);
-    expect(runDiagnosticsSchema.safeParse({ subagents }).success).toBe(false);
+    const current = await read();
+    expect(current.subagents).toEqual([agent]);
+    expect(current.plan).toEqual(plan);
+    expect(
+      runDiagnosticsSchema.safeParse({ subagents: current.subagents }).success,
+    ).toBe(false);
+    expect(runDiagnosticsSchema.safeParse({ plan }).success).toBe(false);
   } finally {
     controller.abort();
     frames.destroy();

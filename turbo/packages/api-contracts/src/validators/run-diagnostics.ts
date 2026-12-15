@@ -50,7 +50,7 @@ export const runDiagnosticsSchema = object({
 export type RunDiagnostics = Infer<typeof runDiagnosticsSchema>;
 
 const label = string().max(96).nullable();
-export const liveSubagentsSchema = array(
+const liveSubagentsSchema = array(
   object({
     id: count,
     name: label,
@@ -68,9 +68,24 @@ export const liveSubagentsSchema = array(
   }).strict(),
 ).max(32);
 
-// Live estimates are never accepted by the completion webhook or persisted.
+export const liveCodexProgressSchema = object({
+  subagents: liveSubagentsSchema,
+  plan: object({
+    steps: array(
+      object({
+        step: string().max(512),
+        status: enumeration(["pending", "inProgress", "completed"]),
+      }).strict(),
+    ).max(64),
+    truncated: boolean(),
+  })
+    .strict()
+    .optional(),
+}).strict();
+
+// Live data is never accepted by the completion webhook or persisted.
 export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
-  subagents: liveSubagentsSchema.optional(),
+  ...liveCodexProgressSchema.partial().shape,
   liveRates: object({
     tps: array(number().nonnegative()).length(30),
     averageTtftMs: count.optional(),

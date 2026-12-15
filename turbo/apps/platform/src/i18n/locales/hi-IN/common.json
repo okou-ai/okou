@@ -40,20 +40,6 @@
     "secondsAgo": "30 से. पहले",
     "speedHistory": "आउटपुट गति",
     "statsForNerds": "तकनीकी आँकड़े",
-    "subagents": {
-      "agent": "एजेंट {{number}}",
-      "command": "कमांड चल रही है",
-      "completed": "पूरा हुआ",
-      "editing": "फ़ाइलें संपादित हो रही हैं",
-      "failed": "विफल",
-      "interrupted": "बाधित",
-      "running": "चल रहा है",
-      "search": "खोज जारी है",
-      "thinking": "सोच रहा है",
-      "title": "उप-एजेंट",
-      "tool": "टूल का उपयोग",
-      "writing": "लिख रहा है"
-    },
     "title": "इस्तेमाल किया गया संदर्भ",
     "total": "कुल टोकन"
   },

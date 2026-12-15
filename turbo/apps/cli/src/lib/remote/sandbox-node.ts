@@ -1,4 +1,4 @@
-import { SUBAGENT_SNAPSHOT_REQUEST } from "@okouai/core/node-tunnel/agent-context";
+import { CODEX_PROGRESS_REQUEST } from "@okouai/core/node-tunnel/agent-context";
 import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
 import { once } from "node:events";
 import { createConnection, createServer } from "node:net";
@@ -44,9 +44,9 @@ export async function publishSandbox(
         socket.on("close", () => {
           reader.abort();
         });
-        let subagents = false;
+        let progress = false;
         socket.once("data", (data: Buffer) => {
-          subagents = data[0] === SUBAGENT_SNAPSHOT_REQUEST;
+          progress = data[0] === CODEX_PROGRESS_REQUEST;
         });
         void source
           .stream(
@@ -56,7 +56,7 @@ export async function publishSandbox(
                 await once(socket, "drain", { signal: streamSignal });
             },
             () => {
-              return subagents;
+              return progress;
             },
           )
           .catch(() => {

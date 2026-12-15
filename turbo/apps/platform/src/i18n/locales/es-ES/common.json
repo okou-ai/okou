@@ -41,20 +41,6 @@
     "secondsAgo": "Hace 30 s",
     "speedHistory": "Velocidad de salida",
     "statsForNerds": "Estadísticas para nerds",
-    "subagents": {
-      "agent": "Agente {{number}}",
-      "command": "Ejecutando comando",
-      "completed": "Listo",
-      "editing": "Editando archivos",
-      "failed": "Falló",
-      "interrupted": "Interrumpido",
-      "running": "En curso",
-      "search": "Buscando",
-      "thinking": "Pensando",
-      "title": "Subagentes",
-      "tool": "Usando una herramienta",
-      "writing": "Escribiendo"
-    },
     "title": "Contexto usado",
     "total": "Tokens totales"
   },

@@ -40,20 +40,6 @@
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
     "statsForNerds": "Statistiken für Interessierte",
-    "subagents": {
-      "agent": "Agent {{number}}",
-      "command": "Befehl ausführen",
-      "completed": "Fertig",
-      "editing": "Dateien bearbeiten",
-      "failed": "Fehlgeschlagen",
-      "interrupted": "Unterbrochen",
-      "running": "Aktiv",
-      "search": "Suchen",
-      "thinking": "Nachdenken",
-      "title": "Unteragenten",
-      "tool": "Werkzeug verwenden",
-      "writing": "Schreiben"
-    },
     "title": "Genutzter Kontext",
     "total": "Token insgesamt"
   },

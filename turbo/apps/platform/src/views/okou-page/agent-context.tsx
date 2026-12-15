@@ -152,67 +152,6 @@ function UsageSkeleton() {
   );
 }
 
-function Subagents({
-  agents,
-}: {
-  agents: NonNullable<LiveRunDiagnostics["subagents"]>;
-}) {
-  const { t } = useTranslation();
-  const format = useGet(numberFormat$);
-  return (
-    <section className="mt-3 border-t pt-2">
-      <h3 className="mb-2 font-medium">
-        {t(($) => {
-          return $.agentContext.subagents.title;
-        })}
-      </h3>
-      <ul className="space-y-2">
-        {agents.map((agent) => {
-          const state =
-            agent.status === "running"
-              ? (agent.activity ?? agent.status)
-              : agent.status;
-          const name =
-            agent.name ??
-            t(
-              ($) => {
-                return $.agentContext.subagents.agent;
-              },
-              { number: format.format(agent.id + 1) },
-            );
-          return (
-            <li key={agent.id}>
-              <div className="flex items-baseline justify-between gap-2">
-                <bdi className="truncate font-medium" title={name}>
-                  {name}
-                </bdi>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {Math.floor(agent.elapsed / 60)}:
-                  {String(agent.elapsed % 60).padStart(2, "0")}
-                </span>
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {agent.task && agent.task !== name ? (
-                  <bdi className="block wrap-anywhere">{agent.task}</bdi>
-                ) : null}
-                <span
-                  className={cn(
-                    agent.status === "failed" && "text-destructive",
-                  )}
-                >
-                  {t(($) => {
-                    return $.agentContext.subagents[state];
-                  })}
-                </span>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
 function LiveUsage({
   diagnostics,
 }: {
@@ -236,24 +175,15 @@ function LiveUsage({
     );
   }
   // The stream can send cached usage before the first live speed sample.
-  if (frame.state === "loading" || !frame.data) {
+  if (frame.state === "loading" || !frame.data?.liveRates) {
     return <UsageSkeleton />;
   }
   return (
-    <>
-      {frame.data.liveRates ? (
-        <UsageRows
-          usage={frame.data.usage}
-          rates={frame.data.liveRates}
-          context={frame.data.context}
-        />
-      ) : (
-        <UsageSkeleton />
-      )}
-      {frame.data.subagents?.length ? (
-        <Subagents agents={frame.data.subagents} />
-      ) : null}
-    </>
+    <UsageRows
+      usage={frame.data.usage}
+      rates={frame.data.liveRates}
+      context={frame.data.context}
+    />
   );
 }
 

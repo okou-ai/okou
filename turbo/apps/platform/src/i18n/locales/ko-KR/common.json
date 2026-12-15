@@ -40,20 +40,6 @@
     "secondsAgo": "30초 전",
     "speedHistory": "출력 속도",
     "statsForNerds": "전문 통계",
-    "subagents": {
-      "agent": "에이전트 {{number}}",
-      "command": "명령 실행 중",
-      "completed": "완료",
-      "editing": "파일 편집 중",
-      "failed": "실패",
-      "interrupted": "중단됨",
-      "running": "실행 중",
-      "search": "검색 중",
-      "thinking": "생각 중",
-      "title": "하위 에이전트",
-      "tool": "도구 사용 중",
-      "writing": "작성 중"
-    },
     "title": "컨텍스트 사용률",
     "total": "총 토큰 수"
   },
