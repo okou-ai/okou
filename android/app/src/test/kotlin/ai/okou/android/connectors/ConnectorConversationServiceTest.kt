@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.PermissionDuration
+import ai.okou.android.requireRequest
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -57,16 +58,16 @@ class ConnectorConversationServiceTest {
                 )
                 service.approve(request)
 
-                val accountRead = server.takeRequest()
+                val accountRead = server.requireRequest()
                 assertEquals("/api/connector-accounts/$id", accountRead.requestUrl?.encodedPath)
                 assertEquals(customId, accountRead.requestUrl?.queryParameter("customConnectorId"))
-                val policyRead = server.takeRequest()
+                val policyRead = server.requireRequest()
                 assertEquals(
                     "/api/connector-account-access/policies",
                     policyRead.requestUrl?.encodedPath,
                 )
                 assertEquals(customId, policyRead.requestUrl?.queryParameter("customConnectorId"))
-                val write = server.takeRequest()
+                val write = server.requireRequest()
                 assertEquals("POST", write.method)
                 assertEquals(
                     "/api/connector-account-access/$id/approve",
@@ -132,7 +133,7 @@ class ConnectorConversationServiceTest {
                         .conversation
                         .patch("github", listOf("repo:write"), false, PermissionDuration.Day),
                 )
-                val request = server.takeRequest()
+                val request = server.requireRequest()
                 assertEquals("PUT", request.method)
                 val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
                 assertEquals("patch", body.getValue("mode").jsonPrimitive.content)

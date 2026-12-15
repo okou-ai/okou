@@ -20,6 +20,7 @@ import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.requireRequest
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.io.IOException
@@ -536,7 +537,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             val result = ConversationHistorySync(fixture.service).synchronize(CHAT_PERSONAL, null)
             assertEquals(listOf(HISTORY_LAST_EVENT), result.rows.map { it.id })
             assertEquals(HistoryCursor(HISTORY_LAST_EVENT, 37), result.cursor)
-            val requests = List(4) { fixture.server.takeRequest() }
+            val requests = List(4) { fixture.server.requireRequest() }
             val signed = requests.single { it.path == "/history-archive" }
             assertNull(signed.getHeader("Authorization"))
             assertNull(signed.getHeader("X-Client-Type"))

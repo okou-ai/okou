@@ -8,6 +8,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.jsonResponse
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -199,7 +200,7 @@ class ProjectSyncTest {
             }
             val confirmed = ProjectSync(fixture.service).synchronize(cached).checkpoint
             assertEquals("After", replayProjects(confirmed).single().name)
-            assertEquals("/api/projects/events?sinceSeqId=0", fixture.server.takeRequest().path)
+            assertEquals("/api/projects/events?sinceSeqId=0", fixture.server.requireRequest().path)
         }
     }
 
@@ -219,9 +220,9 @@ class ProjectSyncTest {
             }
             val confirmed = ProjectSync(fixture.service).synchronize(cached).checkpoint
             assertEquals("Research", replayProjects(confirmed).single().name)
-            assertEquals("/api/projects/events?sinceSeqId=0", fixture.server.takeRequest().path)
-            assertEquals("/api/projects/snapshot", fixture.server.takeRequest().path)
-            assertEquals("/api/projects/events?sinceSeqId=17", fixture.server.takeRequest().path)
+            assertEquals("/api/projects/events?sinceSeqId=0", fixture.server.requireRequest().path)
+            assertEquals("/api/projects/snapshot", fixture.server.requireRequest().path)
+            assertEquals("/api/projects/events?sinceSeqId=17", fixture.server.requireRequest().path)
         }
     }
 
