@@ -561,3 +561,57 @@ jobs:
         with:
           path: ~/.gradle/android-build
           key: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  version-comparison:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - *android-checkout
+      - *android-complete-history
+      - *android-java
+      - *android-gradle
+      - *android-sdk
+      - name: Compare clean app compilation across a version-only edit
+        working-directory: android
+        env:
+          SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+        shell: python
+        run: |
+          import html, pathlib, re, subprocess, xml.etree.ElementTree as ET
+
+          version = pathlib.Path("version.txt")
+          original = version.read_bytes()
+          before = original.decode().strip()
+          prefix, patch = before.rsplit(".", 1)
+          after = f"{prefix}.{int(patch) + 1}"
+          try:
+              for name in (before, after):
+                  if name != before:
+                      version.write_text(name + "\n")
+                  print("VERSION_TRIAL", name, flush=True)
+                  result = subprocess.run([
+                      "./gradlew", ":app:clean", ":app:compileDebugKotlin", ":app:compileReleaseKotlin",
+                      ":app:processDebugMainManifest", ":app:processReleaseMainManifest",
+                      "--build-cache", "--console=plain", "--no-daemon", "--profile",
+                  ], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                  print(result.stdout, flush=True)
+                  result.check_returncode()
+                  profile = max(pathlib.Path(".").glob("**/reports/profile/profile-*.html"), key=lambda p: p.stat().st_mtime)
+                  rows = re.findall(r"<tr[^>]*>(.*?)</tr>", profile.read_text(), re.S)
+                  for row in rows:
+                      if any(task in row for task in (":app:compileDebugKotlin", ":app:compileReleaseKotlin")):
+                          print("VERSION_PROFILE", name, " ".join(html.unescape(re.sub("<[^>]+>", " ", row)).split()), flush=True)
+                  for variant in ("Debug", "Release"):
+                      task = "> Task :app:compile" + variant + "Kotlin"
+                      expected = task if name == before else task + " FROM-CACHE"
+                      assert expected in result.stdout.splitlines(), expected
+                      manifests = [p for p in pathlib.Path("app/build/intermediates").rglob("AndroidManifest.xml")
+                                   if f"process{variant}MainManifest" in p.parts]
+                      assert manifests, variant
+                      for manifest in manifests:
+                          actual = ET.parse(manifest).getroot().get("{http://schemas.android.com/apk/res/android}versionName")
+                          print("VERSION_RESULT", name, expected, manifest, actual, flush=True)
+                          assert actual == name, (manifest, actual, name)
+          finally:
+              version.write_bytes(original)
