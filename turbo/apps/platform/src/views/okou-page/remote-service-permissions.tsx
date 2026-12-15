@@ -67,7 +67,7 @@ export function serviceLabel(service: RemoteServicePolicy["service"]) {
     }
   }
 }
-function consistent(services: RemoteServicePolicy[], time: number) {
+export function consistent(services: RemoteServicePolicy[], time: number) {
   const first = services[0];
   return (
     first &&

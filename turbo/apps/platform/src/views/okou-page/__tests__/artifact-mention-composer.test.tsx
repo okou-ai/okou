@@ -1,3 +1,5 @@
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   artifactMentionCandidatesContract,
   type ArtifactMentionCandidate,
@@ -26,6 +28,7 @@ import {
 } from "./chat-continuity-test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import { findEnabledButton } from "./chat-run-test-fixtures.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project } from "./project-editor-fixtures.ts";
 
@@ -38,7 +41,9 @@ async function openProjectChat({
   threads,
   artifacts,
   candidatesReady,
+  computers = false,
 }: {
+  readonly computers?: boolean;
   readonly caseId: number;
   readonly projects: readonly Project[];
   readonly chat: ChatThreadSnapshotProjection & { readonly projectId: string };
@@ -73,6 +78,7 @@ async function openProjectChat({
     context,
     path: "/chats/" + chat.id,
     ...workspace.pageOptions,
+    featureSwitches: { [FeatureSwitchKey.Computers]: computers },
     auth: {
       ...workspace.pageOptions.auth,
       user: {
@@ -341,5 +347,77 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
     type: "artifact",
     artifactId: selectedArtifactId,
     titleSnapshot: "Quarterly chart",
+  });
+});
+
+test("computer matches share the mention ranking and nine-row limit and send their device identity", async () => {
+  const workspace = planWorkspace(957);
+  const devices = [
+    "Plan shared Mac",
+    "Team plan Mac",
+    "Plan laptop",
+    "Plan server",
+    "Plan desktop",
+    "Plan fourth",
+  ].map((displayName) => {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      displayName,
+      sharedWithMe: displayName === "Plan shared Mac",
+      accessAllowed: false,
+      accessExpiresAt: null,
+      connections: [
+        {
+          id,
+          displayName,
+          kind: "desktop" as const,
+          sshDependencyIds: [],
+          lastSeenAt: null,
+        },
+      ],
+    };
+  });
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices });
+  });
+  const sent = context.mocks.deferred<{ userMessage?: UserMessageDocument }>();
+  mockChatLifecycle(context, {
+    threadId: workspace.chat.id,
+    onSendRequest(body) {
+      sent.resolve(body);
+    },
+  });
+  const editor = await openProjectChat({
+    ...workspace,
+    projects: [
+      ...workspace.projects,
+      project("Plan teams"),
+      project("Plan backlog"),
+    ],
+    computers: true,
+  });
+  await fill(editor, "Check @pLaN");
+  const panel = await screen.findByTestId("chat-thread-suggestion-menu");
+  await waitFor(() => {
+    expect(choiceTitles(panel).slice(3)).toStrictEqual([
+      "Plan A",
+      "Plan laptop",
+      "Plan server",
+      "Plan desktop",
+      "Plan deck",
+      "Team plan",
+    ]);
+  });
+  await click(within(panel).getByText("Plan server"));
+  const chip = await findFastControl("button", "Plan server", editor);
+  await click(chip);
+  await screen.findByText("Remove reference");
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+  await click(await findEnabledButton("Send"));
+  expect((await sent.promise).userMessage?.parts).toContainEqual({
+    type: "remote_device",
+    deviceId: devices[3]?.id,
+    nameSnapshot: "Plan server",
   });
 });
