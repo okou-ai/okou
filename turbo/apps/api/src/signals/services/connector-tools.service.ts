@@ -136,7 +136,7 @@ const grantTool$ = command(
           server,
           schema,
           nextRevision,
-          epoch: invocation.epoch,
+          catalogHash: invocation.catalogHash,
           binding: invocation.binding,
           answeredAt,
         },
@@ -331,7 +331,7 @@ const executeTool$ = command(
       schema,
       arguments: input,
       binding: view.binding,
-      epoch: view.epoch,
+      catalogHash: view.catalogHash,
       revision: view.revision,
     };
     const prompt = previous?.state.prompt;
@@ -427,7 +427,7 @@ export const runConnectorTool$ = command(
       if (
         state.binding !== view.binding ||
         state.revision !== view.revision ||
-        state.epoch !== view.epoch
+        state.catalogHash !== view.catalogHash
       ) {
         return stale;
       }

@@ -136,7 +136,7 @@ export function connectorPermissionMutationSql(
     ? sql`UPDATE ${connectors} SET tool_permission_revision=coalesce(${tools.nextRevision ?? null}::uuid,gen_random_uuid())
      WHERE ${connectors.id}=${permissionAccount(ownerKey, sql`${connectors.id}`)}
      AND ${storedToolRevision}=${tools.view.revision}::uuid AND ${currentBinding(ownerKey)}=${tools.view.binding}
-     AND EXISTS (SELECT 1 FROM ${connectorCatalog} WHERE schema_version=5 AND rollout='active' AND hash=${tools.view.catalogHash} AND revision=${tools.view.epoch})
+     AND EXISTS (SELECT 1 FROM ${connectorCatalog} WHERE schema_version=5 AND hash=${tools.view.catalogHash})
      RETURNING tool_permission_revision AS id`
     : sql`SELECT ${connectors.id} FROM ${connectors} WHERE ${connectorAccessAccountOwner(owner)}
        AND ${slug ? rawAccessAllowed(slug) : sql`true`} LIMIT 1`;

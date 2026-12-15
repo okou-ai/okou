@@ -1,3 +1,4 @@
+import { connectorCatalogReleaseSchema } from "@okouai/api-contracts/contracts/connector-catalog";
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, gt, isNull } from "drizzle-orm";
@@ -54,7 +55,7 @@ const formState = object({
   schema: string(),
   connectionId: uuid(),
   binding: string().regex(/^[0-9a-f]{64}$/u),
-  epoch: uuid(),
+  catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
   revision: uuid(),
   arguments: record(string(), json()),
   prompt: discriminatedUnion("kind", [

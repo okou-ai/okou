@@ -5,7 +5,6 @@ import {
   primaryKey,
   text,
   timestamp,
-  uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { connectorCatalogColumns } from "../columns/connector-catalog";
@@ -27,9 +26,6 @@ export const connectorCatalog = pgTable("connector_catalog", {
     return connectorCatalogVersions.hash;
   }),
   catalogVersion: text("catalog_version"),
-  baselineHash: text("baseline_hash"),
-  rollout: text("rollout").$type<"staged" | "paused" | "active">(),
-  revision: uuid("revision"),
 });
 
 export const connectorCatalogEntries = pgTable(

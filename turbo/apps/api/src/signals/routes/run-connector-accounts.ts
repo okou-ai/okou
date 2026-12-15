@@ -120,7 +120,6 @@ const inventory$ = computed(async (get) => {
           ),
           and(
             toolPolicyCondition,
-            eq(connectorCatalog.rollout, "active"),
             isNotNull(connectorPermissionGrants.toolOrigin),
           ),
         ),

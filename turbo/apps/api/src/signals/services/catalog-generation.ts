@@ -4,12 +4,12 @@ import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/c
 import { CATALOG_V5 } from "@okouai/connectors/connector-catalog/artifacts/v5";
 
 // #56599 removes the v4 branch once all readers and rollback targets use v5.
-// A paused catalog must keep serving v5. Reverting to v4 could restore raw access.
+// Preparing entries never affects readers. Only a published v5 pointer supersedes v4.
 export function servingCatalogCondition() {
   return eq(
     connectorCatalog.schemaVersion,
     sql`coalesce((select v.schema_version from ${connectorCatalog} v
-    where v.schema_version = ${CATALOG_V5} and v.rollout in ('active','paused')), ${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}::integer)`,
+    where v.schema_version = ${CATALOG_V5}), ${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}::integer)`,
   );
 }
 export function supportedCatalogGeneration(

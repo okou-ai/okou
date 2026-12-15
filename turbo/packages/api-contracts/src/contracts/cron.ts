@@ -12,6 +12,7 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
+import { connectorCatalogReleaseSchema } from "./connector-catalog";
 import { connectorCatalogSyncAttemptReportSchema } from "./connector-catalog-sync";
 import { apiErrorSchema } from "./errors";
 
@@ -586,13 +587,11 @@ export const cronSyncSkillsContract = c.router({
   },
 });
 
-const catalogDigest = string().regex(/^sha256:[a-f0-9]{64}$/u);
-const catalogTransition = object({
-  action: zEnum(["stage", "promote", "pause", "resume", "rollback"]),
-  catalogHash: catalogDigest,
-  baselineHash: catalogDigest,
+const catalogPromotion = object({
+  catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
+  baselineHash: connectorCatalogReleaseSchema.shape.catalogDigest,
 }).strict();
-export type CatalogTransition = zInfer<typeof catalogTransition>;
+export type CatalogPromotion = zInfer<typeof catalogPromotion>;
 
 export const cronConnectorCatalogContract = c.router({
   prune: {
@@ -605,18 +604,18 @@ export const cronConnectorCatalogContract = c.router({
     },
     summary: "Remove retired connector catalog versions",
   },
-  transition: {
+  promote: {
     method: "POST",
-    path: "/api/cron/connector-catalog-transition",
+    path: "/api/cron/connector-catalog-promote",
     headers: authHeadersSchema,
-    body: catalogTransition,
+    body: catalogPromotion,
     responses: {
       200: object({ success: literal(true) }),
       400: apiErrorSchema,
       401: apiErrorSchema,
       409: apiErrorSchema,
     },
-    summary: "Stage or explicitly advance a pinned connector catalog",
+    summary: "Validate and promote a pinned v5 connector catalog",
   },
   sync: {
     method: "GET",

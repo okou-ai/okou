@@ -3,13 +3,14 @@ import { http, HttpResponse } from "msw";
 import { connectorSkillBundleReceiptKey } from "@okouai/connectors/connector-catalog/artifacts/skill-bundles";
 import {
   cronConnectorCatalogContract,
-  type CatalogTransition,
+  type CatalogPromotion,
 } from "@okouai/api-contracts/contracts/cron";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../../test-fixtures/connector-catalog";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
+import { createDeferredPromise } from "../../../utils";
 import { cronConnectorCatalogRoutes } from "../../cron-connector-catalog";
 
 const targets = Object.freeze(
@@ -234,19 +235,49 @@ export function workspaceCatalog(context: TestContext) {
   );
   const headers = { authorization: "Bearer " + env("CRON_SECRET") };
   return {
-    stagedBytes: (invalid: boolean) => {
+    baselineHash,
+    catalogHash,
+    publishNewBaseline: () => {
+      return publish({ ...baseline, catalogVersion: "tools-previous-2" });
+    },
+    holdCandidate: () => {
+      const started = createDeferredPromise<void>(context.signal);
+      const released = createDeferredPromise<void>(context.signal);
+      server.use(
+        http.get(
+          prefix + "v5/active.json",
+          async () => {
+            started.resolve();
+            await released.promise;
+            // Continue to the object store handler below.
+          },
+          { once: true },
+        ),
+      );
+      return { started: started.promise, release: released.resolve };
+    },
+    corruptCandidate: () => {
       objects.set(
         "connectors/v5/releases/" + candidate.catalogVersion + "/catalog.json",
-        Buffer.from(invalid ? "{}" : JSON.stringify(candidate)),
+        Buffer.from("{}"),
       );
+    },
+    corruptBundleReceipt: () => {
+      objects.set(
+        connectorSkillBundleReceiptKey(catalogHash),
+        Buffer.from("{}"),
+      );
+    },
+    restoreCandidate: () => {
+      publish(candidate);
     },
     sync: () => {
       return accept(cron.sync({ headers }), [200]);
     },
-    transition: (action: CatalogTransition["action"]) => {
-      return cron.transition({
+    promote: (pins: Partial<CatalogPromotion> = {}) => {
+      return cron.promote({
         headers,
-        body: { action, baselineHash, catalogHash },
+        body: { baselineHash, catalogHash, ...pins },
       });
     },
   };

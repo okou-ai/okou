@@ -225,13 +225,8 @@ export const memberToolSummaries$ = command(
         slug: connectorCatalogEntries.slug,
         definition: connectorCatalogEntries.permissionDefinition,
         personal: grants.permission,
-        rollout: connectorCatalog.rollout,
       })
-      .from(connectorCatalog)
-      .innerJoin(
-        connectorCatalogEntries,
-        eq(connectorCatalogEntries.hash, connectorCatalog.hash),
-      )
+      .from(connectorCatalogEntries)
       .leftJoin(
         grants,
         and(
@@ -241,28 +236,13 @@ export const memberToolSummaries$ = command(
           eq(grants.toolOrigin, "personal"),
         ),
       )
-      .where(
-        and(
-          eq(connectorCatalog.schemaVersion, 5),
-          eq(connectorCatalog.hash, hash),
-          toolPolicyCondition,
-        ),
-      );
+      .where(and(eq(connectorCatalogEntries.hash, hash), toolPolicyCondition));
     const summaries = new Map<
       string,
       PublicConnectorCatalogPermissionSummary
     >();
-    for (const { slug, definition, personal, rollout } of rows) {
+    for (const { slug, definition, personal } of rows) {
       if (definition?.kind !== "mcp-tools") {
-        continue;
-      }
-      if (rollout !== "active") {
-        summaries.set(slug, {
-          hasPermissions: false,
-          permissionCount: 0,
-          hasCategories: false,
-          hasDefaultPolicyOverrides: false,
-        });
         continue;
       }
       let summary = summaries.get(slug);

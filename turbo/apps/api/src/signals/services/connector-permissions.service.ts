@@ -127,7 +127,7 @@ export interface VerifiedToolApproval extends ToolOwner {
   readonly schema: string;
   readonly nextRevision: string;
   readonly answeredAt: Date;
-  readonly epoch: string;
+  readonly catalogHash: string;
   readonly binding: string;
 }
 type ToolPermissionOwner = ConnectorAccessOwner & {
@@ -185,7 +185,7 @@ const applyToolPermissions$ = command(
         (verified.orgId !== owner.orgId ||
           verified.userId !== owner.userId ||
           verified.slug !== owner.target.connectorSlug ||
-          verified.epoch !== view.epoch ||
+          verified.catalogHash !== view.catalogHash ||
           verified.binding !== view.binding))
     ) {
       return "Approval expired";

@@ -118,7 +118,6 @@ const catalogIdentityColumns = Object.freeze({
 const supportedCatalogSchema = servingCatalogCondition();
 export const bootstrapCatalogIdentitySchema = object({
   schemaVersion: number().int(),
-  toolsPaused: boolean(),
   hash: string(),
 });
 const catalogIdentityDecoder = zodDriverValueDecoder(
@@ -145,16 +144,15 @@ const bootstrapCatalogEntriesDecoder = zodDriverValueDecoder(
 /** One-row CTE capturing the active catalog generation pointer for bootstrap reads. */
 export function bootstrapConnectorCatalogIdentityCte() {
   const builder = new QueryBuilder();
-  return builder.$with("bootstrap_catalog_identity").as(
-    builder
-      .select({
-        ...catalogIdentityColumns,
-        rollout: connectorCatalog.rollout,
-      })
-      .from(connectorCatalog)
-      .where(supportedCatalogSchema)
-      .limit(1),
-  );
+  return builder
+    .$with("bootstrap_catalog_identity")
+    .as(
+      builder
+        .select(catalogIdentityColumns)
+        .from(connectorCatalog)
+        .where(supportedCatalogSchema)
+        .limit(1),
+    );
 }
 
 /** Scalar subquery projecting the active catalog generation pointer from its CTE. */
@@ -165,8 +163,7 @@ export function bootstrapConnectorCatalogIdentityColumn(
     .select({
       payload: sql`jsonb_build_object(
         'schemaVersion', ${catalogIdentity.schemaVersion},
-        'hash', ${catalogIdentity.hash},
-        'toolsPaused', ${catalogIdentity.rollout} is not distinct from 'paused'
+        'hash', ${catalogIdentity.hash}
       )`.mapWith(catalogIdentityDecoder),
     })
     .from(catalogIdentity)
@@ -405,9 +402,7 @@ interface PrefetchedRunCatalog extends RunCatalogBootstrapCapture {
 interface CatalogRequest {
   readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];
-  readonly capturedCatalog:
-    | (ImmutableConnectorCatalogCapture & { readonly toolsPaused: boolean })
-    | null;
+  readonly capturedCatalog: ImmutableConnectorCatalogCapture | null;
   readonly prefetchedCatalog: PrefetchedRunCatalog;
 }
 
@@ -663,12 +658,16 @@ function assembleRunCatalogSelection(args: {
     ConnectorRuntimeConnector<ConnectorRuntimeCatalogDetail>
   >();
   const skillPublications = new Map<string, CatalogSkillPublication>();
+  const toolSlugs = new Set<string>();
   for (const slug of args.slugs) {
     const resolved = args.resolvedBySlug.get(slug);
     if (resolved === undefined) {
       continue;
     }
     entries.push(resolved.execution);
+    if (resolved.usesTools) {
+      toolSlugs.add(slug);
+    }
     if (runtimeSlugSet.has(slug)) {
       prematerializedRuntimeConnectors.set(slug, resolved.runtimeConnector);
       // Metadata-only entries supply runtime metadata without exposing a
@@ -694,7 +693,11 @@ function assembleRunCatalogSelection(args: {
     ),
   });
   return {
-    catalog: { ...selection, catalogIdentity },
+    catalog: {
+      ...selection,
+      catalogIdentity,
+      ...(toolSlugs.size ? { toolSlugs } : {}),
+    },
     skillPublications,
   };
 }
@@ -756,17 +759,6 @@ export function createRunConnectorCatalogCapture(
         resolvedBySlug,
       });
     }
-    // The policy kind is immutable. Pause only affects this Run's selection.
-    const toolSlugs = new Set<string>();
-    for (const [slug, entry] of resolvedBySlug) {
-      if (entry.usesTools) {
-        if (requested.capturedCatalog?.toolsPaused) {
-          resolvedBySlug.delete(slug);
-        } else {
-          toolSlugs.add(slug);
-        }
-      }
-    }
     const { catalog, skillPublications } = assembleRunCatalogSelection({
       capturedCatalog,
       capabilityDigest: capability.digest,
@@ -783,7 +775,7 @@ export function createRunConnectorCatalogCapture(
           ? "miss"
           : "partial";
     return {
-      catalog: toolSlugs.size ? { ...catalog, toolSlugs } : catalog,
+      catalog,
       skillPublications,
       query: {
         durationMs: 0,

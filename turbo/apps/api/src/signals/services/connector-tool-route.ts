@@ -5,6 +5,7 @@ import {
 } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, not, sql, type SQL } from "drizzle-orm";
+import { v5 as uuidv5 } from "uuid";
 import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
@@ -61,10 +62,8 @@ export function toolRouteSelection(owner: ToolOwner) {
       schemaVersion: connectorCatalog.schemaVersion,
       definition: entries.permissionDefinition,
       catalogHash: connectorCatalog.hash,
-      rollout: connectorCatalog.rollout,
-      epoch: connectorCatalog.revision,
       revision:
-        sql`case when ${toolPolicyCondition} then coalesce(${currentToolRevision(owner)},${connectorCatalog.revision}) end`.mapWith(
+        sql`case when ${toolPolicyCondition} then ${currentToolRevision(owner)} end`.mapWith(
           nullableDriverValueDecoder(pgTextDecoder),
         ),
       binding:
@@ -84,7 +83,6 @@ export type ToolView = {
   kind: "tools";
   policy: ToolPolicy;
   revision: string;
-  epoch: string;
   binding: string | null;
   catalogHash: string;
 };
@@ -97,8 +95,6 @@ export function memberRoute(
         readonly definition: typeof entries.$inferSelect.permissionDefinition;
         readonly catalogHash: string;
         readonly revision: string | null;
-        readonly epoch: string | null;
-        readonly rollout: string | null;
         readonly binding: string | null;
       }
     | undefined,
@@ -113,19 +109,14 @@ export function memberRoute(
   ) {
     return { kind: "http" };
   }
-  if (
-    row.definition?.kind !== "mcp-tools" ||
-    row.rollout !== "active" ||
-    !row.revision ||
-    !row.epoch
-  ) {
+  if (row.definition?.kind !== "mcp-tools") {
     return { kind: "unavailable" };
   }
   return {
     kind: "tools",
     policy: row.definition,
-    revision: row.revision,
-    epoch: row.epoch,
+    // A disconnected catalog preview has no member revision to read or edit.
+    revision: row.revision ?? uuidv5(row.catalogHash, uuidv5.URL),
     binding: row.binding,
     catalogHash: row.catalogHash,
   };
@@ -134,5 +125,5 @@ export function memberRoute(
 /** The final credential boundary also sees previously issued Runner manifests. */
 export function rawAccessAllowed(slug: string): SQL {
   return sql`not exists (select 1 from ${connectorCatalog} c join ${entries} e on e.hash=c.hash and e.slug=${slug}
-    where e.permission_definition->>'kind'='mcp-tools' and c.schema_version=5 and c.rollout in ('active','paused'))`;
+    where e.permission_definition->>'kind'='mcp-tools' and c.schema_version=5)`;
 }

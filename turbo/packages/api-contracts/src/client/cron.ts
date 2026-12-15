@@ -150,9 +150,9 @@ export const cronConnectorCatalogContract: ClientDescriptor<
       401: true,
     },
   },
-  transition: {
+  promote: {
     method: "POST",
-    path: "/api/cron/connector-catalog-transition",
+    path: "/api/cron/connector-catalog-promote",
     statuses: {
       200: true,
       400: true,

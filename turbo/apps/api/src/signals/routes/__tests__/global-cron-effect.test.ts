@@ -1316,7 +1316,7 @@ describe("connector catalog v4 preparation", () => {
 });
 
 // Each case promotes the global catalog, changing the serving generation for every workspace.
-describe("Connector tool catalog rollout", () => {
+describe("Connector tool catalog promotion", () => {
   const context = testContext();
   const { headers, target, startTools } = createWorkspaceToolsFixture(context);
 
@@ -1367,20 +1367,53 @@ describe("Connector tool catalog rollout", () => {
       [200],
     );
     expect(legacy.body.grants).toHaveLength(2);
-    setup.stagedBytes(true);
-    await accept(setup.transition("stage"), [409]);
+    const release = async () => {
+      return (await accept(catalog.release({ headers }), [200])).body.catalog;
+    };
+    await accept(setup.promote({ catalogHash: setup.baselineHash }), [409]);
+    setup.corruptCandidate();
+    await accept(setup.promote(), [409]);
+    setup.restoreCandidate();
+    // A failed Skill receipt leaves prepared v5 entries invisible to readers.
+    setup.corruptBundleReceipt();
+    await accept(setup.promote(), [409]);
+    await expect(release()).resolves.toMatchObject({
+      schemaVersion: 4,
+      catalogDigest: setup.baselineHash,
+    });
+    setup.restoreCandidate();
+    // A v4 sync racing the download must win over a stale promotion.
+    const candidate = setup.holdCandidate();
+    const pending = setup.promote();
+    await candidate.started;
+    const baselineHash = setup.publishNewBaseline();
+    const synced = await setup.sync().finally(candidate.release);
+    await accept(pending, [409]);
+    expect(synced.body.outcome).toBe("accepted");
+    await expect(release()).resolves.toMatchObject({
+      schemaVersion: 4,
+      catalogDigest: baselineHash,
+    });
     expect((await read()).toolRevision).toBeUndefined();
-    setup.stagedBytes(false);
-    expect((await accept(setup.transition("stage"), [200])).body).toStrictEqual(
-      { success: true },
-    );
-    expect((await read()).toolRevision).toBeUndefined();
-    await accept(setup.transition("rollback"), [200]);
     expect((await read()).grants).toStrictEqual(legacy.body.grants);
-    await accept(setup.transition("promote"), [409]);
-    await accept(setup.transition("stage"), [200]);
-    await accept(setup.transition("promote"), [200]);
-    await accept(setup.transition("rollback"), [409]);
+
+    expect(
+      (await accept(setup.promote({ baselineHash }), [200])).body,
+    ).toStrictEqual({
+      success: true,
+    });
+    await expect(release()).resolves.toMatchObject({
+      schemaVersion: 5,
+      catalogDigest: setup.catalogHash,
+    });
+    const preview = await accept(
+      catalog.permissions({
+        headers,
+        params: { connectorSlug: "google-drive" },
+      }),
+      [200],
+    );
+    expect(preview.body.permissions.toolRevision).toBeTruthy();
     expect((await read()).grants).toStrictEqual([]);
     sessions.session(second.userId, second.orgId, second.orgRole);
     expect((await read()).toolRevision).toBeTruthy();
@@ -1456,9 +1489,7 @@ describe("Connector tool catalog rollout", () => {
     sessions.session(second.userId, second.orgId, second.orgRole);
     expect((await read()).grants).toStrictEqual([]);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    await accept(setup.transition("pause"), [200]);
-    await accept(setup.transition("rollback"), [409]);
-    await accept(setup.transition("resume"), [200]);
+    await accept(setup.promote({ baselineHash }), [409]);
     expect((await read()).grants).toStrictEqual(saved.body.grants);
   });
 
@@ -1715,7 +1746,7 @@ describe("Connector tool catalog rollout", () => {
     ).toStrictEqual(denied);
   });
 
-  it("renews a credential, rejects changed grants and schemas, and stops dispatch during a pause", async () => {
+  it("renews a credential, rejects changed grants and schemas, and keeps v5 active across v4 sync", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1836,13 +1867,14 @@ describe("Connector tool catalog rollout", () => {
       [409],
     );
     expect(changed).toHaveLength(0);
-    await accept(setup.transition("pause"), [200]);
-    await accept(api.tools({ headers: agent, body: call }), [404]);
-    expect(
-      (await accept(api.list({ headers: agent }), [200])).body.toolConnectors ??
-        [],
-    ).toStrictEqual([]);
-    expect(changed).toHaveLength(0);
+    expect((await setup.sync()).body.outcome).toBe("unchanged");
+    const inventory = await accept(api.list({ headers: agent }), [200]);
+    expect(inventory.body.toolConnectors).toContainEqual(
+      expect.objectContaining({
+        slug: "gmail",
+        connectionId: invoke.connectionId,
+      }),
+    );
   });
 
   it("keeps Team tool approvals bound to the verified member, original account and bounded input", async () => {

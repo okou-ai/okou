@@ -78,12 +78,7 @@ export function runToolConnectors(scope$: Computed<Promise<Run>>) {
           inArray(connectors.id, accounts),
         ),
       )
-      .where(
-        and(
-          eq(connectorCatalog.schemaVersion, 5),
-          eq(connectorCatalog.rollout, "active"),
-        ),
-      );
+      .where(eq(connectorCatalog.schemaVersion, 5));
     return rows.flatMap(({ slug, id, name }): ToolConnector[] => {
       return ids[slug] === id
         ? [
@@ -168,8 +163,6 @@ export const canDispatchTool$ = command(
           eq(connectorCatalog.hash, view.catalogHash),
           sql`${currentToolRevision(owner)}=${view.revision}::uuid`,
           sql`${currentBinding(owner)}=${view.binding}`,
-          eq(connectorCatalog.rollout, "active"),
-          eq(connectorCatalog.revision, view.epoch),
           sql`${connectors.updatedAt}::text=${stateRevision}`,
           or(
             isNull(connectors.tokenExpiresAt),

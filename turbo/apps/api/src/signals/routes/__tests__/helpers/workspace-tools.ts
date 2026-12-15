@@ -228,8 +228,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
         [200],
       );
     }
-    await accept(setup.transition("stage"), [200]);
-    await accept(setup.transition("promote"), [200]);
+    await accept(setup.promote(), [200]);
     if (mixedConnectors) {
       mockGoogleCalendarConnectorOAuth();
       await createWorkflowsBddApi(context).connectConnector(
