@@ -492,8 +492,7 @@ internal fun rememberArtifactExportControls(
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
-        val effectiveSaveResult =
-            if (launchFailed) id to ArtifactSaveResult.Failed else saveResult
+        val effectiveSaveResult = if (launchFailed) id to ArtifactSaveResult.Failed else saveResult
 
         ArtifactExportFeedback(
             snackbar = snackbar,

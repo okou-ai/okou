@@ -336,9 +336,7 @@ internal constructor(
                     }
                 }
                 if (recovered.isNotEmpty()) {
-                    val reloadIds = previewStore.reconcileAfterRecovery()
-                    syncAll()
-                    previewStore.refreshIds(reloadIds)
+                    reconcileAfterRecovery()
                     if (reloadActiveCatalog) {
                         readCatalog()
                         refreshRelatedChats()
@@ -1109,10 +1107,10 @@ internal constructor(
                         (threadId != null &&
                             (catalogMissingChats.remove(threadId) ||
                                 (threadId !in historyUnavailableThreads &&
-                                    threadId in evictedChatPreviews)))
+                                    previewStore.hasEvictedChat(threadId))))
                 workspaceCatalogDenied = false
                 if (threadId != null && threadId !in historyUnavailableThreads) {
-                    evictedChatPreviews.remove(threadId)
+                    previewStore.clearEvictedChat(threadId)
                 }
                 activeCatalogState =
                     activeCatalogState.copy(
@@ -1135,6 +1133,12 @@ internal constructor(
                 failCatalog(query, append, problem(error))
             }
         }
+    }
+
+    private fun reconcileAfterRecovery() {
+        val reloadIds = previewStore.reconcileAfterRecovery()
+        syncAll()
+        previewStore.refreshIds(reloadIds)
     }
 
     private fun catalogRead(

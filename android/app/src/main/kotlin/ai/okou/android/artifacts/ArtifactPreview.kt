@@ -16,6 +16,7 @@ import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -463,15 +464,18 @@ private fun PreviewContent(
     val preview = source.preview
     val content = preview?.content
     val problem = preview?.problem
-    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile
+    val isAudioCandidate =
+        preview?.item?.kind == ArtifactKind.Audio ||
+            (content is ArtifactContent.Media && !content.video)
+    val hybridLocal = (source as? ViewerMediaSource.Hybrid)?.localFile?.takeIf { isAudioCandidate }
     val localReadability = rememberLocalFileReadability(hybridLocal)
     val readableLocalAudio =
-        preview?.item?.kind == ArtifactKind.Audio &&
+        isAudioCandidate &&
             hybridLocal != null &&
             localReadability == LocalFileReadability.Readable &&
             !problem.isImageUnavailable
     val checkingLocalAudio =
-        preview?.item?.kind == ArtifactKind.Audio &&
+        isAudioCandidate &&
             hybridLocal != null &&
             localReadability == LocalFileReadability.Checking &&
             !problem.isImageUnavailable
@@ -520,6 +524,7 @@ private fun PreviewContent(
                 surface.aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height),
                 contentScale = ContentScale.Fit,
             )
+        checkingLocalAudio -> Unit
         (content is ArtifactContent.Media && !content.video) || readableLocalAudio ->
             key(preview?.id) {
                 AudioMediaPreview(
@@ -529,10 +534,10 @@ private fun PreviewContent(
                     paging = paging,
                     problem = problem,
                     mediaState = mediaState,
+                    hybridReadability = localReadability,
                     modifier = surface,
                 )
             }
-        checkingLocalAudio -> Unit
         problem != null || content == ArtifactContent.Unsupported ->
             Box(surface) {
                 PreviewStatus(
@@ -621,6 +626,7 @@ private fun AudioMediaPreview(
     paging: Boolean,
     problem: ArtifactProblem?,
     mediaState: ArtifactPreviewMediaState?,
+    hybridReadability: LocalFileReadability,
     modifier: Modifier,
 ) {
     val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
@@ -649,6 +655,7 @@ private fun AudioMediaPreview(
                 failed = failed,
                 onPlaybackFailure = onPlaybackFailure,
                 paging = paging,
+                hybridReadability = hybridReadability,
             )
         }
     }

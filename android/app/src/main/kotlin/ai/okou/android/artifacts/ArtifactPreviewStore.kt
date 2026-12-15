@@ -183,6 +183,8 @@ internal class ArtifactPreviewStore(
         activePreviews.keys.toList().forEach { readPreview(it, refresh = true) }
     }
 
+    fun hasEvictedChat(threadId: String): Boolean = threadId in evictedChatPreviews
+
     fun clearEvictedChat(threadId: String) {
         evictedChatPreviews.remove(threadId)
     }
@@ -223,24 +225,21 @@ internal class ArtifactPreviewStore(
         val startedIds = mutableSetOf<String>()
         val unavailable = historyUnavailableThreads()
         for (slot in slots) {
-            slot.selectedId
-                ?.takeIf(startedIds::add)
-                ?.let { id ->
-                    if (id in activePreviews) {
-                        readPreview(id, refresh = true)
-                    } else if (
-                        visitFor(slot)?.edge != ArtifactPreviewEdge.Denied &&
-                            id !in revokedPreviews &&
-                            contextChatId(slot)?.let { it in unavailable } != true &&
-                            !isPreviewBlockedByUnavailableHistory(id)
-                    ) {
-                        mountedPreviews.remove(id)
-                        activePreviews[id] =
-                            initialPreviewRecord(id, null, slot.sourceChatId, slot)
-                        previewObservers.sync(id)
-                        readPreview(id, refresh = true)
-                    }
+            slot.selectedId?.takeIf(startedIds::add)?.let { id ->
+                if (id in activePreviews) {
+                    readPreview(id, refresh = true)
+                } else if (
+                    visitFor(slot)?.edge != ArtifactPreviewEdge.Denied &&
+                        id !in revokedPreviews &&
+                        contextChatId(slot)?.let { it in unavailable } != true &&
+                        !isPreviewBlockedByUnavailableHistory(id)
+                ) {
+                    mountedPreviews.remove(id)
+                    activePreviews[id] = initialPreviewRecord(id, null, slot.sourceChatId, slot)
+                    previewObservers.sync(id)
+                    readPreview(id, refresh = true)
                 }
+            }
             visitFor(slot)?.let { visit ->
                 visit.clearEdgeFailure()
                 val index = visit.selectedIndex
@@ -586,8 +585,7 @@ internal class ArtifactPreviewStore(
 
     fun canUseOpeningThumbnail(id: String): Boolean = id !in replacedPreviewImages
 
-    fun canUseLocalPdf(id: String): Boolean =
-        id !in failedLocalPdfs && id !in replacedPreviewImages
+    fun canUseLocalPdf(id: String): Boolean = id !in failedLocalPdfs && id !in replacedPreviewImages
 
     fun fallbackFromLocalPdf(id: String) {
         if (!failedLocalPdfs.add(id)) return
@@ -1468,8 +1466,7 @@ internal class ArtifactPreviewStore(
             is PreviewTarget.ChatAttachment -> target.isVisualChatAttachment
             is PreviewTarget.MessageLink ->
                 (target.artifact as? MessageArtifact.AuthenticatedFile)?.let { file ->
-                    val kind =
-                        knownCachedKind(id) ?: inlineImages.knownVisualKind(id) ?: file.kind
+                    val kind = knownCachedKind(id) ?: inlineImages.knownVisualKind(id) ?: file.kind
                     kind == ArtifactKind.Image || kind.isVideoKind
                 } == true
             is PreviewTarget.ExternalMedia,
@@ -1649,9 +1646,7 @@ internal class ArtifactPreviewStore(
                 previews.remove(id)
                 linkEditors.evict(this.linkSource)
                 if (identified) forgetImage(this)
-            } else if (
-                this.info?.linkSource != null && this.info.linkSource != info.linkSource
-            ) {
+            } else if (this.info?.linkSource != null && this.info.linkSource != info.linkSource) {
                 linkEditors.evict(this.info.linkSource)
             }
             val effectiveInfo =
@@ -2043,8 +2038,7 @@ internal class ArtifactPreviewStore(
 private fun ArtifactPreviewState.isTerminalRevocation(): Boolean =
     content == null &&
         info == null &&
-        (problem == ArtifactProblem.Denied ||
-            (problem == ArtifactProblem.Missing && item == null))
+        (problem == ArtifactProblem.Denied || (problem == ArtifactProblem.Missing && item == null))
 
 private fun ArtifactPreviewState.withoutSave(): ArtifactPreviewState =
     copy(access = access?.copy(save = null, previewOnly = true))

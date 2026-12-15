@@ -23,11 +23,8 @@ internal sealed interface PreviewTarget {
         val url: HttpUrl?,
         val videoMimeType: String?,
     ) : PreviewTarget {
-        val isVideo: Boolean
-            get() = videoMimeType != null
-
         val kind: ArtifactKind
-            get() = if (isVideo) ArtifactKind.Video else ArtifactKind.Image
+            get() = if (videoMimeType != null) ArtifactKind.Video else ArtifactKind.Image
     }
 
     data class MessageLink(override val rawId: String, val artifact: MessageArtifact) :
@@ -45,31 +42,13 @@ internal sealed interface PreviewTarget {
             }
 
     val isImage: Boolean
-        get() =
-            when (this) {
-                is ChatAttachment -> kind == ArtifactKind.Image
-                is ExternalMedia -> !isVideo
-                is MessageLink -> artifact.kind == ArtifactKind.Image
-                is Artifact -> false
-            }
+        get() = knownKind == ArtifactKind.Image
 
     val isVideo: Boolean
-        get() =
-            when (this) {
-                is ChatAttachment -> kind == ArtifactKind.Video
-                is ExternalMedia -> isVideo
-                is MessageLink -> artifact.kind.isVideoKind
-                is Artifact -> false
-            }
+        get() = knownKind?.isVideoKind == true
 
     val isPdf: Boolean
-        get() =
-            when (this) {
-                is ChatAttachment -> kind == ArtifactKind.Pdf
-                is ExternalMedia -> false
-                is MessageLink -> artifact.kind == ArtifactKind.Pdf
-                is Artifact -> false
-            }
+        get() = knownKind == ArtifactKind.Pdf
 
     val isVisualChatAttachment: Boolean
         get() = this is ChatAttachment && (kind == ArtifactKind.Image || kind == ArtifactKind.Video)

@@ -80,8 +80,7 @@ internal data class ArtifactPreviewEntry(
         get() = knownKind == ArtifactKind.Presentation
 
     val isImage: Boolean
-        get() =
-            knownKind == ArtifactKind.Image || (item == null && knownKind == null)
+        get() = knownKind == ArtifactKind.Image || (item == null && knownKind == null)
 
     val previewMode: ArtifactPreviewMode
         get() =

@@ -185,8 +185,7 @@ internal fun rememberLocalPreviewExport(
             }
         }
 
-    val effectiveSaveResult =
-        writingKey?.let { it to ArtifactSaveResult.Saving } ?: saveResult
+    val effectiveSaveResult = writingKey?.let { it to ArtifactSaveResult.Saving } ?: saveResult
 
     ArtifactExportFeedback(
         snackbar = snackbar,

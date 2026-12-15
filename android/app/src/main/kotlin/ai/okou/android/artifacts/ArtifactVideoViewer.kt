@@ -104,7 +104,7 @@ internal fun VideoViewerPage(
 
     val controller =
         rememberArtifactMediaPlayer(
-            content = content,
+            content = content.takeUnless { checkingLocal },
             video = true,
             active = active && !unavailable,
             paging = paging,

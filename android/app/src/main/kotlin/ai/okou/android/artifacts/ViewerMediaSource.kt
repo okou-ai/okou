@@ -17,61 +17,44 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
 internal sealed interface ViewerMediaSource {
-    data class Remote(
-        val preview: ArtifactPreviewState?,
-        val model: ArtifactCatalogModel?,
-        val thumbnail: Bitmap? = null,
-        val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-    ) : ViewerMediaSource
-
-    data class Local(val file: LocalFileState) : ViewerMediaSource
-
-    data class Hybrid(
-        val preview: ArtifactPreviewState?,
-        val model: ArtifactCatalogModel?,
-        val localFile: File,
-        val thumbnail: Bitmap? = null,
-        val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-        val onLocalFileFailed: (() -> Unit)? = null,
-    ) : ViewerMediaSource
-
     val preview: ArtifactPreviewState?
-        get() =
-            when (this) {
-                is Remote -> preview
-                is Hybrid -> preview
-                is Local -> null
-            }
+        get() = null
 
     val model: ArtifactCatalogModel?
-        get() =
-            when (this) {
-                is Remote -> model
-                is Hybrid -> model
-                is Local -> null
-            }
+        get() = null
 
     val localState: LocalFileState?
-        get() = (this as? Local)?.file
+        get() = null
 
     val thumbnail: Bitmap?
-        get() =
-            when (this) {
-                is Remote -> thumbnail
-                is Hybrid -> thumbnail
-                is Local -> null
-            }
+        get() = null
 
     val onRenewMediaAccess: (suspend () -> HttpUrl?)?
-        get() =
-            when (this) {
-                is Remote -> onRenewMediaAccess
-                is Hybrid -> onRenewMediaAccess
-                is Local -> null
-            }
+        get() = null
 
     val onLocalFileFailed: (() -> Unit)?
-        get() = (this as? Hybrid)?.onLocalFileFailed
+        get() = null
+
+    data class Remote(
+        override val preview: ArtifactPreviewState?,
+        override val model: ArtifactCatalogModel?,
+        override val thumbnail: Bitmap? = null,
+        override val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
+    ) : ViewerMediaSource
+
+    data class Local(val file: LocalFileState) : ViewerMediaSource {
+        override val localState: LocalFileState
+            get() = file
+    }
+
+    data class Hybrid(
+        override val preview: ArtifactPreviewState?,
+        override val model: ArtifactCatalogModel?,
+        val localFile: File,
+        override val thumbnail: Bitmap? = null,
+        override val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
+        override val onLocalFileFailed: (() -> Unit)? = null,
+    ) : ViewerMediaSource
 }
 
 @Stable
