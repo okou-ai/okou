@@ -446,9 +446,6 @@ internal fun <T : Any> OkouNavDisplay(
     val previousScene = sceneState.previousScenes.lastOrNull()
     val previousSceneKey = previousScene?.rawSceneKey()
 
-    if (layerState.settledSceneKey == null) {
-        layerState.settledSceneKey = currentSceneKey
-    }
     layerState.currentSceneKey = currentSceneKey
     layerState.currentDelegate = (currentScene as? OkouDecoratedScene<T>)?.delegate ?: currentScene
     layerState.previousSceneKey = previousSceneKey
@@ -530,7 +527,13 @@ internal fun <T : Any> OkouNavDisplay(
     val animate = enabled && hostInteractive && !reducedMotion
 
     val tracker = remember { OkouNavTransitionTracker<T>() }
+    if (tracker.lastSceneKey == null) {
+        layerState.settledSceneKey = currentSceneKey
+    }
     val sceneChanged = tracker.lastSceneKey != null && tracker.lastSceneKey != currentSceneKey
+    if (sceneChanged) {
+        layerState.settledSceneKey = null
+    }
     val isPredictiveCommit =
         sceneChanged &&
             layerState.hadDragProgress &&
