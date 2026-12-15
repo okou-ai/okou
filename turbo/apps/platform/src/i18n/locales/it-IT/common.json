@@ -35,7 +35,6 @@
     "averageRate": "Velocità media",
     "averageTtft": "TTFT medio",
     "calls": "Chiamate agli strumenti",
-    "instruction": "Istruzione",
     "now": "Ora",
     "peak": "Picco {{rate}}",
     "rate": "{{rate}} t/s",

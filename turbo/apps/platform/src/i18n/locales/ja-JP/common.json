@@ -34,7 +34,6 @@
     "averageRate": "平均速度",
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
-    "instruction": "追加指示",
     "now": "現在",
     "peak": "最大 {{rate}}",
     "rate": "{{rate}} t/s",

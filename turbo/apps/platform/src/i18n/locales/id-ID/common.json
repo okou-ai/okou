@@ -34,7 +34,6 @@
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
-    "instruction": "Instruksi",
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "rate": "{{rate}} t/s",

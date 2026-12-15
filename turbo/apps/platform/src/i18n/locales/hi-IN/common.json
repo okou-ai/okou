@@ -34,7 +34,6 @@
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
-    "instruction": "निर्देश",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "rate": "{{rate}} t/s",

@@ -34,7 +34,6 @@
     "averageRate": "Average speed",
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",
-    "instruction": "Follow-up",
     "now": "Now",
     "peak": "Peak {{rate}}",
     "rate": "{{rate}} t/s",
