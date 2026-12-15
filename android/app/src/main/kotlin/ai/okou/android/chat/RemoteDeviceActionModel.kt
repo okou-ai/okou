@@ -289,17 +289,9 @@ internal constructor(
         val previousApproval = mutable.value.entryFor(request)?.approval ?: ApprovalState.Idle
         updateEntry(request) { it.copy(approval = ApprovalState.Submitting) }
         scope.launch {
-            val recorded =
-                request.callbackPrompt?.let {
-                    continuation.recorded(request.threadId, request.actionId)
-                }
-            if (recorded != null) {
-                updateEntry(request) {
-                    it.copy(approval = ApprovalState.Idle, followup = recorded.toFollowupState())
-                }
-                return@launch
-            }
+            if (publishRecorded(request)) return@launch
             val beforeGrant = mutable.first { it.directoryStatus != DirectoryStatus.Loading }
+            if (publishRecorded(request)) return@launch
             val device = beforeGrant.devices[request.deviceId]
             val policy =
                 if (beforeGrant.directoryStatus == DirectoryStatus.Ready) {
@@ -380,15 +372,22 @@ internal constructor(
         }
     }
 
+    private fun publishRecorded(request: RemoteDeviceRequest): Boolean {
+        val recorded =
+            request.callbackPrompt?.let {
+                continuation.recorded(request.threadId, request.actionId)
+            } ?: return false
+        updateEntry(request) {
+            it.copy(approval = ApprovalState.Idle, followup = it.followup.reconcile(recorded))
+        }
+        return true
+    }
+
     private fun settleGrant(request: RemoteDeviceRequest) {
         val prompt = request.callbackPrompt
-        val recorded = prompt?.let { continuation.recorded(request.threadId, request.actionId) }
         when {
             prompt == null -> updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
-            recorded != null ->
-                updateEntry(request) {
-                    it.copy(approval = ApprovalState.Idle, followup = recorded.toFollowupState())
-                }
+            publishRecorded(request) -> Unit
             else -> startFollowup(request, prompt)
         }
     }

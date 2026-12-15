@@ -105,15 +105,21 @@ internal constructor(
         scope.launch {
             try {
                 if (!continuing) {
-                    val before = readBrowser(request, id)
-                    if (
-                        before == null || before.completedAt != null && !before.cloudBrowserEnabled
-                    ) {
-                        put(request, Entry(ApprovalState.Unavailable, id))
+                    try {
+                        val before = readBrowser(request, id)
+                        if (
+                            before == null ||
+                                before.completedAt != null && !before.cloudBrowserEnabled
+                        ) {
+                            put(request, Entry(ApprovalState.Unavailable, id))
+                            return@launch
+                        }
+                        if (before.completedAt == null) {
+                            service.allowBrowser(request.token)
+                        }
+                    } catch (error: ApiFailure) {
+                        fail(request, entry, error, ApprovalState.ApplyFailed)
                         return@launch
-                    }
-                    if (before.completedAt == null) {
-                        service.allowBrowser(request.token)
                     }
                 }
                 val prompt = request.prompt
@@ -122,13 +128,6 @@ internal constructor(
                 } else {
                     put(request, Entry(ApprovalState.Authorized, id, FollowupState.Sending))
                     sendFollowup(request, id, prompt)
-                }
-            } catch (error: ApiFailure) {
-                if (continuing) {
-                    put(request, Entry(ApprovalState.Authorized, id, FollowupState.Failed))
-                    if (error.isWorkspaceSessionFailure()) onFailure(error)
-                } else {
-                    fail(request, entry, error, ApprovalState.ApplyFailed)
                 }
             } finally {
                 inFlight.remove(request.token)

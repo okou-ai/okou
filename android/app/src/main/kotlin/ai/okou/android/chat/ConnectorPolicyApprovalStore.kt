@@ -213,7 +213,11 @@ internal class ConnectorPolicyApprovalStore(
             cards.requestPending(id)
             return
         }
-        if (entry.followup.isReceipt || entry.followup == FollowupState.Failed) return
+        if (entry.followup.isReceipt) return
+        if (entry.followup == FollowupState.Failed) {
+            if (entry.action is Permissions) put(id, entry)
+            return
+        }
         when (entry.phase) {
             Phase.Reading,
             Phase.CheckingPolicy,
@@ -451,10 +455,12 @@ internal class ConnectorPolicyApprovalStore(
     }
 
     internal fun retryFollowup(id: String) {
-        val entry = currentEntry(id) ?: return
+        val current = currentEntry(id) ?: return
+        if (current.phase != Phase.Applied || current.followup != FollowupState.Failed) return
+        val prompt = current.followupPrompt ?: return
+        if (publishRecorded(id, current)) return
+        val entry = if (current.action is Permissions) put(id, current) else current
         if (entry.phase != Phase.Applied || entry.followup != FollowupState.Failed) return
-        val prompt = entry.followupPrompt ?: return
-        if (publishRecorded(id, entry)) return
         put(id, entry.copy(followup = FollowupState.Sending))
         scope.launch {
             try {
@@ -572,10 +578,12 @@ internal class ConnectorPolicyApprovalStore(
                     )
                 if (
                     current.phase == Phase.Applied &&
-                        current.followup == FollowupState.Idle &&
+                        current.followup.canSend &&
                         current.needsPolicyChange
                 ) {
-                    current.copy(phase = Phase.Ready)
+                    current
+                        .withDuration(null)
+                        .copy(phase = Phase.Ready, followup = FollowupState.Idle)
                 } else {
                     current
                 }
@@ -629,7 +637,7 @@ internal class ConnectorPolicyApprovalStore(
         permissionExpiries.remove(id)?.cancel()
         if (
             !cards.isVisible(id) ||
-                entry.followup != FollowupState.Idle ||
+                !entry.followup.canSend ||
                 entry.phase !in setOf(Phase.Ready, Phase.ApplyFailed, Phase.Applied)
         )
             return
@@ -637,7 +645,7 @@ internal class ConnectorPolicyApprovalStore(
         permissionExpiries[id] = scope.launch {
             delay(deadline - now)
             permissionExpiries.remove(id)
-            put(id, entry)
+            entries.value[id]?.let { put(id, it) }
         }
     }
 

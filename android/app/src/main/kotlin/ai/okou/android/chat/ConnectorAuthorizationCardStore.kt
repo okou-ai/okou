@@ -591,11 +591,17 @@ internal class ConnectorAuthorizationCardStore(
         put(id, entry.copy(phase = Phase.Applied, followup = FollowupState.Sending))
         scope.launch {
             try {
-                val target = if (verifyDefault) verifyDefaultAccount(entry) else entry
-                if (target.followup != FollowupState.Sending && target !== entry) {
-                    put(id, target)
-                    return@launch
-                }
+                val target =
+                    if (verifyDefault) {
+                        val verified = verifyDefaultAccount(entry)
+                        if (verified.followup != FollowupState.Sending) {
+                            put(id, verified)
+                            return@launch
+                        }
+                        verified
+                    } else {
+                        entry
+                    }
                 sendFollowup(id, target, prompt)
             } catch (error: ApiFailure) {
                 put(

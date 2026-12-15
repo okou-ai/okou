@@ -554,6 +554,32 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
             assertTrue(fixture.grants.isEmpty())
         }
     }
+
+    @Test
+    fun revokedReceiptDuringDirectoryWaitPreventsGrantingAccess() = runTest {
+        withFixture { fixture ->
+            val directoryGate = CompletableDeferred<Unit>()
+            fixture.model.activate(request)
+            runCurrent()
+            fixture.readDirectory = {
+                directoryGate.await()
+                fixture.directory("Desktop", granted = false)
+            }
+            fixture.model.allow(request)
+            fixture.model.onChatChanges(ChatChanges(remoteDevices = true))
+            runCurrent()
+            assertEquals(Status.Approving, fixture.status(request))
+
+            fixture.history.value =
+                historyWithInput(request.threadId, request.actionId, FollowupDelivery.Revoked)
+            directoryGate.complete(Unit)
+            runCurrent()
+
+            assertEquals(Status.FollowupRevoked, fixture.status(request))
+            assertTrue(fixture.grants.isEmpty())
+            assertTrue(fixture.sends.isEmpty())
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

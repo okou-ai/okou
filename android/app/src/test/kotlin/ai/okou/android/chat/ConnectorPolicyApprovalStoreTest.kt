@@ -6,13 +6,19 @@ import ai.okou.android.ComposerApiFixture
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ConnectorPolicyApprovalStoreTest {
     @Test
     fun grantExpiringDuringAnotherWriteRequiresConfirmationBeforeFollowup() =
@@ -77,6 +83,131 @@ class ConnectorPolicyApprovalStoreTest {
                     policy.entries.first { it[id]?.followup == FollowupState.Sent }
                     assertEquals(2, fixture.firewallWrites.size)
                     assertEquals(setOf(id), composer.inputs.keys)
+                }
+            }
+        }
+
+    @Test
+    fun expiredPermissionDuringFailedFollowupRevertsInsteadOfRetrying() =
+        runTest(timeout = 5.seconds) {
+            ConnectorApiFixture().use { fixture ->
+                ComposerApiFixture().use { composer ->
+                    val start = Clock.System.now()
+                    val clock =
+                        object : Clock {
+                            @Volatile var overrideNow: Instant? = null
+
+                            override fun now() =
+                                overrideNow ?: (start + testScheduler.currentTime.milliseconds)
+                        }
+                    val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
+                    val gmail = Permission("gmail", "读取邮件")
+                    fixture.authorizeGmail()
+                    val policy =
+                        ConnectorPolicyApprovalStore(
+                            fixture.service,
+                            composer.service,
+                            {},
+                            { throw it },
+                            backgroundScope,
+                            clock = clock,
+                        )
+
+                    val retryId = "30000000-0000-4000-8000-000000000022"
+                    val calendarRequest =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            "Check meetings",
+                            ConnectorConversationAction.Permissions(
+                                listOf(calendar),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    composer.rejectSend = true
+                    policy.activate(retryId, calendarRequest)
+                    val readyCalendar =
+                        policy.entries.first { it[retryId]?.phase == Phase.Ready }.getValue(retryId)
+                    policy.confirmPolicy(retryId, readyCalendar, PermissionDuration.Hour)
+                    val failedCalendar =
+                        policy.entries
+                            .first { it[retryId]?.followup == FollowupState.Failed }
+                            .getValue(retryId)
+                    val retryExpiry =
+                        checkNotNull(failedCalendar.permissions.single().grant?.expiresAt)
+
+                    clock.overrideNow = retryExpiry
+                    composer.rejectSend = false
+                    policy.retryFollowup(retryId)
+                    val revertedOnRetry = policy.entries.value.getValue(retryId)
+                    assertEquals(Phase.Ready, revertedOnRetry.phase)
+                    assertEquals(FollowupState.Idle, revertedOnRetry.followup)
+                    assertEquals(null, revertedOnRetry.selectedDuration)
+                    assertEquals(setOf(calendar), revertedOnRetry.permissionsNeedingChange)
+                    assertTrue(composer.inputs.isEmpty())
+
+                    clock.overrideNow = null
+                    fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
+                    val visibleId = "30000000-0000-4000-8000-000000000023"
+                    val gmailRequest =
+                        ConnectorConversationRequest(
+                            CHAT_PERSONAL,
+                            "Check mail",
+                            ConnectorConversationAction.Permissions(
+                                listOf(gmail),
+                                allow = true,
+                                duration = PermissionDuration.Hour,
+                                batch = false,
+                            ),
+                        )
+                    val offscreenId = "30000000-0000-4000-8000-000000000024"
+                    composer.rejectSend = true
+                    policy.activate(visibleId, gmailRequest)
+                    policy.activate(offscreenId, calendarRequest)
+                    val readyVisible =
+                        policy.entries
+                            .first { it[visibleId]?.phase == Phase.Ready }
+                            .getValue(visibleId)
+                    val readyOffscreen =
+                        policy.entries
+                            .first { it[offscreenId]?.phase == Phase.Ready }
+                            .getValue(offscreenId)
+                    policy.confirmPolicy(visibleId, readyVisible, PermissionDuration.Hour)
+                    policy.confirmPolicy(offscreenId, readyOffscreen, PermissionDuration.Hour)
+                    val failedVisible =
+                        policy.entries
+                            .first { it[visibleId]?.followup == FollowupState.Failed }
+                            .getValue(visibleId)
+                    val failedOffscreen =
+                        policy.entries
+                            .first { it[offscreenId]?.followup == FollowupState.Failed }
+                            .getValue(offscreenId)
+                    policy.deactivate(offscreenId)
+
+                    composer.rejectSend = false
+                    val maxExpiry =
+                        maxOf(
+                            checkNotNull(failedVisible.permissions.single().grant?.expiresAt),
+                            checkNotNull(failedOffscreen.permissions.single().grant?.expiresAt),
+                        )
+                    advanceTimeBy(maxExpiry - start + 1.seconds)
+                    runCurrent()
+
+                    val expiredVisible = policy.entries.value.getValue(visibleId)
+                    assertEquals(Phase.Ready, expiredVisible.phase)
+                    assertEquals(FollowupState.Idle, expiredVisible.followup)
+                    assertEquals(null, expiredVisible.selectedDuration)
+                    assertEquals(setOf(gmail), expiredVisible.permissionsNeedingChange)
+
+                    assertEquals(FollowupState.Failed, policy.entries.value[offscreenId]?.followup)
+                    policy.activate(offscreenId, calendarRequest)
+                    val expiredOffscreen = policy.entries.value.getValue(offscreenId)
+                    assertEquals(Phase.Ready, expiredOffscreen.phase)
+                    assertEquals(FollowupState.Idle, expiredOffscreen.followup)
+                    assertEquals(null, expiredOffscreen.selectedDuration)
+                    assertEquals(setOf(calendar), expiredOffscreen.permissionsNeedingChange)
+                    assertTrue(composer.inputs.isEmpty())
                 }
             }
         }
