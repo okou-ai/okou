@@ -7,6 +7,7 @@ import { normalizeSubagentLabel } from "../pi-subagents";
 
 const SAFE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/u;
 const MAX_AGENTS = 32;
+const MAX_SUBAGENT_SCAN_CANDIDATES = 256;
 const MAX_METADATA_BYTES = 256 * 1024;
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
 const MAX_PROCESSED_MESSAGES = 4096;
@@ -534,7 +535,7 @@ async function scanSubagents(
   dormantTranscriptOffsets: Map<string, number>,
   now: number,
 ): Promise<void> {
-  const entries = await listDirectoryEntries(subagentsDir);
+  const entries = (await listDirectoryEntries(subagentsDir)).sort();
   const discovered: DiscoveredSubagent[] = [];
 
   for (const entry of entries) {
@@ -548,7 +549,12 @@ async function scanSubagents(
       await refreshExistingSubagent(existing, stem, recordPath, now);
       continue;
     }
-    if (agents.size + discovered.length >= MAX_AGENTS) continue;
+    if (
+      agents.size >= MAX_AGENTS ||
+      discovered.length >= MAX_SUBAGENT_SCAN_CANDIDATES
+    ) {
+      continue;
+    }
 
     const transcriptPath = join(
       brainDir,

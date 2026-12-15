@@ -449,7 +449,9 @@ describe("streamAntigravitySubagents", () => {
     await mkdir(subagentsDir, { recursive: true });
 
     for (let i = 0; i < 36; i++) {
-      const id = `sub-${String(i).padStart(2, "0")}`;
+      // Name files in reverse order of spawnStepIndex to prove selection sorts
+      // by spawnStepIndex rather than lexicographic or readdir order.
+      const id = `sub-${String(35 - i).padStart(2, "0")}`;
       await writeFile(
         join(subagentsDir, `${id}.json`),
         JSON.stringify({

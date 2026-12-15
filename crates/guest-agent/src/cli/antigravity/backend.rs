@@ -219,13 +219,15 @@ async fn run_antigravity_acp(
             }
         };
         active_session_id = Some(session_id.clone());
-        let since_ms = resumed.then(|| {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |duration| {
-                    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
-                })
-        });
+        let since_ms = resumed
+            .then(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()
+                    .and_then(|duration| u64::try_from(duration.as_millis()).ok())
+                    .filter(|&ms| ms > 0)
+            })
+            .flatten();
         projector.context = crate::cli::live_context::AcpContext::start(
             runtime,
             workload_containment,

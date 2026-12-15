@@ -260,7 +260,7 @@ impl AcpContext {
     ) -> Option<Self> {
         let config_dir = crate::paths::antigravity_config_dir(runtime.home_dir.as_ref());
         let config_dir_str = config_dir.to_str();
-        let since_ms_str = since_ms.map(|ms| ms.to_string());
+        let since_ms_str = since_ms.filter(|&ms| ms > 0).map(|ms| ms.to_string());
         let mut args = vec!["publish-acp-context"];
         if let Some(dir) = config_dir_str
             && !session_id.is_empty()
