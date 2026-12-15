@@ -215,6 +215,14 @@ function DeviceMenuContent({
   );
 }
 
+// The clicked row is disabled or removed when the pane changes. Keep the
+// popup as the keyboard owner so Escape dismisses only this layer.
+function focusAccessPopup(button: HTMLButtonElement) {
+  button
+    .closest<HTMLElement>('[data-slot="popover-content"]')
+    ?.focus({ preventScroll: true });
+}
+
 function DevicePermissions({
   device,
   signals,
@@ -242,7 +250,8 @@ function DevicePermissions({
   ) : (
     <PopoverItem
       disabled={device.services?.length === 0}
-      onClick={() => {
+      onClick={(event) => {
+        focusAccessPopup(event.currentTarget);
         show(accessPane(device));
       }}
     >
@@ -275,7 +284,8 @@ function AccessBack({
   return (
     <PopoverItem
       disabled={pending}
-      onClick={() => {
+      onClick={(event) => {
+        focusAccessPopup(event.currentTarget);
         show(
           pane === "services" || device.unifiedAccess || !device.services
             ? "actions"
@@ -335,7 +345,8 @@ function AccessChoices({
         {back}
         {device.batchAccess && (
           <PopoverItem
-            onClick={() => {
+            onClick={(event) => {
+              focusAccessPopup(event.currentTarget);
               show("all");
             }}
           >
@@ -349,7 +360,8 @@ function AccessChoices({
           return (
             <PopoverItem
               key={policy.service}
-              onClick={() => {
+              onClick={(event) => {
+                focusAccessPopup(event.currentTarget);
                 show(policy.service);
               }}
             >
@@ -537,7 +549,8 @@ function DurationOptions({
                 time + hours * 3_600_000 <= Date.parse(extendFrom),
               )
             }
-            onClick={() => {
+            onClick={(event) => {
+              focusAccessPopup(event.currentTarget);
               detach(change(duration), Reason.DomCallback);
             }}
           >
@@ -555,7 +568,8 @@ function DurationOptions({
       })}
       <PopoverItem
         disabled={pending}
-        onClick={() => {
+        onClick={(event) => {
+          focusAccessPopup(event.currentTarget);
           detach(change("always"), Reason.DomCallback);
         }}
       >
@@ -567,7 +581,8 @@ function DurationOptions({
         <PopoverItem
           className="text-destructive"
           disabled={pending}
-          onClick={() => {
+          onClick={(event) => {
+            focusAccessPopup(event.currentTarget);
             detach(change("revoke"), Reason.DomCallback);
           }}
         >

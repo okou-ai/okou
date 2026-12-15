@@ -1899,14 +1899,26 @@ test("starting a computer chat seeds a removable reference and shows its grant d
   await within(dialog).findByText(formatLocalDateTime(expiresAt), {
     exact: false,
   });
-  await click(await findFastControl("button", "Extend access", dialog));
-  await click(await screen.findByText("Allow 24h"));
+  const user = userEvent.setup({ delay: null });
+  const editor = await within(dialog).findByRole("textbox", {
+    name: "Message",
+  });
+  await user.click(editor);
+  const selection = document.getSelection();
+  selection?.selectAllChildren(editor);
+  selection?.collapseToEnd();
+  await user.paste("Inspect disk space");
+  const extend = await findFastControl("button", "Extend access", dialog);
+  await user.click(extend);
+  await user.click(await screen.findByText("Allow 24h"));
   await within(dialog).findByText(formatLocalDateTime(extended), {
     exact: false,
   });
-  await userEvent
-    .setup({ delay: null })
-    .click(within(dialog).getByRole("heading"));
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(extend).toHaveFocus();
+  });
+  expect(editor).toHaveTextContent("Inspect disk space");
   const chip = await findFastControl("button", "Build Mac", dialog);
   await click(chip);
   await click(await screen.findByText("Remove reference"));
@@ -1968,4 +1980,51 @@ test("sending from Computers opens the new thread without clearing the workspace
   click(await findFastControl("button", "Build Mac"));
   await screen.findByText("Agent access");
   expect(screen.queryByText("Remove reference")).toBeNull();
+});
+
+test("a saved computer reference reopens as a chip and plain text stays literal", async () => {
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              displayName: "Build Mac",
+              kind: "desktop",
+              sshDependencyIds: [],
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      draftUserMessage: {
+        version: 1,
+        parts: [
+          { type: "text", text: "@Build Mac", remoteDeviceId: deviceId },
+          { type: "text", text: " compare with @Build Mac" },
+        ],
+      },
+      draftAttachments: null,
+    });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const editor = await screen.findByRole("textbox", { name: "Message" });
+  click(await findFastControl("button", "Build Mac", editor));
+  click(await screen.findByText("Remove reference"));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(/^compare with @Build Mac$/);
+  });
 });
