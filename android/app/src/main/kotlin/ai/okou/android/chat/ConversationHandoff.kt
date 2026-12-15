@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.WalletSpendStatusStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -198,6 +199,9 @@ internal constructor(
                 ) {
                     onPlanChanged()
                 }
+            } catch (cancelled: CancellationException) {
+                put(request, entry)
+                throw cancelled
             } catch (failure: ApiFailure) {
                 fail(request, entry, failure)
             } finally {
