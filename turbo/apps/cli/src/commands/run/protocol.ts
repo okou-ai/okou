@@ -214,31 +214,26 @@ function validateCombined(
 export const runUsageResultSchema =
   runUsageResultBaseSchema.superRefine(validateCombined);
 
-export const runUsageErrorKindSchema = zEnum([
-  "unsupported-runner",
-  "assignment-unavailable",
-  "busy",
-  "timed-out",
-  "cancelled",
-  "invalid-response",
-  "transport",
-]);
-export const runUsageCliOutcomeSchema = discriminatedUnion("status", [
-  object({
-    schemaVersion: literal(1),
-    status: literal("ok"),
-    usage: runUsageResultSchema,
-  }).strict(),
-  object({
-    schemaVersion: literal(1),
-    status: literal("error"),
-    error: object({
-      kind: runUsageErrorKindSchema,
-      delivery: zEnum(["not-dispatched", "unknown"]),
-    }).strict(),
-  }).strict(),
-]);
-
 export type RunUsageResult = zInfer<typeof runUsageResultSchema>;
-export type RunUsageCliOutcome = zInfer<typeof runUsageCliOutcomeSchema>;
-export type RunUsageErrorKind = zInfer<typeof runUsageErrorKindSchema>;
+export type RunUsageErrorKind =
+  | "unsupported-runner"
+  | "assignment-unavailable"
+  | "busy"
+  | "timed-out"
+  | "cancelled"
+  | "invalid-response"
+  | "transport";
+export type RunUsageCliOutcome =
+  | {
+      readonly schemaVersion: 1;
+      readonly status: "ok";
+      readonly usage: RunUsageResult;
+    }
+  | {
+      readonly schemaVersion: 1;
+      readonly status: "error";
+      readonly error: {
+        readonly kind: RunUsageErrorKind;
+        readonly delivery: "not-dispatched" | "unknown";
+      };
+    };

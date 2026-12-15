@@ -1,5 +1,5 @@
 import { command } from "ccstate";
-import { asc, inArray } from "drizzle-orm";
+import { asc, inArray, sql } from "drizzle-orm";
 import type {
   MemberUsage,
   UsageMembersResponse,
@@ -186,20 +186,27 @@ export const resolveUsageEmails$ = command(
     signal.throwIfAborted();
     const now = nowDate();
 
-    for (const user of clerkUsers.data) {
+    const rows = clerkUsers.data.map((user) => {
       const email = primaryEmail(user);
       emailMap.set(user.id, email);
+      return {
+        userId: user.id,
+        email,
+        imageUrl: user.imageUrl ?? null,
+        cachedAt: now,
+      };
+    });
+    if (rows.length > 0) {
       await db
         .insert(userCache)
-        .values({
-          userId: user.id,
-          email,
-          imageUrl: user.imageUrl ?? null,
-          cachedAt: now,
-        })
+        .values(rows)
         .onConflictDoUpdate({
           target: userCache.userId,
-          set: { email, imageUrl: user.imageUrl ?? null, cachedAt: now },
+          set: {
+            email: sql`excluded.email`,
+            imageUrl: sql`excluded.image_url`,
+            cachedAt: now,
+          },
         });
       signal.throwIfAborted();
     }

@@ -48,13 +48,8 @@ export type OnboardingSubscriptionProvider = zInfer<
   typeof onboardingSubscriptionProviderSchema
 >;
 
-export const onboardingRecommendationConnectorSlugSchema = zEnum(
-  ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS,
-);
-
-export type OnboardingRecommendationConnectorSlug = zInfer<
-  typeof onboardingRecommendationConnectorSlugSchema
->;
+export type OnboardingRecommendationConnectorSlug =
+  (typeof ONBOARDING_RECOMMENDATION_CONNECTOR_SLUGS)[number];
 
 /** A short, evidence-based portrait from the same sources as the first task. */
 export const onboardingUserProfileSchema = object({

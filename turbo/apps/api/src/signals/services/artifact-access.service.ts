@@ -17,7 +17,10 @@ import {
 } from "drizzle-orm";
 import { boolean, object, string } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
-import { pgBooleanDecoder } from "../../lib/db-structured-result";
+import {
+  pgBooleanDecoder,
+  pgIntegerDecoder,
+} from "../../lib/db-structured-result";
 import {
   artifactShareRoleSchema,
   type ArtifactEmailInvitation,
@@ -265,63 +268,70 @@ const findOwnedArtifactBySiteId$ = command(
  */
 const findOwnedArtifactByEntityId$ = command(
   async (
-    { get, set },
+    { get },
     args: OwnedArtifactOwner,
     signal: AbortSignal,
   ): Promise<OwnedArtifactRow | null> => {
     const db = get(db$);
-    const [image] = await db
-      .select({ id: imageArtifacts.id })
-      .from(imageArtifacts)
-      .where(eq(imageArtifacts.fileId, args.artifactId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (image) {
-      const [row] = await db
-        .select(OWNED_ARTIFACT_SELECTION)
-        .from(artifacts)
-        .where(
-          and(
-            eq(artifacts.kind, "image"),
-            eq(artifacts.entityId, image.id),
-            eq(artifacts.orgId, args.orgId),
-            eq(artifacts.authorUserId, args.userId),
-            isNull(artifacts.deletedAt),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (row) {
-        return row;
-      }
-    }
-
-    const bySite = await set(
-      findOwnedArtifactBySiteId$,
-      args.artifactId,
-      args,
-      signal,
+    const ownedActive = and(
+      eq(artifacts.orgId, args.orgId),
+      eq(artifacts.authorUserId, args.userId),
+      isNull(artifacts.deletedAt),
     );
-    if (bySite) {
-      return bySite;
-    }
-
-    const [deployment] = await db
-      .select({ siteId: hostedDeployments.siteId })
-      .from(hostedDeployments)
-      .where(
+    const [row] = await db
+      .select({
+        ...OWNED_ARTIFACT_SELECTION,
+        priority: sql`0`.mapWith(pgIntegerDecoder).as("priority"),
+      })
+      .from(imageArtifacts)
+      .innerJoin(
+        artifacts,
         and(
-          eq(hostedDeployments.id, args.artifactId),
-          eq(hostedDeployments.userId, args.userId),
-          eq(hostedDeployments.orgId, args.orgId),
-          eq(hostedDeployments.status, "ready"),
+          eq(artifacts.kind, "image"),
+          eq(artifacts.entityId, imageArtifacts.id),
         ),
       )
+      .where(and(eq(imageArtifacts.fileId, args.artifactId), ownedActive))
+      .unionAll(
+        db
+          .select({
+            ...OWNED_ARTIFACT_SELECTION,
+            priority: sql`1`.mapWith(pgIntegerDecoder).as("priority"),
+          })
+          .from(artifacts)
+          .where(
+            and(siteArtifactIdentityPredicate(args.artifactId), ownedActive),
+          ),
+      )
+      .unionAll(
+        db
+          .select({
+            ...OWNED_ARTIFACT_SELECTION,
+            priority: sql`2`.mapWith(pgIntegerDecoder).as("priority"),
+          })
+          .from(hostedDeployments)
+          .innerJoin(
+            artifacts,
+            siteArtifactIdentityPredicate(hostedDeployments.siteId),
+          )
+          .where(
+            and(
+              eq(hostedDeployments.id, args.artifactId),
+              eq(hostedDeployments.userId, args.userId),
+              eq(hostedDeployments.orgId, args.orgId),
+              eq(hostedDeployments.status, "ready"),
+              ownedActive,
+            ),
+          ),
+      )
+      .orderBy(sql`"priority" ASC`)
       .limit(1);
     signal.throwIfAborted();
-    return deployment
-      ? await set(findOwnedArtifactBySiteId$, deployment.siteId, args, signal)
-      : null;
+    if (!row) {
+      return null;
+    }
+    const { priority: _, ...owned } = row;
+    return owned;
   },
 );
 

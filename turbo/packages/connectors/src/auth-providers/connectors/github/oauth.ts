@@ -157,12 +157,3 @@ export async function revokeGitHubGrant(
     throw new Error(`GitHub grant revocation failed: ${response.status}`);
   }
 }
-
-/**
- * Get the primary secret name for GitHub connector (the access token).
- * Uses an explicit key rather than Object.keys() ordering to avoid
- * fragile dependency on property insertion order.
- */
-export function getGitHubSecretName(): string {
-  return "GITHUB_ACCESS_TOKEN";
-}

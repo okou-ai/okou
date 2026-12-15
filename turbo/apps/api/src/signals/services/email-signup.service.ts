@@ -1,5 +1,6 @@
 import { command } from "ccstate";
-import { and, eq, gte, like, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, gte, like, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { createHmac } from "node:crypto";
 import { v5 as uuidv5 } from "uuid";
 import { disposableEmailBlocklistSet } from "disposable-email-domains-js";
@@ -373,13 +374,18 @@ const resolveEmailSignupConfirmation$ = command(
     signal: AbortSignal,
   ) => {
     const { confirmation, replyTo } = args;
-    const db = set(writeDb$);
-    const [receipt] = await db
-      .select({
-        originalId: emailChannelMessages.references,
-        issuedAt: emailChannelMessages.createdAt,
-      })
+    const originalMsg = alias(emailChannelMessages, "signup_original_message");
+    const [original] = await set(writeDb$)
+      .select(getTableColumns(originalMsg))
       .from(emailChannelMessages)
+      .innerJoin(
+        originalMsg,
+        and(
+          sql`${originalMsg.id}::text = ${emailChannelMessages.references}[1]`,
+          eq(originalMsg.sender, confirmation.sender),
+          eq(originalMsg.authenticated, true),
+        ),
+      )
       .where(
         and(
           like(
@@ -392,24 +398,6 @@ const resolveEmailSignupConfirmation$ = command(
         ),
       )
       .limit(1);
-    signal.throwIfAborted();
-    const originalMessageId = receipt?.originalId[0];
-    const [original] =
-      receipt &&
-      originalMessageId &&
-      receipt.issuedAt.getTime() + SIGNUP_TTL_MS >= now()
-        ? await db
-            .select()
-            .from(emailChannelMessages)
-            .where(
-              and(
-                eq(emailChannelMessages.id, originalMessageId),
-                eq(emailChannelMessages.sender, confirmation.sender),
-                eq(emailChannelMessages.authenticated, true),
-              ),
-            )
-            .limit(1)
-        : [];
     signal.throwIfAborted();
     if (!original) {
       set(

@@ -15,6 +15,7 @@ import {
 import { morningBriefScheduleClaims } from "@okouai/db/schema/morning-brief-schedule-claim";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { db$, writeDb$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import { advanceTimeAutomationAfterCompletion } from "./time-automation";
@@ -183,8 +184,12 @@ const loadScheduledAutomationIdForRun$ = command(
     signal: AbortSignal,
   ): Promise<string | null> => {
     const db = get(db$);
-    const [fromEvent] = await db
-      .select({ automationId: chatAutomationContext.automationId })
+    // Prefer event-linked context; fall back to persisted schedule tables for deleted threads.
+    const [match] = await db
+      .select({
+        automationId: chatAutomationContext.automationId,
+        priority: sql`0`.mapWith(pgIntegerDecoder).as("priority"),
+      })
       .from(chatEvents)
       .innerJoin(
         chatAutomationContext,
@@ -193,34 +198,34 @@ const loadScheduledAutomationIdForRun$ = command(
       .where(
         and(eq(chatEvents.id, runId), eq(chatEvents.contextType, "automation")),
       )
-      .limit(1);
-    signal.throwIfAborted();
-    if (fromEvent) {
-      return fromEvent.automationId;
-    }
-    // Deleted-thread fallback: recover schedule ownership from persisted schedule tables.
-    const [fromMorningBrief] = await db
-      .select({ automationId: morningBriefScheduleClaims.automationId })
-      .from(morningBriefScheduleClaims)
-      .where(eq(morningBriefScheduleClaims.runId, runId))
-      .limit(1);
-    signal.throwIfAborted();
-    if (fromMorningBrief) {
-      return fromMorningBrief.automationId;
-    }
-    const [fromAutomation] = await db
-      .select({ id: workflowAutomations.id })
-      .from(workflowAutomations)
-      .where(
-        and(
-          eq(workflowAutomations.lastRunId, runId),
-          eq(workflowAutomations.kind, "schedule"),
-          inArray(workflowAutomations.scheduleType, ["cron", "loop"]),
-        ),
+      .unionAll(
+        db
+          .select({
+            automationId: morningBriefScheduleClaims.automationId,
+            priority: sql`1`.mapWith(pgIntegerDecoder).as("priority"),
+          })
+          .from(morningBriefScheduleClaims)
+          .where(eq(morningBriefScheduleClaims.runId, runId)),
       )
+      .unionAll(
+        db
+          .select({
+            automationId: workflowAutomations.id,
+            priority: sql`2`.mapWith(pgIntegerDecoder).as("priority"),
+          })
+          .from(workflowAutomations)
+          .where(
+            and(
+              eq(workflowAutomations.lastRunId, runId),
+              eq(workflowAutomations.kind, "schedule"),
+              inArray(workflowAutomations.scheduleType, ["cron", "loop"]),
+            ),
+          ),
+      )
+      .orderBy(sql`"priority" ASC`)
       .limit(1);
     signal.throwIfAborted();
-    return fromAutomation?.id ?? null;
+    return match?.automationId ?? null;
   },
 );
 

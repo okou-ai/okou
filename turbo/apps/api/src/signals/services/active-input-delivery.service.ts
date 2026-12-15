@@ -15,6 +15,7 @@ import {
   chatEventTerminalPredicate,
 } from "@okouai/db/schema/chat-event";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
 import { recordTemplateUsage } from "../../lib/template-usage-log";
@@ -249,19 +250,26 @@ interface SteeringAnchor {
 /**
  * The thread position of the queue input the run consumed last. Its latest
  * replacement is appended when it consumes the input, after prompts queued in
- * the meantime, so the anchor is the position of the input it revoked. Two
- * bounded reads: the run's latest replacement, then its source by primary key.
+ * the meantime, so the anchor is the position of the input it revoked.
  */
 const steeringAnchor$ = command(
   async ({ get }, scope: ActiveInputRunThread): Promise<SteeringAnchor> => {
-    const db = get(db$);
-    const [ownInput] = await db
+    const sourceEvents = alias(chatEvents, "steering_source_event");
+    const [ownInput] = await get(db$)
       .select({
         seqId: chatEvents.seqId,
         revokesEventId: chatEvents.revokesEventId,
         userMessage: canonicalChatEventUserMessage(),
+        sourceSeqId: sourceEvents.seqId,
       })
       .from(chatEvents)
+      .leftJoin(
+        sourceEvents,
+        and(
+          eq(sourceEvents.chatThreadId, chatEvents.chatThreadId),
+          eq(sourceEvents.id, chatEvents.revokesEventId),
+        ),
+      )
       .where(
         and(
           eq(chatEvents.chatThreadId, scope.chatThreadId),
@@ -283,20 +291,10 @@ const steeringAnchor$ = command(
     if (ownInput.revokesEventId === null) {
       return { seqId: ownInput.seqId, presentationPreference };
     }
-    const [source] = await db
-      .select({ seqId: chatEvents.seqId })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, scope.chatThreadId),
-          eq(chatEvents.id, ownInput.revokesEventId),
-        ),
-      )
-      .limit(1);
-    if (!source) {
+    if (ownInput.sourceSeqId === null) {
       throw new Error("Consumed run input source is missing from its thread");
     }
-    return { seqId: source.seqId, presentationPreference };
+    return { seqId: ownInput.sourceSeqId, presentationPreference };
   },
 );
 

@@ -54,28 +54,15 @@ const piAgentStream = (
   return streamSimpleResponsesWithPolicy(model, context, options);
 };
 
-/** Type bridge for Pi's API-generic provider registration callback. */
-export const piAgentRegisteredStream = (
-  model: Model<Api>,
-  context: TranscriptContext,
-  options?: PiAgentStreamOptions,
-): AssistantMessageEventStream => {
-  if (isCompletionsModel(model)) {
-    return streamSimpleCompletions(model, context, options);
-  }
-  if (!isResponsesModel(model)) {
-    throw new Error(
-      `Pi runtime requires openai-responses or openai-completions, got ${model.api}`,
-    );
-  }
-  return piAgentStream(model, context, options);
-};
-
 /** Apply API-owned per-request policy to Sandbox turns. */
 export function piAgentStreamForConfig(
   config: PiAgentStreamConfig,
   imageHistory = new PiImageHistory(),
-): typeof piAgentRegisteredStream {
+): (
+  model: Model<Api>,
+  context: TranscriptContext,
+  options?: PiAgentStreamOptions,
+) => AssistantMessageEventStream {
   return (model, context, options) => {
     const boundedContext = imageHistory.boundContext(context);
     const configuredOptions = {

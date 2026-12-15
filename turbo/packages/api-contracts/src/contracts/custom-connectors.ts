@@ -32,7 +32,6 @@ import {
   type customConnectorHttpResponseSchema,
   type customConnectorMcpResponseSchema,
   type customConnectorSlugSchema,
-  type CustomConnectorResponse,
 } from "../validators/custom-connectors";
 import { initContract, authHeadersSchema } from "./base";
 import { connectorOauthCallbackResultSchema } from "./connectors-slug-callback";
@@ -142,12 +141,6 @@ export type CustomConnectorHttpResponse = zInfer<
 export type CustomConnectorMcpResponse = zInfer<
   typeof customConnectorMcpResponseSchema
 >;
-
-export function isHttpCustomConnectorResponse(
-  connector: CustomConnectorResponse,
-): connector is CustomConnectorHttpResponse {
-  return connector.kind === "http";
-}
 
 const customConnectorDefinitionWriteBaseSchema = object({
   // Never strip a retired binding and silently create a direct connector.

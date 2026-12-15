@@ -328,11 +328,7 @@ export function createBankingCardSignalsRegistry(
   receipts$: CardInputReceipts,
 ): BankingCardSignalsRegistry {
   const sharedStatusSignals = createBankingStatusSignals();
-  const sharedSubscribe$ = createBankingSubscription(
-    sharedStatusSignals.refresh$,
-  );
-  const subscribed$ = state(false);
-  const registry = createCardSignalsRegistry(
+  return createCardSignalsRegistry(
     bankingActionResourceKey,
     (descriptor) => {
       return createBankingSignals(
@@ -340,21 +336,6 @@ export function createBankingCardSignalsRegistry(
         sharedStatusSignals,
       );
     },
+    createBankingSubscription(sharedStatusSignals.refresh$),
   );
-  const subscribe$ = command(({ get, set }, signal: AbortSignal): void => {
-    signal.throwIfAborted();
-    if (get(registry.values$).length === 0 || get(subscribed$)) {
-      return;
-    }
-    set(subscribed$, true);
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(subscribed$, false);
-      },
-      { once: true },
-    );
-    set(sharedSubscribe$, signal);
-  });
-  return { ...registry, subscribe$ };
 }

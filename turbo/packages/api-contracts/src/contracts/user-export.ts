@@ -14,12 +14,14 @@ import { apiErrorSchema } from "./errors";
 
 const c = initContract();
 
-const exportJobStatusSchema = zEnum([
+export const exportJobStatusSchema = zEnum([
   "pending",
   "running",
   "completed",
   "failed",
 ]);
+
+export const activeExportJobStatusSchema = zEnum(["pending", "running"]);
 
 const userExportJobSchema = object({
   id: uuid(),
@@ -39,7 +41,7 @@ const userExportStatusResponseSchema = object({
 
 const userExportStartResponseSchema = object({
   jobId: uuid(),
-  status: zEnum(["pending", "running"]),
+  status: activeExportJobStatusSchema,
 });
 
 export const userExportContract = c.router({

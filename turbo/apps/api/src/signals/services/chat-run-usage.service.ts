@@ -209,25 +209,33 @@ export const readChatThreadUsage$ = command(
       throw new Error("Invalid chat usage batch size");
     }
     const db = set(writeDb$);
-    const [thread] = await db
-      .select({ id: chatThreads.id })
+    const settled = settledTurnUsageQuery({ ...args, chatEventIds: uniqueIds });
+    const joined = await db
+      .select({
+        turn: {
+          runId: settled.runId,
+          kind: settled.kind,
+          provider: settled.provider,
+          credits: settled.credits,
+          settledAt: settled.settledAt,
+        },
+      })
       .from(chatThreads)
+      .leftJoin(settled, sql`true`)
       .where(
         and(
           eq(chatThreads.id, args.threadId),
           eq(chatThreads.orgId, args.orgId),
           eq(chatThreads.userId, args.userId),
         ),
-      )
-      .limit(1);
+      );
     signal.throwIfAborted();
-    if (!thread) {
+    if (joined.length === 0) {
       return null;
     }
-    const rows = await db
-      .select()
-      .from(settledTurnUsageQuery({ ...args, chatEventIds: uniqueIds }));
-    signal.throwIfAborted();
+    const rows: TurnUsageRow[] = joined.flatMap((row) => {
+      return row.turn ? [row.turn] : [];
+    });
     const catalog = rows.some((row) => {
       return isModelUsageKind(row.kind);
     })

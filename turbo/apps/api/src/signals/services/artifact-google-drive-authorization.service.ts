@@ -1,5 +1,6 @@
 import { command } from "ccstate";
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { artifacts } from "@okouai/db/schema/artifact";
 import { files } from "@okouai/db/schema/file";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -118,53 +119,60 @@ const resolveHostedDriveArtifact$ = command(
     signal: AbortSignal,
   ): Promise<OwnedGoogleDriveArtifact | null> => {
     const db = set(writeDb$);
-    const [site] = await db
-      .select()
+    const ownedSite = and(
+      eq(hostedSites.id, args.siteId),
+      eq(hostedSites.orgId, args.orgId),
+      eq(hostedSites.userId, args.userId),
+      isNull(hostedSites.deletedAt),
+    );
+    const [deployment] = await db
+      .select({
+        id: hostedDeployments.id,
+        siteId: hostedSites.id,
+        runId: hostedDeployments.runId,
+        artifactUrl: hostedDeployments.artifactUrl,
+        url: hostedDeployments.url,
+        manifest: hostedDeployments.manifest,
+        createdAt: hostedDeployments.createdAt,
+        priority: sql`0`.mapWith(pgIntegerDecoder).as("priority"),
+      })
       .from(hostedSites)
-      .where(
+      .innerJoin(
+        hostedDeployments,
         and(
-          eq(hostedSites.id, args.siteId),
-          eq(hostedSites.orgId, args.orgId),
-          eq(hostedSites.userId, args.userId),
-          isNull(hostedSites.deletedAt),
+          eq(hostedDeployments.id, hostedSites.activeDeploymentId),
+          eq(hostedDeployments.siteId, hostedSites.id),
+          eq(hostedDeployments.status, "ready"),
         ),
       )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!site) {
-      return null;
-    }
-    const [publicDep] = site.activeDeploymentId
-      ? await db
-          .select()
-          .from(hostedDeployments)
-          .where(
+      .where(ownedSite)
+      .unionAll(
+        db
+          .select({
+            id: privateHostedDeployments.id,
+            siteId: hostedSites.id,
+            runId: privateHostedDeployments.runId,
+            artifactUrl: privateHostedDeployments.artifactUrl,
+            url: privateHostedDeployments.url,
+            manifest: privateHostedDeployments.manifest,
+            createdAt: privateHostedDeployments.createdAt,
+            priority: sql`1`.mapWith(pgIntegerDecoder).as("priority"),
+          })
+          .from(hostedSites)
+          .innerJoin(
+            privateHostedDeployments,
             and(
-              eq(hostedDeployments.id, site.activeDeploymentId),
-              eq(hostedDeployments.siteId, site.id),
-              eq(hostedDeployments.status, "ready"),
-            ),
-          )
-          .limit(1)
-      : [];
-    signal.throwIfAborted();
-    const [privateDep] = !publicDep
-      ? await db
-          .select()
-          .from(privateHostedDeployments)
-          .where(
-            and(
-              eq(privateHostedDeployments.siteId, site.id),
+              eq(privateHostedDeployments.siteId, hostedSites.id),
               eq(privateHostedDeployments.orgId, args.orgId),
               eq(privateHostedDeployments.userId, args.userId),
               eq(privateHostedDeployments.status, "ready"),
             ),
           )
-          .orderBy(desc(privateHostedDeployments.createdAt))
-          .limit(1)
-      : [];
+          .where(ownedSite),
+      )
+      .orderBy(sql`"priority" ASC, "created_at" DESC`)
+      .limit(1);
     signal.throwIfAborted();
-    const deployment = publicDep ?? privateDep;
     if (!deployment) {
       return null;
     }
@@ -181,7 +189,7 @@ const resolveHostedDriveArtifact$ = command(
       metadata: {
         artifactKind,
         deploymentId: deployment.id,
-        siteId: site.id,
+        siteId: deployment.siteId,
         ...(deployment.manifest.access
           ? { access: deployment.manifest.access }
           : {}),

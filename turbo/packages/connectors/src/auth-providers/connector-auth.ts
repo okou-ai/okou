@@ -37,7 +37,7 @@ import {
   type OAuthDeviceAuthPollResultBase,
   type OAuthDeviceAuthStartResult,
 } from "./provider-flow-types";
-import { providerEnvFromObject, type ProviderEnv } from "./provider-env";
+import type { ProviderEnv } from "./provider-env";
 import { authorizationScopesFromUrl } from "./oauth/scope";
 import {
   CONNECTOR_AUTH_PROVIDER_METHOD_REGISTRATIONS,
@@ -151,7 +151,6 @@ export type {
   ConnectorAuthProviderMethodContract,
 };
 export type { ProviderEnv };
-export { providerEnvFromObject };
 
 export type ConnectorAuthProviderAccessTokenRevokeResult =
   { readonly status: "revoked" } | { readonly status: "unsupported" };

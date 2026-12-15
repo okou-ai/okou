@@ -1,6 +1,5 @@
 import {
   array,
-  boolean,
   literal,
   number,
   object,
@@ -9,7 +8,6 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { knownRunFailureReasonSchema } from "./run-failure-reasons";
 import {
   networkLogActionSchema,
   modelCatalogCacheStatusSchema,
@@ -95,36 +93,6 @@ const runResultSchema = object({
 });
 
 /**
- * Run state schema for the current lifecycle event contract.
- */
-const runStateSchema = object({
-  status: runStatusSchema,
-  result: runResultSchema.optional(),
-  failureReason: knownRunFailureReasonSchema.optional(),
-  lastEventSequence: eventSequenceNumberSchema.optional(),
-});
-
-/**
- * Run list item schema
- */
-const runListItemSchema = object({
-  id: string(),
-  agentName: string(),
-  status: runStatusSchema,
-  prompt: string(),
-  appendSystemPrompt: string().nullable(),
-  createdAt: string(),
-  startedAt: string().nullable(),
-});
-
-/**
- * Runs list response schema
- */
-const runsListResponseSchema = object({
-  runs: array(runListItemSchema),
-});
-
-/**
  * Cancel run response schema
  */
 const cancelRunResponseSchema = object({
@@ -133,23 +101,11 @@ const cancelRunResponseSchema = object({
   message: string(),
 });
 
-/**
- * Network logs response schema
- */
-const networkLogsResponseSchema = object({
-  networkLogs: array(networkLogEntrySchema),
-  hasMore: boolean(),
-  nextCursor: string().nullable().optional(),
-});
-
 // Export schemas for reuse
 export {
   runStatusSchema,
-  runListItemSchema,
-  runsListResponseSchema,
   cancelRunResponseSchema,
   runResultSchema,
-  runStateSchema,
   networkLogActionSchema,
   modelCatalogCacheStatusSchema,
   modelCatalogCacheBypassReasonSchema,
@@ -158,7 +114,6 @@ export {
   modelCatalogCacheMillisecondsSchema,
   modelCatalogCacheEvictionCountSchema,
   networkLogEntrySchema,
-  networkLogsResponseSchema,
   runningTaskSchema,
   concurrencyMemberUsageSchema,
   concurrencyInfoSchema,
@@ -168,13 +123,9 @@ export {
 // Export inferred types for consumers
 export type RunStatus = zInfer<typeof runStatusSchema>;
 export type RunResult = zInfer<typeof runResultSchema>;
-export type RunState = zInfer<typeof runStateSchema>;
-export type RunListItem = zInfer<typeof runListItemSchema>;
-export type RunsListResponse = zInfer<typeof runsListResponseSchema>;
 export type CancelRunResponse = zInfer<typeof cancelRunResponseSchema>;
 export type NetworkLogAction = zInfer<typeof networkLogActionSchema>;
 export type NetworkLogEntry = zInfer<typeof networkLogEntrySchema>;
-export type NetworkLogsResponse = zInfer<typeof networkLogsResponseSchema>;
 /**
  * Axiom raw network event — the shape returned by `queryAxiom` for network logs.
  * Uses `_time` (Axiom's timestamp field) instead of `timestamp`, and includes

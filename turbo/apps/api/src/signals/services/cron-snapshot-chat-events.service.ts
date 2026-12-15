@@ -1142,15 +1142,16 @@ const findR2SnapshotGarbage$ = command(
     const references = await db
       .select({ objectKey: chatEventSnapshots.objectKey })
       .from(chatEventSnapshots)
-      .where(inArray(chatEventSnapshots.objectKey, keys));
-    signal.throwIfAborted();
-    const exportReferences = await db
-      .selectDistinct({ objectKey: userExportEntries.sourceKey })
-      .from(userExportEntries)
-      .where(inArray(userExportEntries.sourceKey, keys));
+      .where(inArray(chatEventSnapshots.objectKey, keys))
+      .union(
+        db
+          .select({ objectKey: userExportEntries.sourceKey })
+          .from(userExportEntries)
+          .where(inArray(userExportEntries.sourceKey, keys)),
+      );
     signal.throwIfAborted();
     const protectedKeys = new Set(
-      [...references, ...exportReferences].map((reference) => {
+      references.map((reference) => {
         return reference.objectKey;
       }),
     );

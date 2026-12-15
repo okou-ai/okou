@@ -26,8 +26,6 @@ export {
   firewallBaseHostPolicySchema,
   firewallConfigSchema,
   firewallPermissionSchema,
-  firewallPoliciesSchema,
-  firewallPolicySchema,
   firewallPolicyValueSchema,
   firewallSchema,
   firewallsSchema,

@@ -26,35 +26,3 @@ export function LoadErrorRow({ message, className }: LoadErrorProps) {
     </div>
   );
 }
-
-interface LoadErrorSectionProps extends LoadErrorProps {
-  readonly description?: string;
-}
-
-/**
- * A read failed for a whole list or panel. It reuses the empty state's shell
- * (same radius, stroke and height), so failed, empty and loaded content swap in
- * the same footprint without the panel jumping.
- */
-export function LoadErrorSection({
-  message,
-  description,
-  className,
-}: LoadErrorSectionProps) {
-  return (
-    <div
-      role="status"
-      className={cn(
-        "rounded-xl border border-dashed border-border bg-card px-6 py-12 text-center",
-        className,
-      )}
-    >
-      <p className="text-sm font-medium text-foreground">{message}</p>
-      {description ? (
-        <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-          {description}
-        </p>
-      ) : null}
-    </div>
-  );
-}

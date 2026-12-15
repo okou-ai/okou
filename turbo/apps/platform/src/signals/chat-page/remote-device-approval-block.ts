@@ -210,9 +210,6 @@ function createRemoteDeviceApprovalSignals(
       set(needsContinuation$, false);
     }
   });
-  const subscribe$ = command(({ set }, signal: AbortSignal) => {
-    set(subscribeRemoteDevicesChanged$, signal);
-  });
   return {
     action,
     status$,
@@ -224,7 +221,6 @@ function createRemoteDeviceApprovalSignals(
     }),
     cancel$,
     confirm$,
-    subscribe$,
   };
 }
 
@@ -238,9 +234,7 @@ export function createRemoteDeviceApprovalRegistry() {
       return action.originalUrl;
     },
     createRemoteDeviceApprovalSignals,
-    (signals) => {
-      return signals.subscribe$;
-    },
+    subscribeRemoteDevicesChanged$,
   );
 }
 
@@ -271,7 +265,7 @@ export const mountRemoteDeviceApprovalLink$ = onRef(
       return;
     }
     const signals = createRemoteDeviceApprovalSignals(action);
-    set(signals.subscribe$, signal);
+    set(subscribeRemoteDevicesChanged$, signal);
     set(linkSignals$, signals);
     signal.addEventListener(
       "abort",

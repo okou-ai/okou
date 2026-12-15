@@ -360,14 +360,12 @@ export type RunnerBuiltinFirewall = zInfer<typeof runnerBuiltinFirewallSchema>;
 export const firewallPolicyValueSchema = zEnum(["allow", "deny", "ask"]);
 export type FirewallPolicyValue = zInfer<typeof firewallPolicyValueSchema>;
 
-export const firewallPolicySchema = object({
-  policies: record(string(), firewallPolicyValueSchema),
-  unknownPolicy: firewallPolicyValueSchema.optional(),
-});
-export type FirewallPolicy = zInfer<typeof firewallPolicySchema>;
+export interface FirewallPolicy {
+  policies: Record<string, FirewallPolicyValue>;
+  unknownPolicy?: FirewallPolicyValue;
+}
 
-export const firewallPoliciesSchema = record(string(), firewallPolicySchema);
-export type FirewallPolicies = zInfer<typeof firewallPoliciesSchema>;
+export type FirewallPolicies = Record<string, FirewallPolicy>;
 
 export const networkPolicySchema = object({
   allow: array(string()),

@@ -5,7 +5,7 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatRelations } from "@okouai/db/schema/chat-relation";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { command } from "ccstate";
-import { and, desc, eq, inArray, max, or, sql, sum } from "drizzle-orm";
+import { and, desc, eq, max, or, sql, sum } from "drizzle-orm";
 import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 
@@ -22,77 +22,51 @@ function ownedRelations(owner: RelationOwner) {
     eq(chatRelations.userId, owner.userId),
   );
 }
-const relatedChats$ = command(
-  async (
-    { get },
-    owner: RelationOwner,
-    ids: readonly string[],
-    signal: AbortSignal,
-  ) => {
-    if (ids.length === 0) {
-      return new Map<string, RelatedChat>();
-    }
+function relatedChatStatus(
+  threadId: string | null,
+  runStatus: string | null,
+  queuedThreadId: string | null,
+): RelatedChat["status"] {
+  if (threadId === null) {
+    return "unavailable";
+  }
+  return runStatus === "running"
+    ? "running"
+    : runStatus === "pending" || queuedThreadId !== null
+      ? "queued"
+      : "idle";
+}
+export const createdChatRelations$ = command(
+  async ({ get }, query: RelationQuery, signal: AbortSignal) => {
     const rows = await get(db$)
       .select({
-        threadId: chatThreads.id,
+        relation: chatRelations,
+        matchedThreadId: chatThreads.id,
         title: chatThreads.title,
         runStatus: activeAgentRuns.status,
         queuedThreadId: queuedChatThreads.chatThreadId,
       })
-      .from(chatThreads)
+      .from(chatRelations)
+      .leftJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, chatRelations.targetChatThreadId),
+          eq(chatThreads.userId, query.userId),
+          eq(chatThreads.orgId, query.orgId),
+        ),
+      )
       .leftJoin(
         activeAgentRuns,
         and(
           eq(activeAgentRuns.chatThreadId, chatThreads.id),
-          eq(activeAgentRuns.orgId, owner.orgId),
-          eq(activeAgentRuns.userId, owner.userId),
+          eq(activeAgentRuns.orgId, query.orgId),
+          eq(activeAgentRuns.userId, query.userId),
         ),
       )
       .leftJoin(
         queuedChatThreads,
         eq(queuedChatThreads.chatThreadId, chatThreads.id),
       )
-      .where(
-        and(
-          eq(chatThreads.userId, owner.userId),
-          eq(chatThreads.orgId, owner.orgId),
-          inArray(chatThreads.id, ids),
-        ),
-      );
-    signal.throwIfAborted();
-    return new Map(
-      rows.map((row) => {
-        const status =
-          row.runStatus === "running"
-            ? "running"
-            : row.runStatus === "pending" || row.queuedThreadId !== null
-              ? "queued"
-              : "idle";
-        return [
-          row.threadId,
-          {
-            threadId: row.threadId,
-            title: row.title,
-            status,
-          } satisfies RelatedChat,
-        ];
-      }),
-    );
-  },
-);
-function relatedChat(
-  chats: ReadonlyMap<string, RelatedChat>,
-  threadId: string,
-): RelatedChat {
-  return (
-    chats.get(threadId) ?? { threadId, title: null, status: "unavailable" }
-  );
-}
-export const createdChatRelations$ = command(
-  async ({ get, set }, query: RelationQuery, signal: AbortSignal) => {
-    const rows = await get(db$)
-      .select()
-      .from(chatRelations)
       .where(
         and(
           ownedRelations(query),
@@ -102,28 +76,26 @@ export const createdChatRelations$ = command(
       )
       .orderBy(desc(chatRelations.createdAt), desc(chatRelations.id));
     signal.throwIfAborted();
-    const chats = await set(
-      relatedChats$,
-      query,
-      rows.map((row) => {
-        return row.targetChatThreadId;
-      }),
-      signal,
-    );
     return {
       items: rows.map((row) => {
         return {
-          ...relatedChat(chats, row.targetChatThreadId),
-          id: row.id,
-          sourceRunId: row.sourceRunId,
-          createdAt: row.createdAt.toISOString(),
+          threadId: row.relation.targetChatThreadId,
+          title: row.matchedThreadId !== null ? row.title : null,
+          status: relatedChatStatus(
+            row.matchedThreadId,
+            row.runStatus,
+            row.queuedThreadId,
+          ),
+          id: row.relation.id,
+          sourceRunId: row.relation.sourceRunId,
+          createdAt: row.relation.createdAt.toISOString(),
         };
       }),
     };
   },
 );
 export const chatCommunications$ = command(
-  async ({ get, set }, query: RelationQuery, signal: AbortSignal) => {
+  async ({ get }, query: RelationQuery, signal: AbortSignal) => {
     const db = get(db$);
     // Each direction uses its owner/thread index; aggregate only this chat's message facts.
     const outgoing = db
@@ -162,7 +134,7 @@ export const chatCommunications$ = command(
         peerId: messages.peerId,
         createdAt: sql`${max(messages.createdAt)}::timestamp`
           .mapWith(chatRelations.createdAt)
-          .as("last_message_at"),
+          .as("peer_last_message_at"),
         sentCount: sql`${sum(messages.sent)}::integer`
           .mapWith(pgIntegerDecoder)
           .as("sent_count"),
@@ -174,22 +146,49 @@ export const chatCommunications$ = command(
       .groupBy(messages.peerId)
       .as("peers");
     const rows = await db
-      .select()
+      .select({
+        peerId: peers.peerId,
+        createdAt: peers.createdAt,
+        sentCount: peers.sentCount,
+        receivedCount: peers.receivedCount,
+        matchedThreadId: chatThreads.id,
+        title: chatThreads.title,
+        runStatus: activeAgentRuns.status,
+        queuedThreadId: queuedChatThreads.chatThreadId,
+      })
       .from(peers)
+      .leftJoin(
+        chatThreads,
+        and(
+          eq(chatThreads.id, peers.peerId),
+          eq(chatThreads.userId, query.userId),
+          eq(chatThreads.orgId, query.orgId),
+        ),
+      )
+      .leftJoin(
+        activeAgentRuns,
+        and(
+          eq(activeAgentRuns.chatThreadId, chatThreads.id),
+          eq(activeAgentRuns.orgId, query.orgId),
+          eq(activeAgentRuns.userId, query.userId),
+        ),
+      )
+      .leftJoin(
+        queuedChatThreads,
+        eq(queuedChatThreads.chatThreadId, chatThreads.id),
+      )
       .orderBy(desc(peers.createdAt), desc(peers.peerId));
     signal.throwIfAborted();
-    const chats = await set(
-      relatedChats$,
-      query,
-      rows.map((row) => {
-        return row.peerId;
-      }),
-      signal,
-    );
     return {
       items: rows.map((row) => {
         return {
-          ...relatedChat(chats, row.peerId),
+          threadId: row.peerId,
+          title: row.matchedThreadId !== null ? row.title : null,
+          status: relatedChatStatus(
+            row.matchedThreadId,
+            row.runStatus,
+            row.queuedThreadId,
+          ),
           sentCount: row.sentCount,
           receivedCount: row.receivedCount,
           lastMessageAt: row.createdAt.toISOString(),

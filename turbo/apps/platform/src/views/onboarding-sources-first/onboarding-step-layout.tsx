@@ -304,7 +304,6 @@ interface OnboardingStepLayoutProps {
   readonly supplement?: ReactNode;
   /** An example of the step's outcome, between its introduction and trust copy. */
   readonly illustration?: ReactNode;
-  readonly contentAlign?: "center" | "start";
   readonly children: ReactNode;
 }
 
@@ -329,7 +328,6 @@ export function OnboardingStepLayout({
   footnote,
   supplement,
   illustration,
-  contentAlign = "center",
   children,
 }: OnboardingStepLayoutProps) {
   const { t } = useTranslation();
@@ -405,9 +403,7 @@ export function OnboardingStepLayout({
           <div className="min-h-0 flex-1 overflow-y-auto p-6 max-sm:flex-[1_0_auto] max-sm:overflow-visible max-sm:px-5 max-sm:pt-5 lg:p-8">
             {/* Centred while it fits, scrolled from the top when it does
                 not. */}
-            <div
-              className={`flex min-h-full flex-col max-sm:justify-start ${contentAlign === "start" ? "justify-start" : "justify-center"}`}
-            >
+            <div className="flex min-h-full flex-col justify-center max-sm:justify-start">
               {children}
               {mobile && mobileFooter ? (
                 <div className="mt-5">{mobileFooter}</div>

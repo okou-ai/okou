@@ -1,14 +1,5 @@
-export const PI_AGENT_THINKING_LEVELS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
-
-export type PiAgentThinkingLevel = (typeof PI_AGENT_THINKING_LEVELS)[number];
+export type PiAgentThinkingLevel =
+  "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export type PiAgentServiceTier = "priority";
 

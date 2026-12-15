@@ -21,7 +21,6 @@ import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { redactPresignedUrls } from "../../lib/presigned-url-redaction";
 import { db$, writeDb$ } from "../external/db";
-import { checkBillableOperationCredits$ } from "./billable-operation-admission.service";
 import { storeGeneratedArtifactObject$ } from "./artifact-storage.service";
 import { upsertGeneratedImageArtifact$ } from "./artifact-catalog.service";
 import { processUsageEventKeys$ } from "./credit-usage.service";
@@ -1260,19 +1259,6 @@ export const imagePricing$: Computed<Promise<ImagePricing>> = computed(
       );
 
     return mapPricingRows(rows);
-  },
-);
-
-export const checkImageCredits$ = command(
-  async (
-    { set },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    return await set(checkBillableOperationCredits$, args, signal);
   },
 );
 

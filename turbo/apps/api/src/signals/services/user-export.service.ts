@@ -13,10 +13,12 @@ import {
 } from "drizzle-orm";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { backgroundJobDatabaseNow } from "./background-job.service";
-import type {
-  UserExportJob,
-  UserExportStartResponse,
-  UserExportStatusResponse,
+import {
+  activeExportJobStatusSchema,
+  exportJobStatusSchema,
+  type UserExportJob,
+  type UserExportStartResponse,
+  type UserExportStatusResponse,
 } from "@okouai/api-contracts/contracts/user-export";
 import { exportJobs } from "@okouai/db/schema/export-job";
 import { userCache } from "@okouai/db/schema/user-cache";
@@ -68,48 +70,6 @@ interface ClerkEmailProfile {
   readonly lastName?: string | null;
 }
 
-const EXPORT_JOB_STATUSES = [
-  "pending",
-  "running",
-  "completed",
-  "failed",
-] as const satisfies readonly ExportJobStatus[];
-
-const ACTIVE_EXPORT_JOB_STATUSES = [
-  "pending",
-  "running",
-] as const satisfies readonly ActiveExportJobStatus[];
-
-function isExportJobStatus(status: string): status is ExportJobStatus {
-  return EXPORT_JOB_STATUSES.some((candidate) => {
-    return candidate === status;
-  });
-}
-
-function exportJobStatus(status: string): ExportJobStatus {
-  if (isExportJobStatus(status)) {
-    return status;
-  }
-
-  throw new Error(`Unexpected export job status: ${status}`);
-}
-
-function isActiveExportJobStatus(
-  status: string,
-): status is ActiveExportJobStatus {
-  return ACTIVE_EXPORT_JOB_STATUSES.some((candidate) => {
-    return candidate === status;
-  });
-}
-
-function activeExportJobStatus(status: string): ActiveExportJobStatus {
-  if (isActiveExportJobStatus(status)) {
-    return status;
-  }
-
-  throw new Error(`Unexpected active export job status: ${status}`);
-}
-
 function primaryEmail(user: ClerkEmailProfile): string | null {
   const email = user.emailAddresses.find((candidate) => {
     return candidate.id === user.primaryEmailAddressId;
@@ -124,6 +84,8 @@ function displayName(user: ClerkEmailProfile): string | null {
 export function userExportStatus(userId: string) {
   return computed(async (get): Promise<UserExportStatusResponse> => {
     const db = get(db$);
+    const now = nowDate();
+    const rateLimitCutoff = new Date(now.getTime() - RATE_LIMIT_MS);
     const [latestJob] = await db
       .select({
         id: exportJobs.id,
@@ -133,48 +95,33 @@ export function userExportStatus(userId: string) {
         expiresAt: exportJobs.expiresAt,
         s3Key: exportJobs.s3Key,
         error: exportJobs.error,
+        recentCompletedAt:
+          sql`max(${exportJobs.completedAt}) filter (where ${and(
+            eq(exportJobs.status, "completed"),
+            gt(exportJobs.completedAt, rateLimitCutoff),
+          )}) over ()`.mapWith(
+            nullableDriverValueDecoder(exportJobs.completedAt),
+          ),
+        hasActiveJob:
+          sql`coalesce(bool_or(${inArray(exportJobs.status, ["pending", "running"])}) over (), false)`.mapWith(
+            pgBooleanDecoder,
+          ),
       })
       .from(exportJobs)
       .where(eq(exportJobs.userId, userId))
       .orderBy(desc(exportJobs.createdAt))
       .limit(1);
 
-    const now = nowDate();
-    const rateLimitCutoff = new Date(now.getTime() - RATE_LIMIT_MS);
-    const [recentCompleted] = await db
-      .select({ completedAt: exportJobs.completedAt })
-      .from(exportJobs)
-      .where(
-        and(
-          eq(exportJobs.userId, userId),
-          eq(exportJobs.status, "completed"),
-          gt(exportJobs.completedAt, rateLimitCutoff),
-        ),
-      )
-      .limit(1);
-
-    const [activeJob] = await db
-      .select({ id: exportJobs.id })
-      .from(exportJobs)
-      .where(
-        and(
-          eq(exportJobs.userId, userId),
-          inArray(exportJobs.status, ["pending", "running"]),
-        ),
-      )
-      .limit(1);
-
-    const hasActiveJob = Boolean(activeJob);
-    const canExport = !recentCompleted && !hasActiveJob;
-    const nextExportAt = recentCompleted?.completedAt
-      ? new Date(
-          recentCompleted.completedAt.getTime() + RATE_LIMIT_MS,
-        ).toISOString()
-      : null;
-
     if (!latestJob) {
       return { job: null, canExport: true, nextExportAt: null };
     }
+
+    const canExport = !latestJob.recentCompletedAt && !latestJob.hasActiveJob;
+    const nextExportAt = latestJob.recentCompletedAt
+      ? new Date(
+          latestJob.recentCompletedAt.getTime() + RATE_LIMIT_MS,
+        ).toISOString()
+      : null;
 
     let downloadUrl: string | null = null;
     if (
@@ -196,7 +143,7 @@ export function userExportStatus(userId: string) {
     return {
       job: {
         id: latestJob.id,
-        status: exportJobStatus(latestJob.status),
+        status: exportJobStatusSchema.parse(latestJob.status),
         createdAt: latestJob.createdAt.toISOString(),
         completedAt: latestJob.completedAt?.toISOString() ?? null,
         expiresAt: latestJob.expiresAt?.toISOString() ?? null,
@@ -395,7 +342,7 @@ export const startUserExport$ = command(
     return {
       kind: "accepted",
       jobId: admitted.id,
-      status: activeExportJobStatus(admitted.status),
+      status: activeExportJobStatusSchema.parse(admitted.status),
       shouldExecute: admitted.shouldExecute,
     };
   },

@@ -1,19 +1,13 @@
 // Curated public GitHub sources pinned to immutable commits.
-export const DOCUMENT_TEMPLATE_CATEGORIES = [
-  "all",
-  "creative-brief",
-  "contract",
-  "service-agreement",
-  "invoice",
-  "report",
-  "guide",
-  "letter",
-  "business-record",
-] as const;
-export type DocumentTemplateCategory = Exclude<
-  (typeof DOCUMENT_TEMPLATE_CATEGORIES)[number],
-  "all"
->;
+export type DocumentTemplateCategory =
+  | "creative-brief"
+  | "contract"
+  | "service-agreement"
+  | "invoice"
+  | "report"
+  | "guide"
+  | "letter"
+  | "business-record";
 export interface DocumentTemplateItem {
   readonly id: `document-template:${string}`;
   readonly slug: string;

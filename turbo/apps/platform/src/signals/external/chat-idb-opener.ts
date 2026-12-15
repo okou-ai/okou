@@ -1,23 +1,11 @@
-import {
-  openDB,
-  type DBSchema,
-  type IDBPDatabase,
-  type OpenDBCallbacks,
-} from "idb";
+import { openDB, type IDBPDatabase } from "idb";
 import { observeClientOperation } from "../../lib/client-telemetry.ts";
 import { logger } from "../log.ts";
 import { CHAT_IDB_VERSION, upgradeChatIdb } from "./chat-idb-schema.ts";
 
 const L = logger("ChatIdbStore");
 
-type OpenChatIdbDatabase = <DBTypes extends DBSchema | unknown = unknown>(
-  name: string,
-  version?: number,
-  callbacks?: OpenDBCallbacks<DBTypes>,
-) => Promise<IDBPDatabase<DBTypes>>;
-
 interface ChatIdbOpenerOptions {
-  readonly openDatabase?: OpenChatIdbDatabase;
   // Notify the caller after closing a connection whose schema changed.
   readonly onVersionChange: () => void;
 }
@@ -39,7 +27,6 @@ function chatIdbName(userId: string, orgId: string): string {
 export function createChatIdbOpener(
   options: ChatIdbOpenerOptions,
 ): ChatIdbOpener {
-  const openDatabase = options.openDatabase ?? openDB;
   const onVersionChange = options.onVersionChange;
 
   return {
@@ -49,7 +36,7 @@ export function createChatIdbOpener(
       const db = await observeClientOperation(
         { event_name: "indexeddb.open", database: "chat" },
         () => {
-          return openDatabase(dbName, CHAT_IDB_VERSION, {
+          return openDB(dbName, CHAT_IDB_VERSION, {
             upgrade(db, oldVersion) {
               L.debug("openDB:upgrade", { dbName });
               upgradeChatIdb(db, oldVersion);

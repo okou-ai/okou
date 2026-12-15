@@ -305,7 +305,6 @@ interface GenerateWebImageOptions {
 }
 
 interface GenerateWebImageResult {
-  privateArtifacts?: boolean;
   id: string;
   filename: string;
   contentType: string;
@@ -322,7 +321,6 @@ interface GenerateWebImageResult {
   outputCompression?: number;
   moderation?: string;
   safetyTolerance?: string;
-  revisedPrompt?: string;
   usage?: {
     textInputTokens: number;
     imageInputTokens: number;

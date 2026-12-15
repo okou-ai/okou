@@ -25,7 +25,6 @@ import {
   enum as zEnum,
   never as zNever,
   null as zNull,
-  unknown as zUnknown,
   type infer as zInfer,
 } from "zod";
 
@@ -222,23 +221,6 @@ const chatEventUsagePayloadSchema = object({
   settledAt: string(),
   breakdown: array(chatEventUsageKindBreakdownSchema),
 });
-
-const toolSummaryEntrySchema = object({
-  kind: literal("tool"),
-  name: string(),
-  input: record(string(), zUnknown()).optional(),
-});
-
-const textSummaryEntrySchema = object({
-  kind: literal("text"),
-  text: string(),
-});
-
-const summaryEntrySchema = union([
-  string(),
-  toolSummaryEntrySchema,
-  textSummaryEntrySchema,
-]);
 
 const chatEventBaseSchema = object({
   id: string(),
@@ -1415,7 +1397,6 @@ export {
   websiteGenerationTemplateRequestSchema,
   chatEventSchema,
   chatEventUsagePayloadSchema,
-  summaryEntrySchema,
   persistedAttachmentSchema,
   attachFileSchema,
   resolvedAttachFileSchema,
@@ -1476,7 +1457,6 @@ export type WebsiteGenerationTemplateRequest = zInfer<
   typeof websiteGenerationTemplateRequestSchema
 >;
 
-export type SummaryEntry = zInfer<typeof summaryEntrySchema>;
 export type ChatThreadSnapshotProjection = zInfer<
   typeof chatThreadSnapshotProjectionSchema
 >;

@@ -116,7 +116,6 @@ type SelectPositionerProps = Pick<
 
 type SelectContentProps = SelectPrimitive.Popup.Props &
   SelectPositionerProps & {
-    hideScrollButtons?: boolean;
     viewportClassName?: string;
   };
 
@@ -132,7 +131,6 @@ const SelectContent = React.forwardRef<HTMLDivElement, SelectContentProps>(
       collisionAvoidance,
       collisionBoundary,
       collisionPadding,
-      hideScrollButtons = false,
       positionMethod = "fixed",
       side = "bottom",
       sideOffset = 4,
@@ -170,14 +168,14 @@ const SelectContent = React.forwardRef<HTMLDivElement, SelectContentProps>(
                   )}
                   {...props}
                 >
-                  {!hideScrollButtons && <SelectScrollUpButton />}
+                  <SelectScrollUpButton />
                   <SelectPrimitive.List
                     data-slot="select-list"
                     className={cn("flex flex-col gap-1 p-1", viewportClassName)}
                   >
                     {children}
                   </SelectPrimitive.List>
-                  {!hideScrollButtons && <SelectScrollDownButton />}
+                  <SelectScrollDownButton />
                 </SelectPrimitive.Popup>
               </SelectPrimitive.Positioner>
             );

@@ -2298,24 +2298,14 @@ const storeDeferredScheduleRequest$ = command(
     request: UsagePackDeferredSchedule,
   ): Promise<UsagePackSubscriptionChangeRow> => {
     const db = set(writeDb$);
-    const [root] = await db
-      .select()
-      .from(usagePackSubscriptionChanges)
-      .where(subscriptionChangeIdentity(original))
-      .limit(1);
-    if (!root || root.status === "failed") {
-      throw new Error("Deferred subscription change is no longer applicable");
-    }
-    if (root.status === "completed" || root.deferredSchedule) {
-      return root;
-    }
     const [updated] = await db
       .update(usagePackSubscriptionChanges)
       .set({ deferredSchedule: request })
       .where(
         and(
           subscriptionChangeIdentity(original),
-          eq(usagePackSubscriptionChanges.status, root.status),
+          ne(usagePackSubscriptionChanges.status, "failed"),
+          ne(usagePackSubscriptionChanges.status, "completed"),
           isNull(usagePackSubscriptionChanges.deferredSchedule),
         ),
       )
@@ -2328,7 +2318,10 @@ const storeDeferredScheduleRequest$ = command(
       .from(usagePackSubscriptionChanges)
       .where(subscriptionChangeIdentity(original))
       .limit(1);
-    if (winner && (winner.status === "completed" || winner.deferredSchedule)) {
+    if (!winner || winner.status === "failed") {
+      throw new Error("Deferred subscription change is no longer applicable");
+    }
+    if (winner.status === "completed" || winner.deferredSchedule) {
       return winner;
     }
     throw new Error("Deferred subscription change disappeared");
@@ -3846,42 +3839,41 @@ const findSubscriptionChangeForInvoice$ = command(
     invoice: UsagePackSubscriptionChangeInvoiceInput,
   ): Promise<UsagePackSubscriptionChangeRow | null> => {
     const db = get(db$);
-    const [bound] = await db
-      .select()
-      .from(usagePackSubscriptionChanges)
-      .where(eq(usagePackSubscriptionChanges.stripeInvoiceId, invoice.id))
-      .limit(1);
-    if (bound) {
-      return bound;
-    }
     const subscriptionId = invoiceSubscriptionId(invoice);
     if (!subscriptionId) {
-      return null;
-    }
-    const [subscription] = await db
-      .select({ id: usagePackSubscriptions.id })
-      .from(usagePackSubscriptions)
-      .where(eq(usagePackSubscriptions.stripeSubscriptionId, subscriptionId))
-      .limit(1);
-    if (!subscription) {
-      return null;
+      const [bound] = await db
+        .select()
+        .from(usagePackSubscriptionChanges)
+        .where(eq(usagePackSubscriptionChanges.stripeInvoiceId, invoice.id))
+        .limit(1);
+      return bound ?? null;
     }
     const [candidate] = await db
-      .select()
+      .select(getTableColumns(usagePackSubscriptionChanges))
       .from(usagePackSubscriptionChanges)
-      .where(
-        and(
-          eq(
-            usagePackSubscriptionChanges.usagePackSubscriptionId,
-            subscription.id,
-          ),
-          inArray(usagePackSubscriptionChanges.status, [
-            "applying",
-            "pending_payment",
-          ]),
+      .leftJoin(
+        usagePackSubscriptions,
+        eq(
+          usagePackSubscriptions.id,
+          usagePackSubscriptionChanges.usagePackSubscriptionId,
         ),
       )
-      .orderBy(desc(usagePackSubscriptionChanges.createdAt))
+      .where(
+        or(
+          eq(usagePackSubscriptionChanges.stripeInvoiceId, invoice.id),
+          and(
+            eq(usagePackSubscriptions.stripeSubscriptionId, subscriptionId),
+            inArray(usagePackSubscriptionChanges.status, [
+              "applying",
+              "pending_payment",
+            ]),
+          ),
+        ),
+      )
+      .orderBy(
+        sql`CASE WHEN ${eq(usagePackSubscriptionChanges.stripeInvoiceId, invoice.id)} THEN 0 ELSE 1 END`,
+        desc(usagePackSubscriptionChanges.createdAt),
+      )
       .limit(1);
     return candidate ?? null;
   },
