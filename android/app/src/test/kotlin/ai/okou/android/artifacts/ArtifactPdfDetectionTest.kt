@@ -84,7 +84,10 @@ class ArtifactPdfDetectionTest {
         assertFalse(checkNotNull(published).mayRenderInlineMedia)
 
         val chatAttachment = ChatAttachmentReference("f-1", "brief.pdf", "application/octet-stream")
-        assertTrue(parsePreviewTarget(chatAttachment.attachmentPreviewId()).isPdf)
+        assertEquals(
+            ArtifactKind.Pdf,
+            parsePreviewTarget(chatAttachment.attachmentPreviewId()).directKind,
+        )
         assertTrue(ArtifactPreviewState(chatAttachment.attachmentPreviewId(), item = null).isPdf)
         assertTrue(
             ArtifactPreviewState(chatAttachment.attachmentPreviewId(), item = null)
