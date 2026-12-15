@@ -1509,6 +1509,83 @@ async def test_generation_restarts_for_each_websocket_response(
     }
 
 
+@pytest.mark.parametrize(
+    ("output", "tool_calls"),
+    [
+        pytest.param(None, 0, id="empty-only"),
+        pytest.param({"content": "Hello"}, 0, id="text"),
+        pytest.param({"reasoning": " "}, 0, id="reasoning-space"),
+        pytest.param({"reasoning_content": "\n"}, 0, id="reasoning-newline"),
+        pytest.param({"tool_calls": [{"index": 0, "id": "call_1"}]}, 1, id="tool"),
+        pytest.param(
+            {"tool_calls": [{"index": 0, "function": {"arguments": "{"}}]}, 0, id="arguments"
+        ),
+    ],
+)
+async def test_chat_timing_waits_for_real_output(
+    tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch, output, tool_calls
+):
+    path = write_registration(tmp_path, diagnostics=True)
+    clock = [1_000_000_000]
+    monkeypatch.setattr(run_usage.time, "monotonic_ns", lambda: clock[0])
+    with mitm_ctx(registry_path=str(path)), fake_firewall_headers():
+        flow = await admit(real_flow, path="/api/v1/chat/completions")
+        flow.response = tutils.tresp(headers=header_map({"content-type": "text/event-stream"}))
+        mitm_addon.responseheaders(flow)
+        stream = response_stream(flow)
+
+        def emit(delta):
+            event = {"id": "chat-1", "choices": [{"index": 0, "delta": delta}]}
+            stream(b"data: " + json.dumps(event).encode() + b"\n\n")
+
+        clock[0] += 50_000_000
+        for placeholder in (
+            {},
+            {"content": ""},
+            {"content": None},
+            {"reasoning": None},
+            {"reasoning_content": ""},
+            {"tool_calls": []},
+            {"tool_calls": [{"index": 0, "id": None, "function": {"arguments": ""}}]},
+        ):
+            emit({"role": "assistant", **placeholder})
+        waiting = read_usage(control)
+        assert waiting["liveRates"]["tps"][-1] == 0
+        assert "averageTtftMs" not in waiting["liveRates"]
+        assert "firstTokenMs" not in waiting["timing"]
+
+        clock[0] += 950_000_000
+        if output is not None:
+            emit(output)
+            rates = read_usage(control)["liveRates"]
+            assert rates["averageTtftMs"] == 1000
+            assert rates["tps"][-1] == (0 if tool_calls else 0.3)
+
+        clock[0] += 300_000_000
+        tokens = int(output is not None)
+        end = {
+            "id": "chat-1",
+            "usage": {
+                "prompt_tokens": 40,
+                "completion_tokens": tokens,
+                "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+            },
+        }
+        stream(b"data: " + json.dumps(end).encode() + b"\n\ndata: [DONE]\n\n")
+        mitm_addon.response(flow)
+
+    result = read_usage(control)
+    assert result["complete"] is True
+    assert result["totals"]["output"] == result["timing"]["generated"] == tokens
+    assert result["timing"]["toolCalls"] == tool_calls
+    if output is None:
+        assert "firstTokenMs" not in result["timing"]
+        assert "averageTtftMs" not in result["liveRates"]
+        assert result["liveRates"]["tps"][-1] == 0
+    else:
+        assert result["timing"]["firstTokenMs"] == 1000
+
+
 @pytest.mark.parametrize("protocol", ["messages", "chat", "gemini"])
 async def test_stream_timing_includes_first_token_wait_and_terminal_usage(
     tmp_path, control, real_flow, mitm_ctx, fake_firewall_headers, monkeypatch, protocol
