@@ -2092,7 +2092,8 @@ def responseheaders(flow: http.HTTPFlow) -> None:
                 flow.response.stream = observer if observer is not None else True
         return
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)
-    if not codex_model_catalog_cache.handle_response_headers(flow):
+    catalog = codex_model_catalog_cache.handle_response_headers(flow)
+    if catalog == "stop":
         return
     if connector_diagnostics.install_response_stream_if_needed(flow):
         return
@@ -2100,7 +2101,8 @@ def responseheaders(flow: http.HTTPFlow) -> None:
         flow,
         websocket_header_work_limit=_WEBSOCKET_HANDSHAKE_HEADER_WORK_LIMIT,
     )
-    codex_model_catalog_cache.wrap_response_stream(flow)
+    if isinstance(catalog, codex_model_catalog_cache.CaptureCandidate):
+        codex_model_catalog_cache.wrap_response_stream(flow, catalog)
 
 
 def websocket_message(flow: http.HTTPFlow) -> Awaitable[None] | None:
