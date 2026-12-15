@@ -37,6 +37,26 @@ export function desktopHref(id: string) {
   return "/connectors?scope=remote-control&desktop=" + encodeURIComponent(id);
 }
 
+const requestDesktopPairing$ = command(
+  (
+    { get },
+    connectionId: string,
+    rtcSession: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    return accept(
+      get(apiClient$)(nodeTunnelContract).openDesktop({
+        query: { screen: "native", rtcSession },
+        body: { connectionId },
+        fetchOptions: { signal },
+      }),
+      [200, 400, 403, 404, 409, 503],
+      signal,
+      { showErrorToast: false },
+    );
+  },
+);
+
 export function createDesktopSignals() {
   const status$ = state<DesktopPhase>("connecting");
   const current$ = state<DesktopClient | undefined>(undefined);
@@ -100,16 +120,7 @@ export function createDesktopSignals() {
         }
         using rtc = prepareTrickle(get(rtcSignaling$), signal);
         const [response] = await Promise.allSettled([
-          accept(
-            get(apiClient$)(nodeTunnelContract).openDesktop({
-              query: { screen: "native", rtcSession: rtc?.session },
-              body: { connectionId },
-              fetchOptions: { signal },
-            }),
-            [200, 400, 403, 404, 409, 503],
-            signal,
-            { showErrorToast: false },
-          ),
+          set(requestDesktopPairing$, connectionId, rtc?.session, signal),
         ]);
         signal.throwIfAborted();
         if (response.status === "rejected") {
