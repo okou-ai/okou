@@ -5088,15 +5088,21 @@
     "unavailable": "Perangkat ini tidak tersedia.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Akses internet komputer",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
+      "direct": "Langsung",
       "diskUsed": "Disk terpakai",
       "download": "↓ Unduh",
       "load": "Beban",
       "memoryUsage": "Penggunaan memori",
       "memoryUsed": "Memori terpakai",
       "network": "Jaringan",
+      "relay": "Relai",
+      "relayNode": "Simpul relai",
       "unavailable": "Sumber daya tidak tersedia",
+      "unknownLocation": "Tidak diketahui",
       "upload": "↑ Unggah"
     },
     "wholeOrganization": "Seluruh organisasi"

@@ -5088,15 +5088,21 @@
     "unavailable": "此裝置無法使用。",
     "usage": {
       "browser": "瀏覽器",
+      "computer": "Computer",
+      "computerEgress": "Computer 公網出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
+      "direct": "直連",
       "diskUsed": "已用磁碟",
       "download": "↓ 下載",
       "load": "負載",
       "memoryUsage": "記憶體使用率",
       "memoryUsed": "已用記憶體",
       "network": "網路",
+      "relay": "中繼",
+      "relayNode": "中繼節點",
       "unavailable": "暫時無法取得資源資訊",
+      "unknownLocation": "未知",
       "upload": "↑ 上傳"
     },
     "wholeOrganization": "整個組織"

@@ -5119,15 +5119,21 @@
     "unavailable": "Dieses Gerät ist nicht verfügbar.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Internetzugang des Computers",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU-Auslastung",
+      "direct": "Direkt",
       "diskUsed": "Belegter Speicherplatz",
       "download": "↓ Download",
       "load": "Last",
       "memoryUsage": "Speicherauslastung",
       "memoryUsed": "Belegter Arbeitsspeicher",
       "network": "Netzwerk",
+      "relay": "Relay",
+      "relayNode": "Relay-Standort",
       "unavailable": "Ressourcen nicht verfügbar",
+      "unknownLocation": "Unbekannt",
       "upload": "↑ Upload"
     },
     "wholeOrganization": "Gesamte Organisation"

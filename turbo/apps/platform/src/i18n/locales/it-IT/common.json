@@ -5179,15 +5179,21 @@
     "unavailable": "Questo dispositivo non è disponibile.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Uscita Internet del computer",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilizzo CPU",
+      "direct": "Diretta",
       "diskUsed": "Disco utilizzato",
       "download": "↓ Download",
       "load": "Carico",
       "memoryUsage": "Utilizzo memoria",
       "memoryUsed": "Memoria utilizzata",
       "network": "Rete",
+      "relay": "Relay",
+      "relayNode": "Nodo relay",
       "unavailable": "Risorse non disponibili",
+      "unknownLocation": "Sconosciuto",
       "upload": "↑ Caricamento"
     },
     "wholeOrganization": "Intera organizzazione"

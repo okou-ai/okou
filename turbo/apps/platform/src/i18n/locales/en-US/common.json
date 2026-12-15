@@ -5117,15 +5117,21 @@
     "unavailable": "This device is unavailable.",
     "usage": {
       "browser": "Browser",
+      "computer": "Computer",
+      "computerEgress": "Computer egress",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU usage",
+      "direct": "Direct",
       "diskUsed": "Disk used",
       "download": "↓ Download",
       "load": "Load",
       "memoryUsage": "Memory usage",
       "memoryUsed": "Memory used",
       "network": "Network",
+      "relay": "Relay",
+      "relayNode": "Relay node",
       "unavailable": "Resources unavailable",
+      "unknownLocation": "Unknown",
       "upload": "↑ Upload"
     },
     "wholeOrganization": "Entire organization"

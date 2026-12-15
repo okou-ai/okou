@@ -5088,15 +5088,21 @@
     "unavailable": "このデバイスは利用できません。",
     "usage": {
       "browser": "ブラウザ",
+      "computer": "Computer",
+      "computerEgress": "コンピューターの接続元",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
+      "direct": "直接接続",
       "diskUsed": "ディスク使用量",
       "download": "↓ ダウンロード",
       "load": "負荷",
       "memoryUsage": "メモリ使用率",
       "memoryUsed": "メモリ使用量",
       "network": "ネットワーク",
+      "relay": "中継",
+      "relayNode": "中継ノード",
       "unavailable": "リソース情報を取得できません",
+      "unknownLocation": "不明",
       "upload": "↑ アップロード"
     },
     "wholeOrganization": "組織全体"
