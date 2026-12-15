@@ -278,11 +278,20 @@ impl GuestControlClient {
     /// `duration >= guest_duration_ms`.
     ///
     /// Stops at the first transport/protocol error or non-zero helper exit.
-    /// If a predecessor receives a terminal failure reply while its successor
-    /// was already sent, the successor's terminal reply is drained so the
-    /// normal-operation tracker returns to `Idle` and the connection remains
-    /// parkable. If writing a successor fails, the already-transmitted
-    /// predecessor is still awaited before returning.
+    /// If writing a successor fails, the already-transmitted predecessor is
+    /// still awaited before returning.
+    ///
+    /// If the predecessor's reply reports failure while a sent successor is
+    /// still pending, the pipeline tries to drain the successor's terminal
+    /// reply. It waits up to the successor's `request_timeout`, capped at five
+    /// seconds for a serial successor. A concurrent successor gets the full
+    /// timeout because its helper may already be running.
+    ///
+    /// A terminal reply lets the tracker return to `Idle` if no other operations
+    /// remain. Abandoning the sent successor without that reply can leave the
+    /// connection `NotParkable`. Either way, the outcomes end with the
+    /// predecessor's failure. Before parking, use
+    /// [`Self::try_fence_normal_operations`] to check readiness.
     pub async fn guest_storage_manifest_pipeline(
         &self,
         requests: &[GuestStorageManifestPipelineRequest<'_>],
@@ -305,6 +314,9 @@ impl GuestControlClient {
     /// predecessor finishes before `gate.ready`, a failed predecessor returns
     /// immediately while a succeeded predecessor awaits `gate.ready` and starts
     /// batch `gate.batch_index` with a fresh `0x18` frame on `Ok(true)`.
+    ///
+    /// See [`Self::guest_storage_manifest_pipeline`] for drain limits and
+    /// parking rules when a predecessor fails after its successor was sent.
     pub async fn guest_storage_manifest_pipeline_with_gate(
         &self,
         requests: &[GuestStorageManifestPipelineRequest<'_>],
