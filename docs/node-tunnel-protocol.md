@@ -616,7 +616,13 @@ sends no messages, tool payloads or session files and stops with the turn.
   progress feed excludes raw tool payloads and plan explanations. Completion
   diagnostics exclude both fields.
 - Pi supplies an SDK estimate and window alongside its active messages.
-  Usage can be unknown after compaction.
+  Usage can be unknown after compaction. When a viewer sends the progress
+  opt-in byte (`0x53`), the publisher also streams up to 32 active or
+  finished Pi subagents in the same `subagents` format, reading optional
+  `name` and `task` labels (up to 96 characters) from each child's `task`
+  record and deriving status/activity from its JSONL stdout stream. The relay
+  can see those labels; the feed excludes raw messages, reasoning text and
+  tool payloads. Completion diagnostics exclude `subagents`.
 - Claude Code adds input, cache reads and cache writes from the latest
   assistant usage. The live transcript lacks a window size, so the panel
   omits the percentage.

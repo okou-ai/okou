@@ -107,4 +107,12 @@ describe("Okou Harness base system prompt", () => {
 
     expect(prompt).not.toContain("Current working directory:");
   });
+
+  it("documents optional --name and --task progress labels for Pi subagents", () => {
+    const prompt = buildOkouHarnessSystemPrompt([BASH_TOOL], "parent");
+
+    expect(prompt).toContain("okou subagent start [-n NAME] [-t TASK] PROMPT");
+    expect(prompt).toContain("--name");
+    expect(prompt).toContain("--task");
+  });
 });

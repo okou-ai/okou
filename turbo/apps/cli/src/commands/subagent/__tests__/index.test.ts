@@ -680,6 +680,37 @@ describe("okou subagent", () => {
     await waitForRemoval(dirname(item.stdout));
   });
 
+  it("stores normalized --name and --task metadata in the task record without adding extra directory entries", async () => {
+    const longTask = "a".repeat(120);
+    const output = await run(
+      "start",
+      "-n",
+      "  Scout\n\t1\u0007 ",
+      "-t",
+      `  ${longTask}  `,
+      "collect diagnostics",
+    );
+    const started = inspectionSchema
+      .extend({ name: string().optional(), task: string().optional() })
+      .parse(JSON.parse(output[0] ?? ""));
+    expect(started.name).toBe("Scout 1");
+    expect(started.task).toBe("a".repeat(96));
+
+    await nextRequest();
+    expect((await readdir(dirname(started.stdout))).sort()).toEqual([
+      "stderr",
+      "stdin",
+      "stdout",
+      "task",
+    ]);
+    const inspected = inspectionSchema
+      .extend({ name: string().optional(), task: string().optional() })
+      .parse(JSON.parse((await run("inspect", started.id))[0] ?? ""));
+    expect(inspected.name).toBe("Scout 1");
+    expect(inspected.task).toBe("a".repeat(96));
+    await run("kill", started.id);
+  });
+
   it("validates prompt exclusivity and path-safe IDs through Commander", async () => {
     const exit = vi.spyOn(process, "exit").mockImplementation(() => {
       throw new Error("exit");
