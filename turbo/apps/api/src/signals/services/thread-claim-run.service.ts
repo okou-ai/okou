@@ -106,6 +106,7 @@ import {
   isOfficialRunnerGroup,
   runnerReuseKey,
 } from "./runner-reuse-preference";
+import type { DirectRunTarget } from "./direct-run-ownership.service";
 import type {
   AdmittedRunLaunch,
   DirectRunInput,
@@ -158,7 +159,10 @@ import {
   pendingLaunchEmptyQueueDeleteSql,
   pendingLaunchMorningBriefBindingSql,
 } from "./pending-launch-claim-plan";
-import { pendingLaunchInsertSql } from "./pending-launch-sql";
+import {
+  pendingLaunchInsertSql,
+  pendingLaunchUpdateSql,
+} from "./pending-launch-sql";
 
 import { agentphoneDeliveryFromContext } from "./agentphone-queued-launch-context.service";
 
@@ -553,6 +557,7 @@ interface ThreadRunContext {
   readonly persistence: ReturnType<typeof prepareAtomicLaunchPersistence>;
   readonly head: ChatQueueHeadContext;
   readonly launchRecord: ClaimLaunchRecord;
+  readonly optimisticIsFirstRun: boolean;
 }
 
 interface RunResourcePreparation {
@@ -2294,6 +2299,12 @@ export function createThreadClaimRunObjects(
       }
       const { input, runnerLaunch, assembly } = resources;
       const { runId } = get(runIds$);
+      const pickedEvent = await get(pickedEvent$);
+      signal.throwIfAborted();
+      const optimisticIsFirstRun =
+        pickedEvent !== null &&
+        pickedEvent.thread.frameworkSessionRunId === null &&
+        pickedEvent.preparation.promptHistory === "no_run_events";
       await timing.run.measure(
         "api_dispatch_prepare_launch_queue_observation",
         "nested",
@@ -2323,6 +2334,7 @@ export function createThreadClaimRunObjects(
                   assembly.launchRecord,
                   input.integrationContext,
                 ),
+                optimisticIsFirstRun,
               },
               timing.run,
             ),
@@ -2386,11 +2398,13 @@ export function createThreadClaimRunObjects(
         context,
         timing,
         dispatchInput,
+        candidateSnapshot,
       }: {
         readonly claim: ThreadClaim;
         readonly context: ThreadRunContext;
         readonly timing: ClaimRunTiming;
         readonly dispatchInput: DirectRunInput;
+        readonly candidateSnapshot: RunResourcePreparation["candidateSnapshot"];
       },
       signal: AbortSignal,
     ): Promise<PendingClaimRun | OrgAtCapacity | null> => {
@@ -2419,12 +2433,24 @@ export function createThreadClaimRunObjects(
       if (context.head.contextType === "proactive" && !proactive) {
         return null;
       }
-      const { enqueueCapacityLimit } = await get(preparation$);
+      const [{ enqueueCapacityLimit }, earlyCandidates] = await Promise.all([
+        get(preparation$),
+        requestInput?.id === context.head.id ? candidateSnapshot : null,
+      ]);
       signal.throwIfAborted();
+      const initialCandidate = earlyCandidates?.initialCandidate;
+      const initialOwner: DirectRunTarget | null = initialCandidate
+        ? {
+            runnerId: initialCandidate.runnerId,
+            heartbeatGeneration: initialCandidate.heartbeatGeneration,
+            hostname: initialCandidate.hostname,
+          }
+        : null;
       const preparedCommit: PreparedThreadLaunchCommit = {
         ...commit,
         persistence: context.persistence,
         dispatchInput,
+        initialOwner,
         admissionTiming,
         poolCapture,
       };
@@ -2746,7 +2772,13 @@ export function createThreadClaimRunObjects(
         const committed = await settle(
           set(
             createRun$,
-            { claim, context, timing: get(claimRunTiming$), dispatchInput },
+            {
+              claim,
+              context,
+              timing: get(claimRunTiming$),
+              dispatchInput,
+              candidateSnapshot,
+            },
             signal,
           ),
           signal,
@@ -2788,6 +2820,9 @@ export function createThreadClaimRunObjects(
                   }
                   return snapshot;
                 })(),
+                earlyOffer: {
+                  optimisticIsFirstRun: context.optimisticIsFirstRun,
+                },
               },
               signal,
             )
@@ -2999,6 +3034,7 @@ interface PreparedAtomicLaunchPersistence {
 
 interface PreparedThreadLaunchCommit extends ThreadLaunchCommitInput {
   readonly dispatchInput: DirectRunInput;
+  readonly initialOwner: DirectRunTarget | null;
   readonly persistence: PreparedAtomicLaunchPersistence;
   readonly admissionTiming: AdmissionAttemptTiming;
   readonly poolCapture: PgPoolAcquisitionCapture;
@@ -3039,11 +3075,23 @@ function returnedCteId(cte: ReturnedIdCte): SQL {
   return sql`(SELECT ${returnedCteColumn(cte, "id")} FROM ${cte})`;
 }
 
+function launchThreadContinuationCondition(
+  threadContinuation: ThreadRunPersistenceArgs["threadContinuation"],
+) {
+  const { expected, admission } = threadContinuation;
+  return and(
+    sql`${chatThreads.framework} IS NOT DISTINCT FROM ${expected.framework}::text`,
+    sql`${chatThreads.frameworkSessionId} IS NOT DISTINCT FROM ${expected.frameworkSessionId}::text`,
+    sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${expected.frameworkSessionRunId}::uuid`,
+    sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${admission.finalizingSourceRunId}::uuid`,
+  );
+}
+
 function launchThreadBindingCte({
   createArgs,
   identity,
 }: ThreadLaunchCommitInput) {
-  const { expected, admission } = createArgs.threadContinuation;
+  const { admission } = createArgs.threadContinuation;
   if (admission.runId !== identity.runId) {
     throw new Error("Captured predecessor facts do not match launch identity");
   }
@@ -3056,10 +3104,7 @@ function launchThreadBindingCte({
           eq(chatThreads.id, createArgs.chatThreadId),
           eq(chatThreads.userId, createArgs.userId),
           chatThreadOrganizationCondition(createArgs.orgId),
-          sql`${chatThreads.framework} IS NOT DISTINCT FROM ${expected.framework}::text`,
-          sql`${chatThreads.frameworkSessionId} IS NOT DISTINCT FROM ${expected.frameworkSessionId}::text`,
-          sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${expected.frameworkSessionRunId}::uuid`,
-          sql`${chatThreads.frameworkSessionRunId} IS NOT DISTINCT FROM ${admission.finalizingSourceRunId}::uuid`,
+          launchThreadContinuationCondition(createArgs.threadContinuation),
         ),
       ),
   );
@@ -3442,6 +3487,7 @@ async function pendingLaunchCommitResult(
         threadHidden: persisted.threadHidden,
       },
       createdAt: persisted.createdAt,
+      initialOwner: args.initialOwner,
     },
     publicationReturnedAt,
   };
@@ -3555,6 +3601,33 @@ function pendingAtomicLaunchPlan(
     context,
     pendingLaunchBarrier(names),
   );
+  // Active owner -> Thread preserves the existing terminal lock order.
+  const startedThreadCte =
+    args.commit.initialOwner !== null
+      ? sql`, launch_started_thread AS (${pendingLaunchUpdateSql(
+          chatThreads,
+          {
+            framework: null,
+            frameworkSessionId: null,
+            frameworkSessionRunId: context.rowsArgs.identity.runId,
+          },
+          and(
+            eq(chatThreads.id, sql`(SELECT chat_thread_id FROM launch_active)`),
+            eq(chatThreads.userId, args.commit.createArgs.userId),
+            chatThreadOrganizationCondition(args.commit.createArgs.orgId),
+            launchThreadContinuationCondition(
+              args.commit.createArgs.threadContinuation,
+            ),
+          ),
+          ["id"],
+        )})`
+      : sql.empty();
+  const startedThreadGuard =
+    args.commit.initialOwner !== null
+      ? sql` AND (CASE WHEN EXISTS (SELECT 1 FROM launch_active)
+          AND NOT EXISTS (SELECT 1 FROM launch_started_thread)
+          THEN '__TX0263_THREAD__' ELSE '0' END)::integer = 0`
+      : sql.empty();
   const earlierRunEvents = new QueryBuilder()
     .select({ id: chatEvents.id })
     .from(chatEvents)
@@ -3568,7 +3641,7 @@ function pendingAtomicLaunchPlan(
   const eligibility = launchQueueEligibility(args);
   return sql`WITH ${eligibility.capacityCte}${pendingLaunchPublicationCtes(args, eligibility.input)},
     ${sql.join(planned, sql`, `)},
-    launch_active AS (${active})
+    launch_active AS (${active})${startedThreadCte}
     SELECT CASE
       WHEN EXISTS (SELECT 1 FROM ${context.launchRun}) THEN 'pending'
       ${eligibility.capacityOutcome}
@@ -3579,7 +3652,7 @@ function pendingAtomicLaunchPlan(
         ${notExists(earlierRunEvents)}
       END AS "isFirstRun",
       (SELECT ${returnedCteColumn(context.updatedThread, "hidden")} FROM ${context.updatedThread}) AS "threadHidden"
-    WHERE (SELECT ${count()} FROM launch_active) >= 0`;
+    WHERE (SELECT ${count()} FROM launch_active) >= 0${startedThreadGuard}`;
 }
 
 function returnedCteColumn(cte: WithSubquery, name: string): SQL {
@@ -3694,6 +3767,8 @@ function pendingLaunchActivePublication(
   const id = sql`CASE WHEN ${barrier} >= 0
     THEN ${returnedCteId(context.launchRun)} ELSE NULL END`;
   const { metadata } = args.commit.persistence.rows;
+  const { initialOwner } = args.commit;
+  const activeAt = sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`;
   return pendingLaunchInsertSql(
     activeAgentRuns,
     {
@@ -3704,9 +3779,18 @@ function pendingLaunchActivePublication(
       countsTowardConcurrency: !args.claim.proactive,
       // Pending timeout starts at publication, after all admission waits.
       // Reuse the liveness clock used by Runner claim, not creation metadata.
-      lastHeartbeatAt: sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`,
+      lastHeartbeatAt: activeAt,
       createdAt: sql`CASE WHEN ${barrier} >= 0 THEN ${context.createdAt.toISOString()}::timestamp ELSE NULL END`,
-      status: "pending",
+      status: initialOwner ? "running" : "pending",
+      ...(initialOwner
+        ? {
+            startedAt: activeAt,
+            runnerId: initialOwner.runnerId,
+            runnerHeartbeatGeneration: initialOwner.heartbeatGeneration,
+            runnerHostname: initialOwner.hostname,
+            cancellationRecoveryCompleted: false,
+          }
+        : {}),
       triggerSource: metadata.triggerSource,
       autonomyBudget: metadata.autonomyBudget,
       storageMounts: [context.rowsArgs.memoryMount],
@@ -3724,7 +3808,7 @@ function pendingLaunchActivePublication(
       builtInModelKeyId: metadata.builtInModelKeyId,
       selectedImageModel: metadata.selectedImageModel,
     },
-    ["runId"],
+    initialOwner ? ["runId", "chatThreadId"] : ["runId"],
     sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
   );
 }

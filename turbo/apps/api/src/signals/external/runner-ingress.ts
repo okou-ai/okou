@@ -241,12 +241,18 @@ export function reserveRunnerDispatch(
   );
 }
 
+export type RunnerDispatchOfferEncodeSource =
+  "pre_commit" | "post_commit_rebuilt" | "post_commit";
+
 export interface RunnerDispatchPreparationTiming {
   readonly candidateStartedAt: number;
   readonly candidateReadyAt: number;
   readonly contextStartedAt: number;
   readonly contextReadyAt: number;
   readonly ownerWriteMs: number;
+  readonly ownerFolded: boolean;
+  readonly offerEncodeSource: RunnerDispatchOfferEncodeSource;
+  readonly offerEncodeWaitMs: number;
   readonly early: boolean;
   readonly candidateRefreshed: boolean;
 }
@@ -266,6 +272,9 @@ function dispatchPreparationDimensions(
     execution_context_prepare_ms:
       timing.contextReadyAt - timing.contextStartedAt,
     first_owner_write_ms: timing.ownerWriteMs,
+    first_owner_folded: timing.ownerFolded,
+    first_offer_encode_source: timing.offerEncodeSource,
+    first_offer_encode_wait_ms: timing.offerEncodeWaitMs,
     early_runner_preparation: timing.early,
     early_runner_candidate_refreshed: timing.candidateRefreshed,
   };
