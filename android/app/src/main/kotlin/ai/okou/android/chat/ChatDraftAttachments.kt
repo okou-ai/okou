@@ -644,6 +644,7 @@ internal fun ChatAttachmentFilePreview(
         onDismiss = close,
         titleMaxLines = 1,
         pinActions = true,
+        animateSize = true,
         fullScreenInShortWindow = true,
         feedback =
             SettingsSheetFeedback(

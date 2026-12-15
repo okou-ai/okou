@@ -255,12 +255,14 @@ internal fun LocalFileViewer(
     var sharingKey by remember { mutableStateOf<String?>(null) }
     var pickerKey by rememberLocalFileSaveTarget()
     var result by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
-    var shareFailure by remember { mutableStateOf<Pair<String, FeedbackReceipt<Int>>?>(null) }
+    val shareFailureState =
+        remember(selectedItem.accessKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
+    val currentShareFailureState by rememberUpdatedState(shareFailureState)
     val snackbar = remember(selectedItem.accessKey) { SnackbarHostState() }
     ArtifactExportFeedback(
         snackbar = snackbar,
-        failure = shareFailure?.second?.takeIf { shareFailure?.first == selectedItem.accessKey },
-        dismissFailure = { receipt -> if (shareFailure?.second === receipt) shareFailure = null },
+        failure = shareFailureState.value,
+        dismissFailure = { if (shareFailureState.value === it) shareFailureState.value = null },
         saveResult = result?.takeIf { it.first == selectedItem.accessKey },
         dismissSaved = { consumed -> if (result === consumed) result = null },
         copyResult = null,
@@ -334,7 +336,7 @@ internal fun LocalFileViewer(
                             ) {
                                 pickerKey = saveKey
                                 result = null
-                                shareFailure = null
+                                shareFailureState.value = null
                                 try {
                                     save.launch(
                                         Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -361,7 +363,7 @@ internal fun LocalFileViewer(
                             ) {
                                 sharingKey = shareKey
                                 result = null
-                                shareFailure = null
+                                shareFailureState.value = null
                                 scope.launch {
                                     try {
                                         val shared =
@@ -401,16 +403,15 @@ internal fun LocalFileViewer(
                                         if (
                                             failureMessage != null && shareKey == currentSelectedKey
                                         ) {
-                                            shareFailure =
-                                                shareKey to FeedbackReceipt(failureMessage)
+                                            currentShareFailureState.value =
+                                                FeedbackReceipt(failureMessage)
                                         }
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {
                                         if (shareKey == currentSelectedKey) {
-                                            shareFailure =
-                                                shareKey to
-                                                    FeedbackReceipt(R.string.artifact_share_failed)
+                                            currentShareFailureState.value =
+                                                FeedbackReceipt(R.string.artifact_share_failed)
                                         }
                                     } finally {
                                         sharingKey = null

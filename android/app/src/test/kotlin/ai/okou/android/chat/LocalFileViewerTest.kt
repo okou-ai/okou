@@ -812,6 +812,75 @@ internal class LocalFileViewerTest {
     }
 
     @Test
+    fun localFileViewerDoesNotReplayShareFailureAfterPagingAwayAndBack() {
+        val firstFile = File(temporary.root, "first-share.png").also(::writeTestPng)
+        val secondFile = File(temporary.root, "second-share.png").also(::writeTestPng)
+        val remainingAllowed = AtomicInteger(1)
+        compose.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme {
+                    LocalFileViewer(
+                        items =
+                            listOf(
+                                LocalFilePreviewItem(
+                                    accessKey = "first-image",
+                                    kind = LocalFilePreviewKind.Image,
+                                    filename = "first-share.png",
+                                    contentType = "image/png",
+                                    size = firstFile.length(),
+                                    file = LocalFileState.Ready(firstFile),
+                                ),
+                                LocalFilePreviewItem(
+                                    accessKey = "second-image",
+                                    kind = LocalFilePreviewKind.Image,
+                                    filename = "second-share.png",
+                                    contentType = "image/png",
+                                    size = secondFile.length(),
+                                    file = LocalFileState.Ready(secondFile),
+                                ),
+                            ),
+                        listPaneWidth = null,
+                        onBack = {},
+                        canAccess = { remainingAllowed.getAndDecrement() > 0 },
+                    )
+                }
+            }
+        }
+
+        val imageActions = compose.activity.getString(R.string.artifact_image_actions)
+        val shareImage = compose.activity.getString(R.string.artifact_share_image)
+        val shareDenied = compose.activity.getString(R.string.artifact_share_denied)
+        val nextPageLabel = compose.activity.getString(R.string.artifact_image_next_page)
+        val previousPageLabel = compose.activity.getString(R.string.artifact_image_previous_page)
+        val first =
+            hasTestTag("artifact_image_transform") and hasContentDescription("first-share.png")
+        val second =
+            hasTestTag("artifact_image_transform") and hasContentDescription("second-share.png")
+
+        compose.waitUntilExactlyOneExists(first, 5_000)
+        compose.onNodeWithContentDescription(imageActions).performClick()
+        compose.onNodeWithText(shareImage).performClick()
+        compose.waitUntilExactlyOneExists(hasText(shareDenied), 5_000)
+
+        val nextPageActions =
+            compose.onNode(first).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnIdle {
+            assertTrue(nextPageActions.single { it.label == nextPageLabel }.action())
+        }
+        compose.waitUntilExactlyOneExists(second, 5_000)
+        compose.onNodeWithText(shareDenied).assertDoesNotExist()
+
+        val previousPageActions =
+            compose.onNode(second).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnIdle {
+            assertTrue(previousPageActions.single { it.label == previousPageLabel }.action())
+        }
+        compose.waitUntilExactlyOneExists(first, 5_000)
+        compose.waitForIdle()
+        compose.onNodeWithText(shareDenied).assertDoesNotExist()
+    }
+
+    @Test
     fun localFileViewerSaveFailsWhenVerifiedFileBecomesUnavailableDuringPicker() {
         val docFile = File(temporary.root, "save-notes.txt").apply { writeText("Save body") }
         val missingFile = File(temporary.root, "missing-save-notes.txt")
