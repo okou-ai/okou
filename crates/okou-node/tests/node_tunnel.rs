@@ -463,6 +463,67 @@ async fn exec_streams_stdio_and_reports_exit() {
     assert_eq!(exit.code, Some(3));
 }
 
+async fn exec_with_inherited_pipe(request: Value) -> (exec_codec::ExitPayload, Value) {
+    let node = start_node().await;
+    let auth = ticket(&["svc:exec"]);
+    let mut client = Client::connect(&node).await;
+    client.hello(&auth, "cli").await;
+    let thread_id = uuid::Uuid::new_v4().to_string();
+    let pending = start_exec_with_headers(
+        &mut client,
+        &auth,
+        request,
+        &format!("X-Okou-Thread-Id: {thread_id}\r\n"),
+    )
+    .await;
+    let messages = tokio::time::timeout(
+        Duration::from_secs(2),
+        read_exec_messages(&mut client, pending),
+    )
+    .await
+    .expect("EXIT should arrive before the inherited pipe closes");
+    let stdout: Vec<_> = messages
+        .iter()
+        .filter(|(tag, _)| *tag == exec_codec::STDOUT)
+        .flat_map(|(_, bytes)| bytes.iter().copied())
+        .collect();
+    assert_eq!(stdout, b"tail");
+    let exit = serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    let records = activity_records(2, |r| r["threadId"] == thread_id).await;
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records[0]["status"], "running");
+    (exit, records[1].clone())
+}
+
+#[tokio::test]
+async fn argv_drains_trailing_bytes_without_waiting_for_inherited_stdout() {
+    // Wait for the shell to be reaped before writing the last stdout bytes.
+    let command = r#"
+        (while kill -0 "$$" 2>/dev/null; do sleep 0.01; done
+         printf tail; exec sleep 3) 2>/dev/null &
+    "#;
+    let (exit, record) =
+        exec_with_inherited_pipe(json!({ "argv": ["/bin/sh", "-c", command] })).await;
+    assert!(!exit.timed_out);
+    assert_eq!(exit.code, Some(0));
+    assert_eq!(record["status"], "succeeded");
+    assert_eq!(record["stdout"], "tail");
+}
+
+#[tokio::test]
+async fn argv_reports_timeout_without_waiting_for_inherited_stderr() {
+    // Only the child inherits SIG_IGN and keeps stderr open after TERM.
+    let command = "trap '' TERM; sleep 3 >/dev/null & trap - TERM; printf tail; wait";
+    let (exit, record) = exec_with_inherited_pipe(json!({
+        "argv": ["/bin/sh", "-c", command], "timeoutMs": 150,
+    }))
+    .await;
+    assert!(exit.timed_out);
+    assert_eq!(exit.signal.as_deref(), Some("TERM"));
+    assert_eq!(record["status"], "failed");
+    assert_eq!(record["signal"], "TERM");
+}
+
 /// True while `pid` runs; a killed process that lingers as a zombie until its
 /// new parent reaps it counts as gone.
 fn process_alive(pid: i32) -> bool {
