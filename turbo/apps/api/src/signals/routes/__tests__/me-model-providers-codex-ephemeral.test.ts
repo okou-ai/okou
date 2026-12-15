@@ -355,7 +355,7 @@ describe("Codex ephemeral subscription usage routes", () => {
           headers,
           body: {
             switches: {
-              [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
+              [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
             },
           },
         }),

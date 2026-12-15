@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use crate::guest_rpc;
 
-const FEATURE_FLAG_KEY: &str = "_ephemeralSubscriptionUsage";
+const FEATURE_FLAG_KEY: &str = "_sandboxSubscriptionUsage";
 const CODEX_CLI_AGENT_TYPE: &str = "codex";
 const CODEX_PROVIDER_TYPE: &str = "codex-oauth-token";
 const MODEL_PROVIDER_SOURCE_TYPE: &str = "model-provider";
@@ -143,7 +143,7 @@ impl Runtime {
     }
 
     /// Return a Run-bound coordinator only when local execution context proves
-    /// the Run is an eligible Codex OAuth Run with `_ephemeralSubscriptionUsage`
+    /// the Run is an eligible Codex OAuth Run with `_sandboxSubscriptionUsage`
     /// enabled and unambiguous `CHATGPT_ACCESS_TOKEN` + `CHATGPT_ACCOUNT_ID`
     /// bindings for the exact `subscriptionUsageIdentity` account and user.
     pub(crate) fn for_context(&self, context: &ExecutionContext) -> Option<Arc<Run>> {

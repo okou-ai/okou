@@ -168,7 +168,7 @@ export const getRunnerSubscriptionUsageStatus$ = command(
     signal.throwIfAborted();
     if (
       !isFeatureEnabled(
-        FeatureSwitchKey.EphemeralSubscriptionUsage,
+        FeatureSwitchKey.SandboxSubscriptionUsage,
         featureSwitchContext,
       )
     ) {
@@ -358,7 +358,7 @@ export const publishRunnerSubscriptionUsage$ = command(
     signal.throwIfAborted();
     if (
       !isFeatureEnabled(
-        FeatureSwitchKey.EphemeralSubscriptionUsage,
+        FeatureSwitchKey.SandboxSubscriptionUsage,
         featureSwitchContext,
       )
     ) {

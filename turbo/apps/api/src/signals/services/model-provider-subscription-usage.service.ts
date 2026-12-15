@@ -227,7 +227,7 @@ const readProviderUsage$ = command(
     if (account.type === "codex-oauth-token") {
       const owner = { orgId: account.orgId, userId: account.userId };
       const resetCreditRead = isFeatureEnabled(
-        FeatureSwitchKey.EphemeralSubscriptionUsage,
+        FeatureSwitchKey.SandboxSubscriptionUsage,
         args.featureSwitchContext,
       )
         ? {
@@ -701,7 +701,7 @@ const refreshDueSubscriptions$ = command(
       signal.throwIfAborted();
       if (hasCodexCandidates) {
         codexMode = isFeatureEnabled(
-          FeatureSwitchKey.EphemeralSubscriptionUsage,
+          FeatureSwitchKey.SandboxSubscriptionUsage,
           featureSwitchContext,
         )
           ? "ephemeral"

@@ -274,7 +274,7 @@ async function setupCodexRunEnvironment(options: {
   });
   await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
   await setFeatureSwitches(actor, {
-    [FeatureSwitchKey.EphemeralSubscriptionUsage]:
+    [FeatureSwitchKey.SandboxSubscriptionUsage]:
       options.enableSubscriptionUsage,
   });
   const tokens = new Map<string, string>();
@@ -413,7 +413,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
 
       // Enable flag and switch active default to Account B.
       await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
       });
       const accountBId = await addCodexAccountViaDeviceAuth(
         actor,
@@ -536,7 +536,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
       expect(
         run1.execution.featureFlags?.[
-          FeatureSwitchKey.EphemeralSubscriptionUsage
+          FeatureSwitchKey.SandboxSubscriptionUsage
         ],
       ).toBeTruthy();
       const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
@@ -600,7 +600,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       // immediately to direct API reads.
       mockNow(start + 2 * FIVE_MINUTES_MS + 2000);
       await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.EphemeralSubscriptionUsage]: false,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
       });
       await expect(getUsageStatus(run1.runId)).resolves.toStrictEqual({
         action: "stop",
@@ -637,7 +637,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       });
 
       await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
       });
       server.use(
         http.post(ephemeralUrl, () => {
@@ -803,7 +803,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       });
 
       await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
       });
       server.use(
         http.post(ephemeralUrl, () => {

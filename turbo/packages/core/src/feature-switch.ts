@@ -313,10 +313,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.EphemeralSubscriptionUsage]: {
+  [FeatureSwitchKey.SandboxSubscriptionUsage]: {
     maintainer: "liangyou@okou.ai",
     description:
-      "Collect personal subscription quota and plan metadata inside eligible running sandboxes and on-demand official Runner ephemeral tasks instead of direct API HTTP requests.",
+      "Collect personal subscription quota and plan metadata via sandboxes (running sandboxes and on-demand ephemeral sandboxes) instead of direct API HTTP requests.",
     enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {
