@@ -91,8 +91,11 @@ test("billing-plans-entry-003 Plan selection precedes catalog availability and s
     within(chooser).getByRole("article", { name: "Team plan" }),
   ).toBeInTheDocument();
   expect(findAction("Start with Pro", chooser)).toBeUndefined();
+  const close = await action("Close", chooser);
+  close.focus();
   eligibility.resolve();
   await within(chooser).findByText("Step 1 of 2");
+  expect(close).toHaveFocus();
   expect(chooser).not.toHaveTextContent("$20/month");
   expect(findAction("Start with Pro", chooser)).toBeUndefined();
   catalog.resolve();

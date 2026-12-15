@@ -94,7 +94,6 @@ import {
 import { billingPricingMode$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import {
   BillingPricingDialog,
-  PlanSelectionLoading,
   PricingStepContent,
   UsagePackMigrationContent,
   UsagePackPricingContent,
@@ -1845,7 +1844,7 @@ function UsagePackPricingFlowContent({
   const dismissPlans = useSet(dismissBillingPlans$);
   const modeLoadable = useLastLoadable(billingPricingMode$);
   if (modeLoadable.state === "loading") {
-    return <PlanSelectionLoading />;
+    return <UsagePackPricingContent status={null} />;
   }
   if (modeLoadable.state !== "hasData") {
     return (
@@ -1864,7 +1863,6 @@ function UsagePackPricingFlowContent({
   }
 
   const mode = modeLoadable.data;
-  const currentTier = apiTierToBillingTier(mode.status.tier);
   if (mode.kind === "migration-progress") {
     return (
       <PricingStepContent
@@ -1892,12 +1890,7 @@ function UsagePackPricingFlowContent({
   }
   return (
     <UsagePackPricingContent
-      checkoutAllowed={!mode.status.hasSubscription}
-      currentTier={currentTier}
-      grantedPlanCheckoutAllowed={
-        mode.status.subscriptionStatus === "atom_grant" ||
-        mode.status.subscriptionStatus === "invoice_grant"
-      }
+      status={mode.status}
       onReplaceCancellationWithPro={onReplaceCancellationWithPro}
     />
   );

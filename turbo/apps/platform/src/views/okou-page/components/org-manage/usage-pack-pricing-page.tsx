@@ -1,3 +1,4 @@
+import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { computersEnabled$ } from "../../../../signals/computers.ts";
@@ -25,6 +26,7 @@ import {
 } from "@okouai/ui";
 import { hasPaidMemberUsagePack } from "@okouai/api-contracts/validators/billing";
 import type {
+  BillingStatusResponse,
   MemberUsagePack,
   UsagePackManagementResponse,
   UsagePackMigrationConfiguration,
@@ -60,6 +62,7 @@ import {
   previewUsagePackSubscriptionChange$,
   previewUsagePackMigration$,
   startUsagePackCheckout$,
+  apiTierToBillingTier,
   type BillingTier,
   memberUsagePackOptionsAsync$,
   usagePackCatalogResponse$,
@@ -1489,14 +1492,6 @@ function CheckoutOrderSummary({
         }}
       />
     </section>
-  );
-}
-
-export function PlanSelectionLoading() {
-  return (
-    <PricingStepContent flush step={1} total={null}>
-      <PlanSelectionStep catalog={null} />
-    </PricingStepContent>
   );
 }
 
@@ -3174,9 +3169,13 @@ export function UsagePackMigrationContent({
   );
 }
 
-function usePricingData(currentTier: BillingTier) {
+function usePricingData(status: BillingStatusResponse | null) {
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
-  const managementLoadable = useLastLoadable(usagePackManagementAsync$);
+  const managementLoadable = useLastLoadable(pricingManagement$);
+  if (!status) {
+    return null;
+  }
+  const currentTier = apiTierToBillingTier(status.tier);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
   const management =
@@ -3184,18 +3183,23 @@ function usePricingData(currentTier: BillingTier) {
   const managementLoaded =
     (currentTier !== "pro" && currentTier !== "team") ||
     managementLoadable.state === "hasData";
-  return { catalog, management, managementLoaded };
+  return {
+    catalog,
+    management,
+    managementLoaded,
+    currentTier,
+    checkoutAllowed: !status.hasSubscription,
+    grantedPlanCheckoutAllowed:
+      status.subscriptionStatus === "atom_grant" ||
+      status.subscriptionStatus === "invoice_grant",
+  };
 }
 
 export function UsagePackPricingContent({
-  checkoutAllowed,
-  currentTier,
-  grantedPlanCheckoutAllowed,
+  status,
   onReplaceCancellationWithPro,
 }: {
-  readonly checkoutAllowed: boolean;
-  readonly currentTier: BillingTier;
-  readonly grantedPlanCheckoutAllowed: boolean;
+  readonly status: BillingStatusResponse | null;
   readonly onReplaceCancellationWithPro?: () => void;
 }) {
   const selectedPlanTier = useGet(selectedUsagePackPlan$);
@@ -3203,8 +3207,23 @@ export function UsagePackPricingContent({
   const setMemberUsageSelections = useSet(setMemberUsageSelections$);
   const changePreview = useGet(usagePackSubscriptionChangePreview$);
   const closePreview = useSet(closeUsagePackSubscriptionChangePreview$);
-  const { catalog, management, managementLoaded } = usePricingData(currentTier);
+  const pricing = usePricingData(status);
   const plans = useUsagePackPlans();
+  if (!pricing) {
+    return (
+      <PricingStepContent flush step={1} total={null}>
+        <PlanSelectionStep catalog={null} />
+      </PricingStepContent>
+    );
+  }
+  const {
+    catalog,
+    management,
+    managementLoaded,
+    currentTier,
+    checkoutAllowed,
+    grantedPlanCheckoutAllowed,
+  } = pricing;
   const selectedPlan = plans.find((plan) => {
     return (
       plan.tier === selectedPlanTier &&

@@ -4,7 +4,11 @@ import type {
   UsagePackMigrationStateResponse,
 } from "@okouai/api-contracts/contracts/billing";
 
-import { billingStatusAsync$, usagePackMigrationAsync$ } from "../billing.ts";
+import {
+  billingStatusAsync$,
+  usagePackManagementAsync$,
+  usagePackMigrationAsync$,
+} from "../billing.ts";
 
 type BillingPricingMode =
   | { readonly kind: "pricing"; readonly status: BillingStatusResponse }
@@ -35,3 +39,10 @@ export const billingPricingMode$ = computed(
     };
   },
 );
+
+// Keep the chooser mounted while eligibility resolves without loading
+// subscription management for workspaces routed to migration.
+export const pricingManagement$ = computed(async (get) => {
+  const mode = await get(billingPricingMode$);
+  return mode.kind === "pricing" ? get(usagePackManagementAsync$) : null;
+});
