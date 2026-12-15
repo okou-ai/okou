@@ -918,12 +918,10 @@
       "allEvents": "All events",
       "allResources": "All resources",
       "clearRunFilter": "Clear run filter",
-      "clearThreadFilter": "Clear conversation filter",
       "deletedResourceOption": "{{name}} (Deleted)",
       "eventLabel": "Event",
       "resourceLabel": "Connector or device",
       "runChip": "Run {{id}}",
-      "threadChip": "Conversation {{id}}",
       "timeRangeLabel": "Time range",
       "typeAriaLabel": "Type"
     },

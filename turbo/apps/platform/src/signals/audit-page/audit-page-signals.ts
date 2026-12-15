@@ -28,18 +28,17 @@ export interface AuditPageData {
   readonly nextCursor: string | null;
 }
 
-type AuditLoadMoreState = "idle" | "loading" | "error";
-
 // Later pages belong to the first page they extend; a new first page (another
-// filter, a retry) leaves them behind without resetting anything.
+// filter, a retry) leaves them behind without resetting anything. `request` is
+// the latest later-page request, whose loadable drives the Load more button.
 interface AuditLaterPages {
   readonly firstPage: Promise<AuditPageData>;
   readonly loaded: AuditPageData | null;
-  readonly status: AuditLoadMoreState;
+  readonly request: Promise<AuditPageData>;
 }
 
-// The filters outlive the section: a deep link (an old /audit URL, a device
-// menu) sets them before Settings mounts it, and a remount reads the same ones.
+// The filters outlive the section: the device menu sets them before Settings
+// mounts it, and a remount reads the same ones.
 const internalFilters$ = state<AuditFilters>(DEFAULT_AUDIT_FILTERS);
 const internalAnchorMs$ = state(0);
 const internalObservedSession$ = state<string | null>(null);
@@ -79,8 +78,8 @@ export const auditAppendedPage$ = computed((get) => {
   return get(currentLaterPages$)?.loaded ?? null;
 });
 
-export const auditLoadMoreState$ = computed((get): AuditLoadMoreState => {
-  return get(currentLaterPages$)?.status ?? "idle";
+export const auditLaterPageRequest$ = computed((get) => {
+  return get(currentLaterPages$)?.request ?? null;
 });
 
 function buildListQuery(
@@ -103,7 +102,6 @@ function buildListQuery(
       ? { customConnectorId: resource.value }
       : {}),
     ...(resource?.kind === "remote_device" ? { deviceId: resource.value } : {}),
-    ...(filters.threadId ? { threadId: filters.threadId } : {}),
     ...(filters.runId ? { runId: filters.runId } : {}),
     ...(since ? { since } : {}),
     ...(before ? { before } : {}),
@@ -200,13 +198,6 @@ export const mountAuditHistory$ = onRef(
   }),
 );
 
-/** Filters the section loads the next time Settings mounts it. */
-export const queueAuditHistoryFilters$ = command(
-  ({ set }, filters: AuditFilters) => {
-    set(internalFilters$, filters);
-  },
-);
-
 /** Open Settings on the history, filtered to what the caller points at. */
 export const openAuditHistory$ = command(
   async (
@@ -214,7 +205,7 @@ export const openAuditHistory$ = command(
     filters: Partial<AuditFilters>,
     signal: AbortSignal,
   ): Promise<void> => {
-    set(queueAuditHistoryFilters$, { ...DEFAULT_AUDIT_FILTERS, ...filters });
+    set(internalFilters$, { ...DEFAULT_AUDIT_FILTERS, ...filters });
     await set(openSettingsDialogAt$, "access-history", signal);
   },
 );
@@ -270,13 +261,6 @@ export const setAuditRunFilter$ = command(
   },
 );
 
-export const clearAuditThreadFilter$ = command(
-  ({ get, set }, signal: AbortSignal) => {
-    const current = get(internalFilters$);
-    return set(applyFilters$, { ...current, threadId: null }, signal);
-  },
-);
-
 export const clearAllAuditFilters$ = command(({ set }, signal: AbortSignal) => {
   return set(applyFilters$, DEFAULT_AUDIT_FILTERS, signal);
 });
@@ -289,50 +273,39 @@ export const retryAuditPage$ = command(({ set }, signal: AbortSignal) => {
 export const loadMoreAuditEvents$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const firstPage = get(internalPageRequest$);
-    const later = get(currentLaterPages$);
-    if (later?.status === "loading") {
-      return;
-    }
     const first = await firstPage;
     signal.throwIfAborted();
-    const loaded = later?.loaded ?? null;
-    const cursor = (loaded ?? first).nextCursor;
-    if (cursor === null || get(internalPageRequest$) !== firstPage) {
-      return;
-    }
-    set(internalLaterPages$, { firstPage, loaded, status: "loading" });
-    const [result] = await Promise.allSettled([
-      set(
-        requestAuditPage$,
-        get(internalFilters$),
-        cursor,
-        get(internalAnchorMs$) || now(),
-        signal,
-      ),
-    ]);
-    if (signal.aborted) {
-      if (get(currentLaterPages$)?.firstPage === firstPage) {
-        set(internalLaterPages$, { firstPage, loaded, status: "idle" });
-      }
-      signal.throwIfAborted();
-    }
-    // A new first page replaced this one while the request ran.
     if (get(internalPageRequest$) !== firstPage) {
       return;
     }
-    // The button below the list turns into a retry, as a failed first page
-    // shows its own; the rows already loaded stay.
-    if (result.status === "rejected") {
-      set(internalLaterPages$, { firstPage, loaded, status: "error" });
+    const loaded = get(currentLaterPages$)?.loaded ?? null;
+    const cursor = (loaded ?? first).nextCursor;
+    if (cursor === null) {
+      return;
+    }
+    const request = set(
+      requestAuditPage$,
+      get(internalFilters$),
+      cursor,
+      get(internalAnchorMs$) || now(),
+      signal,
+    );
+    set(internalLaterPages$, { firstPage, loaded, request });
+    // A failure stays in the request; the button turns into a retry and the
+    // rows already loaded stay.
+    const page = await request;
+    signal.throwIfAborted();
+    // A new first page replaced this one while the request ran.
+    if (get(internalPageRequest$) !== firstPage) {
       return;
     }
     set(internalLaterPages$, {
       firstPage,
       loaded: {
-        events: [...(loaded?.events ?? []), ...result.value.events],
-        nextCursor: result.value.nextCursor,
+        events: [...(loaded?.events ?? []), ...page.events],
+        nextCursor: page.nextCursor,
       },
-      status: "idle",
+      request,
     });
   },
 );

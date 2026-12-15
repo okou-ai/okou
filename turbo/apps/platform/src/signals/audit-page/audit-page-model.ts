@@ -34,7 +34,6 @@ export interface AuditFilters {
   readonly action: AuditActionFilter;
   readonly timeRange: AuditTimeRange;
   readonly resourceKey: string;
-  readonly threadId: string | null;
   readonly runId: string | null;
 }
 
@@ -72,19 +71,11 @@ export function parseAuditActionFilter(
   return "all";
 }
 
-function parseAuditTypeFilter(value: string | null): AuditTypeFilter {
-  if (value === "connector" || value === "remote_device") {
-    return value;
-  }
-  return "all";
-}
-
 export const DEFAULT_AUDIT_FILTERS: AuditFilters = Object.freeze({
   type: "all",
   action: "all",
   timeRange: "any",
   resourceKey: "all",
-  threadId: null,
   runId: null,
 });
 
@@ -157,54 +148,12 @@ export function isResourceCompatibleWithType(
     : parsed.kind !== "remote_device";
 }
 
-function parseTimeRange(value: string | null): AuditTimeRange {
-  if (value === "24h" || value === "7d" || value === "30d") {
-    return value;
-  }
-  return "any";
-}
-
-function parseOptionalUuid(value: string | null): string | null {
-  if (!value) {
-    return null;
-  }
-  return uuid().safeParse(value).success ? value : null;
-}
-
-export function parseAuditFilterSearchParams(
-  params: URLSearchParams,
-): AuditFilters {
-  const type = parseAuditTypeFilter(params.get("type"));
-  const rawAction = parseAuditActionFilter(params.get("action"));
-  const action = isActionCompatibleWithType(rawAction, type)
-    ? rawAction
-    : "all";
-
-  const rawResource = params.get("resource") ?? "all";
-  const resourceKey =
-    rawResource !== "all" &&
-    parseResourceKey(rawResource) !== null &&
-    isResourceCompatibleWithType(rawResource, type)
-      ? rawResource
-      : "all";
-
-  return {
-    type,
-    action,
-    timeRange: parseTimeRange(params.get("range")),
-    resourceKey,
-    threadId: parseOptionalUuid(params.get("threadId")),
-    runId: parseOptionalUuid(params.get("runId")),
-  };
-}
-
 export function hasActiveAuditFilters(filters: AuditFilters): boolean {
   return (
     filters.type !== "all" ||
     filters.action !== "all" ||
     filters.timeRange !== "any" ||
     filters.resourceKey !== "all" ||
-    filters.threadId !== null ||
     filters.runId !== null
   );
 }

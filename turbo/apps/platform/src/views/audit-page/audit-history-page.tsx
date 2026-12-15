@@ -27,7 +27,7 @@ import {
 import {
   auditAppendedPage$,
   auditFilters$,
-  auditLoadMoreState$,
+  auditLaterPageRequest$,
   auditObservedResources$,
   auditPage$,
   clearAllAuditFilters$,
@@ -204,7 +204,13 @@ function AuditStateMessage({
 function AuditLoadMore({ hasMore }: { readonly hasMore: boolean }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
-  const state = useGet(auditLoadMoreState$);
+  const request = useLoadable(auditLaterPageRequest$);
+  const state =
+    request.state === "loading"
+      ? "loading"
+      : request.state === "hasError"
+        ? "error"
+        : "idle";
   const loadMore = useSet(loadMoreAuditEvents$);
   if (!hasMore) {
     return null;

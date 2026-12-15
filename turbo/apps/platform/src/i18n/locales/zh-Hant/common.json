@@ -917,12 +917,10 @@
       "allEvents": "全部事件",
       "allResources": "全部資源",
       "clearRunFilter": "清除 Run 篩選",
-      "clearThreadFilter": "清除對話篩選",
       "deletedResourceOption": "{{name}}（已刪除）",
       "eventLabel": "事件",
       "resourceLabel": "連接器或裝置",
       "runChip": "Run {{id}}",
-      "threadChip": "對話 {{id}}",
       "timeRangeLabel": "時間範圍",
       "typeAriaLabel": "類型"
     },

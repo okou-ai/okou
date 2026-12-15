@@ -27,7 +27,6 @@ import {
   type AuditTypeFilter,
 } from "../../signals/audit-page/audit-page-model.ts";
 import {
-  clearAuditThreadFilter$,
   setAuditActionFilter$,
   setAuditResourceFilter$,
   setAuditRunFilter$,
@@ -269,7 +268,6 @@ export function AuditToolbar({
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const setType = useSet(setAuditTypeFilter$);
-  const clearThread = useSet(clearAuditThreadFilter$);
   const setRun = useSet(setAuditRunFilter$);
 
   return (
@@ -318,41 +316,23 @@ export function AuditToolbar({
           />
         </div>
       </div>
-      {(filters.threadId !== null || filters.runId !== null) && (
+      {filters.runId !== null && (
         <div className="flex flex-wrap items-center gap-2">
-          {filters.threadId !== null && (
-            <ScopedFilterChip
-              label={t(
-                ($) => {
-                  return $.auditHistory.filters.threadChip;
-                },
-                { id: formatShortId(filters.threadId, 4, 4) },
-              )}
-              clearLabel={t(($) => {
-                return $.auditHistory.filters.clearThreadFilter;
-              })}
-              onClear={() => {
-                runAuditCommand(clearThread(pageSignal));
-              }}
-            />
-          )}
-          {filters.runId !== null && (
-            <ScopedFilterChip
-              mono
-              label={t(
-                ($) => {
-                  return $.auditHistory.filters.runChip;
-                },
-                { id: formatShortId(filters.runId, 4, 4) },
-              )}
-              clearLabel={t(($) => {
-                return $.auditHistory.filters.clearRunFilter;
-              })}
-              onClear={() => {
-                runAuditCommand(setRun(null, pageSignal));
-              }}
-            />
-          )}
+          <ScopedFilterChip
+            mono
+            label={t(
+              ($) => {
+                return $.auditHistory.filters.runChip;
+              },
+              { id: formatShortId(filters.runId, 4, 4) },
+            )}
+            clearLabel={t(($) => {
+              return $.auditHistory.filters.clearRunFilter;
+            })}
+            onClear={() => {
+              runAuditCommand(setRun(null, pageSignal));
+            }}
+          />
         </div>
       )}
     </div>

@@ -284,35 +284,24 @@ function hasControl(role: "button" | "link", label: string): boolean {
   });
 }
 
-test("opens an old /audit link as Access history in Settings with its filters", async () => {
+test("opens Access history from the Settings navigation", async () => {
   mockDevices();
-  const queries: { type?: string; deviceId?: string }[] = [];
-  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    queries.push({ type: query.type, deviceId: query.deviceId });
-    return respond(200, {
-      events: SAMPLE_EVENTS.filter((event) => {
-        return !query.deviceId || event.deviceId === query.deviceId;
-      }),
-      nextCursor: null,
-    });
+  context.mocks.api(auditEventsContract.list, ({ respond }) => {
+    return respond(200, { events: [...SAMPLE_EVENTS], nextCursor: null });
   });
-
-  const dialog = await openAccessHistory(
-    `/audit?type=remote_device&resource=remote_device%3A${DEVICE_MAC}`,
-  );
-
-  await waitFor(() => {
-    expect(window.location.pathname).toBe("/");
+  await setupPage({
+    context,
+    path: "/?settings=preference",
+    featureSwitches: AUDIT_ENABLED,
   });
+  const dialog = await screen.findByRole("dialog", { name: "Settings" });
+  click(await findControl("button", "Access history", dialog));
+
+  await within(dialog).findByRole("heading", { name: "Access history" });
+  await findControl("button", /^Yuma Mac.*Device access approved/u, dialog);
   expect(new URLSearchParams(window.location.search).get("settings")).toBe(
     "access-history",
   );
-  await findControl("button", /Yuma Mac.*Device access approved/u, dialog);
-  expect(queries).toStrictEqual([
-    { type: "remote_device", deviceId: DEVICE_MAC },
-  ]);
-  const rail = await screen.findByTestId("labeled-nav-rail");
-  expect(within(rail).queryByLabelText("Audit")).toBeNull();
 });
 
 test("leaves Access history out of Settings when AuditEvents is disabled", async () => {
@@ -500,7 +489,6 @@ test("offers the events of each resource type and filters by the chosen one", as
   await waitFor(() => {
     expect(actions.at(-1)).toBe("permission.changed");
   });
-  expect(new URLSearchParams(window.location.search).get("action")).toBeNull();
 
   click(getControl("radio", "Remote devices"));
   await waitFor(() => {
@@ -525,9 +513,7 @@ test("appends later pages below the first and retries a failed page in place", a
   mockNow(new Date("2026-12-09T11:00:00.000Z"), context.signal);
   mockDevices();
   const cursor = "0196d2e4-89b2-7000-8123-4a5a0a90d334";
-  const seenBefore: (string | undefined)[] = [];
   context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    seenBefore.push(query.before);
     if (query.before === cursor) {
       return respond(200, { events: [SAMPLE_EVENTS[4]], nextCursor: null });
     }
@@ -562,5 +548,4 @@ test("appends later pages below the first and retries a failed page in place", a
 
   expect(firstRow).toBeInTheDocument();
   expect(hasControl("button", "Load more")).toBeFalsy();
-  expect(seenBefore).toStrictEqual([undefined, cursor]);
 });

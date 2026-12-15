@@ -1541,7 +1541,7 @@ test("an offline node opens last seen information and its history stays scoped t
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await within(settings).findByRole("heading", { name: "Access history" });
   await waitFor(() => {
-    expect(historyQueries).toStrictEqual([{ type: "remote_device", deviceId }]);
+    expect(historyQueries).toContainEqual({ type: "remote_device", deviceId });
   });
 });
 

@@ -243,7 +243,7 @@ export function AuditEventRow({
           {/* A phone gives the chevron's width to the title; the panel that
             opens below the row shows its state. */}
           <ChevronDown
-            className="size-4 text-muted-foreground max-sm:hidden transition-transform duration-200 group-data-panel-open:rotate-180 motion-reduce:transition-none"
+            className="size-4 text-muted-foreground max-sm:hidden group-data-panel-open:rotate-180 motion-safe:transition-transform motion-safe:duration-200"
             aria-hidden="true"
           />
         </span>

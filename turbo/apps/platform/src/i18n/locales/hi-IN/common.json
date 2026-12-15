@@ -918,12 +918,10 @@
       "allEvents": "सभी ईवेंट",
       "allResources": "सभी संसाधन",
       "clearRunFilter": "रन फ़िल्टर हटाएँ",
-      "clearThreadFilter": "बातचीत फ़िल्टर हटाएँ",
       "deletedResourceOption": "{{name}} (हटाया गया)",
       "eventLabel": "इवेंट",
       "resourceLabel": "कनेक्टर या डिवाइस",
       "runChip": "रन {{id}}",
-      "threadChip": "बातचीत {{id}}",
       "timeRangeLabel": "समय सीमा",
       "typeAriaLabel": "प्रकार"
     },

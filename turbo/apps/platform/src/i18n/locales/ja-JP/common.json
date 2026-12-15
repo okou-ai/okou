@@ -917,12 +917,10 @@
       "allEvents": "すべてのイベント",
       "allResources": "すべてのリソース",
       "clearRunFilter": "実行フィルターをクリア",
-      "clearThreadFilter": "会話フィルターをクリア",
       "deletedResourceOption": "{{name}}（削除済み）",
       "eventLabel": "イベント",
       "resourceLabel": "コネクターまたはデバイス",
       "runChip": "実行 {{id}}",
-      "threadChip": "会話 {{id}}",
       "timeRangeLabel": "期間",
       "typeAriaLabel": "種類"
     },

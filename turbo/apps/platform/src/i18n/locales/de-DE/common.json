@@ -918,12 +918,10 @@
       "allEvents": "Alle Ereignisse",
       "allResources": "Alle Ressourcen",
       "clearRunFilter": "Ausführungsfilter entfernen",
-      "clearThreadFilter": "Unterhaltungsfilter entfernen",
       "deletedResourceOption": "{{name}} (Gelöscht)",
       "eventLabel": "Ereignis",
       "resourceLabel": "Konnektor oder Gerät",
       "runChip": "Ausführung {{id}}",
-      "threadChip": "Unterhaltung {{id}}",
       "timeRangeLabel": "Zeitraum",
       "typeAriaLabel": "Typ"
     },

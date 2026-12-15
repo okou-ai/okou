@@ -917,12 +917,10 @@
       "allEvents": "Semua peristiwa",
       "allResources": "Semua sumber daya",
       "clearRunFilter": "Hapus filter run",
-      "clearThreadFilter": "Hapus filter percakapan",
       "deletedResourceOption": "{{name}} (Dihapus)",
       "eventLabel": "Peristiwa",
       "resourceLabel": "Konektor atau perangkat",
       "runChip": "Run {{id}}",
-      "threadChip": "Percakapan {{id}}",
       "timeRangeLabel": "Rentang waktu",
       "typeAriaLabel": "Jenis"
     },

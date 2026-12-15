@@ -935,12 +935,10 @@
       "allEvents": "Todos los eventos",
       "allResources": "Todos los recursos",
       "clearRunFilter": "Quitar filtro de ejecución",
-      "clearThreadFilter": "Quitar filtro de conversación",
       "deletedResourceOption": "{{name}} (Eliminado)",
       "eventLabel": "Evento",
       "resourceLabel": "Conector o dispositivo",
       "runChip": "Ejecución {{id}}",
-      "threadChip": "Conversación {{id}}",
       "timeRangeLabel": "Periodo",
       "typeAriaLabel": "Tipo"
     },

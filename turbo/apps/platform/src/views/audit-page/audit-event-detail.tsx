@@ -553,7 +553,7 @@ export function AuditEventDetail({
               return $.auditHistory.detail.technicalDetails;
             })}
             <ChevronDown
-              className="size-3.5 transition-transform duration-200 group-data-panel-open:rotate-180 motion-reduce:transition-none"
+              className="size-3.5 group-data-panel-open:rotate-180 motion-safe:transition-transform motion-safe:duration-200"
               aria-hidden="true"
             />
           </Collapsible.Trigger>
