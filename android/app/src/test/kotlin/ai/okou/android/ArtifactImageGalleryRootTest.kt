@@ -5,6 +5,10 @@ import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewBitmap
+import ai.okou.android.auth.SessionModel
+import ai.okou.android.chat.ChatListReadFailure
+import ai.okou.android.chat.ChatReadPhase
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -18,6 +22,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,6 +35,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.height
+import androidx.lifecycle.ViewModelProvider
 import coil3.EventListener
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -54,6 +60,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -99,8 +106,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 response()
             }
             fixture.install()
-            app.responseGate.countDown()
-            awaitText(fixture.sourceTitle)
+            awaitGallerySource(fixture)
             openArtifactsHub()
             compose.waitUntil(8_000) {
                 compose.runOnIdle {
@@ -184,8 +190,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             imageResponse()
         }
         fixture.install()
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        awaitGallerySource(fixture)
         openArtifactsHub()
         awaitText(fixture.image.title)
         fun thumbnail() = compose.runOnIdle {
@@ -259,8 +264,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 else -> respond(request)
             }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        awaitGallerySource(fixture)
         openArtifactsHub()
         awaitText(fixture.image.title)
         fun thumbnail() = compose.runOnIdle {
@@ -320,8 +324,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 else -> response(request)
             }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        awaitGallerySource(fixture)
         openArtifactsHub()
         selectArtifactFilter("Images")
         val opening = fixture.image
@@ -862,9 +865,49 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val fixture =
             ArtifactApiFixture(app.fixture, includeGalleryImages = true, extraFiles = extraFiles)
         fixture.install()
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        awaitGallerySource(fixture)
         return fixture
+    }
+
+    private fun awaitGallerySource(fixture: ArtifactApiFixture) {
+        val session = compose.runOnUiThread {
+            ViewModelProvider(compose.activity)[SessionModel::class.java].uiState
+        }
+        val api = app.fixture
+        val events = api.events
+        val initialResponses = AtomicInteger()
+        api.events = { request ->
+            events(request).also {
+                if (request.requestUrl?.queryParameter("sinceSeqId") == null)
+                    initialResponses.incrementAndGet()
+            }
+        }
+        try {
+            app.responseGate.countDown()
+            compose.waitUntil(10_000) {
+                // Drive backoff only while a retry is pending, independently of Compose frames.
+                val list = session.value.ready?.chats?.uiState?.value
+                if (
+                    list?.listPhase == ChatReadPhase.Failed &&
+                        list.listReadFailure == ChatListReadFailure.Retrying
+                ) {
+                    shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
+                }
+                compose.onAllNodesWithText(fixture.sourceTitle).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (error: ComposeTimeoutException) {
+            val state = session.value
+            val list = state.ready?.chats?.uiState?.value
+            val published = list?.threads?.any { it.title == fixture.sourceTitle }
+            throw AssertionError(
+                "Gallery source title did not appear. Workspace=${state.stage}, " +
+                    "initial events responses prepared=${initialResponses.get()}, " +
+                    "list=${list?.listPhase}, failure=${list?.listReadFailure}, source published=$published",
+                error,
+            )
+        } finally {
+            api.events = events
+        }
     }
 
     private fun openChatResources(fixture: ArtifactApiFixture) {
