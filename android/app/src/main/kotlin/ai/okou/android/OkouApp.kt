@@ -687,12 +687,10 @@ internal fun OkouApp(
             if (changed) {
                 artifactReturnFocus.cancel()
                 artifactPosition.requestScrollToItem(0)
-                if (artifacts != null && artifactVisibleQuery != artifacts.state.value.query) {
-                    artifacts.query(
-                        artifactVisibleQuery,
-                        debounce = artifactVisibleQuery.keyword.isNotEmpty(),
-                    )
-                }
+                artifacts?.query(
+                    artifactVisibleQuery,
+                    debounce = artifactVisibleQuery.keyword.isNotEmpty(),
+                )
             }
         }
     }

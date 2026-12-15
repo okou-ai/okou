@@ -193,9 +193,7 @@ internal fun WorkspaceHubStandalone(
             if (changed) {
                 artifactReturnFocus.cancel()
                 artifactPosition.requestScrollToItem(0)
-                if (artifacts != null && artifactsQuery != artifacts.state.value.query) {
-                    artifacts.query(artifactsQuery, debounce = artifactsQuery.keyword.isNotEmpty())
-                }
+                artifacts?.query(artifactsQuery, debounce = artifactsQuery.keyword.isNotEmpty())
             }
         }
     }

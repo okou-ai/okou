@@ -1756,7 +1756,7 @@ internal class OkouLiveTransitionTest {
 
                 compose.waitUntil(5_000) {
                     shadowOf(Looper.getMainLooper()).idle()
-                    model.state.value.preview(fixture.summary.id)?.info != null
+                    model.observePreview(fixture.summary.id).value?.info != null
                 }
                 compose.onNodeWithContentDescription(fixture.summary.title).assertIsFocused()
 

@@ -587,9 +587,8 @@ class ArtifactCatalogKeyedObservationTest {
                         assertNull(model.observeCatalog(all).value.catalog)
                         assertNull(model.observePreview("unmounted-art").value)
                         assertNull(model.observePreview("art-after-denial").value)
-                        assertNull(model.state.value.catalog)
-                        assertNull(model.state.value.preview)
-                        assertNull(model.state.value.failedRead)
+                        assertNull(model.observePreview("art-after-denial-2").value)
+                        assertNull(model.saveResult.value)
                     } finally {
                         jobs.forEach { it.cancel() }
                     }
@@ -626,9 +625,6 @@ class ArtifactCatalogKeyedObservationTest {
                     try {
                         runCurrent()
                         val baseline = emissions.size
-                        assertNull(emissions.last().preview)
-                        assertTrue(emissions.last().adjacentPreviews.isEmpty())
-                        assertNull(emissions.last().saveResult)
 
                         val saved = ByteArrayOutputStream()
                         model.select(fixture.checklist.id)
@@ -648,8 +644,6 @@ class ArtifactCatalogKeyedObservationTest {
                         runCurrent()
 
                         assertEquals(baseline, emissions.size)
-                        assertNull(model.observeCatalog(all).value.preview)
-                        assertNull(model.observeCatalog(all).value.saveResult)
                     } finally {
                         collector.cancel()
                     }
@@ -2195,8 +2189,6 @@ class ArtifactCatalogKeyedObservationTest {
                     assertSame(mainThread, clearThread)
                     assertNull(previewFlow.value?.content)
                     assertNull(previewFlow.value?.readStartedAt)
-                    assertNull(model.state.value.preview?.content)
-                    assertNull(model.state.value.preview?.readStartedAt)
 
                     // Reopen, clear the model while a pin is held, then release off-Main.
                     model.resume()
@@ -2207,7 +2199,6 @@ class ArtifactCatalogKeyedObservationTest {
                     withContext(Dispatchers.IO) { latePin.close() }
                     runCurrent()
                     assertNull(previewFlow.value)
-                    assertNull(model.state.value.preview)
                     previewObserver.cancel()
                 }
             } finally {

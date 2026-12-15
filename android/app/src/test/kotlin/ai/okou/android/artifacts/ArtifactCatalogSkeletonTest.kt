@@ -239,8 +239,8 @@ class ArtifactCatalogSkeletonTest {
                     gateDetail.set(true)
                     restoration.emulateSavedInstanceStateRestore()
                     compose.waitUntil(10_000) {
-                        activeModel.state.value.preview?.let {
-                            it.id == fixture.video.id && it.item == null && it.readStartedAt != null
+                        activeModel.observePreview(fixture.video.id).value?.let {
+                            it.item == null && it.readStartedAt != null
                         } == true
                     }
                     compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)

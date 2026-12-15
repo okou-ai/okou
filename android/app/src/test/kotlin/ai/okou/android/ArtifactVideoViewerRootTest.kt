@@ -374,8 +374,12 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         resumeArtifactRoute()
         compose.waitUntil(10_000) {
             compose.runOnIdle {
-                artifactModel.state.value.preview?.access?.url?.queryParameter("X-Amz-Signature") ==
-                    "2"
+                artifactModel
+                    .observePreview(fixture.video.id)
+                    .value
+                    ?.access
+                    ?.url
+                    ?.queryParameter("X-Amz-Signature") == "2"
             }
         }
         compose.runOnIdle {
@@ -590,8 +594,12 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         resumeArtifactRoute()
         compose.waitUntil(10_000) {
             compose.runOnIdle {
-                artifactModel.state.value.preview?.access?.url?.queryParameter("X-Amz-Signature") ==
-                    "2"
+                artifactModel
+                    .observePreview(fixture.video.id)
+                    .value
+                    ?.access
+                    ?.url
+                    ?.queryParameter("X-Amz-Signature") == "2"
             }
         }
         assertEquals(2, grant.get())

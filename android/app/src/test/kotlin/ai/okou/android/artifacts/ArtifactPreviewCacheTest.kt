@@ -46,20 +46,21 @@ class ArtifactPreviewCacheTest {
                 val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
                 owners.put("catalog", model)
                 model.setActive(true, showCatalog = false)
-                fun cover(state: ArtifactCatalogState) =
-                    (state.preview?.content as? ArtifactContent.WebsiteCover)?.bitmap
+                val site = model.observePreview(fixture.site.id)
+                fun cover(state: ArtifactPreviewState?) =
+                    (state?.content as? ArtifactContent.WebsiteCover)?.bitmap
 
                 model.select(fixture.site.id)
-                val first = checkNotNull(cover(model.state.first { cover(it) != null }))
+                val first = checkNotNull(cover(site.first { cover(it) != null }))
                 model.select(null)
                 model.select(fixture.site.id)
-                assertSame(first, cover(model.state.value))
+                assertSame(first, cover(site.value))
 
                 model.select(null)
                 checkNotNull(testImageContext().imageLoader.memoryCache).clear()
                 model.select(fixture.site.id)
-                assertNull(cover(model.state.value))
-                val restored = checkNotNull(cover(model.state.first { cover(it) != null }))
+                assertNull(cover(site.value))
+                val restored = checkNotNull(cover(site.first { cover(it) != null }))
                 assertNotSame(first, restored)
                 assertEquals(1, fixture.requestedSiteCovers.size)
             }

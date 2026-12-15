@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactCatalogRead
 import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactFilter
+import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -101,7 +103,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             awaitText(fixture.sourceTitle)
             openArtifactsHub()
             compose.waitUntil(8_000) {
-                compose.runOnIdle { artifactModel.state.value.page != null }
+                compose.runOnIdle {
+                    artifactModel.observeCatalog(ArtifactQuery()).value.page != null
+                }
             }
             fixture.imageThumbnailUrl =
                 app.fixture.server.url("/artifacts/thumbnail1.png").toString()
@@ -111,7 +115,12 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(8_000) {
                 compose.runOnIdle {
                     val item =
-                        artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+                        artifactModel
+                            .observeCatalog(ArtifactQuery(ArtifactFilter.Images))
+                            .value
+                            .page
+                            ?.items
+                            ?.find { it.id == fixture.image.id }
                     item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) } != null
                 }
             }
@@ -119,17 +128,14 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText(fixture.image.title).performClick()
             fun settled(item: ArtifactApiFixture.Item): String {
                 awaitImage(item.title)
+                val preview = artifactModel.observePreview(item.id)
                 compose.waitUntil(8_000) {
                     compose.runOnIdle {
-                        val preview = artifactModel.state.value.preview
-                        preview?.id == item.id &&
-                            (preview.content as? ArtifactContent.OriginalImage)?.fallback != null
+                        val content = preview.value?.content as? ArtifactContent.OriginalImage
+                        content?.fallback != null && !content.prepared
                     }
                 }
-                return (artifactModel.state.value.preview!!.content
-                        as ArtifactContent.OriginalImage)
-                    .source
-                    .cacheKey
+                return (preview.value?.content as ArtifactContent.OriginalImage).source.cacheKey
             }
             val original = settled(fixture.image)
             val pager = compose.onNodeWithTag("image_viewer_pager")
@@ -146,7 +152,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             resumeArtifactRoute()
             compose.waitUntil(8_000) {
                 compose.runOnIdle {
-                    (artifactModel.state.value.preview
+                    (artifactModel
+                        .observePreview(fixture.image.id)
+                        .value
                         ?.access
                         ?.url
                         ?.queryParameter("X-Amz-Signature")
@@ -181,7 +189,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         openArtifactsHub()
         awaitText(fixture.image.title)
         fun thumbnail() = compose.runOnIdle {
-            val item = artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+            val item =
+                artifactModel.observeCatalog(ArtifactQuery()).value.page?.items?.find {
+                    it.id == fixture.image.id
+                }
             item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
         }
         compose.waitUntil(8_000) { thumbnail() != null }
@@ -214,7 +225,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         awaitImage(fixture.image.title)
         compose.waitUntil(8_000) {
             compose.runOnIdle {
-                (artifactModel.state.value.preview?.content as? ArtifactContent.OriginalImage)
+                (artifactModel.observePreview(fixture.image.id).value?.content
+                        as? ArtifactContent.OriginalImage)
                     ?.fallback != null
             }
         }
@@ -252,7 +264,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         openArtifactsHub()
         awaitText(fixture.image.title)
         fun thumbnail() = compose.runOnIdle {
-            val item = artifactModel.state.value.page?.items?.find { it.id == fixture.image.id }
+            val item =
+                artifactModel.observeCatalog(ArtifactQuery()).value.page?.items?.find {
+                    it.id == fixture.image.id
+                }
             item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
         }
         compose.waitUntil(8_000) { thumbnail() != null }
@@ -316,8 +331,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithText(opening.title).performClick()
         awaitImage(opening.title)
         val model = artifactModel
+        val openingPreview = model.observePreview(opening.id)
         val original = compose.runOnIdle {
-            (model.state.value.preview?.content as ArtifactContent.OriginalImage).source.cacheKey
+            (openingPreview.value?.content as ArtifactContent.OriginalImage).source
         }
 
         pageRight()
@@ -325,7 +341,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         pageRight()
         awaitImage(distant.title)
         compose.waitUntil(8_000) {
-            compose.runOnIdle { model.state.value.preview(opening.id) == null }
+            // The fitted bitmap may stay cached after the original leaves the pager window.
+            compose.runOnIdle { original.pin()?.use { false } ?: true }
         }
         val lastGrant = referenceReads.get()
         edited.set(replaced)
@@ -335,39 +352,42 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         try {
             compose.waitUntil(8_000) {
                 compose.runOnIdle {
-                    val prepared = model.state.value.preview(opening.id)
+                    val prepared = openingPreview.value
                     val grant = prepared?.access?.url?.queryParameter("X-Amz-Signature")?.toInt()
                     grant != null &&
                         grant > lastGrant &&
                         (prepared.content is ArtifactContent.PreparedImage ||
-                            prepared.content is ArtifactContent.OriginalImage)
+                            (prepared.content as? ArtifactContent.OriginalImage)?.prepared == true)
                 }
             }
         } catch (error: ComposeTimeoutException) {
-            val state = model.state.value
-            val prepared = state.preview(opening.id)
+            val prepared = openingPreview.value
             throw AssertionError(
                 "Expected updated neighbor grant after $lastGrant. " +
                     "Reference requests: ${referenceReads.get()}. " +
-                    "Current: ${state.preview?.item?.title}, " +
                     "neighbor grant: ${prepared?.access?.url?.queryParameter("X-Amz-Signature")}, " +
                     "content: ${prepared?.content?.javaClass?.simpleName}, " +
                     "problem: ${prepared?.problem}",
                 error,
             )
         }
-        val adjacent = model.state.value.preview(opening.id)?.content
+        val adjacent = openingPreview.value?.content
         if (replaced) assertNull(adjacent?.previewBitmap)
         else assertNotNull(adjacent?.previewBitmap)
         assertEquals(1, originalReads.get())
         pager.performKeyInput { pressKey(Key.DirectionLeft) }
         awaitImage(opening.title)
-        val returned = model.state.value.preview?.content as ArtifactContent.OriginalImage
+        compose.waitUntil(8_000) {
+            compose.runOnIdle {
+                (openingPreview.value?.content as? ArtifactContent.OriginalImage)?.prepared == false
+            }
+        }
+        val returned = openingPreview.value?.content as ArtifactContent.OriginalImage
         if (replaced) {
-            assertTrue(original != returned.source.cacheKey)
+            assertTrue(original.cacheKey != returned.source.cacheKey)
             assertEquals(2, originalReads.get())
         } else {
-            assertEquals(original, returned.source.cacheKey)
+            assertEquals(original.cacheKey, returned.source.cacheKey)
             assertEquals(1, originalReads.get())
         }
     }
@@ -526,7 +546,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 fixture.allItems.drop(1).takeWhile { it != opening }.map { it.id }.toSet()
             openChatResources(fixture)
             awaitText(opening.title)
-            val model = ready.chatArtifacts
+            val catalog = chatCatalog
             val list = compose.onNodeWithTag("chat_resources_list")
             val opened = compose.onNodeWithText(opening.title)
             val openingOffset =
@@ -556,9 +576,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
             releaseRefresh.countDown()
             compose.waitUntil("resource catalog refresh finished", 8_000) {
-                compose.runOnIdle { model.state.value.reading == null }
+                compose.runOnIdle { catalog.value.reading == null }
             }
-            val refreshed = model.state.value
+            val refreshed = catalog.value
             val refreshedRows = refreshed.page?.items.orEmpty()
             assertTrue(
                 "Expected the opening row below the old viewport after refresh. " +
@@ -618,9 +638,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
         fixture.removedCatalogIds = setOf(opened.id)
         resumeArtifactRoute()
-        val model = ready.chatArtifacts
+        val catalog = chatCatalog
         compose.waitUntil(8_000) {
-            compose.runOnIdle { model.state.value.page?.items?.none { it.id == opened.id } == true }
+            compose.runOnIdle { catalog.value.page?.items?.none { it.id == opened.id } == true }
         }
         compose.onNodeWithContentDescription("Back to chat resources").performClick()
 
@@ -653,9 +673,9 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 }
             }
             resumeArtifactRoute()
-            val model = ready.chatArtifacts
+            val catalog = chatCatalog
             compose.waitUntil(8_000) {
-                model.state.value.reading == ArtifactCatalogRead.Refreshing
+                catalog.value.reading == ArtifactCatalogRead.Refreshing
             }
             compose.onNodeWithContentDescription("Back to chat resources").performClick()
             opened.assertIsFocused()
@@ -743,10 +763,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             releaseSummary.countDown()
             compose.waitUntil(8_000) {
                 compose.runOnIdle {
-                    model.state.value.preview(fixture.summary.id)?.content is ArtifactContent.Text
+                    model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text
                 }
             }
-            val prepared = model.state.value.preview(fixture.summary.id)?.content
+            val prepared = model.observePreview(fixture.summary.id).value?.content
             compose.onNode(current).assertIsDisplayed()
             // The moving neighbor is visible, but its actions belong to the settled page.
             compose.onNodeWithText("val next = true", useUnmergedTree = true).assertIsDisplayed()
@@ -759,9 +779,12 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
             compose.waitUntilExactlyOneExists(hasContentDescription(fixture.summary.title), 8_000)
             compose.waitUntil(8_000) {
-                compose.runOnIdle { model.state.value.preview?.id == fixture.summary.id }
+                compose.runOnIdle {
+                    val visit = checkNotNull(model.previewVisit)
+                    visit.entries[visit.selectedIndex].source == fixture.summary.id
+                }
             }
-            assertSame(prepared, model.state.value.preview?.content)
+            assertSame(prepared, model.observePreview(fixture.summary.id).value?.content)
             compose.onNodeWithContentDescription("Copy code").assertIsDisplayed()
             assertEquals(1, requests.count { it == "/artifact-bytes/summary" })
         } finally {
@@ -803,7 +826,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val model = artifactModel
             compose.waitUntil(4_000) {
                 compose.runOnIdle {
-                    model.state.value.preview(fixture.summary.id)?.content is ArtifactContent.Text
+                    model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text
                 }
             }
             pageRight()
