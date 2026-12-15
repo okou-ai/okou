@@ -179,12 +179,7 @@ class PreviewArchitectureTest {
                         .apply { setActive(true, showCatalog = false) }
                 }
                 val doc =
-                    ArtifactItem(
-                        fixture.summary.id,
-                        fixture.summary.title,
-                        ArtifactKind.Document,
-                        null,
-                    )
+                    ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
                 val img =
                     ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
                 val overlayVisit =
