@@ -27,8 +27,10 @@ class XClipboard:
         self.owner.realize()
         self.owner.connect("selection-get", self.provide)
         self.board.connect("owner-change", self.changed)
-        self.atoms = [gdk.Atom.intern(name, False) for name in
-                      ("UTF8_STRING", "image/png", "text/uri-list")]
+        self.formats = [
+            type(self.selection).intern(name, False)
+            for name in ("UTF8_STRING", "image/png", "text/uri-list")
+        ]
         self.outgoing = None
         self.offer = None
         self.version = 0
@@ -59,7 +61,7 @@ class XClipboard:
 
     def provide(self, widget, selection, info, timestamp):
         if self.outgoing is not None and self.unlocked():
-            selection.set(self.atoms[info], 8, self.outgoing)
+            selection.set(self.formats[info], 8, self.outgoing)
 
     def put(self, kind, body):
         if kind == 1:
@@ -80,7 +82,7 @@ class XClipboard:
             body = (path.as_uri() + "\r\n").encode()
             target = 2
         self.gtk.selection_clear_targets(self.owner, self.selection)
-        self.gtk.selection_add_target(self.owner, self.selection, self.atoms[target], target)
+        self.gtk.selection_add_target(self.owner, self.selection, self.formats[target], target)
         self.outgoing = body
         self.offer = None
         return self.gtk.selection_owner_set(self.owner, self.selection, 0)
@@ -99,12 +101,12 @@ class XClipboard:
     def targets(self, board, targets, count, version):
         if self.version != version or not self.unlocked() or not targets:
             return
-        if any(atom.name() in ("x-kde-passwordManagerHint", "application/x-kde-passwordManagerHint")
-               for atom in targets):
+        if any(target.name() in ("x-kde-passwordManagerHint", "application/x-kde-passwordManagerHint")
+               for target in targets):
             return
         for index in (2, 1, 0):
-            if self.atoms[index] in targets:
-                board.request_contents(self.atoms[index], self.copied, (version, index))
+            if self.formats[index] in targets:
+                board.request_contents(self.formats[index], self.copied, (version, index))
                 return
 
     def copied(self, board, selection, request):

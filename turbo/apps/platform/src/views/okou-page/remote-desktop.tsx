@@ -269,7 +269,7 @@ function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
     <div
       key={generation}
       ref={mount}
-      className="ph-no-capture absolute inset-x-2 bottom-2 flex justify-center pointer-events-none"
+      className="absolute inset-x-2 bottom-2 flex justify-center pointer-events-none"
     >
       {notice && (
         <div
@@ -418,13 +418,13 @@ export function RemoteDesktop({
           </div>
         </RemoteSessionBar>
       )}
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="ph-no-capture relative min-h-0 flex-1 overflow-hidden">
         <div
           key={generation}
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "ph-no-capture absolute inset-0 flex justify-center [container-type:size]",
+            "absolute inset-0 flex justify-center [container-type:size]",
             embedded ? "items-start" : "items-center bg-black",
             !connected && "invisible",
           )}
