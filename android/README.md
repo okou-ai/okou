@@ -491,8 +491,11 @@ The check scans Kotlin in `test`, `sharedTest` and `androidTest` for direct
 `Thread.sleep`, `SystemClock.sleep` and `TimeUnit.SECONDS.sleep` calls (including
 other units). It also flags Compose idle waits in the same block after moving
 the rule's Activity to `STARTED`, `CREATED` or `DESTROYED`. It recognizes
-`rule.activityRule.scenario` and local `val` aliases. It reports file and line
-on stderr and exits with status 1 on violations.
+`rule.activityRule.scenario` and local `val` aliases, using the last state in
+a chain of `moveToState` calls. It scans code inside Kotlin string templates
+and ignores literal examples. Review lifecycle changes across helpers and
+nested blocks manually. For violations, the check prints the file and line
+to stderr and exits with status 1.
 
 ### Saved-state policy
 

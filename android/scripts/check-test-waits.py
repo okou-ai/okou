@@ -10,11 +10,17 @@ SLEEP = re.compile(
     r"\b(?:Thread|SystemClock|TimeUnit\s*\.\s*[A-Z_]+)\s*\.\s*sleep\s*\("
 )
 SCENARIO = r"\s*\.\s*activityRule\s*\.\s*scenario\b"
+MOVE = (
+    r"\s*\.\s*moveToState\s*\(\s*(?:Lifecycle\s*\.\s*)?State\s*\.\s*"
+    r"(?P<state>\w+)\s*(?:,\s*)?\)"
+)
 EVENT = re.compile(
     r"[{}]"
-    rf"|\bval\s+(?P<alias>\w+)\s*=(?:\s*(?P<owner>\w+){SCENARIO})?"
-    rf"|\b(?P<receiver>\w+)(?P<direct>{SCENARIO})?\s*\.\s*moveToState\s*\("
-    r"\s*(?:Lifecycle\s*\.\s*)?State\s*\.\s*(?P<state>\w+)\b"
+    # moveToState returns the scenario. Capture the last state in a chain,
+    # including a chain that also initializes a local alias.
+    r"|\b(?:val\s+(?P<alias>\w+)\s*=\s*)?"
+    rf"(?P<receiver>\w+)(?P<direct>{SCENARIO})?(?:{MOVE})+"
+    rf"|\bval\s+(?P<binding>\w+)\s*=(?:\s*(?P<owner>\w+){SCENARIO})?"
     r"|\b(?P<rule>\w+)\s*\.\s*(?:runOnIdle|waitForIdle|awaitIdle)\s*(?=[({])"
 )
 
@@ -30,12 +36,15 @@ def paused_waits(source: str):
         elif event[0] == "}":
             if len(scopes) > 1:
                 scopes.pop()
-        elif event["alias"]:
-            aliases[event["alias"]] = event["owner"]
+        elif event["binding"]:
+            aliases[event["binding"]] = event["owner"]
         elif event["receiver"]:
             receiver = event["receiver"]
             rule = receiver if event["direct"] else aliases.get(receiver)
+            if event["alias"]:
+                aliases[event["alias"]] = rule
             if rule:
+                # A nested transition makes the enclosing rule's state uncertain.
                 for _, previous in scopes:
                     previous.discard(rule)
                 if event["state"] in {"STARTED", "CREATED", "DESTROYED"}:

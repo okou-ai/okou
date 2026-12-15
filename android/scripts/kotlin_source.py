@@ -10,10 +10,30 @@ ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
 def code_only(source: str) -> str:
     """Mask comments and literal text, preserving offsets for actionable diagnostics."""
     result = list(source)
+    # A template expression suspends its string until the matching closing
+    # brace. Nested Kotlin blocks have their own braces but no string to resume.
+    templates: list[str | None] = []
+    quote = None
     i = 0
     while i < len(source):
         start = i
-        if source.startswith("//", i):
+        if quote:
+            while i < len(source):
+                if source.startswith(quote, i):
+                    i += len(quote)
+                    # A raw string can end with literal quotes before its closing triple.
+                    if quote == '"""':
+                        while source.startswith('"', i):
+                            i += 1
+                    quote = None
+                    break
+                if quote != "'" and source.startswith("${", i):
+                    templates.append(quote)
+                    quote = None
+                    i += 2
+                    break
+                i += 2 if quote != '"""' and source[i] == "\\" else 1
+        elif source.startswith("//", i):
             end = source.find("\n", i)
             i = len(source) if end < 0 else end
         elif source.startswith("/*", i):
@@ -28,21 +48,17 @@ def code_only(source: str) -> str:
                     i += 2
                 else:
                     i += 1
-        elif source.startswith('"""', i):
-            end = source.find('"""', i + 3)
-            i = len(source) if end < 0 else end + 3
         elif source[i] in ('"', "'"):
-            quote = source[i]
+            quote = '"""' if source.startswith('"""', i) else source[i]
+            i += len(quote)
+        elif templates and source[i] == "}" and templates[-1]:
+            quote = templates.pop()
             i += 1
-            while i < len(source):
-                if source[i] == "\\":
-                    i += 2
-                elif source[i] == quote:
-                    i += 1
-                    break
-                else:
-                    i += 1
         else:
+            if templates and source[i] == "{":
+                templates.append(None)
+            elif templates and source[i] == "}":
+                templates.pop()
             i += 1
             continue
         for pos in range(start, min(i, len(source))):

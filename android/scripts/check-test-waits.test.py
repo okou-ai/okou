@@ -49,6 +49,36 @@ ui.awaitIdle()
             self.assertIn(f"ScreenTest.kt:{line}:", error)
             self.assertIn("runOnUiThread", error)
 
+    def test_waits_follow_the_last_move_in_a_chain_or_assignment(self):
+        errors = self.scan(
+            """val scenario = ui.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+ui.waitForIdle()
+scenario.moveToState(Lifecycle.State.CREATED)
+    .moveToState(Lifecycle.State.RESUMED)
+ui.waitForIdle()
+scenario.moveToState(Lifecycle.State.STARTED)
+val active = ui.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+ui.runOnIdle { check(loaded) }
+active.moveToState(Lifecycle.State.CREATED)
+ui.awaitIdle()
+"""
+        )
+        self.assertEqual(2, len(errors))
+        self.assertIn("ScreenTest.kt:2:", errors[0])
+        self.assertIn("ScreenTest.kt:10:", errors[1])
+
+    def test_string_templates_distinguish_code_from_examples(self):
+        errors = self.scan(
+            '''val example = "Try ${if (slow) "Thread.sleep(20)" else "waitUntil"}"
+val diagnostic = "result ${run { SystemClock.sleep(10) }}"
+val raw = """"${run { Thread.sleep(10) }} Thread.sleep(20)""""
+Thread.sleep(30)
+'''
+        )
+        self.assertEqual(3, len(errors))
+        for error, line in zip(errors, [2, 3, 4]):
+            self.assertIn(f"ScreenTest.kt:{line}:", error)
+
     def test_only_the_paused_rule_in_its_own_block_is_affected(self):
         self.assertEqual(
             [],
