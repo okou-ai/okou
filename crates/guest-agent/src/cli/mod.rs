@@ -331,6 +331,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
     refresh_subscription_usage: bool,
+    claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
     reasoning_effort: Option<&'a str>,
@@ -432,6 +433,12 @@ impl<'a> CliRuntimeConfig<'a> {
                 .get(crate::subscription_usage::REFRESH_SUBSCRIPTION_USAGE_FEATURE_FLAG)
                 .copied()
                 == Some(true),
+            claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
+                && config
+                    .feature_flags
+                    .get(claude_live_progress::LIVE_PROGRESS_FEATURE_FLAG)
+                    .copied()
+                    == Some(true),
             codex_fast_mode: matches!(config.framework, env::Framework::Codex)
                 && user_env_value(&config.user_env, CODEX_SERVICE_TIER_CANONICAL_ENV) == "fast",
             codex_ultrafast_mode: matches!(config.framework, env::Framework::Codex)
@@ -1095,10 +1102,20 @@ async fn execute_cli_inner(
     }
     let mut child_env_values = child_env::values_for_runtime(runtime);
     match runtime.framework {
-        env::Framework::ClaudeCode => child_env_values.push((
-            "CLAUDE_CONFIG_DIR".to_string(),
-            runtime.claude_config_dir.to_string(),
-        )),
+        env::Framework::ClaudeCode => {
+            child_env_values.push((
+                "CLAUDE_CONFIG_DIR".to_string(),
+                runtime.claude_config_dir.to_string(),
+            ));
+            // Print mode loads no todo tool. TodoWrite sends the whole list on
+            // every call, which the live plan replaces as a single snapshot.
+            if runtime.claude_todo_list {
+                child_env_values.extend([
+                    ("CLAUDE_CODE_ENABLE_TODO_TOOLS".to_string(), "1".to_string()),
+                    ("CLAUDE_CODE_ENABLE_TASKS".to_string(), "0".to_string()),
+                ]);
+            }
+        }
         env::Framework::Pi => {
             child_env_values.extend(pi_child_env_values(runtime));
         }

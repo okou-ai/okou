@@ -111,17 +111,24 @@ export function buildExecutionContext(args: {
     sandboxUsageEnabled &&
     args.subscriptionAccount?.providerType === "codex-oauth-token" &&
     args.subscriptionAccount.usageDue === true;
-  const runnerFeatureFlags = sandboxUsageEnabled
-    ? {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
-        ...(refreshSubscriptionUsage
-          ? { [REFRESH_SUBSCRIPTION_USAGE_FLAG]: true }
-          : {}),
-      }
-    : undefined;
+  const runnerFeatureFlags = {
+    ...(sandboxUsageEnabled
+      ? {
+          [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+          ...(refreshSubscriptionUsage
+            ? { [REFRESH_SUBSCRIPTION_USAGE_FLAG]: true }
+            : {}),
+        }
+      : {}),
+    ...(preparedFeatureFlags[FeatureSwitchKey.CodexLiveProgress]
+      ? { [FeatureSwitchKey.CodexLiveProgress]: true }
+      : {}),
+  };
   return {
     ...runnerContext,
-    ...(runnerFeatureFlags ? { featureFlags: runnerFeatureFlags } : {}),
+    ...(Object.keys(runnerFeatureFlags).length
+      ? { featureFlags: runnerFeatureFlags }
+      : {}),
     startupInputs: {
       memory,
       contentBundles: args.contentBundles,
