@@ -1061,8 +1061,11 @@ contains forwarded runs, annotations or other parts the ordinary composer
 cannot edit, Android pauses sync for that draft to avoid a partial overwrite.
 The full server draft remains available on Web,
 and local text stays on this device. Draft reads allow two retries for transient
-failures. PATCH retries apply only to confirmed connection failures and the same
-still-current durable draft.
+failures. The composer retries a draft PATCH up to twice after a network
+failure or an HTTP 408, 429 or 5xx response. It retries only while the draft
+saved to disk is still current. A valid `Retry-After` overrides the default
+three-second delay before each retry. A new edit stops further retries of
+the old version without canceling a PATCH already in flight.
 Foreground/manual opening refreshes a clean editor; automatic live draft events
 remain later work. Sending and clearing a saved draft are separate operations;
 uncertain submissions retain their original identities in memory.
