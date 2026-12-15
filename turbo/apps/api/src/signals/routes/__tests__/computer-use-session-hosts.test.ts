@@ -1045,6 +1045,80 @@ describe("Native Computer Use session authentication", () => {
     };
   }
 
+  it("approves Control without modifying Network, shortening a grant or bypassing a denial", async () => {
+    const owner = createBddApi(context).user({ orgRole: "org:admin" });
+    signInDesktop(owner);
+    const registered = await accept(
+      sessionHosts().register({
+        headers: sessionHeaders,
+        body: runtimeBody({
+          supportedCapabilities: [
+            "node.tunnel.v2",
+            "node.screen.v2",
+            "node.resources.v1",
+          ],
+        }),
+      }),
+      [200],
+    );
+    const deviceId = registered.body.hostId;
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const thread = await approvalFor(deviceId);
+    const request = { headers: sessionHeaders, params: { deviceId } };
+    const approve = () => {
+      return devices.setServiceAccess({
+        ...request,
+        body: {
+          service: "control",
+          action: "approve",
+          threadId: thread.params.threadId,
+        },
+      });
+    };
+    const read = async () => {
+      return (
+        await accept(devices.list({ headers: sessionHeaders }), [200])
+      ).body.devices.find((item) => {
+        return item.id === deviceId;
+      });
+    };
+    await accept(
+      devices.setServiceAccess({
+        ...request,
+        body: { service: "fs", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(approve(), [404]);
+    await expect(read()).resolves.toMatchObject({ accessAllowed: false });
+    await accept(
+      devices.setServiceAccess({
+        ...request,
+        body: { service: "fs", action: "allow", expiresIn: "always" },
+      }),
+      [204],
+    );
+    await accept(
+      devices.setServiceAccess({
+        ...request,
+        body: { service: "forward", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(approve(), [204]);
+    const device = await read();
+    const expiresAt = device?.resourcePolicy?.expiresAt;
+    expect(expiresAt).toStrictEqual(expect.any(String));
+    expect(device?.services).toStrictEqual([
+      { service: "exec", action: "allow", expiresAt },
+      { service: "fs", action: "allow", expiresAt: null },
+      { service: "forward", action: "deny", expiresAt: null },
+      { service: "desktop", action: "allow", expiresAt },
+    ]);
+  });
+
   it("honors the installed iOS one-hour connection approval without replacing a Node deny or longer grant", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
     const deviceId = await registerShareableNode(oauthHeaders);

@@ -1,3 +1,4 @@
+import { remoteServiceGroup } from "@okouai/api-contracts/validators/remote-device-approval";
 import { Collapsible } from "@base-ui/react/collapsible";
 import { ApiError } from "../../lib/api-error.ts";
 import type {
@@ -72,22 +73,24 @@ export function serviceLabel(service: RemoteServicePolicy["service"]) {
   }
 }
 
+export function serviceGroupLabel(service: "control" | "forward") {
+  return i18n.t(($) => {
+    return service === "forward"
+      ? $.remoteDevices.usage.network
+      : $.remoteDevices.serviceControl;
+  });
+}
+
 export function serviceGroups(services: RemoteServicePolicy[]) {
   return (["control", "forward"] as const).flatMap((service) => {
     const policies = services.filter((policy) => {
-      return service === "forward"
-        ? policy.service === "forward"
-        : policy.service !== "forward";
+      return remoteServiceGroup(policy.service) === service;
     });
     const first = policies[0];
     if (!first) {
       return [];
     }
-    const label = i18n.t(($) => {
-      return service === "forward"
-        ? $.remoteDevices.usage.network
-        : $.remoteDevices.serviceControl;
-    });
+    const label = serviceGroupLabel(service);
     return [{ service, first, policies, label }];
   });
 }

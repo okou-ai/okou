@@ -19093,6 +19093,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant4Service {
     @SerialName("resources") RESOURCES,
     @SerialName("all") ALL,
     @SerialName("mac") MAC,
+    @SerialName("control") CONTROL,
 }
 
 @Serializable

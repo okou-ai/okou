@@ -2,6 +2,7 @@ import { reverify$ } from "../reverification.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import {
   remoteDeviceApprovalSchema,
+  remoteApprovalScope,
   type RemoteService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { command, computed, state } from "ccstate";
@@ -107,17 +108,11 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
             scope: undefined,
           } as const);
     }
-    const batch =
-      !action.service && Boolean(device.batchAccess || device.unifiedAccess);
-    const requested = device.services.filter((item) => {
-      return action.service
-        ? !device.unifiedAccess && item.service === action.service
-        : batch;
-    });
+    const scope = remoteApprovalScope(device, action.service);
     const time = now();
     if (
-      !requested.length ||
-      requested.some((item) => {
+      !scope ||
+      scope.services.some((item) => {
         return currentServiceAction(item, time) === "deny";
       })
     ) {
@@ -125,8 +120,8 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
     }
     return {
       device,
-      scope: batch ? "batch" : device.batchAccess ? action.service : undefined,
-      allowed: requested.every((item) => {
+      scope,
+      allowed: scope.services.every((item) => {
         return currentServiceAction(item, time) === "allow";
       }),
     } as const;
@@ -155,13 +150,7 @@ function createRemoteDeviceApprovalSignals(
     }
     if (!current.allowed) {
       await set(reverify$, signal);
-      const service =
-        action.service ??
-        (current.device.batchAccess
-          ? "all"
-          : current.device.unifiedAccess
-            ? "mac"
-            : undefined);
+      const service = current.scope?.target;
       if (service) {
         await accept(
           get(apiClient$)(remoteDevicesContract).setServiceAccess({

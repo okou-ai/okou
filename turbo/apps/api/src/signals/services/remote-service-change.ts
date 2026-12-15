@@ -32,7 +32,10 @@ import {
 } from "./remote-device-access";
 import { availableServices } from "./remote-service-access";
 import { ownedConnection } from "./remote-device-directory";
-import { remoteServiceSchema } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  remoteServiceGroup,
+  remoteServiceSchema,
+} from "@okouai/api-contracts/validators/remote-device-approval";
 
 const hours = { "1h": 1, "2h": 2, "24h": 24, "7d": 168, always: null } as const;
 
@@ -51,6 +54,34 @@ const savedChange = object({
   displayName: string(),
   expiresAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
 });
+
+function serviceTargets(
+  service: ServiceChange["service"],
+  includeDesktop: boolean,
+  includeResources: boolean,
+) {
+  const batch = service === "all" || service === "mac";
+  // The original Node grant never included resource snapshots or
+  // screen sharing for recipients of a shared connection.
+  const legacyNode = service === "ios-connection";
+  const control = service === "control";
+  const targets = batch
+    ? remoteServiceSchema.options
+    : legacyNode
+      ? ["exec", "fs", "forward", ...(includeDesktop ? ["desktop"] : [])]
+      : control
+        ? availableServices(includeDesktop, includeResources).filter((item) => {
+            return remoteServiceGroup(item) === "control";
+          })
+        : [service];
+  const selected = sql.join(
+    targets.map((item) => {
+      return sql`(${item}::text)`;
+    }),
+    sql`,`,
+  );
+  return { batch, legacyNode, control, targets, selected };
+}
 
 function servicePolicyChange(
   owner: RemoteDeviceOwner,
@@ -73,26 +104,10 @@ function servicePolicyChange(
       : sql`${timestamp} + ${duration}::integer * interval '1 hour'`;
   const threadId = approval ? change.threadId : undefined;
   const cutoff = action === "allow" ? expiry : timestamp;
-  const batch = change.service === "all" || change.service === "mac";
-  // The original Node grant never included resource snapshots or
-  // screen sharing for recipients of a shared connection.
-  const legacyNode = change.service === "ios-connection";
-  const targets = batch
-    ? remoteServiceSchema.options
-    : legacyNode
-      ? ["exec", "fs", "forward", ...(includeDesktop ? ["desktop"] : [])]
-      : change.service === "control"
-        ? availableServices(includeDesktop, includeResources).filter(
-            (service) => {
-              return service !== "forward";
-            },
-          )
-        : [change.service];
-  const selected = sql.join(
-    targets.map((service) => {
-      return sql`(${service}::text)`;
-    }),
-    sql`,`,
+  const { batch, legacyNode, control, targets, selected } = serviceTargets(
+    change.service,
+    includeDesktop,
+    includeResources,
   );
   const audit = auditEventSql({
     orgId: owner.orgId,
@@ -115,14 +130,16 @@ function servicePolicyChange(
   });
   // Existing clients have no way to represent a partial decision. Do not let
   // an old confirmation replace a custom grant or undo an explicit denial.
-  const mayApprove = batch
-    ? sql`NOT EXISTS (
+  const mayApprove =
+    batch || control
+      ? sql`NOT EXISTS (
       SELECT 1 FROM ${grants} WHERE ${grants.connectionId}=${hosts.id}
+        AND ${grants.service} IN (VALUES ${selected})
         AND (${eq(grants.action, "deny")} OR
           (${change.service === "mac"} AND ${eq(grants.action, "allow")} AND
            (${grants.expiresAt} IS NULL OR ${gt(grants.expiresAt, timestamp)})))
     )`
-    : sql`true`;
+      : sql`true`;
   const revoked =
     approval || (action === "allow" && duration === null)
       ? sql`false`
@@ -150,11 +167,19 @@ function servicePolicyChange(
     targets,
     mayApprove,
     legacyNode,
-    // Renew shorter Node grants only for the one-hour connection confirmation.
-    replaceThrough: legacyNode ? expiry : timestamp,
+    // A group confirmation gives an hour without shortening longer grants.
+    replaceThrough: legacyNode || control ? expiry : timestamp,
+    memberMayApprove:
+      control && approval
+        ? sql`NOT EXISTS (
+      SELECT 1 FROM ${memberGrants}
+      WHERE ${memberGrants.connectionId}=${hosts.id} AND ${eq(memberGrants.userId, owner.userId)}
+        AND ${memberGrants.service} IN (VALUES ${selected}) AND ${eq(memberGrants.action, "deny")}
+    )`
+        : sql`true`,
     result: sql`saved.id, saved.display_name AS "displayName", ${expiry} AS "expiresAt", ${audit} AS audit_event_id`,
     changed:
-      legacyNode || batch
+      legacyNode || batch || control
         ? sql`EXISTS (SELECT 1 FROM changed)`
         : sql`(SELECT count(*) FROM changed WHERE changed.service IN (VALUES ${selected}))=${targets.length}`,
   };
@@ -250,6 +275,7 @@ export const changeRemoteService$ = command(
          FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
          WHERE ${eq(hosts.id, deviceId)}
          AND ${eq(hosts.connectionGeneration, host.generation)} AND ${policy.ownedThread}
+         AND ${policy.memberMayApprove}
          FOR SHARE OF ${shares}
        ), changed AS (
           INSERT INTO ${memberGrants} (connection_id,user_id,service,action,expires_at)

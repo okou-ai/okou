@@ -9,6 +9,7 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   readDirectoryItem,
+  remoteApprovalScope,
   remoteDeviceApprovalSchema,
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { Command, InvalidArgumentError } from "commander";
@@ -342,7 +343,7 @@ export function createRemoteCommand(): Command {
           console.log(`${device.kind}: ${describeConnection(device)}`);
         }
         console.log(
-          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. For batchAccess Macs omit --service to request all services together or select one with --service. For unifiedAccess omit --service. For per-service connections add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
+          "Use --connection-id with `okou remote exec`, `okou remote upload`, `okou remote download`, or `okou remote pipe` (Desktop/Node). Request access with `okou remote request-access`. For batchAccess Macs the default is Control. Request Network separately with --service forward. For unifiedAccess omit --service. For per-service connections add --service exec for commands and rsync transfers (also fs on managed nodes) or --service forward for pipe. Use okou remote resources with --service resources approval for a machine snapshot.",
         );
       }),
     );
@@ -468,7 +469,7 @@ export function createRemoteCommand(): Command {
   remote
     .command("request-access")
     .description(
-      "Ask the current user to allow a Mac or a Node service for one hour across their Chats",
+      "Ask the current user for one hour of Control or Network access across chats",
     )
     .argument(
       "<connection-id>",
@@ -476,7 +477,7 @@ export function createRemoteCommand(): Command {
     )
     .option(
       "--service <service>",
-      "Choose exec (commands and rsync), fs (file browser), forward (any reachable TCP port), resources (device usage) or desktop (remote desktop)",
+      "Control covers exec, fs, resources and desktop where supported. Use forward for Network (TCP port forwarding).",
     )
     .requiredOption(
       "--reason <reason>",
@@ -523,17 +524,18 @@ export function createRemoteCommand(): Command {
                 "Choose --service exec, fs, forward, resources or desktop. Check supported services with okou remote show.",
               );
             }
-            const requested = device.services.filter((item) => {
-              return !action.service || item.service === action.service;
-            });
+            const scope = remoteApprovalScope(
+              device,
+              device.unifiedAccess ? undefined : action.service,
+            );
             if (
-              !requested.length ||
-              requested.some((item) => {
+              !scope ||
+              scope.services.some((item) => {
                 return item.action === "deny";
               })
             ) {
               throw new Error(
-                "A requested service is unavailable or denied. Use --service for an available service or review Remote access.",
+                "This permission group is unavailable or includes a denied service. Review the computer permissions.",
               );
             }
           } else if (action.service) {
@@ -546,7 +548,9 @@ export function createRemoteCommand(): Command {
             await getPlatformOrigin(),
           );
           url.searchParams.set("remoteConnectionApproval", device.id);
-          const service = device.unifiedAccess ? undefined : action.service;
+          const service = device.unifiedAccess
+            ? undefined
+            : (action.service ?? (device.batchAccess ? "exec" : undefined));
           if (service) {
             url.searchParams.set("remoteService", service);
           }
@@ -570,7 +574,7 @@ export function createRemoteCommand(): Command {
             return;
           }
           console.log(
-            `Review one hour of ${service ?? "device"} access to ${device.displayName}:`,
+            `Review one hour of ${service === "forward" ? "Network" : service ? "Control" : "device"} access to ${device.displayName}:`,
           );
           console.log(authorizationUrl);
           console.log(

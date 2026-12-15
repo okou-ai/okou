@@ -24,8 +24,7 @@ const servicePolicy = object({
   action: zEnum(["ask", "allow", "deny"]),
   expiresAt: iso.datetime().nullable(),
 });
-const approvalTarget = remoteServiceSchema.or(zEnum(["all", "mac"]));
-const accessTarget = approvalTarget.or(literal("control"));
+const accessTarget = remoteServiceSchema.or(zEnum(["all", "mac", "control"]));
 const serviceChange = discriminatedUnion("action", [
   object({
     service: accessTarget,
@@ -35,7 +34,7 @@ const serviceChange = discriminatedUnion("action", [
   object({ service: accessTarget, action: literal("deny") }).strict(),
   object({ service: accessTarget, action: literal("ask") }).strict(),
   object({
-    service: approvalTarget,
+    service: accessTarget,
     action: literal("approve"),
     threadId: uuid(),
   }).strict(),

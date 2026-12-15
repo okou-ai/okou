@@ -497,6 +497,7 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
   );
   await userEvent.click(permissions);
   const dialog = await screen.findByRole("dialog", { name: "Home" });
+  await userEvent.click(await findFastControl("button", "Control", dialog));
   expect(
     within(dialog).getByRole("group", { name: "Run commands" }),
   ).toBeVisible();

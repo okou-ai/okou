@@ -632,7 +632,7 @@ it.each([true, false])(
       expect(params.get("threadId")).toBe(chatThreadId);
       expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
       expect(params.get("remoteService")).toBe(
-        batchAccess && args.length ? "fs" : null,
+        batchAccess ? (args.length ? "fs" : "exec") : null,
       );
     }
   },

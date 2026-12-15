@@ -13,6 +13,42 @@ export const remoteServiceSchema = zEnum([
 ]);
 export type RemoteService = Infer<typeof remoteServiceSchema>;
 
+// Keep the originating service in links so older clients can still read them.
+export function remoteServiceGroup(service: RemoteService) {
+  return service === "forward" ? "forward" : "control";
+}
+
+// Service-less Mac links predate groups. Only the legacy API requires
+// device-wide approval. Current Macs default to Control, excluding TCP.
+export function remoteApprovalScope(
+  device: Pick<
+    RemoteDeviceDirectoryItem,
+    "services" | "unifiedAccess" | "batchAccess"
+  >,
+  service: RemoteService | undefined,
+) {
+  const { services, unifiedAccess, batchAccess } = device;
+  if (!services?.length) return undefined;
+  if (unifiedAccess) {
+    return service ? undefined : ({ target: "mac", services } as const);
+  }
+  if (
+    service
+      ? !services.some((item) => {
+          return item.service === service;
+        })
+      : !batchAccess
+  )
+    return undefined;
+  const target = remoteServiceGroup(service ?? "exec");
+  const requested = services.filter((item) => {
+    return remoteServiceGroup(item.service) === target;
+  });
+  return requested.length
+    ? ({ target, services: requested } as const)
+    : undefined;
+}
+
 export const remoteDeviceApprovalSchema = object({
   deviceId: uuid(),
   service: remoteServiceSchema.optional(),
