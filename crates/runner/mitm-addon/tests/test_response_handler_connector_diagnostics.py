@@ -843,13 +843,16 @@ def test_streamed_query_authenticated_connector_401_before_request_keeps_upstrea
     assert request_streaming.streamed_request_size(flow) is None
 
 
-def test_streamed_browser_connector_403_before_request_keeps_upstream_response(
-    tmp_path, real_flow, mitm_ctx, headers
+@pytest.mark.parametrize("browser", [True, False], ids=["browser", "ordinary"])
+@pytest.mark.parametrize("early_response", [True, False], ids=["before-request", "buffered"])
+async def test_browser_passthrough_for_connector_403(
+    tmp_path, real_flow, mitm_ctx, browser, early_response
 ):
+    write_connector_diagnostic_catalog_cache(tmp_path)
     reg_path = _write_registry(
         tmp_path,
         sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
+            tmp_path, sandbox_fields={"captureNetworkBodies": early_response}
         ),
     )
     flow = real_flow(
@@ -858,37 +861,55 @@ def test_streamed_browser_connector_403_before_request_keeps_upstream_response(
         host="fal.run",
         path="/fal-ai/nano-banana-pro",
         method="POST",
-        request_headers=headers(
-            ("Host", "fal.run"),
-            (
-                "User-Agent",
-                "Mozilla/5.0 AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
-            ),
-        ),
     )
+    if browser:
+        flow.request.headers["User-Agent"] = (
+            "Mozilla/5.0 AppleWebKit/537.36 Chrome/126.0 Safari/537.36"
+        )
+    request_chunk = b"partial request"
+    upstream_body = b"browser upstream body"
+    streamed_body = None
 
     with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
-        mitm_addon.requestheaders(flow)
-        request_stream = flow.request.stream
-        assert callable(request_stream)
-        assert request_stream(b"partial request") == b"partial request"
+        if early_response:
+            record_connector_diagnostic_requestheaders_context(flow, request_chunk=request_chunk)
+        else:
+            await mitm_addon.request(flow)
+        assert flow.response is None
         flow.response = tutils.tresp(
             status_code=403,
             headers=header_map({"content-type": "text/plain"}),
-            content=b"browser upstream body",
+            content=upstream_body,
         )
-        mitm_addon.responseheaders(flow)
-        assert response_stream(flow)(b"browser upstream body") == b"browser upstream body"
+        if early_response:
+            mitm_addon.responseheaders(flow)
+            if browser:
+                streamed_body = response_stream(flow)(upstream_body)
+            else:
+                streamed_body = _drain_connector_diagnostic_response_stream(
+                    flow, upstream_chunk=upstream_body
+                )
         mitm_addon.response(flow)
 
-    assert flow.response.content == b"browser upstream body"
+    assert flow.response.status_code == 403
+    content = flow.response.content
+    assert content is not None
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["status"] == 403
-    assert entry["request_size"] == len(b"partial request")
-    assert entry["browser_user_agent"] is True
-    assert "firewall_error" not in entry
-    assert request_streaming.captured_request_stream_body(flow) is None
-    assert request_streaming.streamed_request_size(flow) is None
+    if browser:
+        assert content == upstream_body
+        assert entry["browser_user_agent"] is True
+        assert "firewall_error" not in entry
+    else:
+        body = json.loads(content)
+        assert body["error"] == "connector_not_configured_for_run"
+        assert body["connector"] == "fal"
+        assert body["upstreamStatus"] == 403
+    if early_response:
+        assert streamed_body == content
+        assert entry["request_size"] == len(request_chunk)
+        assert request_streaming.captured_request_stream_body(flow) is None
+        assert request_streaming.streamed_request_size(flow) is None
 
 
 def test_streamed_api_allow_response_before_request_logs_without_firewall_context(
@@ -1243,36 +1264,3 @@ async def test_preserves_non_auth_connector_response(
     assert entry["status"] == status_code
     assert "firewall_error" not in entry
     assert "connector_diagnostic_slug" not in entry
-
-
-async def test_preserves_browser_403_body_for_connector_candidate(
-    tmp_path, real_flow, mitm_ctx, headers
-):
-    reg_path = _write_registry(tmp_path, sandbox_info=_sandbox_without_firewalls(tmp_path))
-    flow = real_flow(
-        with_response=False,
-        client_ip="10.200.0.5",
-        host="fal.run",
-        path="/fal-ai/nano-banana-pro",
-        method="POST",
-        request_headers=headers(
-            ("Host", "fal.run"),
-            (
-                "User-Agent",
-                "Mozilla/5.0 AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
-            ),
-        ),
-    )
-
-    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
-        await mitm_addon.request(flow)
-        flow.response = tutils.tresp(
-            status_code=403,
-            headers=header_map({"content-type": "text/plain"}),
-            content=b"browser upstream body",
-        )
-        mitm_addon.response(flow)
-
-    assert flow.response.content == b"browser upstream body"
-    [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
-    assert entry["browser_user_agent"] is True
