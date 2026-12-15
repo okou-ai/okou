@@ -297,7 +297,7 @@ internal fun ImageViewerPage(
             preview?.problem != null ||
                 preview?.content == ArtifactContent.Unsupported ||
                 decoded is AsyncImagePainter.State.Error &&
-                    (remoteOriginal != null || source is ViewerMediaSource.Local) ->
+                    (remoteOriginal != null || model == null) ->
                 R.string.artifact_image_load_failed
             else -> null
         }
@@ -317,7 +317,7 @@ internal fun ImageViewerPage(
     val loading =
         when {
             chrome.startupLoading != null -> waiting && chrome.startupLoading
-            source is ViewerMediaSource.Local || localReady != null ->
+            model == null || hybridLocal != null ->
                 rememberPreparationSkeleton(preparing = waiting, preparationScope = localReady)
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
         }

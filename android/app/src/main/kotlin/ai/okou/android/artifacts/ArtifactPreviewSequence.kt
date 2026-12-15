@@ -470,9 +470,10 @@ private fun ArtifactPreviewSequenceContent(
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
         chatReturn?.clearSourceChat(selected)
     }
+    val mediaSourceAvailable = if (standalone) !currentUnavailable else revoked == null
     val mediaSource =
         sourceChat(current).takeIf {
-            fullScreenMedia && !currentUnavailable && effectiveSource != null
+            fullScreenMedia && mediaSourceAvailable && effectiveSource != null
         }
     val presentationSource = sourceChat(current).takeIf { presentation && effectiveSource != null }
     val toolbarSource = mediaSource ?: presentationSource
@@ -660,10 +661,12 @@ private fun ArtifactPreviewSequenceContent(
                         )
                     } else {
                         val label = preview?.item?.title ?: entry.description
+                        val showSource =
+                            !standalone ||
+                                preview?.isHosted == true ||
+                                !preview?.problem.isImageUnavailable
                         val source =
-                            sourceChat(preview).takeIf {
-                                effectiveSource != null && !preview?.problem.isImageUnavailable
-                            }
+                            sourceChat(preview).takeIf { effectiveSource != null && showSource }
                         val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
                         val actions =
                             if (markdown != null)

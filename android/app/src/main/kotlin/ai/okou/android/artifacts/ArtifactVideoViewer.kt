@@ -168,8 +168,7 @@ internal fun VideoViewerPage(
     val metadataLoading =
         when {
             chrome.startupLoading != null -> waitingForMetadata && chrome.startupLoading
-            source is ViewerMediaSource.Local ->
-                rememberPreparationSkeleton(preparing = waitingForMetadata)
+            model == null -> rememberPreparationSkeleton(preparing = waitingForMetadata)
             else ->
                 rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waitingForMetadata })
         }

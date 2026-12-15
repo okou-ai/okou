@@ -7,6 +7,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
 import android.content.Intent
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -191,10 +192,9 @@ class PreviewArchitectureTest {
 
                 compose.runOnUiThread { model.select(doc.id, doc) }
                 compose.waitUntil(5_000) {
-                    compose.runOnUiThread {
-                        (model.observePreview(doc.id).value?.content as? ArtifactContent.Text)
-                            ?.markdown != null
-                    }
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val preview = model.observePreview(doc.id).value
+                    (preview?.content as? ArtifactContent.Text)?.markdown != null
                 }
                 compose.runOnUiThread {
                     assertTrue(model.openDocumentVisit(doc.id, "img-link", overlayVisit))

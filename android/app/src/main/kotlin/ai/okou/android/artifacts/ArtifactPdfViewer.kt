@@ -409,7 +409,7 @@ internal fun PdfViewerPage(
     val contentLoading =
         when {
             chrome.startupLoading != null -> waitingForContent && chrome.startupLoading
-            source is ViewerMediaSource.Local || usingLocal ->
+            model == null || usingLocal ->
                 rememberPreparationSkeleton(
                     preparing = waitingForContent,
                     preparationScope = localReady,
