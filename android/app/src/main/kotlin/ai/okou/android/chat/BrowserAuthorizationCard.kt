@@ -47,10 +47,7 @@ internal fun BrowserAuthorizationCard(
                     entry.followup,
                     sendingRes = R.string.conversation_action_access_sending_followup,
                     failedRes = R.string.conversation_action_access_followup_failed,
-                )
-                    ?: if (entry.followup == FollowupState.Idle) {
-                        ActionStatusNote(R.string.conversation_browser_allowed)
-                    } else null
+                ) ?: ActionStatusNote(R.string.conversation_browser_allowed)
             ApprovalState.ReadFailed -> ActionStatusNote(R.string.conversation_browser_read_failed)
             ApprovalState.Applying -> ActionStatusNote(R.string.conversation_browser_approving)
             ApprovalState.ApplyFailed ->

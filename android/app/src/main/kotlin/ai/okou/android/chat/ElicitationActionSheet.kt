@@ -127,7 +127,6 @@ internal fun ElicitationActionSheet(
 
 private val elicitationFormStatusLabels =
     listOf(
-        R.string.elicitation_submitted,
         R.string.conversation_action_check_failed,
         R.string.elicitation_write_failed,
     )

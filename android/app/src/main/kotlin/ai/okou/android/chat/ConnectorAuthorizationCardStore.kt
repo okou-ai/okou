@@ -83,7 +83,6 @@ internal class ConnectorAuthorizationCardStore(
         override val phase: Phase = Phase.Initial,
         override val followup: FollowupState = FollowupState.Idle,
         val review: Review? = null,
-        val connectedAccountId: String? = null,
     ) : ConnectorCardEntry {
         val action = request.action as Authorization
         val account
@@ -169,7 +168,7 @@ internal class ConnectorAuthorizationCardStore(
                         (panel.connectionId == null || connectionId == panel.connectionId)
                 ) {
                     clearAuthorizationPanel()
-                    completeFollowup(id, entry.copy(connectedAccountId = connectionId))
+                    completeFollowup(id, entry)
                     pruneInactive(id)
                 } else if (!panel.presented) {
                     closeAuthorization()
@@ -193,7 +192,7 @@ internal class ConnectorAuthorizationCardStore(
                             connectionId.equals(panel.connectionId, ignoreCase = true))
                 ) {
                     clearAuthorizationPanel()
-                    completeFollowup(id, entry.copy(connectedAccountId = connectionId))
+                    completeFollowup(id, entry)
                     refreshSiblingCustomCards(
                         completedId = id,
                         connectorId =
@@ -323,7 +322,7 @@ internal class ConnectorAuthorizationCardStore(
             ) {
                 return
             }
-            completeFollowup(id, entry.copy(connectedAccountId = entry.account?.id))
+            completeFollowup(id, entry)
             return
         }
         if (
@@ -363,10 +362,7 @@ internal class ConnectorAuthorizationCardStore(
             ) {
                 return
             }
-            val confirmedId =
-                if (connector.integrationManaged) connector.managedStatus?.connectedAccountId
-                else account?.id
-            completeFollowup(id, entry.copy(connectedAccountId = confirmedId))
+            completeFollowup(id, entry)
             return
         }
         val targetConnectionId =

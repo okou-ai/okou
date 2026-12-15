@@ -85,10 +85,7 @@ internal fun BankingAccessSheet(
                         else model.continueRequest(key, request)
                     },
                     confirmEnabled =
-                        !state.busy &&
-                            !state.disabled &&
-                            (if (showEditor) ids.isNotEmpty()
-                            else state.matches(request) && !followup.isReceipt),
+                        enabled && (if (showEditor) ids.isNotEmpty() else !followup.isReceipt),
                     cancelEnabled = !state.busy,
                     confirmLayoutLabels =
                         listOf(

@@ -241,9 +241,7 @@ internal class ConnectorPolicyApprovalStore(
                     loadPermissions(action.items)?.let {
                         val updated = entry.withPermissions(it.withActiveGrants(clock.now()))
                         // A read can confirm the last group of a previously partial save.
-                        if (entry.request.prompt == null && !updated.needsPolicyChange)
-                            updated.withDuration(null)
-                        else updated
+                        if (!updated.needsPolicyChange) updated.withDuration(null) else updated
                     }
             } ?: return entry.copy(phase = Phase.Unavailable)
         return review.copy(
@@ -377,8 +375,7 @@ internal class ConnectorPolicyApprovalStore(
                     book.put(id, active.withDuration(null).copy(phase = Phase.Ready))
                     return@launch
                 }
-                val target =
-                    if (active.request.prompt == null) active.withDuration(null) else active
+                val target = active.withDuration(null)
                 val prompt = target.followupPrompt
                 if (prompt == null) {
                     book.put(id, target.copy(phase = Phase.Applied))

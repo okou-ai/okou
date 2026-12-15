@@ -58,7 +58,7 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         it.request.prompt != null && it.phase != Phase.Unavailable
     },
 ) {
-    val continuation = ChatActionContinuation(composer, history)
+    private val continuation = ChatActionContinuation(composer, history)
     val cards = ConversationCardTracker<String>(scope)
     private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
     val entries = mutable.asStateFlow()

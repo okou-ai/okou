@@ -134,6 +134,7 @@ class ConnectorPolicyApprovalStoreTest {
                         policy.entries
                             .first { it[retryId]?.followup == FollowupState.Failed }
                             .getValue(retryId)
+                    assertEquals(null, failedCalendar.selectedDuration)
                     val retryExpiry =
                         checkNotNull(failedCalendar.permissions.single().grant?.expiresAt)
 

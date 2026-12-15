@@ -1822,9 +1822,9 @@ minimum of 72dp and allow both row and menu labels to wrap at 320dp and
 200% font scale.
 Use the server's active permission snapshot and save only the reviewed rules.
 Use one review and confirmation for the batch and retain confirmed groups
-during retry. Keep the chosen duration for a partial or uncertain save within
-the active session. On workspace reauthorization, reload canonical permission
-decisions and reconcile any recorded follow-up from chat history. The duration
+during retry. Keep the chosen duration for a partial save within the active
+session. On workspace reauthorization, reload canonical permission decisions
+and reconcile any recorded follow-up from chat history. The duration
 remains editable if the first write fails before any group is saved. Show the
 local expiration date and time for each active timed grant. Check timed grant
 expiry on refresh, reentry, and before confirming actions; an expired grant

@@ -43,7 +43,7 @@ internal fun BankingActionCard(
             cards,
             key,
             busy = state.busy,
-            enabled = !state.disabled && state.status != null && state.hasManageableAccounts,
+            enabled = !state.disabled && state.hasManageableAccounts,
         )
     val review = { focus.open(ConversationCardOverlay.Banking(key, block.request)) }
     if (state.disabled) {
@@ -59,11 +59,9 @@ internal fun BankingActionCard(
             BankingStatusNote(state, followup, block.request)
             val ready = !state.busy
             val settled = followup.isReceipt
-            val showManage = state.hasManageableAccounts && matchesRequest
-            if (state.status != null || showManage) {
+            if (state.status != null) {
                 ConversationActionButtons {
                     when {
-                        state.status == null -> Unit
                         matchesRequest && !settled ->
                             Button(
                                 onClick = { model.continueRequest(key, block.request) },
@@ -93,11 +91,11 @@ internal fun BankingActionCard(
                                 Text(stringResource(R.string.banking_review))
                             }
                     }
-                    if (showManage) {
+                    if (matchesRequest) {
                         OutlinedButton(
                             onClick = review,
                             modifier = Modifier.focusRequester(focus.requester),
-                            enabled = !state.busy,
+                            enabled = ready,
                         ) {
                             Text(stringResource(R.string.banking_manage))
                         }

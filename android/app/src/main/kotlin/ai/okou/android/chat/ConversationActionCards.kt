@@ -264,14 +264,15 @@ private constructor(
             chats: ChatListModel,
             featureSwitches: WorkspaceFeatureSwitches,
             overlayAuthorization: ConversationConnectorAuthorization?,
-            overlays: ConversationCardOverlaySlot =
-                overlayAuthorization?.overlays ?: ConversationCardOverlaySlot(),
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
             onConnectorChanged: (String, String?) -> Unit,
             clock: Clock = Clock.System,
         ): ConversationActionCards =
-            ConversationActionCards(chats.chatChanges, overlays) { scope ->
+            ConversationActionCards(
+                chats.chatChanges,
+                overlayAuthorization?.overlays ?: ConversationCardOverlaySlot(),
+            ) { scope ->
                 val history = chats.history.uiState
                 val mailConnectors = owner.connectors
                 ConversationActionCardStores(

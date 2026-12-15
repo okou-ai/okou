@@ -29,7 +29,7 @@ internal class ConversationCardTracker<K>(
     private val scope: CoroutineScope,
     private val maxRetained: Int = DEFAULT_MAX_RETAINED,
 ) {
-    val visible = VisibleConversationCards<K>()
+    private val visible = VisibleConversationCards<K>()
     val visibleKeys: Set<K>
         get() = visible.keys
 

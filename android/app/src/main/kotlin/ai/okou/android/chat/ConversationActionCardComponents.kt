@@ -128,11 +128,11 @@ internal fun ConversationActionNote(
 }
 
 @Composable
-internal fun ConversationActionNote(note: ActionStatusNote, announced: Boolean = true) {
+internal fun ConversationActionNote(note: ActionStatusNote) {
     ConversationActionNote(
         stringResource(note.labelRes),
         error = note.error,
-        announced = announced,
+        announced = true,
     )
 }
 
