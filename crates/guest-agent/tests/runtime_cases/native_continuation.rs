@@ -14,6 +14,7 @@ use guest_contracts::env::{NativeContinuation, RunPayload};
 use serde_json::{Value, json};
 use shell_quote::quote_shell_arg;
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -398,6 +399,13 @@ impl Drop for PiFiles {
     }
 }
 
+#[derive(serde::Deserialize)]
+struct PiHistory<'a> {
+    name: &'a str,
+    lines: Vec<String>,
+    valid: bool,
+}
+
 #[tokio::test]
 async fn pi_keeps_matching_history_and_quarantines_corrupt_history_before_fresh_launch()
 -> TestResult {
@@ -406,50 +414,74 @@ async fn pi_keeps_matching_history_and_quarantines_corrupt_history_before_fresh_
     let root =
         Path::new(api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR);
     std::fs::create_dir_all(root)?;
-    for case in [
-        "first",
-        "resumed",
-        "missing",
-        "corrupt",
-        "wrong-version",
-        "header-only",
-        "duplicate",
-        "framework-switch",
-    ] {
+    let header = |version| json!({"type":"session","version":version,"id":"SESSION_ID"});
+    let message = r#"{"type":"message","id":"00000001","parentId":null,"message":{"role":"user","content":"Earlier context"}}"#;
+    let history = format!("{}\n{message}\n", header(3));
+    let mut deep = history.clone();
+    for id in 0..30_000 {
+        writeln!(
+            deep,
+            r#"{{"type":"custom","id":"{id}","parentId":"{}"}}"#,
+            id + 1
+        )?;
+    }
+    let mut cases = vec![
+        ("first", None, false),
+        ("resumed", Some(history.clone()), true),
+        ("deep forward chain", Some(deep), true),
+        ("missing", None, false),
+        ("corrupt", Some("not JSON".into()), false),
+        (
+            "wrong-version",
+            Some(format!("{}\n{message}\n", header(4))),
+            false,
+        ),
+        ("header-only", Some(header(3).to_string()), false),
+        ("duplicate", Some(history), false),
+        ("framework-switch", None, false),
+    ];
+    let shared: Vec<PiHistory> = serde_json::from_str(include_str!(
+        "../../../../turbo/packages/pi-agent-runtime/src/test/fixtures/retained-pi-history.json"
+    ))?;
+    for fixture in shared {
+        cases.push((fixture.name, Some(fixture.lines.join("\n")), fixture.valid));
+    }
+    for (case, history, resume) in cases {
         let home = tempfile::tempdir()?;
         let id = uuid::Uuid::new_v4().to_string();
         let path = root.join(format!("2026-10-14T00-00-00_{id}.jsonl"));
         let duplicate = root.join(format!("2026-10-14T00-00-01_{id}.jsonl"));
         let mut files = PiFiles(vec![path.clone(), duplicate.clone()]);
-        if matches!(
-            case,
-            "resumed" | "corrupt" | "wrong-version" | "duplicate" | "header-only"
-        ) {
-            let mut history = if case == "corrupt" {
-                "not JSON".into()
-            } else {
-                format!(
-                    "{}\n",
-                    json!({"type":"session","version":if case == "wrong-version" { 4 } else { 3 },"id":id})
-                )
-            };
-            if matches!(case, "resumed" | "duplicate" | "wrong-version") {
-                history.push_str(&format!("{}\n", json!({"type":"message","id":"00000001","parentId":null,"message":{"role":"user","content":"Earlier context"}})));
-            }
-            std::fs::write(&path, &history)?;
+        let history = history.map(|text| text.replace("SESSION_ID", &id));
+        if let Some(history) = &history {
+            std::fs::write(&path, history)?;
             if case == "duplicate" {
-                std::fs::write(&duplicate, &history)?;
+                std::fs::write(&duplicate, history)?;
             }
         }
         let bin = home.path().join("bin");
         std::fs::create_dir(&bin)?;
         let capture = home.path().join("pi-launch.json");
+        let fresh = root.join(format!("{id}.jsonl"));
+        let selected = if resume { &path } else { &fresh };
         executable(
             &bin.join("okou"),
             &format!(
-                "#!/bin/sh\nset -eu\ncat \"$OKOU_PI_LAUNCH_PAYLOAD_FILE\" > {}\nIFS= read -r state\nprintf '%s\\n' '{}' | sed \"s/__RUN__/$OKOU_RUN_ID/g\"\nIFS= read -r prompt\nprintf '{{\"id\":\"%s:pi:initial-prompt\",\"type\":\"response\",\"command\":\"prompt\",\"success\":true}}\\n' \"$OKOU_RUN_ID\"\nprintf '%s\\n' '{{\"type\":\"agent_settled\"}}'\ncat >/dev/null\n",
+                r#"#!/bin/sh
+set -eu
+test {} {}
+cat "$OKOU_PI_LAUNCH_PAYLOAD_FILE" > {}
+IFS= read -r state
+printf '%s\n' '{}' | sed "s/__RUN__/$OKOU_RUN_ID/g"
+IFS= read -r prompt
+printf '{{"id":"%s:pi:initial-prompt","type":"response","command":"prompt","success":true}}\n' "$OKOU_RUN_ID"
+printf '%s\n' '{{"type":"agent_settled"}}'
+cat >/dev/null
+"#,
+                if resume { "-f" } else { "! -e" },
+                quote_shell_arg(&path.to_string_lossy()),
                 quote_shell_arg(&capture.to_string_lossy()),
-                json!({"id":"__RUN__:pi:get-state","type":"response","command":"get_state","success":true,"data":{"sessionId":id,"sessionFile":path}}),
+                json!({"id":"__RUN__:pi:get-state","type":"response","command":"get_state","success":true,"data":{"sessionId":id,"sessionFile":selected}}),
             ),
         )?;
         let requested = (!matches!(case, "first" | "framework-switch")).then_some(id.as_str());
@@ -462,27 +494,26 @@ async fn pi_keeps_matching_history_and_quarantines_corrupt_history_before_fresh_
             &id,
             HashMap::from([("PATH".into(), format!("{}:/usr/bin:/bin", bin.display()))]),
         )?;
-        for original in [&path, &duplicate] {
-            files.0.push(original.with_file_name(format!(
-                    "{}.unresumed-{}",
-                    original
-                        .file_name()
-                        .ok_or("Pi filename absent")?
-                        .to_string_lossy(),
-                    run.config.run_id
-                )));
-        }
+        let retired = path.with_extension(format!("jsonl.unresumed-{}", run.config.run_id));
+        files.0.push(retired.clone());
+        files
+            .0
+            .push(duplicate.with_extension(format!("jsonl.unresumed-{}", run.config.run_id)));
         execute(&run).await?;
         let payload: Value = serde_json::from_slice(&std::fs::read(capture)?)?;
         let prompt = payload["appendSystemPrompt"]
             .as_str()
             .ok_or("Pi appended prompt absent")?;
         assert_eq!(
-            prompt.contains(RECOVERY),
-            !matches!(case, "first" | "resumed"),
+            prompt.matches(RECOVERY).count(),
+            usize::from(case != "first" && !resume),
             "{case}"
         );
-        assert_eq!(path.exists(), case == "resumed", "{case}");
+        assert_eq!(path.exists(), resume, "{case}");
+        if let Some(history) = history {
+            let preserved = if resume { &path } else { &retired };
+            assert_eq!(std::fs::read_to_string(preserved)?, history, "{case}");
+        }
     }
     Ok(())
 }

@@ -9,6 +9,8 @@ import { inspectPiSessionJsonl } from "./api";
 import { runPiOfficialRpcMode } from "./rpc";
 import { MemoryPiSession } from "./session-memory";
 import { UnsupportedPiSessionVersionError } from "./errors";
+import { parseValidatedPiSessionJsonl } from "./session-validation";
+import retainedHistories from "./test/fixtures/retained-pi-history.json";
 
 const SESSION_ID = "synthetic-session";
 const header = {
@@ -48,6 +50,21 @@ const cycles = [
 ];
 
 describe("native Pi history structural boundaries", () => {
+  it.each(retainedHistories)(
+    "agrees with Guest resume admission for $name",
+    ({ lines, valid }) => {
+      const history = lines.join("\n").replaceAll("SESSION_ID", SESSION_ID);
+      if (valid) {
+        expect(parseValidatedPiSessionJsonl(history).header.id).toBe(
+          SESSION_ID,
+        );
+      } else {
+        expect(() => {
+          return parseValidatedPiSessionJsonl(history);
+        }).toThrow();
+      }
+    },
+  );
   it("rejects cycles in every component before API inspection", async () => {
     if (await runInIsolatedProcess(import.meta.url)) {
       return;
