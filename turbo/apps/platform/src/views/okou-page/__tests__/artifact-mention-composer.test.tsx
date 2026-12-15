@@ -350,7 +350,7 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
   });
 });
 
-test("computer matches share the mention ranking and nine-row limit and send their device identity", async () => {
+test("shared computers rank alongside personal computers in the nine-row mention menu and send their device identity", async () => {
   const workspace = planWorkspace(957);
   const devices = [
     "Plan shared Mac",
@@ -402,22 +402,22 @@ test("computer matches share the mention ranking and nine-row limit and send the
   await waitFor(() => {
     expect(choiceTitles(panel).slice(3)).toStrictEqual([
       "Plan A",
+      "Plan shared Mac",
       "Plan laptop",
       "Plan server",
-      "Plan desktop",
       "Plan deck",
       "Team plan",
     ]);
   });
-  await click(within(panel).getByText("Plan server"));
-  const chip = await findFastControl("button", "Plan server", editor);
+  await click(within(panel).getByText("Plan shared Mac"));
+  const chip = await findFastControl("button", "Plan shared Mac", editor);
   await click(chip);
   await screen.findByText("Remove reference");
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
   await click(await findEnabledButton("Send"));
   expect((await sent.promise).userMessage?.parts).toContainEqual({
     type: "remote_device",
-    deviceId: devices[3]?.id,
-    nameSnapshot: "Plan server",
+    deviceId: devices[0]?.id,
+    nameSnapshot: "Plan shared Mac",
   });
 });
