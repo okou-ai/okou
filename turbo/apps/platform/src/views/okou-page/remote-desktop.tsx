@@ -1,3 +1,4 @@
+import { RemoteSessionBar } from "./remote-session-bar.tsx";
 import { Button, ToggleButton, cn } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
@@ -126,49 +127,36 @@ export function RemoteDesktop({
           >
             {name}
           </span>
-          {connected && (
-            <>
-              <DesktopStatistics signals={signals} />
-              <DesktopControl
-                signals={signals}
-                active={phase === "controlling"}
-              />
-              <span className="sr-only" role="status">
-                {t(($) => {
-                  return $.remoteDesktop[phase];
-                })}
-              </span>
-            </>
-          )}
           <RemotePanelActions
             href={popout ? desktopHref(connectionId) : undefined}
             onClose={onClose}
           />
         </header>
       )}
-      {embedded && connected && (
-        <header className="flex shrink-0 items-center gap-1 bg-background px-3 py-1.5 @lg:px-5">
-          <span
-            role="status"
-            className="mr-auto truncate text-xs text-muted-foreground"
-          >
-            {t(($) => {
-              return $.remoteDesktop[phase];
-            })}
-          </span>
-          <DesktopStatistics signals={signals} />
-          <DesktopControl signals={signals} active={phase === "controlling"} />
-          <Button size="sm" variant="quiet" onClick={onClose}>
-            {t(($) => {
-              return $.remoteDesktop.disconnect;
-            })}
-          </Button>
-        </header>
+      {connected && (
+        <RemoteSessionBar
+          session="desktop"
+          controlling={phase === "controlling"}
+          statistics={<DesktopStatistics signals={signals} />}
+        >
+          <div className="flex items-center gap-2">
+            <DesktopControl
+              signals={signals}
+              active={phase === "controlling"}
+            />
+            {embedded && (
+              <Button size="sm" variant="outline" onClick={onClose}>
+                {t(($) => {
+                  return $.remoteDesktop.disconnect;
+                })}
+              </Button>
+            )}
+          </div>
+        </RemoteSessionBar>
       )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           key={generation}
-          data-embedded={embedded}
           data-connection-id={connectionId}
           ref={mount}
           className={cn(

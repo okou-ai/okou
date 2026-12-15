@@ -5116,6 +5116,7 @@
     "title": "Bureau",
     "unsupported": "Mettez à jour Okou Desktop pour accéder au bureau à distance.",
     "upload": "Débit montant",
+    "visibility": "Toute personne ayant accès à cet ordinateur peut voir ce bureau.",
     "watching": "Lecture seule"
   },
   "remoteDevices": {
@@ -6146,6 +6147,7 @@
     "take": "Prendre la main",
     "title": "Terminal",
     "unavailable": "Choisissez un autre terminal ou fermez une session inutilisée.",
+    "visibility": "Toute personne ayant accès à cet ordinateur peut voir ce terminal.",
     "watching": "Observation"
   },
   "workflows": {

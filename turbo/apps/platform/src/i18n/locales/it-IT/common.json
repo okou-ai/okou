@@ -5116,6 +5116,7 @@
     "title": "Desktop",
     "unsupported": "Aggiorna Okou Desktop per usare il desktop remoto.",
     "upload": "Upload",
+    "visibility": "Chiunque abbia accesso a questo computer può vedere questo desktop.",
     "watching": "Sola lettura"
   },
   "remoteDevices": {
@@ -6146,6 +6147,7 @@
     "take": "Prendi il controllo",
     "title": "Terminale",
     "unavailable": "Scegli un altro terminale o chiudi una sessione inutilizzata.",
+    "visibility": "Chiunque abbia accesso a questo computer può vedere questo terminale.",
     "watching": "Osservazione"
   },
   "workflows": {

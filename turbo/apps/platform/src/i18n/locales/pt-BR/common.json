@@ -5116,6 +5116,7 @@
     "title": "Área de trabalho",
     "unsupported": "Atualize o Okou Desktop para acessar a área de trabalho remota.",
     "upload": "Upload",
+    "visibility": "Qualquer pessoa com acesso a este computador pode ver esta área de trabalho.",
     "watching": "Só visualizar"
   },
   "remoteDevices": {
@@ -6146,6 +6147,7 @@
     "take": "Assumir controle",
     "title": "Terminal",
     "unavailable": "Escolha outro terminal ou encerre uma sessão sem uso.",
+    "visibility": "Qualquer pessoa com acesso a este computador pode ver este terminal.",
     "watching": "Assistindo"
   },
   "workflows": {

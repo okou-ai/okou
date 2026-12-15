@@ -5025,6 +5025,7 @@
     "title": "桌面",
     "unsupported": "请更新 Okou Desktop 后再使用远程桌面。",
     "upload": "上行速率",
+    "visibility": "任何有权访问这台电脑的人都能看到此桌面的内容。",
     "watching": "只读"
   },
   "remoteDevices": {
@@ -6046,6 +6047,7 @@
     "take": "接管",
     "title": "终端",
     "unavailable": "无法打开此终端。请选择其他终端或结束闲置会话。",
+    "visibility": "任何有权访问这台电脑的人都能看到此终端的内容。",
     "watching": "正在观看"
   },
   "workflows": {

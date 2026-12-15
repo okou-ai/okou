@@ -5116,6 +5116,7 @@
     "title": "Escritorio",
     "unsupported": "Actualiza Okou Desktop para usar el escritorio remoto.",
     "upload": "Subida",
+    "visibility": "Cualquier persona con acceso a este equipo puede ver este escritorio.",
     "watching": "Solo ver"
   },
   "remoteDevices": {
@@ -6146,6 +6147,7 @@
     "take": "Tomar el control",
     "title": "Terminal",
     "unavailable": "Elige otro terminal o cierra una sesión sin usar.",
+    "visibility": "Cualquier persona con acceso a este equipo puede ver este terminal.",
     "watching": "Observando"
   },
   "workflows": {

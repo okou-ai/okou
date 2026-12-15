@@ -1,3 +1,4 @@
+import { RemoteSessionBar } from "./remote-session-bar.tsx";
 import {
   Button,
   DropdownMenu,
@@ -265,23 +266,22 @@ function Sessions({
           {tabs[0]?.title}
         </Button>
       )}
-      {current && !control && (
-        <div className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.webTerminal.watching;
-          })}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              send({ type: "take", id: current });
-            }}
-          >
-            {t(($) => {
-              return $.webTerminal.take;
-            })}
-          </Button>
-        </div>
+      {current && (
+        <RemoteSessionBar session="terminal" controlling={control}>
+          {!control && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                send({ type: "take", id: current });
+              }}
+            >
+              {t(($) => {
+                return $.webTerminal.take;
+              })}
+            </Button>
+          )}
+        </RemoteSessionBar>
       )}
     </>
   );

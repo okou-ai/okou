@@ -234,10 +234,9 @@ export async function runDesktopClient(
     );
     // Connecting must not redirect typing from the chat. Only click or an
     // explicit switch to control focuses the remote desktop.
-    const embedded = element.dataset.embedded === "true";
-    input.control(!embedded);
+    input.control(true);
     failure = "disconnected";
-    update(embedded ? "watching" : "controlling", client);
+    update("controlling", client);
     await receiveFrames(secure, worker, input, send, {
       direct: Boolean(video),
       lifetime,

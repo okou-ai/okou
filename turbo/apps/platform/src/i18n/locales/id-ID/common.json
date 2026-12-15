@@ -5025,6 +5025,7 @@
     "title": "Desktop",
     "unsupported": "Perbarui Okou Desktop untuk menggunakan desktop jarak jauh.",
     "upload": "Unggah",
+    "visibility": "Siapa pun yang memiliki akses ke komputer ini dapat melihat desktop ini.",
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
@@ -6046,6 +6047,7 @@
     "take": "Ambil alih",
     "title": "Terminal",
     "unavailable": "Pilih terminal lain atau akhiri sesi yang tidak digunakan.",
+    "visibility": "Siapa pun yang memiliki akses ke komputer ini dapat melihat terminal ini.",
     "watching": "Menonton"
   },
   "workflows": {
