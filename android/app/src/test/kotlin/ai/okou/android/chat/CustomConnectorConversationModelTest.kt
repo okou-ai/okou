@@ -111,7 +111,6 @@ class CustomConnectorConversationModelTest {
 
                 assertEquals("Continue with CRM", sent.single().prompt)
                 assertEquals(id, sent.single().clientEventId)
-                assertFalse(model.recoveryEntries().toString().contains("sk-live9876"))
                 assertFalse(model.state.value.toString().contains("sk-live9876"))
             }
         }

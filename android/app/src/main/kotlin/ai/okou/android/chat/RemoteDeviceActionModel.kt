@@ -62,7 +62,6 @@ internal constructor(
     directoryChanges: Flow<Unit>,
     private val onContinuationAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
-    recoveredEntries: List<Entry> = emptyList(),
     private val clock: Clock = Clock.System,
     private val history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
@@ -78,15 +77,11 @@ internal constructor(
         Preflight,
         Writing,
         Failed,
-        Unconfirmed,
         Cancelled,
         Unavailable;
 
         val isSubmitting: Boolean
             get() = this == Preflight || this == Writing
-
-        val isPending: Boolean
-            get() = isSubmitting || this == Unconfirmed
     }
 
     internal enum class Status {
@@ -95,7 +90,6 @@ internal constructor(
         Ready,
         Approving,
         ApprovalFailed,
-        ApprovalUnconfirmed,
         Allowed,
         Continuing,
         FollowupUnconfirmed,
@@ -154,13 +148,7 @@ internal constructor(
     }
 
     private val continuation = ChatActionContinuation(composer, history)
-    private val mutable =
-        MutableStateFlow(
-            Snapshot(
-                evaluatedAt = clock.now(),
-                entries = recoveredEntries.associateBy { it.request.key },
-            ),
-        )
+    private val mutable = MutableStateFlow(Snapshot(evaluatedAt = clock.now()))
     private var directoryInvalidated = false
     private var refreshReceipts = false
     private val checkAgain = mutableSetOf<RemoteDeviceRequest>()
@@ -195,24 +183,7 @@ internal constructor(
             .distinctUntilChanged()
     }
 
-    internal fun recoveryEntries(): List<Entry> =
-        mutable.value.entries.values.mapNotNull { entry ->
-            val approval =
-                when (entry.approval) {
-                    ApprovalState.Writing -> ApprovalState.Unconfirmed
-                    ApprovalState.Unconfirmed,
-                    ApprovalState.Cancelled -> entry.approval
-                    else -> ApprovalState.Idle
-                }
-            val followup =
-                if (entry.followup.needsRecovery) entry.followup.toRecovery()
-                else FollowupState.Idle
-            if (approval == ApprovalState.Idle && followup == FollowupState.Idle) null
-            else entry.copy(approval = approval, followup = followup)
-        }
-
     init {
-        for (entry in recoveredEntries) pruneInactive(entry.request.key)
         viewModelScope.launch {
             directoryChanges.collect {
                 if (!hasVisibleRequest()) return@collect
@@ -252,8 +223,7 @@ internal constructor(
         if (snapshot.isPermanentlyUnavailable(request)) return
         if (firstVisibleCard) invalidateDirectory()
         updateExpiry()
-        // The directory owns the check when it confirms a previously uncertain grant.
-        if (snapshot.entryFor(request)?.approval != ApprovalState.Unconfirmed) prepare(request)
+        prepare(request)
     }
 
     internal fun deactivate(request: RemoteDeviceRequest) {
@@ -403,27 +373,12 @@ internal constructor(
     private fun publishDirectory(devices: Map<String, DirectoryDevice>, status: DirectoryStatus) {
         val now = clock.now()
         val snapshot = mutable.value
-        val resolved =
-            snapshot.entries
-                .filterValues { entry ->
-                    entry.approval == ApprovalState.Unconfirmed &&
-                        devices[entry.request.deviceId]?.hasActiveAccess(
-                            entry.request.service,
-                            now,
-                        ) == true
-                }
-                .mapValues { (_, entry) -> entry.copy(approval = ApprovalState.Idle) }
         mutable.value =
             snapshot.copy(
                 devices = devices,
                 directoryStatus = status,
                 evaluatedAt = maxOf(snapshot.evaluatedAt, now),
-                entries = if (resolved.isEmpty()) snapshot.entries else snapshot.entries + resolved,
             )
-        for ((key, entry) in resolved) {
-            pruneInactive(key)
-            if (!refreshReceipts && entry.request in visible.keys) checkReceipt(entry.request)
-        }
         updateExpiry()
     }
 
@@ -560,27 +515,61 @@ internal constructor(
                         request.service,
                         clock.now(),
                     ) == true
-                val nextApproval =
-                    when {
-                        httpStatus == 400 || httpStatus == 403 || httpStatus == 404 ->
-                            ApprovalState.Unavailable
-                        failure.canRetryUnexecutedWrite() || failure.definitivelyRejectedWrite() ->
-                            ApprovalState.Failed
-                        active -> ApprovalState.Idle
-                        else -> ApprovalState.Unconfirmed
+                when {
+                    httpStatus == 400 || httpStatus == 403 || httpStatus == 404 -> {
+                        updateEntry(request) { it.copy(approval = ApprovalState.Unavailable) }
+                        reportSessionFailure(failure)
                     }
-                updateEntry(request) { it.copy(approval = nextApproval) }
-                reportSessionFailure(failure)
-                if (
-                    nextApproval == ApprovalState.Idle &&
-                        !refreshReceipts &&
-                        request in visible.keys
-                ) {
-                    checkReceipt(request)
+                    failure.canRetryUnexecutedWrite() ||
+                        failure.definitivelyRejectedWrite() ||
+                        failure.isWorkspaceSessionFailure() -> {
+                        updateEntry(request) { it.copy(approval = ApprovalState.Failed) }
+                        reportSessionFailure(failure)
+                    }
+                    active -> {
+                        updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
+                        if (!refreshReceipts && request in visible.keys) checkReceipt(request)
+                    }
+                    else -> reconcileAmbiguousApproval(request, input)
                 }
                 return@launchWithReceipt
             }
             settleGrant(request, input, recheckGrant = false)
+        }
+    }
+
+    private suspend fun reconcileAmbiguousApproval(
+        request: RemoteDeviceRequest,
+        input: ChatActionContinuation.Input?,
+    ) {
+        updateEntry(request) { it.copy(approval = ApprovalState.Preflight) }
+        val freshDevices =
+            try {
+                refreshDirectoryNow()
+            } catch (readFailure: ApiFailure) {
+                val recorded = input?.capture()
+                updateEntry(request) {
+                    if (recorded != null) {
+                        it.copy(
+                            approval = ApprovalState.Idle,
+                            followup = recorded.toFollowupState(),
+                        )
+                    } else {
+                        it.copy(approval = ApprovalState.Failed)
+                    }
+                }
+                reportSessionFailure(readFailure)
+                return
+            }
+        val recorded = input?.capture()
+        when {
+            recorded != null ->
+                updateEntry(request) {
+                    it.copy(approval = ApprovalState.Idle, followup = recorded.toFollowupState())
+                }
+            freshDevices[request.deviceId]?.hasActiveAccess(request.service, clock.now()) == true ->
+                settleGrant(request, input, recheckGrant = false)
+            else -> updateEntry(request) { it.copy(approval = ApprovalState.Failed) }
         }
     }
 
@@ -589,8 +578,6 @@ internal constructor(
         input: ChatActionContinuation.Input?,
         notFound: Boolean,
     ) {
-        // Leave Writing before reading the directory so reauth never persists ApprovalUnconfirmed
-        // after a confirmed 204 or non-executing 404.
         updateEntry(request) { it.copy(approval = ApprovalState.Preflight) }
         val freshDevices =
             try {
@@ -718,7 +705,7 @@ internal constructor(
         val snapshot = mutable.value
         val entry = snapshot.entries[key] ?: return
         if (visible.keys.any { it.key == key }) return
-        if (entry.approval.isPending || entry.followup.isPending) {
+        if (entry.approval.isSubmitting || entry.followup.isPending) {
             recent.remove(key)
             return
         }
@@ -763,8 +750,6 @@ internal constructor(
                 followup == FollowupState.Rejected -> Status.FollowupRejected
                 followup == FollowupState.Revoked -> Status.FollowupRevoked
                 approval == ApprovalState.Cancelled -> Status.Cancelled
-                approval == ApprovalState.Unconfirmed ->
-                    if (activeAccess) Status.Allowed else Status.ApprovalUnconfirmed
                 followup == FollowupState.Checking ||
                     request.callbackPrompt != null && followup == FollowupState.Idle ->
                     Status.Checking

@@ -161,7 +161,6 @@
     <string name="conversation_action_check_failed">無法檢查此請求。</string>
     <string name="chat_remote_approving">正在授權…</string>
     <string name="chat_remote_approval_failed">無法連線至 Okou。</string>
-    <string name="chat_remote_approval_unconfirmed">無法確認授權結果。請讓助理重新發出請求。</string>
     <string name="chat_remote_allowed">已授權存取</string>
     <string name="conversation_action_access_sending_followup">已授權存取。正在傳送後續訊息…</string>
     <string name="conversation_action_access_followup_unconfirmed">已授權存取。無法確認後續訊息是否已傳送。</string>
@@ -182,7 +181,6 @@
     <string name="banking_connect">連接銀行</string>
     <string name="banking_review">選擇帳戶</string>
     <string name="banking_manage">管理</string>
-    <string name="banking_unconfirmed">無法確認變更。請先檢查狀態再重試。</string>
     <string name="banking_followup_unconfirmed">無法確認後續訊息。請先檢查狀態再繼續。</string>
     <string name="banking_write_failed">無法更新存取權限。已保留你的選擇。</string>
     <string name="banking_read_failed">無法載入銀行存取權限。</string>
@@ -212,7 +210,6 @@
     <string name="browser_input_write_failed">無法更新請求。請重試。</string>
     <string name="browser_input_applying">正在套用輸入…</string>
     <string name="browser_input_cancelling">正在取消請求…</string>
-    <string name="browser_input_write_unconfirmed">無法確認變更結果。請先查看狀態，再重試。</string>
     <string name="browser_input_followup_unconfirmed">無法確認後續訊息是否已傳送。請先查看狀態，再繼續。</string>
     <string name="browser_input_succeeded">輸入已套用</string>
     <string name="browser_input_stale">網站上的表單已變更。請讓 Okou 發出新的輸入請求。</string>

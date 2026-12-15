@@ -110,7 +110,6 @@ class MailDraftModelTest {
             assertEquals(null, queuedSend.error)
             assertFalse(queuedSend.canSend)
             assertFalse(queuedSend.canDelete)
-            assertTrue(model.recoverWrites().isEmpty())
             assertEquals(
                 MailDraftStatus.QUEUED,
                 model.batches.value[mailBatchId]?.batch?.drafts?.get(1)?.draftStatus,
@@ -169,18 +168,21 @@ class MailDraftModelTest {
             model.deactivate(listOf(firstMailId))
             model.deactivate(listOf(firstMailId))
             assertTrue(model.state.value.isEmpty())
-            val restored = fixture.newOwner(model.recoverWrites())
-            restored.activate(listOf(firstMailId))
+            model.activate(listOf(firstMailId))
             runCurrent()
-            restored.send(firstMailId, reviewed)
+            model.send(firstMailId, reviewed)
             runCurrent()
             assertEquals(listOf(firstMailId), fixture.sends)
-            assertFalse(checkNotNull(restored.state.value[firstMailId]).canDelete)
+            assertEquals(
+                MailDraftModel.Error.SendUnconfirmed,
+                model.state.value[firstMailId]?.error,
+            )
+            assertFalse(checkNotNull(model.state.value[firstMailId]).canDelete)
             fixture.drafts[firstMailId] = reviewed.copy(status = MailDraftStatus.SENT)
             fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
             advanceUntilIdle()
-            assertEquals(MailDraftStatus.SENT, restored.state.value[firstMailId]?.draft?.status)
-            assertTrue(restored.recoverWrites().isEmpty())
+            assertEquals(MailDraftStatus.SENT, model.state.value[firstMailId]?.draft?.status)
+            assertNull(model.state.value[firstMailId]?.error)
         }
     }
 
@@ -207,7 +209,6 @@ class MailDraftModelTest {
             assertNull(queued.error)
             assertFalse(queued.canSend)
             assertFalse(queued.canDelete)
-            assertTrue(model.recoverWrites().isEmpty())
 
             fixture.drafts[firstMailId] = reviewed
             fixture.changes.emit(ChatChanges(mailDraftIds = setOf(firstMailId)))
@@ -282,7 +283,6 @@ class MailDraftModelTest {
                 assertEquals(expectedError, result.error)
                 assertEquals(reviewed, result.draft)
                 assertTrue(result.canSend)
-                assertTrue(model.recoverWrites().isEmpty())
             }
         }
     }
@@ -407,7 +407,6 @@ class MailDraftModelTest {
             assertEquals(MailDraftStatus.DRAFT, entry.draft?.status)
             assertTrue(entry.draft?.needsReconnect == true)
             assertFalse(entry.canDelete)
-            assertTrue(model.recoverWrites().isEmpty())
             assertEquals(listOf(firstMailId), fixture.deletes)
         }
     }
@@ -434,7 +433,7 @@ class MailDraftModelTest {
             model.refresh(firstMailId)
             advanceUntilIdle()
             assertEquals(MailDraftStatus.DELETED, model.state.value[firstMailId]?.draft?.status)
-            assertTrue(model.recoverWrites().isEmpty())
+            assertNull(model.state.value[firstMailId]?.error)
             assertEquals(listOf(firstMailId), fixture.deletes)
         }
     }
@@ -474,26 +473,17 @@ class MailDraftModelTest {
             model.deactivate(listOf(firstMailId))
             model.activate(listOf(firstMailId))
             advanceUntilIdle()
-            assertEquals(
-                MailDraftModel.Error.DeleteUnconfirmed,
-                model.state.value[firstMailId]?.error,
-            )
-
-            model.deactivate(listOf(firstMailId))
-            val restored = fixture.newOwner(model.recoverWrites())
-            restored.activate(listOf(firstMailId))
-            advanceUntilIdle()
-            val recovered = checkNotNull(restored.state.value[firstMailId])
-            assertEquals(MailDraftModel.Error.DeleteUnconfirmed, recovered.error)
-            assertFalse(recovered.canSend)
-            assertFalse(recovered.canDelete)
+            val reopened = checkNotNull(model.state.value[firstMailId])
+            assertEquals(MailDraftModel.Error.DeleteUnconfirmed, reopened.error)
+            assertFalse(reopened.canSend)
+            assertFalse(reopened.canDelete)
 
             fixture.drafts[firstMailId] =
                 reviewed.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
-            restored.refresh(firstMailId)
+            model.refresh(firstMailId)
             advanceUntilIdle()
-            assertEquals(MailDraftStatus.DELETED, restored.state.value[firstMailId]?.draft?.status)
-            assertTrue(restored.recoverWrites().isEmpty())
+            assertEquals(MailDraftStatus.DELETED, model.state.value[firstMailId]?.draft?.status)
+            assertNull(model.state.value[firstMailId]?.error)
         }
     }
 
@@ -557,7 +547,6 @@ class MailDraftModelTest {
             val reconnecting = checkNotNull(model.state.value[firstMailId])
             assertTrue(reconnecting.draft?.needsReconnect == true)
             assertEquals(null, reconnecting.error)
-            assertTrue(model.recoverWrites().isEmpty())
 
             fixture.drafts[firstMailId] = reviewed
             fixture.onSend = { it.copy(status = MailDraftStatus.SENT) }
@@ -678,9 +667,7 @@ class MailDraftModelTest {
         var onDelete: (MailDraft) -> MailDraft = {
             it.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
         }
-        val model = newOwner(emptyMap())
-
-        fun newOwner(recovered: Map<String, MailDraftModel.PendingWrite>) =
+        val model =
             MailDraftModel(
                     this,
                     WorkspaceFeatureSwitches({
@@ -693,7 +680,6 @@ class MailDraftModelTest {
                         onSessionFailure(it)
                     },
                     changes = changes,
-                    recoveredWrites = recovered,
                 )
                 .also { store.put("mail-${next++}", it) }
 
@@ -974,10 +960,7 @@ class MailDraftBulkModelTest {
             assertNull(model.state.value[secondMailId]?.error)
             assertEquals(MailDraftStatus.SENDING, model.state.value[thirdId]?.draft?.status)
             assertEquals(MailDraftModel.Error.SendUnconfirmed, model.state.value[thirdId]?.error)
-            assertEquals(
-                mapOf(thirdId to MailDraftModel.PendingWrite.Send),
-                model.recoverWrites(),
-            )
+            assertFalse(checkNotNull(model.state.value[thirdId]).canSend)
             assertEquals(MailDraftStatus.DELETED, model.state.value[fourthId]?.draft?.status)
 
             val batchStatuses =
@@ -1047,7 +1030,6 @@ class MailDraftBulkModelTest {
             assertTrue(rateLimitedResult.clearedIds.isEmpty())
             assertEquals(MailDraftModel.Error.RateLimited, model.state.value[secondMailId]?.error)
             assertNull(model.state.value[thirdId]?.error)
-            assertTrue(model.recoverWrites().isEmpty())
             assertEquals(readsBefore, fixture.reads.size)
             assertEquals(batchReadsBefore, fixture.batchReads.size)
         }
@@ -1073,7 +1055,6 @@ class MailDraftBulkModelTest {
             assertEquals(1, r429.notStarted)
             assertTrue(r429.rateLimited)
             assertTrue(r429.clearedIds.isEmpty())
-            assertTrue(model.recoverWrites().isEmpty())
             assertEquals(readsBefore429, fixture.reads.size)
             assertEquals(batchReadsBefore429, fixture.batchReads.size)
 
@@ -1084,7 +1065,7 @@ class MailDraftBulkModelTest {
             val r400 = checkNotNull(model.batchActions.value[mailBatchId]?.result)
             assertEquals(1, r400.failed)
             assertEquals(MailDraftModel.Error.WriteRejected, model.state.value[firstMailId]?.error)
-            assertTrue(model.recoverWrites().isEmpty())
+            assertTrue(checkNotNull(model.state.value[firstMailId]).canSend)
 
             // HTTP 502 ambiguous leaves PendingWrite.Send + SendUnconfirmed and clears selection.
             fixture.onSendBatch = { throw ApiFailure.Http(502, null, null, null) }
@@ -1097,10 +1078,7 @@ class MailDraftBulkModelTest {
                 MailDraftModel.Error.SendUnconfirmed,
                 model.state.value[secondMailId]?.error,
             )
-            assertEquals(
-                mapOf(secondMailId to MailDraftModel.PendingWrite.Send),
-                model.recoverWrites(),
-            )
+            assertFalse(checkNotNull(model.state.value[secondMailId]).canSend)
         }
     }
 
@@ -1193,10 +1171,7 @@ class MailDraftBulkModelTest {
                 MailDraftModel.Error.DeleteUnconfirmed,
                 model.state.value[fourthId]?.error,
             )
-            assertEquals(
-                mapOf(fourthId to MailDraftModel.PendingWrite.OutlookDeleteAcknowledged),
-                model.recoverWrites(),
-            )
+            assertFalse(checkNotNull(model.state.value[fourthId]).canDelete)
         }
     }
 
@@ -1224,7 +1199,6 @@ class MailDraftBulkModelTest {
             assertTrue(rateLimited.clearedIds.isEmpty())
             assertEquals(MailDraftModel.Error.RateLimited, model.state.value[firstMailId]?.error)
             assertNull(model.state.value[secondMailId]?.error)
-            assertTrue(model.recoverWrites().isEmpty())
             assertEquals(readsBefore, fixture.reads.size)
             assertEquals(batchReadsBefore, fixture.batchReads.size)
 
@@ -1241,7 +1215,6 @@ class MailDraftBulkModelTest {
             assertEquals(1, forbidden.notStarted)
             assertEquals(MailDraftModel.Error.WriteRejected, model.state.value[firstMailId]?.error)
             assertNull(model.state.value[secondMailId]?.error)
-            assertTrue(model.recoverWrites().isEmpty())
             assertEquals(batchReadsBefore403, fixture.batchReads.size)
         }
     }
@@ -1289,10 +1262,7 @@ class MailDraftBulkModelTest {
                     MailDraftModel.Error.SendUnconfirmed,
                     model.state.value[firstMailId]?.error,
                 )
-                assertEquals(
-                    mapOf(firstMailId to MailDraftModel.PendingWrite.Send),
-                    model.recoverWrites(),
-                )
+                assertFalse(checkNotNull(model.state.value[firstMailId]).canSend)
                 assertEquals(readsBefore, fixture.reads.size)
 
                 // 2. Reviewed snapshot mismatch skips sending and marks Error.ReviewChanged.
@@ -1414,7 +1384,6 @@ class MailDraftBulkModelTest {
                 assertEquals(1, outlookResult.failed)
                 assertEquals(0, outlookResult.awaitingConfirmation)
                 assertEquals(setOf(firstMailId), outlookResult.clearedIds)
-                assertTrue(model.recoverWrites().isEmpty())
                 assertTrue(model.state.value[firstMailId]?.draft?.needsReconnect == true)
                 assertNull(model.state.value[firstMailId]?.error)
 
@@ -1474,7 +1443,6 @@ class MailDraftBulkModelTest {
                     MailDraftModel.Error.WriteRejected,
                     model.state.value[firstMailId]?.error,
                 )
-                assertTrue(model.recoverWrites().isEmpty())
                 assertTrue(fixture.sessionFailures.isEmpty())
                 assertEquals(readsBefore403, fixture.reads.size)
                 assertEquals(batchReadsBefore403, fixture.batchReads.size)
@@ -1543,10 +1511,7 @@ class MailDraftBulkModelTest {
                     MailDraftModel.Error.SendUnconfirmed,
                     model.state.value[firstMailId]?.error,
                 )
-                assertEquals(
-                    mapOf(firstMailId to MailDraftModel.PendingWrite.Send),
-                    model.recoverWrites(),
-                )
+                assertFalse(checkNotNull(model.state.value[firstMailId]).canSend)
                 assertEquals(readsBeforeSending, fixture.reads.size)
             }
         }

@@ -17,7 +17,6 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import java.security.MessageDigest
 import java.util.UUID
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -36,8 +35,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -62,39 +59,6 @@ internal data class BankingCardKey(val clientEventId: String, val sortEventId: S
         }
     }
 }
-
-internal enum class BankingWrite {
-    Connect,
-    Save,
-    Revoke,
-}
-
-/** Comparison commitments retain no bank identifiers, purpose, account metadata or URLs. */
-internal data class BankingPendingWrite(
-    val kind: BankingWrite,
-    val before: String? = null,
-    val target: String? = null,
-)
-
-internal data class BankingRecovery(
-    val write: BankingPendingWrite? = null,
-    val followup: Boolean = false,
-)
-
-private fun bankingCommitment(value: String): String =
-    MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(
-        "",
-    ) {
-        it.toInt().and(255).toString(16).padStart(2, '0')
-    }
-
-private fun grantCommitment(grant: BankingWorkspaceStatusGrant?): String =
-    bankingCommitment(
-        Json.encodeToString(grant?.copy(accountIds = grant.accountIds.distinct().sorted())),
-    )
-
-private fun targetCommitment(grant: BankingWorkspaceStatusGrant): String =
-    grantCommitment(grant.copy(expiresAt = null))
 
 internal data class BankingConnectLaunch(
     val cardId: String,
@@ -123,7 +87,6 @@ internal data class BankingState(
     val failed: Boolean = false,
     val disabled: Boolean = false,
     val busy: Boolean = false,
-    val unconfirmed: BankingWrite? = null,
     val writeFailed: Boolean = false,
     val saveRevision: Int = 0,
     val continuations: Map<String, FollowupState> = emptyMap(),
@@ -174,24 +137,10 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val clock: Clock = Clock.System,
-    recovered: Map<String, BankingRecovery> = emptyMap(),
     private val history: StateFlow<ConversationUiState>? = null,
 ) : ViewModel() {
-    private enum class StatusCheck {
-        Passive,
-        Activation,
-        Explicit,
-    }
-
     private val continuation = ChatActionContinuation(composer, history)
-    private val mutable =
-        MutableStateFlow(
-            BankingState(
-                unconfirmed = recovered.values.firstNotNullOfOrNull { it.write?.kind },
-                continuations =
-                    recovered.filterValues { it.followup }.mapValues { FollowupState.Unconfirmed },
-            ),
-        )
+    private val mutable = MutableStateFlow(BankingState())
     internal val state = mutable.asStateFlow()
 
     internal fun currentCard(key: BankingCardKey, request: BankingAccessRequest): BankingCardState =
@@ -233,13 +182,12 @@ internal constructor(
     private var read: Job? = null
     private var expiryObservers = 0
     private var expiry: Job? = null
-    private var queuedCheck: StatusCheck? = null
+    private var queuedRefresh = false
+    private var queuedSettleFollowup = false
     private var preserveWriteFailedOnNextRead = false
-    private var pending: BankingPendingWrite? = recovered.values.firstNotNullOfOrNull { it.write }
-    private var writeCard: String? = recovered.entries.firstOrNull { it.value.write != null }?.key
 
     init {
-        viewModelScope.launch { changes.collect { refresh(StatusCheck.Passive) } }
+        viewModelScope.launch { changes.collect { refresh(settleFollowup = false) } }
     }
 
     internal fun activate(key: BankingCardKey, request: BankingAccessRequest) {
@@ -257,7 +205,7 @@ internal constructor(
                         },
                 )
             }
-            refresh(StatusCheck.Activation)
+            refresh(settleFollowup = true)
         }
     }
 
@@ -273,14 +221,15 @@ internal constructor(
             }
         }
         if (visible.keys.isEmpty()) {
-            queuedCheck = null
+            queuedRefresh = false
+            queuedSettleFollowup = false
             preserveWriteFailedOnNextRead = false
             read?.cancel()
             read = null
         }
     }
 
-    internal fun refresh() = refresh(StatusCheck.Explicit)
+    internal fun refresh() = refresh(settleFollowup = true)
 
     internal fun startObservingExpiry() {
         expiryObservers++
@@ -317,21 +266,22 @@ internal constructor(
     }
 
     private fun refresh(
-        check: StatusCheck,
+        settleFollowup: Boolean,
         preserveWriteFailed: Boolean = false,
     ) {
         if (visible.keys.isEmpty()) return
-        // Keep the strongest trigger when another refresh is already in progress.
-        queuedCheck = maxOf(queuedCheck ?: StatusCheck.Passive, check)
+        queuedRefresh = true
+        if (settleFollowup) queuedSettleFollowup = true
         if (preserveWriteFailed) preserveWriteFailedOnNextRead = true
         if (mutable.value.busy || read?.isActive == true) return
         lateinit var job: Job
         job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    while (isActive && visible.keys.isNotEmpty()) {
-                        val requestedCheck = queuedCheck ?: break
-                        queuedCheck = null
+                    while (isActive && visible.keys.isNotEmpty() && queuedRefresh) {
+                        queuedRefresh = false
+                        val settleUnconfirmed = queuedSettleFollowup
+                        queuedSettleFollowup = false
                         val keepWriteFailed = preserveWriteFailedOnNextRead
                         preserveWriteFailedOnNextRead = false
                         mutable.update { it.copy(reading = true, failed = false) }
@@ -345,7 +295,6 @@ internal constructor(
                                 result,
                                 finishRead = false,
                                 clearWriteFailed = !keepWriteFailed,
-                                check = requestedCheck,
                             )
                             var receiptSessionFailed = false
                             var receiptFailed = false
@@ -380,8 +329,7 @@ internal constructor(
                                         onAccepted(threadId)
                                     }
                                 } else if (
-                                    requestedCheck != StatusCheck.Passive &&
-                                        previous == FollowupState.Unconfirmed
+                                    settleUnconfirmed && previous == FollowupState.Unconfirmed
                                 ) {
                                     // Checking on entry or on demand settles an unrecorded send so
                                     // the next Continue reuses the original idempotent input IDs.
@@ -413,45 +361,13 @@ internal constructor(
         status: BankingWorkspaceStatus,
         finishRead: Boolean = true,
         clearWriteFailed: Boolean = true,
-        writeSucceeded: Boolean = false,
-        check: StatusCheck = StatusCheck.Passive,
+        saved: Boolean = false,
+        revoked: Boolean = false,
     ) {
-        val operation = pending
-        val confirmed =
-            writeSucceeded ||
-                when (operation?.kind) {
-                    BankingWrite.Save ->
-                        status.grant?.let { grant ->
-                            grant.status == BankingWorkspaceStatusGrantStatus.ACTIVE &&
-                                targetCommitment(grant) == operation.target &&
-                                grantCommitment(grant) != operation.before
-                        } == true
-                    BankingWrite.Revoke ->
-                        status.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
-                    BankingWrite.Connect -> {
-                        val session = status.session
-                        session != null && bankingCommitment(session.id) != operation.before
-                    }
-                    null -> false
-                }
-        val settled =
-            confirmed ||
-                when (operation?.kind) {
-                    BankingWrite.Save,
-                    BankingWrite.Revoke -> check == StatusCheck.Explicit
-                    BankingWrite.Connect -> check != StatusCheck.Passive
-                    null -> false
-                }
-        val didSave = confirmed && operation?.kind == BankingWrite.Save
-        val didRevoke = confirmed && operation?.kind == BankingWrite.Revoke
-        if (settled) {
-            pending = null
-            writeCard = null
-        }
         val now = clock.now()
         mutable.update {
             // A confirmed revoke also retires healthy choices, even for taps from an older frame.
-            val previous = if (didRevoke) emptyMap() else it.choices
+            val previous = if (revoked) emptyMap() else it.choices
             it.copy(
                 status = status,
                 choices =
@@ -463,8 +379,7 @@ internal constructor(
                 failed = false,
                 writeFailed = if (clearWriteFailed) false else it.writeFailed,
                 disabled = false,
-                unconfirmed = if (settled) null else it.unconfirmed,
-                saveRevision = if (didSave) it.saveRevision + 1 else it.saveRevision,
+                saveRevision = if (saved) it.saveRevision + 1 else it.saveRevision,
             )
         }
         refreshExpiry()
@@ -472,14 +387,9 @@ internal constructor(
 
     private fun begin(): Boolean {
         val current = mutable.value
-        if (
-            current.busy ||
-                current.unconfirmed != null ||
-                current.disabled ||
-                current.status == null
-        )
-            return false
-        queuedCheck = null
+        if (current.busy || current.disabled || current.status == null) return false
+        queuedRefresh = false
+        queuedSettleFollowup = false
         preserveWriteFailedOnNextRead = false
         read?.cancel()
         read = null
@@ -489,13 +399,7 @@ internal constructor(
 
     internal fun startConnect(key: BankingCardKey, institutionLoginId: String? = null) {
         if (!begin()) return
-        val before = mutable.value.status
-        writeCard = key.clientEventId
-        pending =
-            BankingPendingWrite(
-                BankingWrite.Connect,
-                bankingCommitment(before?.session?.id.orEmpty()),
-            )
+        val beforeSessionId = mutable.value.status?.session?.id
         viewModelScope.launch {
             var needsRefresh = false
             var keepWriteFailed = false
@@ -514,8 +418,6 @@ internal constructor(
                     result.url.toHttpUrlOrNull()?.takeIf {
                         isAllowedTransportUrl(it, allowLoopbackCleartext = BuildConfig.DEBUG)
                     }
-                pending = null
-                writeCard = null
                 keepWriteFailed = url == null
                 needsRefresh = true
                 mutable.update {
@@ -528,7 +430,14 @@ internal constructor(
                     )
                 }
             } catch (error: ApiFailure) {
-                writeFailure(error)
+                writeFailure(error) { refreshed ->
+                    val session = refreshed.session
+                    if (session != null && session.id != beforeSessionId) {
+                        publish(refreshed, clearWriteFailed = true)
+                    } else {
+                        publish(refreshed, clearWriteFailed = false)
+                    }
+                }
             } finally {
                 finish(needsRefresh = needsRefresh, preserveWriteFailed = keepWriteFailed)
             }
@@ -544,7 +453,6 @@ internal constructor(
     }
 
     internal fun saveGrant(
-        key: BankingCardKey,
         request: BankingAccessRequest,
         selection: Set<BankingAccountChoice>,
         duration: SaveBankingGrantRequestDuration,
@@ -552,28 +460,25 @@ internal constructor(
         val current = mutable.value
         if (selection.isEmpty() || selection.any { current.choices[it.id] !== it } || !begin())
             return
+        val beforeGrant = current.status?.grant?.normalized()
         val body = SaveBankingGrantRequest(selection.map { it.id }, duration, request.reason)
-        writeCard = key.clientEventId
-        pending =
-            BankingPendingWrite(
-                BankingWrite.Save,
-                grantCommitment(current.status?.grant),
-                targetCommitment(
-                    BankingWorkspaceStatusGrant(
-                        BankingWorkspaceStatusGrantStatus.ACTIVE,
-                        body.accountIds,
-                        body.purpose,
-                        null,
-                    ),
-                ),
-            )
+        val submittedIds = body.accountIds.toSet()
         viewModelScope.launch {
             try {
                 val result = service.save(body)
                 ensureActive()
-                publish(result, writeSucceeded = true)
+                publish(result, saved = true)
             } catch (error: ApiFailure) {
-                writeFailure(error)
+                writeFailure(error) { refreshed ->
+                    val applied =
+                        refreshed.grant?.let { grant ->
+                            grant.status == BankingWorkspaceStatusGrantStatus.ACTIVE &&
+                                grant.accountIds.toSet() == submittedIds &&
+                                grant.purpose == body.purpose &&
+                                grant.normalized() != beforeGrant
+                        } == true
+                    publish(refreshed, clearWriteFailed = applied, saved = applied)
+                }
             } finally {
                 finish(needsRefresh = false)
             }
@@ -586,54 +491,43 @@ internal constructor(
         return mutable.value.activeGrant == displayed
     }
 
-    internal fun revokeGrant(key: BankingCardKey, confirmedGrant: BankingWorkspaceStatusGrant) {
+    internal fun revokeGrant(confirmedGrant: BankingWorkspaceStatusGrant) {
         if (!recheckGrant(confirmedGrant) || !begin()) return
-        writeCard = key.clientEventId
-        pending = BankingPendingWrite(BankingWrite.Revoke)
         viewModelScope.launch {
             try {
                 val result = service.revoke()
                 ensureActive()
-                publish(result, writeSucceeded = true)
+                publish(result, revoked = true)
             } catch (error: ApiFailure) {
-                writeFailure(error)
+                writeFailure(error) { refreshed ->
+                    val revoked =
+                        refreshed.grant?.status != BankingWorkspaceStatusGrantStatus.ACTIVE
+                    publish(refreshed, clearWriteFailed = revoked, revoked = revoked)
+                }
             } finally {
                 finish(needsRefresh = false)
             }
         }
     }
 
-    private suspend fun writeFailure(error: ApiFailure) {
-        if (
+    private suspend fun writeFailure(
+        error: ApiFailure,
+        reconcileAmbiguous: (BankingWorkspaceStatus) -> Unit,
+    ) {
+        val rejected =
             error.definitivelyRejectedWrite() ||
                 error.canRetryUnexecutedWrite() ||
                 error is ApiFailure.Http && error.status == 409
-        ) {
-            pending = null
-            writeCard = null
-            val terminal = failure(error, reading = false)
-            if (!terminal && visible.keys.isNotEmpty()) {
-                try {
-                    val refreshed =
-                        readWithBoundedRetry({
-                            viewModelScope.isActive && visible.keys.isNotEmpty()
-                        }) {
-                            service.status()
-                        }
-                    currentCoroutineContext().ensureActive()
-                    publish(refreshed, clearWriteFailed = false)
-                } catch (readError: ApiFailure) {
-                    currentCoroutineContext().ensureActive()
-                    failure(readError, reading = true)
-                }
-            }
-        } else {
-            mutable.update { it.copy(unconfirmed = pending?.kind) }
+        val terminal = failure(error, reading = false)
+        if (!terminal && visible.keys.isNotEmpty()) {
             try {
-                val reconciled =
-                    readWithBoundedRetry({ viewModelScope.isActive }) { service.status() }
+                val refreshed =
+                    readWithBoundedRetry({ viewModelScope.isActive && visible.keys.isNotEmpty() }) {
+                        service.status()
+                    }
                 currentCoroutineContext().ensureActive()
-                publish(reconciled)
+                if (rejected) publish(refreshed, clearWriteFailed = false)
+                else reconcileAmbiguous(refreshed)
             } catch (readError: ApiFailure) {
                 currentCoroutineContext().ensureActive()
                 failure(readError, reading = true)
@@ -696,9 +590,9 @@ internal constructor(
     private fun finish(needsRefresh: Boolean, preserveWriteFailed: Boolean = false) {
         mutable.update { it.copy(busy = false) }
         if (!viewModelScope.isActive || mutable.value.disabled) return
-        if (needsRefresh || queuedCheck != null) {
+        if (needsRefresh || queuedRefresh) {
             refresh(
-                queuedCheck ?: StatusCheck.Passive,
+                settleFollowup = queuedSettleFollowup,
                 preserveWriteFailed = preserveWriteFailed,
             )
         }
@@ -733,7 +627,8 @@ internal constructor(
         }
         if (sessionFailure || disabled) {
             cancelExpiry()
-            queuedCheck = null
+            queuedRefresh = false
+            queuedSettleFollowup = false
             preserveWriteFailedOnNextRead = false
         }
         if (sessionFailure) {
@@ -741,18 +636,7 @@ internal constructor(
         }
         return sessionFailure || disabled
     }
-
-    internal fun recoverEntries(): Map<String, BankingRecovery> = buildMap {
-        val current = mutable.value
-        for ((id, phase) in current.continuations) {
-            if (phase == FollowupState.Sending || phase == FollowupState.Unconfirmed)
-                put(id, BankingRecovery(followup = true))
-        }
-        writeCard?.let { id ->
-            put(
-                id,
-                (get(id) ?: BankingRecovery()).copy(write = pending),
-            )
-        }
-    }
 }
+
+private fun BankingWorkspaceStatusGrant.normalized(): BankingWorkspaceStatusGrant =
+    copy(accountIds = accountIds.distinct().sorted())

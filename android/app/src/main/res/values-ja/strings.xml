@@ -161,7 +161,6 @@
     <string name="conversation_action_check_failed">リクエストを確認できませんでした。</string>
     <string name="chat_remote_approving">アクセスを許可しています…</string>
     <string name="chat_remote_approval_failed">Okou に接続できませんでした。</string>
-    <string name="chat_remote_approval_unconfirmed">アクセスを確認できませんでした。新しいリクエストを依頼してください。</string>
     <string name="chat_remote_allowed">アクセスを許可しました</string>
     <string name="conversation_action_access_sending_followup">アクセスを許可しました。フォローアップを送信中…</string>
     <string name="conversation_action_access_followup_unconfirmed">アクセスを許可しました。フォローアップの送信を確認できませんでした。</string>
@@ -182,7 +181,6 @@
     <string name="banking_connect">銀行を接続</string>
     <string name="banking_review">口座を選択</string>
     <string name="banking_manage">管理</string>
-    <string name="banking_unconfirmed">変更を確認できませんでした。再試行の前に状態を確認してください。</string>
     <string name="banking_followup_unconfirmed">フォローアップを確認できませんでした。続行前に状態を確認してください。</string>
     <string name="banking_write_failed">アクセスを更新できませんでした。選択は保持されています。</string>
     <string name="banking_read_failed">銀行アクセスを読み込めませんでした。</string>
@@ -212,7 +210,6 @@
     <string name="browser_input_write_failed">リクエストを更新できませんでした。もう一度お試しください。</string>
     <string name="browser_input_applying">入力を反映しています…</string>
     <string name="browser_input_cancelling">リクエストをキャンセルしています…</string>
-    <string name="browser_input_write_unconfirmed">変更を確認できませんでした。再試行する前に状態を確認してください。</string>
     <string name="browser_input_followup_unconfirmed">続きのメッセージを確認できませんでした。続行する前に状態を確認してください。</string>
     <string name="browser_input_succeeded">入力を反映しました</string>
     <string name="browser_input_stale">ウェブサイトが変更されました。新しい入力リクエストを依頼してください。</string>

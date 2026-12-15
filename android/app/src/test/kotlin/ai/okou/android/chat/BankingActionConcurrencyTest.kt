@@ -84,7 +84,7 @@ class BankingActionConcurrencyTest {
                 runCurrent()
                 assertTrue(model.state.value.matches(bankingRequest))
                 // An old confirmation must not revoke the renewed grant.
-                model.revokeGrant(key, original)
+                model.revokeGrant(original)
                 model.state.first { !it.busy }
                 assertTrue(api.requests.none { it.method == "POST" })
                 now += 9.seconds
@@ -141,7 +141,6 @@ class BankingActionConcurrencyTest {
                 model.refresh()
                 model.state.first { !it.reading && it.hasManageableAccounts }
                 model.saveGrant(
-                    key,
                     bankingRequest,
                     setOf(reviewed),
                     SaveBankingGrantRequestDuration.VALUE_7D,
@@ -216,7 +215,7 @@ class BankingActionConcurrencyTest {
     }
 
     @Test
-    fun overlappingCardsCannotWriteTwiceAndReauthorizationExportsOnlyOpaqueFlags() = runTest {
+    fun overlappingCardsCannotWriteTwice() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
@@ -243,22 +242,14 @@ class BankingActionConcurrencyTest {
                     model.activate(other, bankingRequest)
                     val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
                     model.saveGrant(
-                        key,
                         bankingRequest,
                         setOf(model.state.value.choices.getValue(BANK_ACCOUNT)),
                         SaveBankingGrantRequestDuration.VALUE_7D,
                     )
                     entered.await()
-                    model.revokeGrant(other, grant)
+                    model.revokeGrant(grant)
                     model.startConnect(other)
                     model.continueRequest(other, bankingRequest)
-                    val recovered = model.recoverEntries()
-                    assertEquals(setOf(key.clientEventId), recovered.keys)
-                    assertEquals(
-                        BankingWrite.Save,
-                        recovered.getValue(key.clientEventId).write?.kind,
-                    )
-                    assertFalse(recovered.toString().contains(BANK_ACCOUNT))
                     assertEquals(1, api.requests.count { it.method == "POST" })
                     model.deactivate(key)
                     model.deactivate(other)

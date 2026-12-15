@@ -288,8 +288,7 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             )
         }
 
-        // Case 4: directory read fails during 404 reconciliation -> ApprovalFailed & empty
-        // recovery.
+        // Case 4: directory read fails during 404 reconciliation -> ApprovalFailed.
         withFixture { fixture ->
             val macReq = request.copy(callbackPrompt = null)
             fixture.unifiedAccess = true
@@ -304,7 +303,6 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
             advanceTimeBy(60_000)
             runCurrent()
             assertEquals(Status.ApprovalFailed, fixture.status(macReq))
-            assertTrue(fixture.model.recoveryEntries().isEmpty())
         }
     }
 
@@ -365,9 +363,9 @@ internal class RemoteDeviceUnifiedAccessModelTest : RemoteDeviceActionFixture() 
 
             assertEquals(Status.FollowupUnconfirmed, fixture.status(request))
             assertEquals(DirectoryStatus.Failed, fixture.model.state.value.directoryStatus)
-            val recovered = fixture.model.recoveryEntries().single()
-            assertEquals(ApprovalState.Idle, recovered.approval)
-            assertEquals(FollowupState.Unconfirmed, recovered.followup)
+            val entry = checkNotNull(fixture.model.state.value.entries[request.key])
+            assertEquals(ApprovalState.Idle, entry.approval)
+            assertEquals(FollowupState.Unconfirmed, entry.followup)
             assertTrue(fixture.sends.isEmpty())
 
             // Re-entering after connectivity returns verifies grant and sends follow-up once.

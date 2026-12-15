@@ -89,35 +89,33 @@ internal constructor(
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
     changes: Flow<ChatChanges> = emptyFlow(),
-    recovered: Set<ElicitationReceiptKey> = emptySet(),
 ) : ViewModel() {
     private data class State(
         val entries: Map<ElicitationReceiptKey, ElicitationEntry> = emptyMap(),
         val editor: ElicitationEditor? = null,
     )
 
-    private val continuation = ChatActionContinuation(composer)
+    private val continuation = ChatActionContinuation(composer, history)
     private val mutable = MutableStateFlow(State())
     private val state = mutable.asStateFlow()
     private val mounted = VisibleConversationCards<ElicitationReceiptKey>()
     private val visible = VisibleConversationCards<ElicitationReceiptKey>()
     private val jobs = mutableMapOf<ElicitationReceiptKey, Job>()
     private val queuedReads = mutableMapOf<ElicitationReceiptKey, Boolean>()
-    private val potentiallySent = recovered.toMutableSet()
+    private val potentiallySent = mutableSetOf<ElicitationReceiptKey>()
     private var retired = false
 
     init {
         viewModelScope.launch {
             history
-                .map { it.thread?.id to it.transcript?.answeredInputIds }
-                .distinctUntilChanged()
-                .collect { (threadId, answers) ->
-                    if (retired || answers.isNullOrEmpty()) return@collect
+                .distinctUntilChanged { previous, next ->
+                    previous.thread?.id == next.thread?.id &&
+                        previous.transcript?.inputReceipts == next.transcript?.inputReceipts
+                }
+                .collect { ui ->
+                    if (retired || ui.transcript?.inputReceipts.isNullOrEmpty()) return@collect
                     for ((key, entry) in state.value.entries) {
-                        if (
-                            key.threadId.equals(threadId, ignoreCase = true) &&
-                                key.requestId in answers
-                        ) {
+                        if (continuation.recorded(key.threadId, key.requestId, ui) != null) {
                             when (entry.receipt) {
                                 ElicitationReceipt.Pending,
                                 ElicitationReceipt.Unconfirmed ->
@@ -148,8 +146,6 @@ internal constructor(
             }
         }
     }
-
-    internal fun recoverRequests(): Set<ElicitationReceiptKey> = potentiallySent.toSet()
 
     internal fun observe(request: ElicitationActionRequest): Flow<ElicitationCardState> =
         state
@@ -413,12 +409,6 @@ internal constructor(
         job.start()
     }
 
-    private fun recordedInTranscript(key: ElicitationReceiptKey): Boolean {
-        val current = history.value
-        return key.threadId.equals(current.thread?.id, ignoreCase = true) &&
-            key.requestId in current.transcript?.answeredInputIds.orEmpty()
-    }
-
     private suspend fun isEnabled(): Boolean = "mcpFormElicitation" in featureSwitches.read()
 
     private fun refresh(
@@ -438,7 +428,7 @@ internal constructor(
                     settle(key, ElicitationReceipt.Unavailable, forgetWrite = false)
                 } else if (
                     entry(key).receipt == ElicitationReceipt.Answered ||
-                        recordedInTranscript(key) ||
+                        continuation.recorded(key.threadId, key.requestId) != null ||
                         readWithBoundedRetry({ key in visible.keys }) {
                             continuation.receipt(key.threadId, key.requestId) != null
                         }
@@ -471,7 +461,7 @@ internal constructor(
                 }
                 if (
                     entry(key).receipt == ElicitationReceipt.Answered ||
-                        recordedInTranscript(key) ||
+                        continuation.recorded(key.threadId, key.requestId) != null ||
                         continuation.receipt(key.threadId, key.requestId) != null
                 ) {
                     markAnswered(key, notify = false)

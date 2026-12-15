@@ -41,7 +41,6 @@ internal fun BrowserAuthorizationCard(
     val readyToAllow = entry.approval == ApprovalState.Ready
     val readyToContinue =
         entry.approval == ApprovalState.Authorized && entry.followup == FollowupState.Ready
-    val checkingApproval = entry.approval == ApprovalState.CheckingApproval
     val status =
         when (entry.approval) {
             ApprovalState.Authorized ->
@@ -57,13 +56,9 @@ internal fun BrowserAuthorizationCard(
                         else -> null
                     }
             ApprovalState.ReadFailed -> ActionStatusNote(R.string.conversation_browser_read_failed)
-            ApprovalState.Applying,
-            ApprovalState.CheckingApproval ->
-                ActionStatusNote(R.string.conversation_browser_approving)
+            ApprovalState.Applying -> ActionStatusNote(R.string.conversation_browser_approving)
             ApprovalState.RetryApply ->
                 ActionStatusNote(R.string.conversation_browser_unconfirmed, error = true)
-            ApprovalState.ApprovalUnconfirmed ->
-                ActionStatusNote(R.string.conversation_browser_unconfirmed)
             ApprovalState.Canceled -> ActionStatusNote(R.string.conversation_action_cancelled)
             else -> null
         }
@@ -77,13 +72,7 @@ internal fun BrowserAuthorizationCard(
             ConversationActionSkeleton(request, "conversation_browser_skeleton")
         }
         status?.let { ConversationActionNote(it) }
-        if (checkingApproval || entry.approval == ApprovalState.ApprovalUnconfirmed) {
-            ConversationActionButtons {
-                Button(onClick = { model.checkApproval(request) }, enabled = !checkingApproval) {
-                    Text(stringResource(R.string.conversation_browser_check_status))
-                }
-            }
-        } else if (readyToAllow || readyToContinue || entry.approval == ApprovalState.RetryApply) {
+        if (readyToAllow || readyToContinue || entry.approval == ApprovalState.RetryApply) {
             ConversationActionButtons {
                 Button(onClick = { model.allow(request) }) {
                     val label =

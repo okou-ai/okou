@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.api.isTransientApiFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
@@ -67,11 +68,6 @@ internal enum class FollowupState {
     val canCheckReceipt: Boolean
         get() = this == Idle || this == Ready || this == CheckFailed
 
-    val needsRecovery: Boolean
-        get() = this == Sending || this == Unconfirmed || isSettled
-
-    fun toRecovery(): FollowupState = if (this == Sending) Unconfirmed else this
-
     fun reconcile(recorded: FollowupDelivery?): FollowupState {
         val mapped =
             when (recorded) {
@@ -119,13 +115,16 @@ internal class ChatActionContinuation(
     }
 
     private fun ConversationUiState?.transcriptFor(threadId: String) =
-        this?.takeIf { it.thread?.id == threadId }?.transcript
+        this?.takeIf { it.thread?.id.equals(threadId, ignoreCase = true) }?.transcript
+
+    private fun HistoryTranscript.receiptFor(actionId: String): FollowupDelivery? =
+        inputReceipts[actionId] ?: inputReceipts[actionId.lowercase(Locale.ROOT)]
 
     fun recorded(
         threadId: String,
         actionId: String,
         state: ConversationUiState? = history?.value,
-    ): FollowupDelivery? = state.transcriptFor(threadId)?.inputReceipts?.get(actionId)
+    ): FollowupDelivery? = state.transcriptFor(threadId)?.receiptFor(actionId)
 
     // The visible conversation can change before a write returns. Keep only the matching
     // receipt for the lifetime of this delivery, including credential recovery and backoff.
@@ -137,7 +136,7 @@ internal class ChatActionContinuation(
 
         fun capture(state: ConversationUiState? = history?.value): FollowupDelivery? {
             val receipt =
-                state.transcriptFor(threadId)?.inputReceipts?.get(actionId) ?: return captured.value
+                state.transcriptFor(threadId)?.receiptFor(actionId) ?: return captured.value
             return captured.updateAndGet {
                 it.reconcileFollowup(receipt, FollowupDelivery.Rejected, FollowupDelivery.Revoked)
             }

@@ -397,7 +397,6 @@ class MailDraftConcurrencyTest {
                 advanceUntilIdle()
 
                 assertEquals(listOf(firstMailId, secondMailId), deletes)
-                assertTrue(model.recoverWrites().isEmpty())
             } finally {
                 store.clear()
                 Dispatchers.resetMain()

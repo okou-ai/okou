@@ -163,7 +163,6 @@
     <string name="conversation_action_check_failed">Não foi possível verificar esta solicitação.</string>
     <string name="chat_remote_approving">Concedendo acesso…</string>
     <string name="chat_remote_approval_failed">Não foi possível se conectar ao Okou.</string>
-    <string name="chat_remote_approval_unconfirmed">Não foi possível confirmar o acesso. Peça uma nova solicitação.</string>
     <string name="chat_remote_allowed">Acesso permitido</string>
     <string name="conversation_action_access_sending_followup">Acesso permitido. Enviando a mensagem de acompanhamento…</string>
     <string name="conversation_action_access_followup_unconfirmed">Acesso permitido. Não foi possível confirmar a mensagem de acompanhamento.</string>
@@ -184,7 +183,6 @@
     <string name="banking_connect">Conectar banco</string>
     <string name="banking_review">Selecionar contas</string>
     <string name="banking_manage">Gerenciar</string>
-    <string name="banking_unconfirmed">Não foi possível confirmar a alteração. Verifique o status antes de tentar novamente.</string>
     <string name="banking_followup_unconfirmed">Não foi possível confirmar a mensagem. Verifique o status antes de continuar.</string>
     <string name="banking_write_failed">Não foi possível atualizar o acesso. Sua seleção foi mantida.</string>
     <string name="banking_read_failed">Não foi possível carregar o acesso bancário.</string>
@@ -214,7 +212,6 @@
     <string name="browser_input_write_failed">Não foi possível atualizar o pedido. Tente novamente.</string>
     <string name="browser_input_applying">A aplicar os dados…</string>
     <string name="browser_input_cancelling">A cancelar o pedido…</string>
-    <string name="browser_input_write_unconfirmed">Não foi possível confirmar a alteração. Verifique o estado antes de tentar novamente.</string>
     <string name="browser_input_followup_unconfirmed">Não foi possível confirmar a mensagem de seguimento. Verifique o estado antes de continuar.</string>
     <string name="browser_input_succeeded">Dados aplicados</string>
     <string name="browser_input_stale">O site mudou. Peça um novo pedido de dados.</string>

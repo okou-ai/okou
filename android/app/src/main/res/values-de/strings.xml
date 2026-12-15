@@ -162,7 +162,6 @@
     <string name="conversation_action_check_failed">Diese Anfrage konnte nicht geprüft werden.</string>
     <string name="chat_remote_approving">Zugriff wird erlaubt…</string>
     <string name="chat_remote_approval_failed">Okou konnte nicht erreicht werden.</string>
-    <string name="chat_remote_approval_unconfirmed">Der Zugriff konnte nicht bestätigt werden. Bitte um eine neue Anfrage.</string>
     <string name="chat_remote_allowed">Zugriff erlaubt</string>
     <string name="conversation_action_access_sending_followup">Zugriff erlaubt. Folgenachricht wird gesendet…</string>
     <string name="conversation_action_access_followup_unconfirmed">Zugriff erlaubt. Die Folgenachricht konnte nicht bestätigt werden.</string>
@@ -183,7 +182,6 @@
     <string name="banking_connect">Bank verbinden</string>
     <string name="banking_review">Konten auswählen</string>
     <string name="banking_manage">Verwalten</string>
-    <string name="banking_unconfirmed">Änderung nicht bestätigt. Vor erneutem Versuch Status prüfen.</string>
     <string name="banking_followup_unconfirmed">Folgenachricht nicht bestätigt. Vor dem Fortfahren Status prüfen.</string>
     <string name="banking_write_failed">Zugriff konnte nicht aktualisiert werden. Ihre Auswahl bleibt erhalten.</string>
     <string name="banking_read_failed">Bankzugriff konnte nicht geladen werden.</string>
@@ -213,7 +211,6 @@
     <string name="browser_input_write_failed">Die Anfrage konnte nicht aktualisiert werden. Versuche es erneut.</string>
     <string name="browser_input_applying">Eingaben werden übernommen…</string>
     <string name="browser_input_cancelling">Anfrage wird abgebrochen…</string>
-    <string name="browser_input_write_unconfirmed">Die Änderung konnte nicht bestätigt werden. Prüfe den Status vor einem neuen Versuch.</string>
     <string name="browser_input_followup_unconfirmed">Die Folgenachricht konnte nicht bestätigt werden. Prüfe den Status, bevor du fortfährst.</string>
     <string name="browser_input_succeeded">Eingaben übernommen</string>
     <string name="browser_input_stale">Die Website hat sich geändert. Bitte um eine neue Eingabeanfrage.</string>

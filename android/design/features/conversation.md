@@ -1346,7 +1346,7 @@ Keep the confirmed access state and ignore optimistic messages.
 A recorded outcome also settles an uncertain send, even if the status check
 is temporarily unavailable. Replace the pending message and remove follow-up
 controls on the card and in any open sheet. Keep separate access management
-and unconfirmed grant checks available. If the receipt arrives while checking
+available. If the receipt arrives while checking
 the device list, skip both the access grant and the follow-up.
 If the receipt arrives while a permission batch is being applied, keep the
 acknowledged changes and skip any remaining writes for that request.
@@ -1747,10 +1747,10 @@ client. Check the original input receipt on a device change and when that
 input appears in the same chat. Whether the receipt or the grant arrives
 first, show `Follow-up sent` without requiring a tap. If the receipt check
 fails, show the check failure and withhold Continue until a successful
-check. If the local approval result is uncertain, check the receipt when
-access is confirmed, including after reopening or when the grant arrives
-before the local approval returns. Keep the approval pending until it
-returns. Refresh alone never grants access or starts a follow-up. Stop
+check. On an ambiguous approval write error, perform a single bounded directory
+re-read: settle the grant and follow-up when server access is active, or show
+an approval failure with retry when access is still inactive or the re-read
+fails. Refresh alone never grants access or starts a follow-up. Stop
 retrying receipt reads when the last copy of the card leaves the screen.
 Retry a directory read only for visible requests or an approval in
 progress. Check again on return.
@@ -1758,12 +1758,10 @@ progress. Check again on return.
 Retain the confirmed grant when
 delivery is unconfirmed. Check the original input receipt and resend safely
 under the shared automatic backoff while the card is active. Recheck the
-grant and its expiry before resending. On reopening or returning to the
-foreground, reconcile the same input and show its delivery outcome.
-Keep the card's outcome when the app reauthorizes the same workspace and
-membership scope. If the grant result itself is uncertain, show
-that it could not be confirmed and ask for a new request. Preserve valid action
-links as browser links inside tables.
+grant and its expiry before resending. On reopening, returning to the
+foreground, or reauthorizing the workspace, re-read canonical device status and
+reconcile the same input receipt to show its delivery outcome. Preserve valid
+action links as browser links inside tables.
 
 For a trusted Desktop Shell or legacy Computer Use authorization link in an old
 reply, show the read-only `Action unavailable` card. Explain that the link is
@@ -1839,12 +1837,13 @@ minimum of 72dp and allow both row and menu labels to wrap at 320dp and
 200% font scale.
 Use the server's active permission snapshot and save only the reviewed rules.
 Use one review and confirmation for the batch and retain confirmed groups
-during retry. Keep the chosen duration for a partial or uncertain save,
-including across workspace reauthorization. The duration remains editable
-if the initial preflight fails or the first write is confirmed to have made
-no change. Show the local expiration date and time for each active timed
-grant. When it expires in an open review, update the decision and available
-actions. Refresh a visible review when a targeted connector changes.
+during retry. Keep the chosen duration for a partial or uncertain save within
+the active session. On workspace reauthorization, reload canonical permission
+decisions and reconcile any recorded follow-up from chat history. The duration
+remains editable if the initial preflight fails or the first write is confirmed
+to have made no change. Show the local expiration date and time for each active
+timed grant. When it expires in an open review, update the decision and
+available actions. Refresh a visible review when a targeted connector changes.
 Keep the review open during a policy refresh, with
 confirmation disabled until the current decisions arrive. If a target is
 missing, close the review and show `Action unavailable` on the card. If all
@@ -1921,15 +1920,14 @@ the shared destructive confirmation dialog explaining the workspace scope.
 After a confirmed `Revoke` from this sheet, clear the account selection,
 including any accounts prefilled by `Change`. Require a new choice before
 allowing access again. Keep the draft if the revocation fails.
-Ambiguous save, connect or revoke results show `Check status` and prevent
-blind write replay. A passive grant read settles an ambiguous save or revoke
-only when it confirms the write. A successful explicit `Check status`
-restores editing against the current grant even when the grant is unchanged.
-Keep the draft open when the check cannot confirm the save. Authentication
-recovery retains only opaque operation IDs and unresolved
-operation flags and irreversible comparison commitments, never account details
-or connection URLs. Reauthorization uses the same before/after proof to settle
-a successful save without replaying it.
+On a failed or ambiguous save, connect, or revoke write, perform a single
+bounded canonical status re-read. If the live status shows the submitted save,
+revoke, or connect session took effect, settle to that authoritative server
+state without showing a write error; otherwise keep the draft open and show the
+write failure (or read failure if the re-read itself fails) without locking the
+card behind a separate unconfirmed write state. After workspace
+reauthorization, mounted cards re-read canonical banking status from the server
+and reconcile follow-up receipts from chat history.
 
 At the grant deadline, remove the active summary, `Continue` and `Revoke`
 from the visible card and sheet without waiting for an update. This includes
@@ -1938,7 +1936,6 @@ dialog if the grant expires or changes. On confirmation, check that the
 displayed grant still matches the latest known grant and has not reached
 its deadline, even if the dialog is still visible. An open summary returns to
 an empty selection on expiry. Refresh from the server on foreground return.
-Local expiry cannot confirm a pending write.
 
 After verified matching access, `Continue` explicitly sends the requested
 follow-up; allowing access never sends it automatically. Recheck access and
@@ -1995,13 +1992,17 @@ reveal control. Keep all draft input in memory and clear it on closing,
 cancelling or settling the request. The conversation receives only the
 original success or cancellation follow-up.
 
-When delivery is unknown, offer Check status and reconcile the original
-request before allowing another action. Show Applying while the website is
-processing the request and distinguish applied, cancelled, changed, uncertain,
-expired and unavailable outcomes. Refresh visible requests on return to the
-foreground and on remote changes. A settled request with a missing follow-up
-can continue the conversation using the original event identity. Keep a confirmed
-rejection or revocation for that input on foreground and remote refreshes.
+On an ambiguous apply or cancel write error, perform a single bounded canonical
+status re-read: continue when the server reports the matching settled state,
+show `Applying` with `Check status` when the server reports processing in
+progress, or show a write failure when the request remains pending or the
+re-read fails. Offer `Check status` when the server reports `Applying` or when
+follow-up delivery is unconfirmed. Distinguish applied, cancelled, changed,
+uncertain, expired and unavailable outcomes. Refresh visible requests on return
+to the foreground and on remote changes. A settled request with a missing
+follow-up can continue the conversation using the original event identity. Keep
+a confirmed rejection or revocation for that input on foreground and remote
+refreshes.
 The delivery flag alone cannot turn either outcome into a sent or unconfirmed
 follow-up. A queued input can still be rejected or revoked later. If a local
 send was refused before any input was recorded, check a newly reported
@@ -2071,9 +2072,10 @@ including after failed approval or unconfirmed follow-up delivery. Cancel is
 available on a ready request awaiting approval and keeps it inert in the
 current workspace session. After authorization, use the request ID to send or
 reconcile the optional follow-up under shared automatic backoff while active.
-Read back an uncertain authorization by the same request ID before offering
-another write. Offer `Check status` for an unconfirmed approval. When the
-request can still be submitted, use Allow Cloud Browser.
+Read back an uncertain authorization by the same request ID after an ambiguous
+write error. If the readback confirms authorization, continue immediately; if
+the request is still pending or the readback fails, keep `Allow Cloud Browser`
+available (which always re-reads canonical request status before writing).
 If an already-completed request has no recorded follow-up and no pending
 Android submission, use its original Continue action.
 
@@ -2087,11 +2089,12 @@ the confirmed outcome visible while the usage information updates.
 Keep the last account details visible during refresh and on a retryable read
 failure. Disable reset until a current account read succeeds.
 Use the shared reset confirmation with the account label and verify the
-account again before submitting. If the workspace reauthorizes while verifying
-the account, reload the card and require another confirmation. Once submission
-starts, `Check original reset` checks an uncertain result with the link's original
-idempotency key, including when the account has since used its last credit. Show
-a distinct outcome when the request was already redeemed.
+account again before submitting. If the workspace reauthorizes, mounted reset
+cards reload canonical account status from the server and require confirmation
+again. Once submission starts, `Check original reset` checks an uncertain
+result with the link's original idempotency key, including when the account has
+since used its last credit. Show a distinct outcome when the request was already
+redeemed.
 
 ### Billing and Link Wallet handoffs
 
@@ -2127,10 +2130,11 @@ verifying or sending. A failed or unconfirmed send keeps Continue available if
 the same consent is still authorized.
 On Continue, reopening, foreground return, and a wallet change, check the
 known input receipt before refreshing provider consent. The original receipt
-settles delivery even after consent expires. Retain that input identity and
-any unconfirmed delivery when the same user reauthorizes the same workspace.
-Only an explicit Continue can submit, after verifying the exact authorization
-again. Keep the original follow-up text when retrying the same input.
+settles delivery even after consent expires. After workspace reauthorization,
+mounted cards re-read canonical provider status and reconcile recorded
+follow-up receipts from chat history. Only an explicit Continue can submit,
+after verifying the exact authorization again. Keep the original follow-up text
+when retrying the same input.
 
 ### Action card acceptance
 
@@ -2639,8 +2643,9 @@ are reached through Find.
   be edited after recovery. Remove a targeted connector and check the review
   closes without applying any further grants.
 - Lose the Cloud Browser approval response and its first readback. Verify
-  Check status and realtime catch-up recover the original request. Check that
-  catch-up also refreshes ready and failed reads and reconciles pending follow-up
+  retrying `Allow Cloud Browser` and realtime catch-up re-read and recover the
+  original request without duplicating writes. Check that catch-up also
+  refreshes ready and failed reads and reconciles pending follow-up
   delivery. An approval completed elsewhere offers Continue without Cancel. During
   Codex reset checks, submission and readback, verify the account summary
   stays visible. Check the unsupported-account notice and verify that billing

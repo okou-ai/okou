@@ -45,9 +45,8 @@ internal fun BankingAccessSheet(
     // Two actions can arrive before the next frame. Read the draft again on each action.
     fun selectedAccounts() = draft.orEmpty().filterTo(linkedSetOf()) { state.choices[it.id] === it }
     val ids = selectedAccounts()
-    val enabled = !state.busy && state.unconfirmed == null && !state.disabled
-    val needsCheck =
-        state.unconfirmed != null || (!showEditor && followup == FollowupState.Unconfirmed)
+    val enabled = !state.busy && !state.disabled
+    val needsCheck = !showEditor && followup == FollowupState.Unconfirmed
     LaunchedEffect(matches) {
         if (!matches && draft == null) draft = emptySet()
     }
@@ -82,8 +81,7 @@ internal fun BankingAccessSheet(
                     confirm = {
                         when {
                             needsCheck -> model.refresh()
-                            showEditor ->
-                                model.saveGrant(key, request, selectedAccounts(), duration)
+                            showEditor -> model.saveGrant(request, selectedAccounts(), duration)
                             else -> model.continueRequest(key, request)
                         }
                     },
@@ -217,7 +215,7 @@ internal fun BankingAccessSheet(
             onDismiss = { confirmingRevoke = false },
             onConfirm = {
                 confirmingRevoke = false
-                model.revokeGrant(key, activeGrant)
+                model.revokeGrant(activeGrant)
             },
             confirmEnabled = enabled,
             destructive = true,
@@ -228,7 +226,6 @@ internal fun BankingAccessSheet(
 
 private val bankingFormStatusLabels =
     listOf(
-        R.string.banking_unconfirmed,
         R.string.banking_followup_unconfirmed,
         R.string.banking_write_failed,
         R.string.banking_read_failed,

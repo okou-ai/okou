@@ -120,7 +120,6 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
                 ActionStatusNote(R.string.browser_input_write_failed, error = true)
             entry.action?.state == ActionState.APPLYING ->
                 ActionStatusNote(R.string.browser_input_applying)
-            entry.pendingWrite != null -> ActionStatusNote(R.string.browser_input_write_unconfirmed)
             else ->
                 followupStatusCopy(
                     entry.followup,
