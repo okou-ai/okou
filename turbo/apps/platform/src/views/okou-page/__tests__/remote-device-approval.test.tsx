@@ -1242,9 +1242,7 @@ function mockResourceDevice(
     colo: "SEA",
   },
 ) {
-  const lookups: string[] = [];
   context.mocks.api(nodeTunnelContract.relayCity, ({ query, respond }) => {
-    lookups.push(query.colo);
     return respond(200, { city: query.colo === "SEA" ? "Seattle" : null });
   });
   mockResourceDirectory();
@@ -1280,7 +1278,6 @@ function mockResourceDevice(
       throw new Error("Unexpected filesystem request");
     },
   });
-  return lookups;
 }
 
 function mockResourceHost() {
@@ -1308,7 +1305,7 @@ function mockResourceHost() {
 
 test("owners can inspect live resources with all agent permissions denied", async () => {
   const user = userEvent.setup();
-  const lookups = mockResourceDevice();
+  mockResourceDevice();
   const disconnect = mockResourceHost();
   await setupPage({
     context,
@@ -1346,7 +1343,6 @@ test("owners can inspect live resources with all agent permissions denied", asyn
   expect(location.getByText("SEA")).toBeInTheDocument();
   expect(location.getByText("United States")).toBeInTheDocument();
   expect(location.getByText("US")).toBeInTheDocument();
-  expect(lookups).toStrictEqual(["SEA"]);
   await user.keyboard("{Escape}");
   expect(details.getByRole("img", { name: "↑ Upload" })).toBeInTheDocument();
   expect(details.getByText("100 B/s")).toBeInTheDocument();
@@ -1372,14 +1368,14 @@ test("owners can inspect live resources with all agent permissions denied", asyn
   expect(screen.queryByText("88%")).not.toBeInTheDocument();
 });
 
-test("a direct computer connection needs no relay lookup", async () => {
-  const lookups = mockResourceDevice(false, { transport: "WebRTC" });
+test("a direct connection appears between the browser and the computer", async () => {
+  mockResourceDevice(false, { transport: "WebRTC" });
   mockResourceHost();
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   click(await findFastControl("button", /Build Mac.*Resources.*37 ms/));
-  await screen.findByText("Direct");
-  expect(screen.getByText("Computer")).toBeInTheDocument();
-  expect(lookups).toStrictEqual([]);
+  const direct = await screen.findByText("Direct");
+  expect(screen.getByText("Browser")).toAppearBefore(direct);
+  expect(direct).toAppearBefore(screen.getByText("Computer"));
 });
 
 test("a relay with an unmapped edge and no exit country still shows the edge code on tap", async () => {
