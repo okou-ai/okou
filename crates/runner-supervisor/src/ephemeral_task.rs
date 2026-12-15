@@ -5,7 +5,10 @@ use std::panic::AssertUnwindSafe;
 use std::time::{Duration, SystemTime};
 
 use api_contracts::generated::types::runners::ephemeral_tasks::{
-    Response, ResponseEgress, ResponseEgressRequest, ResponseFile, ResponseStatus,
+    Response, ResponseEgress, ResponseEgressRequest, ResponseEgressRequestResetCreditDetails,
+    ResponseEgressRequestSubscriptionUsageBody, ResponseEgressRequestSubscriptionUsageBodyCredits,
+    ResponseEgressRequestSubscriptionUsageBodyPrimaryWindow,
+    ResponseEgressRequestSubscriptionUsageBodySecondaryWindow, ResponseFile, ResponseStatus,
 };
 use futures_util::FutureExt;
 use guest_contracts::ephemeral_exec::{EPHEMERAL_EXEC_COMMAND, EphemeralExecResponse};
@@ -378,6 +381,39 @@ fn task_response(
                     path: request.path,
                     status: request.status.map(u64::from),
                     retry_after_seconds: request.retry_after_seconds,
+                    subscription_usage_body: request.subscription_usage_body.map(|body| {
+                        ResponseEgressRequestSubscriptionUsageBody {
+                            plan_type: body.plan_type,
+                            primary_window: body.primary_window.map(|window| {
+                                ResponseEgressRequestSubscriptionUsageBodyPrimaryWindow {
+                                    used_percent: window.used_percent,
+                                    limit_window_seconds: window.limit_window_seconds,
+                                    reset_at_epoch_seconds: window.reset_at_epoch_seconds,
+                                    reset_after_seconds: window.reset_after_seconds,
+                                }
+                            }),
+                            secondary_window: body.secondary_window.map(|window| {
+                                ResponseEgressRequestSubscriptionUsageBodySecondaryWindow {
+                                    used_percent: window.used_percent,
+                                    limit_window_seconds: window.limit_window_seconds,
+                                    reset_at_epoch_seconds: window.reset_at_epoch_seconds,
+                                    reset_after_seconds: window.reset_after_seconds,
+                                }
+                            }),
+                            credits: body.credits.map(|credits| {
+                                ResponseEgressRequestSubscriptionUsageBodyCredits {
+                                    unlimited: credits.unlimited,
+                                    balance: credits.balance,
+                                }
+                            }),
+                            reset_credits_available_count: body.reset_credits_available_count,
+                        }
+                    }),
+                    reset_credit_details: request.reset_credit_details.map(|details| {
+                        ResponseEgressRequestResetCreditDetails {
+                            next_expires_at: details.next_expires_at,
+                        }
+                    }),
                 })
                 .collect(),
             requests_truncated: summary.requests_truncated,

@@ -949,3 +949,140 @@ async def test_ephemeral_observation_records_bounded_retry_after_seconds(
         "requestsTruncated": False,
         "deniedCount": 0,
     }
+
+
+async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress_summary(
+    owner: ephemeral_registry.EphemeralRegistry,
+    real_flow,
+    headers,
+    mitm_ctx,
+) -> None:
+    owner.register(
+        _IDENTITY
+        | {
+            "ttlMs": 1000,
+            "egress": {
+                "rules": [
+                    {
+                        "scheme": "https",
+                        "host": "chatgpt.com",
+                        "methods": ["GET"],
+                        "exactPaths": ["/backend-api/wham/usage"],
+                        "injectHeaders": {
+                            "Authorization": "Bearer real-token",
+                            "ChatGPT-Account-Id": "acct-real",
+                        },
+                        "stripHeaders": ["Cookie"],
+                    },
+                    {
+                        "scheme": "https",
+                        "host": "chatgpt.com",
+                        "methods": ["GET"],
+                        "exactPaths": ["/backend-api/wham/rate-limit-reset-credits"],
+                        "injectHeaders": {
+                            "Authorization": "Bearer real-token",
+                            "ChatGPT-Account-Id": "acct-real",
+                        },
+                        "stripHeaders": ["Cookie"],
+                    },
+                ]
+            },
+        }
+    )
+
+    with mitm_ctx():
+        usage_flow = real_flow(
+            client_ip=CLIENT_IP,
+            host="203.0.113.10",
+            sni="chatgpt.com",
+            path="/backend-api/wham/usage",
+            request_body=b"",
+            request_headers=headers(("Host", "chatgpt.com"), ("Content-Length", "0")),
+            with_response=False,
+        )
+        usage_flow.client_conn.timestamp_tls_setup = 1.0
+        usage_flow.server_conn.state = connection.ConnectionState.CLOSED
+        assert mitm_addon.requestheaders(usage_flow) is None
+        await mitm_addon.request(usage_flow)
+        usage_flow.response = http.Response.make(200, b"")
+        mitm_addon.responseheaders(usage_flow)
+        assert callable(usage_flow.response.stream)
+        usage_chunk = (
+            b'{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":25,'
+            b'"limit_window_seconds":18000}},"rate_limit_reset_credits":{"available_count":2}}'
+        )
+        assert usage_flow.response.stream(usage_chunk) == usage_chunk
+        assert usage_flow.response.stream(b"") == b""
+        assert mitm_addon.response(usage_flow) is None
+
+        details_flow = real_flow(
+            client_ip=CLIENT_IP,
+            host="203.0.113.10",
+            sni="chatgpt.com",
+            path="/backend-api/wham/rate-limit-reset-credits",
+            request_body=b"",
+            request_headers=headers(("Host", "chatgpt.com"), ("Content-Length", "0")),
+            with_response=False,
+        )
+        details_flow.client_conn.timestamp_tls_setup = 1.0
+        details_flow.server_conn.state = connection.ConnectionState.CLOSED
+        assert mitm_addon.requestheaders(details_flow) is None
+        await mitm_addon.request(details_flow)
+        details_flow.response = http.Response.make(200, b"")
+        mitm_addon.responseheaders(details_flow)
+        assert callable(details_flow.response.stream)
+        details_chunk = b'{"credits":[{"status":"available","expires_at":"2099-07-01T00:00:00Z"}]}'
+        assert details_flow.response.stream(details_chunk) == details_chunk
+        assert details_flow.response.stream(b"") == b""
+        assert mitm_addon.response(details_flow) is None
+
+        # Interrupted error flow must not record partial subscriptionUsageBody.
+        interrupted = real_flow(
+            client_ip=CLIENT_IP,
+            host="203.0.113.10",
+            sni="chatgpt.com",
+            path="/backend-api/wham/usage",
+            request_body=b"",
+            request_headers=headers(("Host", "chatgpt.com"), ("Content-Length", "0")),
+            with_response=False,
+        )
+        interrupted.client_conn.timestamp_tls_setup = 1.0
+        interrupted.server_conn.state = connection.ConnectionState.CLOSED
+        assert mitm_addon.requestheaders(interrupted) is None
+        await mitm_addon.request(interrupted)
+        interrupted.response = http.Response.make(200, b'{"plan_type":"pro"}')
+        mitm_addon.responseheaders(interrupted)
+        interrupted.error = Error("reset by peer")
+        assert mitm_addon.error(interrupted) is None
+
+    summary = owner.unregister(_IDENTITY)["egress"]
+    assert summary == {
+        "requests": [
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/usage",
+                "status": 200,
+                "subscriptionUsageBody": {
+                    "planType": "pro",
+                    "primaryWindow": {"usedPercent": 25.0, "limitWindowSeconds": 18000},
+                    "resetCreditsAvailableCount": 2,
+                },
+            },
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/rate-limit-reset-credits",
+                "status": 200,
+                "resetCreditDetails": {"nextExpiresAt": "2099-07-01T00:00:00Z"},
+            },
+            {
+                "host": "chatgpt.com",
+                "method": "GET",
+                "path": "/backend-api/wham/usage",
+                "status": 200,
+            },
+        ],
+        "requestsTruncated": False,
+        "deniedCount": 0,
+    }

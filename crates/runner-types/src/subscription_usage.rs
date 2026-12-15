@@ -47,6 +47,15 @@ pub struct ObservedSubscriptionUsageBody {
     pub reset_credits_available_count: Option<u64>,
 }
 
+/// Allowlisted reset-credit expiry metadata observed from
+/// `GET /backend-api/wham/rate-limit-reset-credits`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ObservedResetCreditDetails {
+    #[serde(default)]
+    pub next_expires_at: Option<String>,
+}
+
 /// Host MITM observation emitted over the addon stderr pipe for a Codex
 /// subscription usage response (`GET https://chatgpt.com/backend-api/wham/usage`).
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

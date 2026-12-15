@@ -287,6 +287,8 @@ class Observation(TypedDict):
     path: str
     status: int | None
     retryAfterSeconds: NotRequired[int]
+    subscriptionUsageBody: NotRequired[dict[str, object]]
+    resetCreditDetails: NotRequired[dict[str, object]]
 
 
 @dataclass(repr=False)
@@ -404,6 +406,8 @@ class EphemeralRegistry:
         status: int,
         *,
         retry_after_seconds: int | None = None,
+        subscription_usage_body: dict[str, object] | None = None,
+        reset_credit_details: dict[str, object] | None = None,
     ) -> None:
         with self._lock:
             entry = self.lookup(client_ip)
@@ -411,6 +415,10 @@ class EphemeralRegistry:
                 entry.requests[index]["status"] = status
                 if retry_after_seconds is not None:
                     entry.requests[index]["retryAfterSeconds"] = retry_after_seconds
+                if subscription_usage_body is not None:
+                    entry.requests[index]["subscriptionUsageBody"] = subscription_usage_body
+                if reset_credit_details is not None:
+                    entry.requests[index]["resetCreditDetails"] = reset_credit_details
 
 
 registry = EphemeralRegistry()

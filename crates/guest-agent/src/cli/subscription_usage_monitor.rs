@@ -176,7 +176,6 @@ async fn run_monitor_loop<R, C, F>(
                     exclude_reset_credit_details: true,
                     timeout: COLLECT_TIMEOUT,
                     proxy_ca_env: proxy_ca_env.clone(),
-                    now: None,
                 };
                 let collect_cancel = cancel.child_token();
                 tokio::select! {

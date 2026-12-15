@@ -321,6 +321,81 @@ pub mod runners {
             pub truncated: bool,
         }
 
+        /// Allowlisted quota window fields observed by the host proxy.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseEgressRequestSubscriptionUsageBodyPrimaryWindow {
+            /// Percentage of the window consumed, clamped to 0..=100.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub used_percent: Option<f64>,
+            /// Duration of the quota window in seconds.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub limit_window_seconds: Option<u64>,
+            /// Unix epoch seconds when the window resets.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub reset_at_epoch_seconds: Option<u64>,
+            /// Seconds remaining until the window resets.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub reset_after_seconds: Option<u64>,
+        }
+
+        /// Allowlisted quota window fields observed by the host proxy.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseEgressRequestSubscriptionUsageBodySecondaryWindow {
+            /// Percentage of the window consumed, clamped to 0..=100.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub used_percent: Option<f64>,
+            /// Duration of the quota window in seconds.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub limit_window_seconds: Option<u64>,
+            /// Unix epoch seconds when the window resets.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub reset_at_epoch_seconds: Option<u64>,
+            /// Seconds remaining until the window resets.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub reset_after_seconds: Option<u64>,
+        }
+
+        /// Allowlisted credit balance fields observed by the host proxy.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseEgressRequestSubscriptionUsageBodyCredits {
+            /// Whether the account has unlimited credits.
+            pub unlimited: bool,
+            /// Finite non-negative credit balance, or null if absent.
+            pub balance: Option<f64>,
+        }
+
+        /// Allowlisted upstream body fields observed by the host proxy from a subscription-usage response.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseEgressRequestSubscriptionUsageBody {
+            /// Observed upstream plan identifier.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub plan_type: Option<String>,
+            /// Observed primary quota window.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub primary_window: Option<ResponseEgressRequestSubscriptionUsageBodyPrimaryWindow>,
+            /// Observed secondary quota window.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub secondary_window: Option<ResponseEgressRequestSubscriptionUsageBodySecondaryWindow>,
+            /// Observed credit balance summary.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub credits: Option<ResponseEgressRequestSubscriptionUsageBodyCredits>,
+            /// Observed count of available rate-limit reset credits.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub reset_credits_available_count: Option<u64>,
+        }
+
+        /// Allowlisted reset-credit expiry metadata observed by the host proxy.
+        #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        pub struct ResponseEgressRequestResetCreditDetails {
+            /// Earliest strictly-future RFC 3339 UTC expiry among available reset credits, or null.
+            pub next_expires_at: Option<String>,
+        }
+
         /// One admitted proxy request, excluding headers and query.
         #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -336,6 +411,12 @@ pub mod runners {
             /// Optional bounded Retry-After delay in whole seconds observed on 429 or 503 responses.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub retry_after_seconds: Option<u32>,
+            /// Optional host-observed allowlisted subscription-usage fields extracted from an HTTP 200 usage response.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub subscription_usage_body: Option<ResponseEgressRequestSubscriptionUsageBody>,
+            /// Optional host-observed allowlisted reset-credit expiry details extracted from an HTTP 200 details response.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub reset_credit_details: Option<ResponseEgressRequestResetCreditDetails>,
         }
 
         /// Bounded host-side proxy observations.

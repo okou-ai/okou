@@ -101,9 +101,9 @@ export function buildExecutionContext(args: {
     ...runnerContext
   } = args.preparedContext;
   const runnerFeatureFlags = preparedFeatureFlags[
-    FeatureSwitchKey.SandboxSubscriptionUsage
+    FeatureSwitchKey.EphemeralSubscriptionUsage
   ]
-    ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
+    ? { [FeatureSwitchKey.EphemeralSubscriptionUsage]: true }
     : undefined;
   return {
     ...runnerContext,

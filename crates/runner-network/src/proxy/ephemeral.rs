@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::net::Ipv4Addr;
 
+use runner_types::subscription_usage::{ObservedResetCreditDetails, ObservedSubscriptionUsageBody};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -72,7 +73,7 @@ struct Registered {
     client_ip: Ipv4Addr,
 }
 
-#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EphemeralEgressSummary {
     pub requests: Vec<EphemeralEgressObservation>,
@@ -80,7 +81,7 @@ pub struct EphemeralEgressSummary {
     pub denied_count: u32,
 }
 
-#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EphemeralEgressObservation {
     pub host: String,
@@ -89,9 +90,13 @@ pub struct EphemeralEgressObservation {
     pub status: Option<u16>,
     #[serde(default)]
     pub retry_after_seconds: Option<u32>,
+    #[serde(default)]
+    pub subscription_usage_body: Option<ObservedSubscriptionUsageBody>,
+    #[serde(default)]
+    pub reset_credit_details: Option<ObservedResetCreditDetails>,
 }
 
-#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Unregistered {
     removed: bool,

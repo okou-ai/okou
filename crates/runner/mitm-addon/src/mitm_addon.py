@@ -798,6 +798,8 @@ def _handle_ephemeral_request(
         *((name, value) for name, value in fields if name.lower() not in removed),
         *rule.inject_headers,
     )
+    if index is not None:
+        subscription_usage_corroboration.prepare_ephemeral_flow(flow, rule, classification.path)
 
 
 _EPHEMERAL_RETRY_AFTER_STATUS_CODES = frozenset({429, 503})
@@ -812,9 +814,16 @@ def _ephemeral_retry_after_seconds(response: http.Response) -> int | None:
     return ephemeral_registry.parse_retry_after_seconds(values[0])
 
 
-def _finish_ephemeral_http(flow: http.HTTPFlow) -> None:
+def _finish_ephemeral_http(flow: http.HTTPFlow, *, completed: bool) -> None:
     _ephemeral_body_budget.release_from_flow(flow)
     observation = flow.metadata.pop(_EPHEMERAL_OBSERVATION, None)
+    if completed:
+        usage_body, reset_credit_details = (
+            subscription_usage_corroboration.finalize_ephemeral_response(flow)
+        )
+    else:
+        subscription_usage_corroboration.release_ephemeral_flow(flow)
+        usage_body, reset_credit_details = None, None
     if observation is not None and flow.response is not None:
         client_ip, registration, index = observation
         ephemeral_registry.registry.finish(
@@ -823,6 +832,8 @@ def _finish_ephemeral_http(flow: http.HTTPFlow) -> None:
             index,
             flow.response.status_code,
             retry_after_seconds=_ephemeral_retry_after_seconds(flow.response),
+            subscription_usage_body=usage_body,
+            reset_credit_details=reset_credit_details,
         )
     header_auth_response.take(flow)
 
@@ -2077,9 +2088,19 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     if request_classification.EPHEMERAL_FLOW in flow.metadata:
         if flow.response is not None:
             if flow.response.status_code == _HTTP_SWITCHING_PROTOCOLS:
+                subscription_usage_corroboration.release_ephemeral_flow(flow)
                 flow.kill()
             else:
-                flow.response.stream = True
+                observer = subscription_usage_corroboration.ephemeral_response_stream_observer(flow)
+                if observer is not None:
+
+                    def _observe_ephemeral_chunk(chunk: bytes) -> bytes:
+                        observer(chunk)
+                        return chunk
+
+                    flow.response.stream = _observe_ephemeral_chunk
+                else:
+                    flow.response.stream = True
         return
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)
     if not codex_model_catalog_cache.handle_response_headers(flow):
@@ -2157,7 +2178,7 @@ async def responseinspection(flow: http.HTTPFlow) -> None:
 
 def response(flow: http.HTTPFlow) -> Awaitable[None] | None:
     if request_classification.EPHEMERAL_FLOW in flow.metadata:
-        _finish_ephemeral_http(flow)
+        _finish_ephemeral_http(flow, completed=True)
         return None
     return _run_http_terminal_hook(flow, response_hook=True)
 
@@ -2362,7 +2383,7 @@ def _finish_response_handling(
 
 def error(flow: http.HTTPFlow) -> Awaitable[None] | None:
     if request_classification.EPHEMERAL_FLOW in flow.metadata:
-        _finish_ephemeral_http(flow)
+        _finish_ephemeral_http(flow, completed=False)
         return None
     websocket_inspection.release(flow)
     return _run_http_terminal_hook(flow, response_hook=False)

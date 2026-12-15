@@ -10,13 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
-use chrono::{DateTime, SecondsFormat, Utc};
 use guest_agent::subscription_usage::{CodexSubscriptionUsageRequest, ProxyCaEnv, collect_codex};
 use guest_contracts::subscription_usage::{
-    ResetCreditDetailsStatus, SUBSCRIPTION_USAGE_COMMAND, SUBSCRIPTION_USAGE_EXIT_FAILED,
+    SUBSCRIPTION_USAGE_COMMAND, SUBSCRIPTION_USAGE_EXIT_FAILED,
     SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST, SUBSCRIPTION_USAGE_EXIT_SUCCESS,
-    SubscriptionUsageFailureCode, SubscriptionUsageProvider, SubscriptionUsageResult,
-    SubscriptionUsageStatus,
 };
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType,
@@ -284,14 +281,13 @@ async fn run_helper_binary(
     Ok(command.output().await?)
 }
 
-fn parse_single_line_result(output: &Output) -> TestResult<SubscriptionUsageResult> {
+fn assert_empty_stdout(output: &Output) -> TestResult {
     let stdout = std::str::from_utf8(&output.stdout)?;
-    let trimmed = stdout.trim_end_matches('\n');
     assert!(
-        !trimmed.contains('\n'),
-        "expected single JSON line, got: {stdout}"
+        stdout.is_empty(),
+        "expected empty stdout for thin trigger helper, got: {stdout}"
     );
-    Ok(serde_json::from_str(trimmed)?)
+    Ok(())
 }
 
 fn write_executable_script(dir: &Path, name: &str, script: &str) -> TestResult<PathBuf> {
@@ -644,44 +640,13 @@ async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) ->
             "available_count": 2
         }
     });
-    let now_secs = Utc::now().timestamp();
-    let format_utc = |epoch_secs: i64| -> TestResult<String> {
-        let dt = DateTime::<Utc>::from_timestamp(epoch_secs, 0)
-            .ok_or("failed to format test UTC timestamp")?;
-        Ok(dt.to_rfc3339_opts(SecondsFormat::Secs, true))
-    };
-    let redeemed_expires_at = format_utc(now_secs + 5 * 86_400)?;
-    let earliest_expires_at = format_utc(now_secs + 15 * 86_400)?;
-    let later_expires_at = format_utc(now_secs + 30 * 86_400)?;
-
     let credits_body = json!({
         "available_count": 2,
         "credits": [
             {
-                "id": "expired",
-                "status": "available",
-                "expires_at": "2020-01-01T00:00:00Z",
-                "granted_at": "2019-12-01T00:00:00Z",
-                "reset_type": "weekly"
-            },
-            {
-                "id": "redeemed",
-                "status": "redeemed",
-                "expires_at": redeemed_expires_at,
-                "granted_at": "2020-01-01T00:00:00Z",
-                "reset_type": "weekly"
-            },
-            {
-                "id": "later",
-                "status": "available",
-                "expires_at": later_expires_at,
-                "granted_at": "2020-01-01T00:00:00Z",
-                "reset_type": "weekly"
-            },
-            {
                 "id": "earliest",
                 "status": "available",
-                "expires_at": earliest_expires_at,
+                "expires_at": "2035-06-01T00:00:00Z",
                 "granted_at": "2020-01-01T00:00:00Z",
                 "reset_type": "weekly"
             }
@@ -745,38 +710,7 @@ async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) ->
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let result = parse_single_line_result(&output)?;
-    assert_eq!(result.provider, SubscriptionUsageProvider::Codex);
-    assert_eq!(result.status, SubscriptionUsageStatus::Ok);
-    assert!(result.failure.is_none());
-
-    let snapshot = result.snapshot.ok_or("missing snapshot")?;
-    assert_eq!(snapshot.plan_type.as_deref(), Some("pro"));
-    let usage = snapshot.usage.ok_or("missing usage")?;
-    let five_hour = usage.five_hour.ok_or("missing fiveHour")?;
-    assert_eq!(five_hour.used_percent, Some(0.0));
-    assert_eq!(five_hour.remaining_percent, Some(100.0));
-    assert_eq!(five_hour.window_seconds, Some(18_000));
-    assert_eq!(five_hour.reset_at.as_deref(), Some("2027-01-15T08:00:00Z"));
-    let weekly = usage.weekly.ok_or("missing weekly")?;
-    assert_eq!(weekly.used_percent, Some(40.0));
-    assert_eq!(weekly.remaining_percent, Some(60.0));
-    assert_eq!(weekly.window_seconds, Some(604_800));
-
-    let credits = snapshot.credits.ok_or("missing credits")?;
-    assert_eq!(credits.balance, Some(12.5));
-    assert!(!credits.unlimited);
-
-    let reset_credits = snapshot.reset_credits.ok_or("missing resetCredits")?;
-    assert_eq!(reset_credits.available_count, Some(2));
-    assert_eq!(
-        reset_credits.next_expires_at.as_deref(),
-        Some(earliest_expires_at.as_str())
-    );
-    assert_eq!(
-        reset_credits.details_status,
-        ResetCreditDetailsStatus::Fetched
-    );
+    assert_empty_stdout(&output)?;
 
     let requests = server.recorded_requests();
     assert!(requests.iter().any(|r| {
@@ -811,103 +745,6 @@ async fn run_full_happy_path_and_isolation(codex_bin_override: Option<&Path>) ->
         fs::read_to_string(caller_cwd.path().join(".codex/config.toml"))?,
         "project_sentinel = true\n"
     );
-    assert_dir_empty(temp_parent.path())?;
-    Ok(())
-}
-
-async fn run_zero_missing_and_no_placeholder_plan(codex_bin_override: Option<&Path>) -> TestResult {
-    let unknown_plan_usage = json!({
-        "plan_type": "future_unrecognized_tier",
-        "rate_limit": {
-            "allowed": true,
-            "limit_reached": false,
-            "primary_window": {
-                "used_percent": 0,
-                "limit_window_seconds": 18_000,
-                "reset_after_seconds": 18_000,
-                "reset_at": 1_800_000_000
-            }
-        },
-        "credits": {
-            "has_credits": false,
-            "unlimited": false,
-            "balance": "0"
-        },
-        "rate_limit_reset_credits": {
-            "available_count": 0
-        }
-    });
-    let server = ControlledHttpsServer::start(
-        MockHttpResponse::json(200, "OK", &unknown_plan_usage),
-        MockHttpResponse::json(200, "OK", &json!({ "available_count": 0, "credits": [] })),
-    )
-    .await?;
-    let temp_parent = tempfile::tempdir()?;
-
-    let output = run_helper_binary(
-        &["codex"],
-        Some(&server.ca_cert_path),
-        Some(&server.base_url()),
-        codex_bin_override,
-        temp_parent.path(),
-        &[],
-        None,
-    )
-    .await?;
-    assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
-    let snapshot = parse_single_line_result(&output)?
-        .snapshot
-        .ok_or("missing snapshot")?;
-    assert_eq!(
-        snapshot.plan_type, None,
-        "must never infer synthetic plus plan from placeholder JWT"
-    );
-    let usage = snapshot.usage.ok_or("missing usage")?;
-    assert_eq!(
-        usage.five_hour.as_ref().and_then(|w| w.used_percent),
-        Some(0.0)
-    );
-    assert!(usage.weekly.is_none());
-    assert_eq!(snapshot.credits.as_ref().and_then(|c| c.balance), Some(0.0));
-    let rc = snapshot.reset_credits.ok_or("missing resetCredits")?;
-    assert_eq!(rc.available_count, Some(0));
-    assert_eq!(rc.next_expires_at, None);
-    assert_eq!(rc.details_status, ResetCreditDetailsStatus::Fetched);
-    assert_dir_empty(temp_parent.path())?;
-
-    // Missing sections stay None rather than fabricating zeros.
-    let minimal_usage = json!({
-        "plan_type": "free",
-        "rate_limit": null,
-        "credits": null,
-        "rate_limit_reset_credits": null
-    });
-    let server_min = ControlledHttpsServer::start(
-        MockHttpResponse::json(200, "OK", &minimal_usage),
-        MockHttpResponse::json(200, "OK", &json!({ "available_count": 0, "credits": [] })),
-    )
-    .await?;
-    let output_min = run_helper_binary(
-        &["codex", "--exclude-reset-credit-details"],
-        Some(&server_min.ca_cert_path),
-        Some(&server_min.base_url()),
-        codex_bin_override,
-        temp_parent.path(),
-        &[],
-        None,
-    )
-    .await?;
-    assert_eq!(
-        output_min.status.code(),
-        Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS)
-    );
-    let min_snap = parse_single_line_result(&output_min)?
-        .snapshot
-        .ok_or("missing snapshot")?;
-    assert_eq!(min_snap.plan_type.as_deref(), Some("free"));
-    assert!(min_snap.usage.is_none());
-    assert!(min_snap.credits.is_none());
-    assert!(min_snap.reset_credits.is_none());
     assert_dir_empty(temp_parent.path())?;
     Ok(())
 }
@@ -951,14 +788,7 @@ async fn run_exclude_reset_credit_details(codex_bin_override: Option<&Path>) -> 
     )
     .await?;
     assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
-    let snapshot = parse_single_line_result(&output)?
-        .snapshot
-        .ok_or("missing snapshot")?;
-    assert_eq!(snapshot.plan_type.as_deref(), Some("plus"));
-    let rc = snapshot.reset_credits.ok_or("missing resetCredits")?;
-    assert_eq!(rc.available_count, Some(3));
-    assert_eq!(rc.next_expires_at, None);
-    assert_eq!(rc.details_status, ResetCreditDetailsStatus::Excluded);
+    assert_empty_stdout(&output)?;
 
     let requests = server.recorded_requests();
     assert!(requests.iter().any(|r| r.path == "/backend-api/wham/usage"));
@@ -972,7 +802,7 @@ async fn run_exclude_reset_credit_details(codex_bin_override: Option<&Path>) -> 
     Ok(())
 }
 
-async fn run_credit_detail_failures_preserve_quota_and_count(
+async fn run_credit_detail_failures_still_succeed_when_usage_ok(
     codex_bin_override: Option<&Path>,
 ) -> TestResult {
     let usage_body = json!({
@@ -1013,54 +843,38 @@ async fn run_credit_detail_failures_preserve_quota_and_count(
         )
         .await?;
         assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
-        let snapshot = parse_single_line_result(&output)?
-            .snapshot
-            .ok_or("missing snapshot")?;
-        assert_eq!(snapshot.plan_type.as_deref(), Some("team"));
-        assert_eq!(
-            snapshot
-                .usage
-                .as_ref()
-                .and_then(|u| u.five_hour.as_ref())
-                .and_then(|w| w.used_percent),
-            Some(30.0)
+        assert_empty_stdout(&output)?;
+        let requests = server.recorded_requests();
+        assert!(requests.iter().any(|r| r.path == "/backend-api/wham/usage"));
+        assert!(
+            requests
+                .iter()
+                .any(|r| r.path == "/backend-api/wham/rate-limit-reset-credits")
         );
-        let rc = snapshot.reset_credits.ok_or("missing resetCredits")?;
-        assert_eq!(rc.available_count, Some(2));
-        assert_eq!(rc.next_expires_at, None);
-        assert_eq!(rc.details_status, ResetCreditDetailsStatus::Unavailable);
         assert_dir_empty(temp_parent.path())?;
     }
     Ok(())
 }
 
-async fn run_upstream_usage_failures_classify_without_raw_leak(
+async fn run_upstream_usage_failures_exit_1_without_raw_leak(
     codex_bin_override: Option<&Path>,
 ) -> TestResult {
     let temp_parent = tempfile::tempdir()?;
     let cases = [
         (
             MockHttpResponse::text(401, "Unauthorized", r#"{"secret":"RAW_LEAK_401"}"#),
-            SubscriptionUsageFailureCode::UpstreamAuth,
-            Some(401),
             "RAW_LEAK_401",
         ),
         (
             MockHttpResponse::text(429, "Too Many Requests", r#"{"secret":"RAW_LEAK_429"}"#),
-            SubscriptionUsageFailureCode::UpstreamRateLimited,
-            Some(429),
             "RAW_LEAK_429",
         ),
         (
             MockHttpResponse::text(500, "Internal Server Error", "RAW_LEAK_500"),
-            SubscriptionUsageFailureCode::UpstreamUnavailable,
-            Some(500),
             "RAW_LEAK_500",
         ),
         (
             MockHttpResponse::text(200, "OK", "login failed: 401 RAW_LEAK_200"),
-            SubscriptionUsageFailureCode::ProtocolError,
-            None,
             "RAW_LEAK_200",
         ),
         (
@@ -1069,13 +883,11 @@ async fn run_upstream_usage_failures_classify_without_raw_leak(
                 "OK",
                 r#"{"rate_limit":"failed: 401 RAW_LEAK_200_JSON"}"#,
             ),
-            SubscriptionUsageFailureCode::ProtocolError,
-            None,
             "RAW_LEAK_200_JSON",
         ),
     ];
 
-    for (usage_resp, expected_code, expected_status, leak_marker) in cases {
+    for (usage_resp, leak_marker) in cases {
         let server = ControlledHttpsServer::start(
             usage_resp,
             MockHttpResponse::json(200, "OK", &json!({ "available_count": 0, "credits": [] })),
@@ -1092,16 +904,11 @@ async fn run_upstream_usage_failures_classify_without_raw_leak(
         )
         .await?;
         assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
-        let raw_stdout = std::str::from_utf8(&output.stdout)?;
-        assert!(!raw_stdout.contains(leak_marker));
-        assert!(!raw_stdout.contains("127.0.0.1"));
-        assert!(!raw_stdout.contains("backend-api"));
-        let result = parse_single_line_result(&output)?;
-        assert_eq!(result.status, SubscriptionUsageStatus::Error);
-        assert!(result.snapshot.is_none());
-        let failure = result.failure.ok_or("missing failure")?;
-        assert_eq!(failure.code, expected_code);
-        assert_eq!(failure.upstream_status, expected_status);
+        assert_empty_stdout(&output)?;
+        let raw_stderr = std::str::from_utf8(&output.stderr)?;
+        assert!(!raw_stderr.contains(leak_marker));
+        assert!(!raw_stderr.contains("127.0.0.1"));
+        assert!(!raw_stderr.contains("backend-api"));
         assert_dir_empty(temp_parent.path())?;
     }
     Ok(())
@@ -1200,8 +1007,7 @@ async fn run_concurrent_main_session_untouched(codex_bin_override: Option<&Path>
     )
     .await?;
     assert_eq!(output.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
-    let result = parse_single_line_result(&output)?;
-    assert_eq!(result.status, SubscriptionUsageStatus::Ok);
+    assert_empty_stdout(&output)?;
 
     // Verify main session is still alive and responsive after the probe exits.
     main_stdin
@@ -1236,13 +1042,6 @@ async fn codex_full_happy_path_and_isolation() -> TestResult {
 }
 
 #[tokio::test]
-async fn codex_distinguishes_zero_missing_and_never_infers_placeholder_plan() -> TestResult {
-    let peer_dir = tempfile::tempdir()?;
-    let peer = write_codex_http_peer(peer_dir.path())?;
-    run_zero_missing_and_no_placeholder_plan(Some(&peer)).await
-}
-
-#[tokio::test]
 async fn codex_exclude_reset_credit_details_skips_details_request() -> TestResult {
     let peer_dir = tempfile::tempdir()?;
     let peer = write_codex_http_peer(peer_dir.path())?;
@@ -1250,17 +1049,17 @@ async fn codex_exclude_reset_credit_details_skips_details_request() -> TestResul
 }
 
 #[tokio::test]
-async fn codex_credit_detail_failures_preserve_quota_and_count() -> TestResult {
+async fn codex_credit_detail_failures_still_succeed_when_usage_ok() -> TestResult {
     let peer_dir = tempfile::tempdir()?;
     let peer = write_codex_http_peer(peer_dir.path())?;
-    run_credit_detail_failures_preserve_quota_and_count(Some(&peer)).await
+    run_credit_detail_failures_still_succeed_when_usage_ok(Some(&peer)).await
 }
 
 #[tokio::test]
-async fn codex_upstream_usage_failures_classify_without_raw_leak() -> TestResult {
+async fn codex_upstream_usage_failures_exit_1_without_raw_leak() -> TestResult {
     let peer_dir = tempfile::tempdir()?;
     let peer = write_codex_http_peer(peer_dir.path())?;
-    run_upstream_usage_failures_classify_without_raw_leak(Some(&peer)).await
+    run_upstream_usage_failures_exit_1_without_raw_leak(Some(&peer)).await
 }
 
 #[tokio::test]
@@ -1278,10 +1077,9 @@ async fn packaged_codex_rootfs_end_to_end_suite() -> TestResult {
         "packaged codex binary must exist at {REAL_CODEX_BINARY}"
     );
     run_full_happy_path_and_isolation(None).await?;
-    run_zero_missing_and_no_placeholder_plan(None).await?;
     run_exclude_reset_credit_details(None).await?;
-    run_credit_detail_failures_preserve_quota_and_count(None).await?;
-    run_upstream_usage_failures_classify_without_raw_leak(None).await?;
+    run_credit_detail_failures_still_succeed_when_usage_ok(None).await?;
+    run_upstream_usage_failures_exit_1_without_raw_leak(None).await?;
     run_concurrent_main_session_untouched(None).await?;
     Ok(())
 }
@@ -1313,14 +1111,10 @@ printf 'not-valid-json-STDOUT_SECRET_MARKER\n'
     )
     .await?;
     assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
-    let raw = std::str::from_utf8(&out.stdout)?;
-    assert!(!raw.contains("STDOUT_SECRET_MARKER"));
-    assert!(!raw.contains("STDERR_SECRET_MARKER"));
-    let parsed = parse_single_line_result(&out)?;
-    assert_eq!(
-        parsed.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::ProtocolError)
-    );
+    assert_empty_stdout(&out)?;
+    let raw_stderr = std::str::from_utf8(&out.stderr)?;
+    assert!(!raw_stderr.contains("STDOUT_SECRET_MARKER"));
+    assert!(!raw_stderr.contains("STDERR_SECRET_MARKER"));
     assert_dir_empty(temp_parent.path())?;
 
     // 2. Truncated response without newline followed by EOF.
@@ -1346,11 +1140,7 @@ printf '{"jsonrpc":"2.0","id":2,"result":{"rateLimits":'
     )
     .await?;
     assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
-    let parsed = parse_single_line_result(&out)?;
-    assert_eq!(
-        parsed.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::ProtocolError)
-    );
+    assert_empty_stdout(&out)?;
     assert_dir_empty(temp_parent.path())?;
 
     // 3. Oversized stdout line (> 64 KiB).
@@ -1375,14 +1165,7 @@ printf '"}}\n'
     )
     .await?;
     assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
-    let raw = std::str::from_utf8(&out.stdout)?;
-    assert!(raw.len() < 512);
-    assert!(!raw.contains("AAAA"));
-    let parsed = parse_single_line_result(&out)?;
-    assert_eq!(
-        parsed.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::OutputLimitExceeded)
-    );
+    assert_empty_stdout(&out)?;
     assert_dir_empty(temp_parent.path())?;
 
     // 4. Child environment + isolated auth.json verification (no placeholder plan_type, no Run tokens).
@@ -1476,11 +1259,7 @@ printf '{{"jsonrpc":"2.0","id":2,"result":{result_payload}}}\n'
         )
         .await?;
         assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
-        let parsed = parse_single_line_result(&out)?;
-        assert_eq!(
-            parsed.failure.map(|f| f.code),
-            Some(SubscriptionUsageFailureCode::ProtocolError)
-        );
+        assert_empty_stdout(&out)?;
         assert_dir_empty(temp_parent.path())?;
     }
 
@@ -1519,14 +1298,10 @@ printf '{"jsonrpc":"2.0","id":2,"result":{"rateLimits":{"planType":"pro"}}}\n'
     )
     .await?;
     assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_SUCCESS));
-    let parsed = parse_single_line_result(&out)?;
-    assert_eq!(
-        parsed.snapshot.and_then(|s| s.plan_type).as_deref(),
-        Some("pro")
-    );
+    assert_empty_stdout(&out)?;
     assert_dir_empty(temp_parent.path())?;
 
-    // 7. Excessive server notification flood fails with OutputLimitExceeded.
+    // 7. Excessive server notification flood fails cleanly.
     let flood = write_executable_script(
         scripts.path(),
         "flood-codex",
@@ -1550,11 +1325,7 @@ done
     )
     .await?;
     assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
-    let parsed = parse_single_line_result(&out)?;
-    assert_eq!(
-        parsed.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::OutputLimitExceeded)
-    );
+    assert_empty_stdout(&out)?;
     assert_dir_empty(temp_parent.path())?;
     Ok(())
 }
@@ -1598,11 +1369,7 @@ wait
     )
     .await?;
     assert_eq!(out.status.code(), Some(SUBSCRIPTION_USAGE_EXIT_FAILED));
-    let parsed = parse_single_line_result(&out)?;
-    assert_eq!(
-        parsed.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::Timeout)
-    );
+    assert_empty_stdout(&out)?;
     assert!(
         timeout_ready_file.exists(),
         "hanging-codex did not finish setup before timeout"
@@ -1611,7 +1378,7 @@ wait
     wait_for_pid_exit(grandchild_pid, Duration::from_secs(5))?;
     assert_dir_empty(temp_parent.path())?;
 
-    // 2. External SIGTERM cancels CLI helper, kills grandchild, emits cancelled JSON, cleans temp dir.
+    // 2. External SIGTERM cancels CLI helper, kills grandchild, exits 1 with empty stdout, cleans temp dir.
     let term_pid_file = scripts.path().join("term-grandchild.pid");
     let term_ready_file = scripts.path().join("term-ready");
     let term_script = write_executable_script(
@@ -1665,11 +1432,7 @@ wait
         term_output.status.code(),
         Some(SUBSCRIPTION_USAGE_EXIT_FAILED)
     );
-    let parsed_term = parse_single_line_result(&term_output)?;
-    assert_eq!(
-        parsed_term.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::Cancelled)
-    );
+    assert_empty_stdout(&term_output)?;
     let term_grandchild: i32 = fs::read_to_string(&term_pid_file)?.trim().parse()?;
     wait_for_pid_exit(term_grandchild, Duration::from_secs(5))?;
     assert_dir_empty(temp_parent.path())?;
@@ -1682,14 +1445,8 @@ wait
         exclude_reset_credit_details: true,
         timeout: Duration::from_secs(5),
         proxy_ca_env: ProxyCaEnv::from_overrides(None, None, None),
-        now: None,
     };
-    let inproc = collect_codex(&request, cancel).await;
-    assert_eq!(inproc.status, SubscriptionUsageStatus::Error);
-    assert_eq!(
-        inproc.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::Cancelled)
-    );
+    assert!(!collect_codex(&request, cancel).await);
 
     // 4. In-process Rust library API validates timeout and account_id before spawning.
     let bad_request = CodexSubscriptionUsageRequest {
@@ -1697,14 +1454,8 @@ wait
         exclude_reset_credit_details: true,
         timeout: Duration::from_secs(5),
         proxy_ca_env: ProxyCaEnv::from_overrides(None, None, None),
-        now: None,
     };
-    let invalid = collect_codex(&bad_request, CancellationToken::new()).await;
-    assert_eq!(invalid.status, SubscriptionUsageStatus::Error);
-    assert_eq!(
-        invalid.failure.map(|f| f.code),
-        Some(SubscriptionUsageFailureCode::InvalidRequest)
-    );
+    assert!(!collect_codex(&bad_request, CancellationToken::new()).await);
     Ok(())
 }
 

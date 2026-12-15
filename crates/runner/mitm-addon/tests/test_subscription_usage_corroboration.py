@@ -263,7 +263,7 @@ def test_malformed_credits_does_not_discard_valid_windows() -> None:
     assert len(records) == 1
     assert records[0]["body"] == {
         "primaryWindow": {"usedPercent": 15.0, "limitWindowSeconds": 18000},
-        "credits": {"unlimited": False},
+        "credits": {"unlimited": False, "balance": None},
     }
 
 
@@ -404,3 +404,148 @@ def test_rejects_ambiguous_missing_or_uninjected_auth() -> None:
     flow_err = _make_flow()
     flow_err.metadata[metadata_keys.FIREWALL_ACTION] = "DENY"
     assert _run_and_capture(flow_err) == []
+
+
+def _make_ephemeral_rule(
+    *,
+    host: str = "chatgpt.com",
+    port: int = 443,
+    path: str = "/backend-api/wham/usage",
+    inject_headers: tuple[tuple[bytes, bytes], ...] = (
+        (b"authorization", b"Bearer secret-token"),
+        (b"chatgpt-account-id", b"acct-123"),
+    ),
+) -> corroboration.ephemeral_registry.Rule:
+    return corroboration.ephemeral_registry.Rule(
+        host=host,
+        port=port,
+        methods=frozenset({"GET"}),
+        path_prefixes=(),
+        exact_paths=frozenset({path}),
+        inject_headers=inject_headers,
+        strip_headers=frozenset({b"cookie"}),
+    )
+
+
+def _make_ephemeral_flow(
+    *,
+    url: str = "https://chatgpt.com/backend-api/wham/usage",
+    status_code: int = 200,
+    content: bytes = DEFAULT_VALID_BODY,
+    headers: dict[str, str] | None = None,
+):
+    flow = tflow.tflow(resp=True)
+    flow.request.method = "GET"
+    flow.request.url = url
+    assert flow.response is not None
+    flow.response.status_code = status_code
+    flow.response.raw_content = content
+    if headers:
+        for k, v in headers.items():
+            flow.response.headers[k] = v
+    return flow
+
+
+def test_ephemeral_observes_usage_and_reset_credit_details_streamed_and_buffered() -> None:
+    usage_payload = {
+        "plan_type": "pro",
+        "email": "private@example.com",
+        "rate_limit": {
+            "primary_window": {"used_percent": 30, "limit_window_seconds": 18000},
+        },
+        "credits": {"unlimited": False, "balance": "12.50"},
+        "rate_limit_reset_credits": {"available_count": 2},
+    }
+    compressed = gzip.compress(json.dumps(usage_payload).encode("utf-8"))
+    flow = _make_ephemeral_flow(content=b"", headers={"content-encoding": "gzip"})
+    rule = _make_ephemeral_rule(path="/backend-api/wham/usage")
+    corroboration.prepare_ephemeral_flow(flow, rule, "/backend-api/wham/usage")
+    observer = corroboration.ephemeral_response_stream_observer(flow)
+    assert observer is not None
+    observer(compressed[:12])
+    observer(compressed[12:])
+    observer(b"")
+    usage_body, details = corroboration.finalize_ephemeral_response(flow)
+    assert details is None
+    assert usage_body == {
+        "planType": "pro",
+        "primaryWindow": {"usedPercent": 30.0, "limitWindowSeconds": 18000},
+        "credits": {"unlimited": False, "balance": 12.5},
+        "resetCreditsAvailableCount": 2,
+    }
+
+    details_payload = {
+        "credits": [
+            {"status": "used", "expires_at": "2099-01-01T00:00:00Z"},
+            {"status": "available", "expires_at": "2020-01-01T00:00:00Z"},
+            {"status": "available", "expires_at": "2099-06-02T12:00:00Z"},
+            {"status": "available", "expires_at": "2099-06-01T12:00:00+00:00"},
+            {"status": "available", "expires_at": None},
+        ]
+    }
+    zstd_details = zstd.compress(json.dumps(details_payload).encode("utf-8"))
+    details_flow = _make_ephemeral_flow(
+        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        content=b"",
+        headers={"content-encoding": "zstd"},
+    )
+    details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
+    corroboration.prepare_ephemeral_flow(
+        details_flow, details_rule, "/backend-api/wham/rate-limit-reset-credits"
+    )
+    details_observer = corroboration.ephemeral_response_stream_observer(details_flow)
+    assert details_observer is not None
+    details_observer(zstd_details)
+    details_observer(b"")
+    usage_body2, details2 = corroboration.finalize_ephemeral_response(details_flow)
+    assert usage_body2 is None
+    assert details2 == {"nextExpiresAt": "2099-06-01T12:00:00Z"}
+
+    # Empty credits list is a valid fetched result with nextExpiresAt=None.
+    empty_flow = _make_ephemeral_flow(
+        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        content=b'{"credits":[]}',
+    )
+    corroboration.prepare_ephemeral_flow(
+        empty_flow, details_rule, "/backend-api/wham/rate-limit-reset-credits"
+    )
+    assert corroboration.finalize_ephemeral_response(empty_flow) == (
+        None,
+        {"nextExpiresAt": None},
+    )
+
+
+def test_ephemeral_rejects_unauthenticated_query_malformed_and_released_flows() -> None:
+    # Missing required injected headers must not attach observation.
+    missing_auth = _make_ephemeral_rule(inject_headers=((b"authorization", b"Bearer token"),))
+    flow_unauth = _make_ephemeral_flow()
+    corroboration.prepare_ephemeral_flow(flow_unauth, missing_auth, "/backend-api/wham/usage")
+    assert corroboration.ephemeral_response_stream_observer(flow_unauth) is None
+    assert corroboration.finalize_ephemeral_response(flow_unauth) == (None, None)
+
+    # Query string must not be observed.
+    flow_query = _make_ephemeral_flow(url="https://chatgpt.com/backend-api/wham/usage?foo=1")
+    corroboration.prepare_ephemeral_flow(
+        flow_query, _make_ephemeral_rule(), "/backend-api/wham/usage"
+    )
+    assert corroboration.finalize_ephemeral_response(flow_query) == (None, None)
+
+    # Malformed reset-credit details body returns None (unavailable, not cached).
+    details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
+    for bad_body in (b"not-json", b'{"credits":"bad"}', b'{"credits":[123]}'):
+        flow_bad = _make_ephemeral_flow(
+            url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+            content=bad_body,
+        )
+        corroboration.prepare_ephemeral_flow(
+            flow_bad, details_rule, "/backend-api/wham/rate-limit-reset-credits"
+        )
+        assert corroboration.finalize_ephemeral_response(flow_bad) == (None, None)
+
+    # Release discards buffered state before finalize.
+    flow_released = _make_ephemeral_flow()
+    corroboration.prepare_ephemeral_flow(
+        flow_released, _make_ephemeral_rule(), "/backend-api/wham/usage"
+    )
+    corroboration.release_ephemeral_flow(flow_released)
+    assert corroboration.finalize_ephemeral_response(flow_released) == (None, None)

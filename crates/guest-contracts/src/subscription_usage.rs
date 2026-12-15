@@ -1,9 +1,10 @@
-//! Shared contract for standalone guest subscription-usage collection.
+//! Shared contract for standalone guest subscription-usage probes.
 //!
 //! Ordinary Runs invoke the guest-agent library directly, while EphemeralTask
 //! runs invoke `/usr/local/bin/guest-agent subscription-usage <provider>` with
 //! literal arguments and no Run environment or payload scripts. Both paths
-//! produce the same bounded JSON envelope.
+//! act strictly as thin triggers that run the official provider CLI so the
+//! Runner host MITM proxy observes and extracts the upstream response.
 
 use serde::{Deserialize, Serialize};
 
@@ -26,15 +27,12 @@ pub const SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS: u64 = 15_000;
 pub const SUBSCRIPTION_USAGE_MIN_TIMEOUT_MS: u64 = 1_000;
 /// Longest accepted probe timeout.
 pub const SUBSCRIPTION_USAGE_MAX_TIMEOUT_MS: u64 = 60_000;
-/// Maximum serialized JSON output size emitted by the helper.
-pub const SUBSCRIPTION_USAGE_MAX_OUTPUT_BYTES: usize = 64 * 1024;
 /// Maximum length accepted for a workspace/account identifier.
 pub const SUBSCRIPTION_USAGE_MAX_ACCOUNT_ID_BYTES: usize = 256;
 
-/// Exit code when the helper emitted a successful (`status: "ok"`) result.
+/// Exit code when the isolated provider CLI probe completed its read RPC.
 pub const SUBSCRIPTION_USAGE_EXIT_SUCCESS: i32 = 0;
-/// Exit code when the helper emitted a classified failure (`status: "error"`)
-/// or could not serialize its output.
+/// Exit code when probe setup, spawn, timeout, cancellation, protocol, or RPC failed.
 pub const SUBSCRIPTION_USAGE_EXIT_FAILED: i32 = 1;
 /// Exit code when CLI arguments failed validation before execution.
 pub const SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST: i32 = 2;
@@ -67,181 +65,6 @@ impl SubscriptionUsageProvider {
         match value {
             SUBSCRIPTION_USAGE_CODEX_PROVIDER => Some(Self::Codex),
             _ => None,
-        }
-    }
-}
-
-/// Top-level outcome status of one subscription-usage probe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SubscriptionUsageStatus {
-    /// Usage data was collected and normalized into `snapshot`.
-    Ok,
-    /// Collection failed; `failure` carries a classified code without raw CLI output.
-    Error,
-}
-
-/// Machine-readable failure classification without raw CLI stdout/stderr text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SubscriptionUsageFailureCode {
-    /// Caller-supplied request options failed validation.
-    InvalidRequest,
-    /// Isolated workspace, config, or placeholder auth preparation failed.
-    SetupFailed,
-    /// The trusted provider CLI binary could not be spawned.
-    SpawnFailed,
-    /// The probe exceeded its wall-clock deadline.
-    Timeout,
-    /// The probe was cancelled by token or termination signal.
-    Cancelled,
-    /// Child output exceeded bounded line, total-byte, or message limits.
-    OutputLimitExceeded,
-    /// Child output was malformed, truncated, non-UTF-8, or failed schema decoding.
-    ProtocolError,
-    /// The child process exited before returning a response.
-    ChildExited,
-    /// Upstream rejected credentials or access (HTTP 401/403).
-    UpstreamAuth,
-    /// Upstream rate-limited the usage request (HTTP 429).
-    UpstreamRateLimited,
-    /// Upstream was unavailable or unreachable (HTTP 5xx or transport failure).
-    UpstreamUnavailable,
-    /// Upstream returned another non-2xx HTTP error (e.g. 4xx).
-    UpstreamError,
-    /// The provider app-server returned an unclassified JSON-RPC error.
-    RpcError,
-}
-
-/// Structured failure metadata emitted when `status` is [`SubscriptionUsageStatus::Error`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SubscriptionUsageFailure {
-    /// Stable failure category.
-    pub code: SubscriptionUsageFailureCode,
-    /// Optional upstream HTTP status code when observed by the adapter.
-    pub upstream_status: Option<u16>,
-}
-
-/// Normalized quota window observation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SubscriptionUsageWindow {
-    /// Percentage of the window consumed, clamped to `0.0..=100.0`.
-    /// `None` indicates a missing field; `Some(0.0)` indicates 0% used.
-    pub used_percent: Option<f64>,
-    /// Remaining percentage (`100.0 - used_percent`), or `None` when `used_percent` is missing.
-    pub remaining_percent: Option<f64>,
-    /// Window reset timestamp formatted as RFC 3339 UTC (`YYYY-MM-DDTHH:MM:SSZ`).
-    pub reset_at: Option<String>,
-    /// Window length in seconds (for example `18000` for 5 hours, `604800` for weekly).
-    pub window_seconds: Option<i64>,
-}
-
-/// Mapped five-hour and weekly quota slots.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SubscriptionUsageWindows {
-    /// Five-hour window (or positional primary fallback for non-standard durations).
-    pub five_hour: Option<SubscriptionUsageWindow>,
-    /// Weekly window (or positional secondary fallback for non-standard durations).
-    pub weekly: Option<SubscriptionUsageWindow>,
-}
-
-/// Credit balance snapshot reported alongside subscription quotas.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SubscriptionUsageCredits {
-    /// Parsed finite non-negative credit balance. `None` indicates missing/unparseable;
-    /// `Some(0.0)` indicates an explicit zero balance.
-    pub balance: Option<f64>,
-    /// Whether the account has unlimited credits.
-    pub unlimited: bool,
-}
-
-/// Outcome of the optional reset-credit expiry detail lookup.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResetCreditDetailsStatus {
-    /// Detailed reset-credit entries were fetched and parsed.
-    Fetched,
-    /// Detailed lookup was intentionally skipped via `excludeResetCreditDetails`.
-    Excluded,
-    /// Detailed lookup was requested but unavailable, denied, or unparseable.
-    Unavailable,
-}
-
-/// Rate-limit reset credit count and optional earliest future expiry.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SubscriptionUsageResetCredits {
-    /// Number of available reset credits (`None` when missing; `Some(0)` when zero).
-    pub available_count: Option<u64>,
-    /// Earliest strictly-future expiry among `available` reset credits (RFC 3339 UTC).
-    pub next_expires_at: Option<String>,
-    /// Whether detailed expiry entries were fetched, excluded, or unavailable.
-    pub details_status: ResetCreditDetailsStatus,
-}
-
-/// Normalized subscription usage snapshot emitted on success.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SubscriptionUsageSnapshot {
-    /// Upstream-observed plan tier (never inferred from the placeholder JWT;
-    /// missing or unrecognized values map to `None`).
-    pub plan_type: Option<String>,
-    /// Mapped quota windows (`None` when neither window was present).
-    pub usage: Option<SubscriptionUsageWindows>,
-    /// Credit balance metadata (`None` when omitted by upstream).
-    pub credits: Option<SubscriptionUsageCredits>,
-    /// Reset credit summary and optional expiry (`None` when omitted by upstream).
-    pub reset_credits: Option<SubscriptionUsageResetCredits>,
-}
-
-/// Single bounded JSON envelope returned by the subscription-usage helper.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SubscriptionUsageResult {
-    /// Provider adapter that produced this result.
-    pub provider: SubscriptionUsageProvider,
-    /// High-level outcome status.
-    pub status: SubscriptionUsageStatus,
-    /// Populated when `status` is [`SubscriptionUsageStatus::Ok`].
-    pub snapshot: Option<SubscriptionUsageSnapshot>,
-    /// Populated when `status` is [`SubscriptionUsageStatus::Error`].
-    pub failure: Option<SubscriptionUsageFailure>,
-}
-
-impl SubscriptionUsageResult {
-    /// Build a successful result.
-    #[must_use]
-    pub const fn ok(
-        provider: SubscriptionUsageProvider,
-        snapshot: SubscriptionUsageSnapshot,
-    ) -> Self {
-        Self {
-            provider,
-            status: SubscriptionUsageStatus::Ok,
-            snapshot: Some(snapshot),
-            failure: None,
-        }
-    }
-
-    /// Build a classified failure result without raw CLI output.
-    #[must_use]
-    pub const fn error(
-        provider: SubscriptionUsageProvider,
-        code: SubscriptionUsageFailureCode,
-        upstream_status: Option<u16>,
-    ) -> Self {
-        Self {
-            provider,
-            status: SubscriptionUsageStatus::Error,
-            snapshot: None,
-            failure: Some(SubscriptionUsageFailure {
-                code,
-                upstream_status,
-            }),
         }
     }
 }
@@ -303,63 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trips_ok_result_distinguishing_zero_from_missing() {
-        let result = SubscriptionUsageResult::ok(
-            SubscriptionUsageProvider::Codex,
-            SubscriptionUsageSnapshot {
-                plan_type: Some("pro".to_string()),
-                usage: Some(SubscriptionUsageWindows {
-                    five_hour: Some(SubscriptionUsageWindow {
-                        used_percent: Some(0.0),
-                        remaining_percent: Some(100.0),
-                        reset_at: Some("2027-01-15T12:00:00Z".to_string()),
-                        window_seconds: Some(18_000),
-                    }),
-                    weekly: None,
-                }),
-                credits: Some(SubscriptionUsageCredits {
-                    balance: Some(0.0),
-                    unlimited: false,
-                }),
-                reset_credits: Some(SubscriptionUsageResetCredits {
-                    available_count: Some(0),
-                    next_expires_at: None,
-                    details_status: ResetCreditDetailsStatus::Fetched,
-                }),
-            },
-        );
-
-        let json = serde_json::to_string(&result).unwrap();
-        assert!(json.len() <= SUBSCRIPTION_USAGE_MAX_OUTPUT_BYTES);
-        let parsed: SubscriptionUsageResult = serde_json::from_str(&json).unwrap();
-        assert_eq!(parsed, result);
-    }
-
-    #[test]
-    fn round_trips_classified_failure_without_free_form_fields() {
-        let result = SubscriptionUsageResult::error(
-            SubscriptionUsageProvider::Codex,
-            SubscriptionUsageFailureCode::UpstreamAuth,
-            Some(401),
-        );
-
-        let value = serde_json::to_value(&result).unwrap();
-        assert!(value.get("schemaVersion").is_none());
-        assert_eq!(value["provider"], "codex");
-        assert_eq!(value["status"], "error");
-        assert_eq!(value["snapshot"], serde_json::Value::Null);
-        assert_eq!(value["failure"]["code"], "upstream_auth");
-        assert_eq!(value["failure"]["upstreamStatus"], 401);
-
-        let parsed: SubscriptionUsageResult = serde_json::from_value(value).unwrap();
-        assert_eq!(parsed, result);
-    }
-
-    #[test]
-    fn rejects_unknown_fields_and_validates_inputs() {
-        let with_extra = r#"{"provider":"codex","status":"error","snapshot":null,"failure":{"code":"timeout","upstreamStatus":null},"extra":true}"#;
-        assert!(serde_json::from_str::<SubscriptionUsageResult>(with_extra).is_err());
-
+    fn validates_account_id_and_timeout_bounds() {
         assert!(is_valid_account_id("acct_123-abc"));
         assert!(!is_valid_account_id(""));
         assert!(!is_valid_account_id("acct with space"));

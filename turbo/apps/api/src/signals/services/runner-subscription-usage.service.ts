@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type {
-  RunnerSubscriptionUsageBody,
   RunnerSubscriptionUsagePublishRequest,
   RunnerSubscriptionUsagePublishResponse,
   RunnerSubscriptionUsageStatusResponse,
-  RunnerSubscriptionUsageWindow,
 } from "@okouai/api-contracts/contracts/runners";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -16,12 +14,10 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import { now } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
+import { buildObservedCodexUsage } from "./codex-observed-usage";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
-import type {
-  SubscriptionUsageMetadata,
-  SubscriptionUsageWindowMetadata,
-} from "./model-provider-subscription-usage.types";
+import type { SubscriptionUsageMetadata } from "./model-provider-subscription-usage.types";
 import {
   nextSubscriptionUsageCheckAtMs,
   storedSubscription,
@@ -29,17 +25,12 @@ import {
   subscriptionUsageDue,
   usageAuthRetryAfterMs,
 } from "./subscription-usage-cache";
-import {
-  codexUsageFromWindows,
-  providerUsageWindow,
-} from "./subscription-usage-windows";
 
 const CODEX_PROVIDER_TYPE = "codex-oauth-token";
 const RETRY_DELAY_MS = 60_000;
 const MIN_NEXT_CHECK_DELAY_MS = 1000;
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
-const MAX_RFC3339_EPOCH_SECONDS = 253_402_300_799;
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
 
@@ -139,60 +130,6 @@ const loadConnectedCodexAccount$ = command(
   },
 );
 
-function parseHostWindow(
-  raw: RunnerSubscriptionUsageWindow | undefined,
-  observedAtMs: number,
-): SubscriptionUsageWindowMetadata | null {
-  if (!raw) {
-    return null;
-  }
-  let resetAt: Date | null = null;
-  if (
-    raw.resetAtEpochSeconds !== undefined &&
-    raw.resetAtEpochSeconds <= MAX_RFC3339_EPOCH_SECONDS
-  ) {
-    resetAt = new Date(raw.resetAtEpochSeconds * 1000);
-  } else if (raw.resetAfterSeconds !== undefined) {
-    const resetMs = observedAtMs + raw.resetAfterSeconds * 1000;
-    if (resetMs <= MAX_RFC3339_EPOCH_SECONDS * 1000) {
-      resetAt = new Date(resetMs);
-    }
-  }
-  return providerUsageWindow({
-    usedPercent: raw.usedPercent,
-    resetAt,
-    windowSeconds: raw.limitWindowSeconds,
-  });
-}
-
-function buildHostObservedSnapshot(
-  hostBody: RunnerSubscriptionUsageBody,
-  observedAtMs: number,
-  nowMs: number,
-): {
-  readonly snapshot: ModelProviderSubscriptionUsageCache;
-  readonly usage: SubscriptionUsageMetadata | null;
-} {
-  const primary = parseHostWindow(hostBody.primaryWindow, observedAtMs);
-  const secondary = parseHostWindow(hostBody.secondaryWindow, observedAtMs);
-  const usage = codexUsageFromWindows(primary, secondary, nowMs);
-  const trimmedPlan = hostBody.planType?.trim();
-  const planType =
-    trimmedPlan && trimmedPlan.toLowerCase() !== "unknown" ? trimmedPlan : null;
-  const credits = hostBody.credits ?? null;
-  const resetCreditsCount = hostBody.resetCreditsAvailableCount ?? null;
-  return {
-    snapshot: {
-      planType,
-      subscriptionCredits: credits
-        ? { balance: credits.balance, unlimited: credits.unlimited }
-        : null,
-      subscriptionResetCredits: resetCreditsCount,
-    },
-    usage,
-  };
-}
-
 function shouldIgnoreObservation(
   account: AccountRow,
   httpStatus: number,
@@ -243,7 +180,7 @@ export const getRunnerSubscriptionUsageStatus$ = command(
     signal.throwIfAborted();
     if (
       !isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
+        FeatureSwitchKey.EphemeralSubscriptionUsage,
         featureSwitchContext,
       )
     ) {
@@ -273,7 +210,10 @@ export const getRunnerSubscriptionUsageStatus$ = command(
   },
 );
 
-type HostObservedSnapshot = ReturnType<typeof buildHostObservedSnapshot>;
+interface HostObservedSnapshot {
+  readonly snapshot: ModelProviderSubscriptionUsageCache;
+  readonly usage: SubscriptionUsageMetadata | null;
+}
 
 type ParsedObservation =
   | { readonly kind: "auth_rejected"; readonly effectiveObservedAtMs: number }
@@ -282,15 +222,6 @@ type ParsedObservation =
       readonly observed: HostObservedSnapshot;
       readonly effectiveObservedAtMs: number;
     };
-
-function hasUsableObservedSnapshot(observed: HostObservedSnapshot): boolean {
-  return (
-    observed.usage !== null ||
-    observed.snapshot.planType !== null ||
-    observed.snapshot.subscriptionCredits !== null ||
-    observed.snapshot.subscriptionResetCredits !== null
-  );
-}
 
 function parseObservationPayload(
   body: RunnerSubscriptionUsagePublishRequest,
@@ -308,13 +239,24 @@ function parseObservationPayload(
     return { kind: "auth_rejected", effectiveObservedAtMs };
   }
   if (httpStatus === 200 && hostBody !== undefined) {
-    const observed = buildHostObservedSnapshot(
+    const observed = buildObservedCodexUsage(
       hostBody,
       effectiveObservedAtMs,
       nowMs,
     );
-    if (hasUsableObservedSnapshot(observed)) {
-      return { kind: "success", observed, effectiveObservedAtMs };
+    if (observed.hasUsableData) {
+      return {
+        kind: "success",
+        observed: {
+          snapshot: {
+            planType: observed.planType,
+            subscriptionCredits: observed.credits,
+            subscriptionResetCredits: observed.resetCredits,
+          },
+          usage: observed.usage,
+        },
+        effectiveObservedAtMs,
+      };
     }
   }
   return null;
@@ -440,7 +382,7 @@ export const publishRunnerSubscriptionUsage$ = command(
     signal.throwIfAborted();
     if (
       !isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
+        FeatureSwitchKey.EphemeralSubscriptionUsage,
         featureSwitchContext,
       )
     ) {

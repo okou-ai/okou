@@ -160,29 +160,7 @@ function completedEphemeralTaskResponse(
     taskId,
     status: "completed",
     exitCode: 0,
-    stdout: JSON.stringify({
-      provider: "codex",
-      status: "ok",
-      snapshot: {
-        planType: "pro",
-        usage: {
-          fiveHour: {
-            usedPercent: options.usedPercent,
-            remainingPercent: 100 - options.usedPercent,
-            resetAt: new Date(now() + 3_600_000).toISOString(),
-            windowSeconds: FIVE_HOURS,
-          },
-          weekly: null,
-        },
-        credits: { balance: 10, unlimited: false },
-        resetCredits: {
-          availableCount: options.availableCount,
-          nextExpiresAt: null,
-          detailsStatus: "fetched",
-        },
-      },
-      failure: null,
-    }),
+    stdout: "",
     stderr: "",
     stdoutTruncated: false,
     stderrTruncated: false,
@@ -194,6 +172,25 @@ function completedEphemeralTaskResponse(
           method: "GET",
           path: "/backend-api/wham/usage",
           status: 200,
+          subscriptionUsageBody: {
+            planType: "pro",
+            primaryWindow: {
+              usedPercent: options.usedPercent,
+              limitWindowSeconds: FIVE_HOURS,
+              resetAtEpochSeconds: Math.floor((now() + 3_600_000) / 1000),
+            },
+            credits: { balance: 10, unlimited: false },
+            resetCreditsAvailableCount: options.availableCount,
+          },
+        },
+        {
+          host: "chatgpt.com",
+          method: "GET",
+          path: "/backend-api/wham/rate-limit-reset-credits",
+          status: 200,
+          resetCreditDetails: {
+            nextExpiresAt: null,
+          },
         },
       ],
       requestsTruncated: false,
@@ -259,8 +256,7 @@ async function addCodexAccountViaDeviceAuth(
 }
 
 async function setupCodexRunEnvironment(options: {
-  readonly enableSandboxUsage: boolean;
-  readonly enableEphemeralUsage?: boolean;
+  readonly enableSubscriptionUsage: boolean;
 }) {
   const actor = bdd.user({ orgRole: "org:admin" });
   chatCallbacks.acceptChatObjectStorage();
@@ -278,13 +274,8 @@ async function setupCodexRunEnvironment(options: {
   });
   await runsApi.grantProEntitlement(actor);
   await setFeatureSwitches(actor, {
-    [FeatureSwitchKey.SandboxSubscriptionUsage]: options.enableSandboxUsage,
-    ...(options.enableEphemeralUsage !== undefined
-      ? {
-          [FeatureSwitchKey.EphemeralSubscriptionUsage]:
-            options.enableEphemeralUsage,
-        }
-      : {}),
+    [FeatureSwitchKey.EphemeralSubscriptionUsage]:
+      options.enableSubscriptionUsage,
   });
   const tokens = new Map<string, string>();
   registerRunCleanup(actor, tokens);
@@ -375,7 +366,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       const start = Date.UTC(2030, 6, 1, 10, 0, 0);
       mockNow(start);
       const { actor, tokens } = await setupCodexRunEnvironment({
-        enableSandboxUsage: false,
+        enableSubscriptionUsage: false,
       });
 
       const accountA = await createCodexAccount(actor, "ws-account-a");
@@ -422,7 +413,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
 
       // Enable flag and switch active default to Account B.
       await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+        [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
       });
       const accountBId = await addCodexAccountViaDeviceAuth(
         actor,
@@ -496,13 +487,13 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       mockNow(start);
       const { actor, tokens, ephemeralUrl, refreshRunnerHeartbeat } =
         await setupCodexRunEnvironment({
-          enableSandboxUsage: true,
-          enableEphemeralUsage: true,
+          enableSubscriptionUsage: true,
         });
 
       let ephemeralCalls = 0;
       let directCalls = 0;
       let ephemeralSucceeds = false;
+      let directSucceeds = false;
       server.use(
         http.post(ephemeralUrl, async ({ request }) => {
           ephemeralCalls += 1;
@@ -517,7 +508,24 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         }),
         http.get(DIRECT_USAGE_URL, () => {
           directCalls += 1;
-          return HttpResponse.json({}, { status: 500 });
+          if (!directSucceeds) {
+            return HttpResponse.json({}, { status: 500 });
+          }
+          return HttpResponse.json({
+            plan_type: "pro",
+            rate_limit: {
+              primary_window: {
+                used_percent: 22,
+                limit_window_seconds: FIVE_HOURS,
+                reset_at: Math.floor((now() + 3_600_000) / 1000),
+              },
+            },
+            credits: { unlimited: false, balance: "10.0" },
+            rate_limit_reset_credits: { available_count: 1 },
+          });
+        }),
+        http.get(DIRECT_DETAILS_URL, () => {
+          return HttpResponse.json({ credits: [] });
         }),
       );
 
@@ -528,7 +536,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
       expect(
         run1.execution.featureFlags?.[
-          FeatureSwitchKey.SandboxSubscriptionUsage
+          FeatureSwitchKey.EphemeralSubscriptionUsage
         ],
       ).toBeTruthy();
       const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
@@ -576,19 +584,37 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         action: "collect",
       });
 
-      // Disabling the flag rolls back immediately to isolated EphemeralTask reads.
+      // While enabled, a stale list read without a new running-sandbox publish
+      // falls back to an isolated EphemeralTask read.
+      ephemeralSucceeds = true;
+      ephemeralCalls = 0;
+      await refreshRunnerHeartbeat();
+      const ephemeralFallback = await listSubscription(
+        actor,
+        account.providerId,
+      );
+      expect(ephemeralCalls).toBe(1);
+      expect(directCalls).toBe(0);
+      expect(ephemeralFallback?.subscriptionUsage?.fiveHour?.usedPercent).toBe(
+        12,
+      );
+
+      // Disabling the flag stops running-sandbox checks and rolls back
+      // immediately to direct API reads.
+      mockNow(start + 2 * FIVE_MINUTES_MS + 2000);
       await setFeatureSwitches(actor, {
-        [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
+        [FeatureSwitchKey.EphemeralSubscriptionUsage]: false,
       });
       await expect(getUsageStatus(run1.runId)).resolves.toStrictEqual({
         action: "stop",
       });
-      ephemeralSucceeds = true;
+      directSucceeds = true;
       ephemeralCalls = 0;
-      await refreshRunnerHeartbeat();
-      const fallback = await listSubscription(actor, account.providerId);
-      expect(ephemeralCalls).toBe(1);
-      expect(fallback?.subscriptionUsage?.fiveHour?.usedPercent).toBe(12);
+      directCalls = 0;
+      const directRollback = await listSubscription(actor, account.providerId);
+      expect(ephemeralCalls).toBe(0);
+      expect(directCalls).toBe(1);
+      expect(directRollback?.subscriptionUsage?.fiveHour?.usedPercent).toBe(22);
     },
   );
 
@@ -598,9 +624,8 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
     async () => {
       const start = Date.UTC(2030, 6, 3, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment({
-        enableSandboxUsage: true,
-        enableEphemeralUsage: false,
+      const { actor, tokens, ephemeralUrl } = await setupCodexRunEnvironment({
+        enableSubscriptionUsage: false,
       });
 
       const initialExpiryIso = new Date(start + 7_200_000).toISOString();
@@ -614,6 +639,14 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         subscriptionResetCreditsNextExpiresAt: initialExpiryIso,
       });
 
+      await setFeatureSwitches(actor, {
+        [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
+      });
+      server.use(
+        http.post(ephemeralUrl, () => {
+          return HttpResponse.json({}, { status: 500 });
+        }),
+      );
       const { runId } = await launchCodexRun(actor, tokens, "Validation run");
       upstream.disable();
 
@@ -751,9 +784,8 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
     async () => {
       const start = Date.UTC(2030, 6, 4, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment({
-        enableSandboxUsage: true,
-        enableEphemeralUsage: false,
+      const { actor, tokens, ephemeralUrl } = await setupCodexRunEnvironment({
+        enableSubscriptionUsage: false,
       });
 
       const futureExpiry = new Date(start + 7_200_000).toISOString();
@@ -773,6 +805,14 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         subscriptionResetCreditsNextExpiresAt: futureExpiry,
       });
 
+      await setFeatureSwitches(actor, {
+        [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
+      });
+      server.use(
+        http.post(ephemeralUrl, () => {
+          return HttpResponse.json({}, { status: 500 });
+        }),
+      );
       const { runId } = await launchCodexRun(actor, tokens, "Race guards run");
       upstream.disable();
 

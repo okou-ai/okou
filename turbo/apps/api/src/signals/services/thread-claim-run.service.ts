@@ -3216,8 +3216,8 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,
       ),
-      [FeatureSwitchKey.SandboxSubscriptionUsage]: isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
+      [FeatureSwitchKey.EphemeralSubscriptionUsage]: isFeatureEnabled(
+        FeatureSwitchKey.EphemeralSubscriptionUsage,
         args.featureSwitchContext,
       ),
     },

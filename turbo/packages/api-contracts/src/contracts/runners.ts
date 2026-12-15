@@ -39,6 +39,10 @@ import {
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
 } from "./runner-primitives";
+import {
+  subscriptionUsageObservedBodySchema,
+  type SubscriptionUsageObservedWindow,
+} from "./subscription-usage-observation";
 
 export {
   MIN_EPOCH_MS_TIMESTAMP,
@@ -1046,41 +1050,7 @@ const runnerSubscriptionUsageStatusResponseSchema = discriminatedUnion(
   ],
 );
 
-const runnerSubscriptionUsageWindowSchema = object({
-  usedPercent: number().min(0).max(100).optional(),
-  limitWindowSeconds: number()
-    .int()
-    .positive()
-    .max(Number.MAX_SAFE_INTEGER)
-    .optional(),
-  resetAtEpochSeconds: number()
-    .int()
-    .nonnegative()
-    .max(Number.MAX_SAFE_INTEGER)
-    .optional(),
-  resetAfterSeconds: number()
-    .int()
-    .nonnegative()
-    .max(Number.MAX_SAFE_INTEGER)
-    .optional(),
-}).strict();
-
-const runnerSubscriptionUsageCreditsSchema = object({
-  unlimited: boolean(),
-  balance: number().nonnegative().nullable(),
-}).strict();
-
-const runnerSubscriptionUsageBodySchema = object({
-  planType: string().min(1).max(64).optional(),
-  primaryWindow: runnerSubscriptionUsageWindowSchema.optional(),
-  secondaryWindow: runnerSubscriptionUsageWindowSchema.optional(),
-  credits: runnerSubscriptionUsageCreditsSchema.optional(),
-  resetCreditsAvailableCount: number()
-    .int()
-    .nonnegative()
-    .max(Number.MAX_SAFE_INTEGER)
-    .optional(),
-}).strict();
+const runnerSubscriptionUsageBodySchema = subscriptionUsageObservedBodySchema;
 
 const runnerSubscriptionUsagePublishRequestSchema = object({
   accountId: uuid(),
@@ -1211,9 +1181,7 @@ export type RunnersConnectorRuntimeSyncContract =
 export type RunnerSubscriptionUsageStatusResponse = zInfer<
   typeof runnerSubscriptionUsageStatusResponseSchema
 >;
-export type RunnerSubscriptionUsageWindow = zInfer<
-  typeof runnerSubscriptionUsageWindowSchema
->;
+export type RunnerSubscriptionUsageWindow = SubscriptionUsageObservedWindow;
 export type RunnerSubscriptionUsageBody = zInfer<
   typeof runnerSubscriptionUsageBodySchema
 >;

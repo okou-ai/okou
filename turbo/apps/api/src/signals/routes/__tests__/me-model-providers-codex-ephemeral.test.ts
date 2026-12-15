@@ -111,6 +111,35 @@ function codexAuthJson(options: {
   });
 }
 
+function makeUsageObservationBody(
+  options: {
+    readonly usedPercent?: number;
+    readonly planType?: string;
+    readonly availableCount?: number | null;
+  } = {},
+) {
+  const usedPercent = options.usedPercent ?? 25;
+  const availableCount =
+    options.availableCount === undefined ? 2 : options.availableCount;
+  return {
+    planType: options.planType ?? "pro",
+    primaryWindow: {
+      usedPercent,
+      limitWindowSeconds: FIVE_HOURS,
+      resetAtEpochSeconds: Math.floor((now() + 3_600_000) / 1000),
+    },
+    secondaryWindow: {
+      usedPercent: 40,
+      limitWindowSeconds: WEEK,
+      resetAtEpochSeconds: Math.floor((now() + 3 * 24 * 3_600_000) / 1000),
+    },
+    credits: { balance: 15, unlimited: false },
+    ...(availableCount === null
+      ? {}
+      : { resetCreditsAvailableCount: availableCount }),
+  };
+}
+
 function makeEphemeralResponse(
   taskId: string,
   options: {
@@ -118,7 +147,6 @@ function makeEphemeralResponse(
     readonly planType?: string;
     readonly availableCount?: number | null;
     readonly excludeDetails?: boolean;
-    readonly detailsStatus?: "fetched" | "excluded" | "unavailable";
     readonly nextExpiresAt?: string | null;
     readonly stdout?: string;
     readonly stderr?: string;
@@ -133,13 +161,16 @@ function makeEphemeralResponse(
         readonly path: string;
         readonly status: number | null;
         readonly retryAfterSeconds?: number;
+        readonly subscriptionUsageBody?: Record<string, unknown>;
+        readonly resetCreditDetails?: {
+          readonly nextExpiresAt: string | null;
+        };
       }[];
       readonly requestsTruncated: boolean;
       readonly deniedCount: number;
     } | null;
   } = {},
 ) {
-  const usedPercent = options.usedPercent ?? 25;
   const excludeDetails = options.excludeDetails ?? false;
   const nextExpiresAt =
     options.nextExpiresAt === undefined
@@ -147,37 +178,10 @@ function makeEphemeralResponse(
         ? null
         : new Date(now() + 7_200_000).toISOString()
       : options.nextExpiresAt;
-  const detailsStatus =
-    options.detailsStatus ?? (excludeDetails ? "excluded" : "fetched");
-
-  const defaultStdout = JSON.stringify({
-    provider: "codex",
-    status: "ok",
-    snapshot: {
-      planType: options.planType ?? "pro",
-      usage: {
-        fiveHour: {
-          usedPercent,
-          remainingPercent: 100 - usedPercent,
-          resetAt: new Date(now() + 3_600_000).toISOString(),
-          windowSeconds: FIVE_HOURS,
-        },
-        weekly: {
-          usedPercent: 40,
-          remainingPercent: 60,
-          resetAt: new Date(now() + 3 * 24 * 3_600_000).toISOString(),
-          windowSeconds: WEEK,
-        },
-      },
-      credits: { balance: 15, unlimited: false },
-      resetCredits: {
-        availableCount:
-          options.availableCount === undefined ? 2 : options.availableCount,
-        nextExpiresAt,
-        detailsStatus,
-      },
-    },
-    failure: null,
+  const usageBody = makeUsageObservationBody({
+    usedPercent: options.usedPercent,
+    planType: options.planType,
+    availableCount: options.availableCount,
   });
 
   const defaultEgress = {
@@ -188,6 +192,7 @@ function makeEphemeralResponse(
             method: "GET",
             path: "/backend-api/wham/usage",
             status: 200,
+            subscriptionUsageBody: usageBody,
           },
         ]
       : [
@@ -196,12 +201,16 @@ function makeEphemeralResponse(
             method: "GET",
             path: "/backend-api/wham/usage",
             status: 200,
+            subscriptionUsageBody: usageBody,
           },
           {
             host: "chatgpt.com",
             method: "GET",
             path: "/backend-api/wham/rate-limit-reset-credits",
             status: 200,
+            resetCreditDetails: {
+              nextExpiresAt,
+            },
           },
         ],
     requestsTruncated: false,
@@ -212,7 +221,7 @@ function makeEphemeralResponse(
     taskId,
     status: options.status ?? "completed",
     exitCode: options.exitCode === undefined ? 0 : options.exitCode,
-    stdout: options.stdout ?? defaultStdout,
+    stdout: options.stdout ?? "",
     stderr: options.stderr ?? "",
     stdoutTruncated: options.stdoutTruncated ?? false,
     stderrTruncated: options.stderrTruncated ?? false,
@@ -732,8 +741,8 @@ describe("Codex ephemeral subscription usage routes", () => {
         ],
       },
       capture: {
-        stdoutMaxBytes: 64 * 1024,
-        stderrMaxBytes: 4 * 1024,
+        stdoutMaxBytes: 0,
+        stderrMaxBytes: 0,
       },
     });
 
@@ -920,7 +929,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(direct.calls).toBe(0);
   });
 
-  it("rejects malformed, truncated, schemaVersion-polluted, or uncorroborated 200 OK task responses without caching or falling back", async () => {
+  it("rejects malformed, truncated, missing-body, or uncorroborated 200 OK task responses without caching or falling back", async () => {
     const runner = await setupOfficialRunner();
     const member = await setupMember(true);
     const direct = blockDirectChatgpt();
@@ -955,9 +964,12 @@ describe("Codex ephemeral subscription usage routes", () => {
         },
       },
       {
-        name: "stdoutTruncated",
+        name: "timed_out status",
         build: (taskId) => {
-          return makeEphemeralResponse(taskId, { stdoutTruncated: true });
+          return makeEphemeralResponse(taskId, {
+            status: "timed_out",
+            exitCode: null,
+          });
         },
       },
       {
@@ -971,6 +983,7 @@ describe("Codex ephemeral subscription usage routes", () => {
                   method: "GET",
                   path: "/backend-api/wham/usage",
                   status: 200,
+                  subscriptionUsageBody: makeUsageObservationBody(),
                 },
               ],
               requestsTruncated: true,
@@ -980,42 +993,61 @@ describe("Codex ephemeral subscription usage routes", () => {
         },
       },
       {
-        name: "unexpected schemaVersion field in guest stdout",
+        name: "200 usage response missing host-observed subscriptionUsageBody",
+        build: (taskId) => {
+          return makeEphemeralResponse(taskId, {
+            egress: {
+              requests: [
+                {
+                  host: "chatgpt.com",
+                  method: "GET",
+                  path: "/backend-api/wham/usage",
+                  status: 200,
+                },
+              ],
+              requestsTruncated: false,
+              deniedCount: 0,
+            },
+          });
+        },
+      },
+      {
+        name: "empty host-observed subscriptionUsageBody with no usable fields",
+        build: (taskId) => {
+          return makeEphemeralResponse(taskId, {
+            egress: {
+              requests: [
+                {
+                  host: "chatgpt.com",
+                  method: "GET",
+                  path: "/backend-api/wham/usage",
+                  status: 200,
+                  subscriptionUsageBody: {},
+                },
+              ],
+              requestsTruncated: false,
+              deniedCount: 0,
+            },
+          });
+        },
+      },
+      {
+        name: "exitCode 1 without upstream 4xx/5xx error",
+        build: (taskId) => {
+          return makeEphemeralResponse(taskId, {
+            exitCode: 1,
+          });
+        },
+      },
+      {
+        name: "ok status without corroborated usage 200 even with spoofed stdout",
         build: (taskId) => {
           return makeEphemeralResponse(taskId, {
             stdout: JSON.stringify({
-              schemaVersion: 1,
               provider: "codex",
               status: "ok",
-              snapshot: {
-                planType: "pro",
-                usage: null,
-                credits: null,
-                resetCredits: null,
-              },
-              failure: null,
+              snapshot: { planType: "pro" },
             }),
-          });
-        },
-      },
-      {
-        name: "exitCode 0 with error envelope",
-        build: (taskId) => {
-          return makeEphemeralResponse(taskId, {
-            exitCode: 0,
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "error",
-              snapshot: null,
-              failure: { code: "upstream_unavailable", upstreamStatus: 503 },
-            }),
-          });
-        },
-      },
-      {
-        name: "ok status without corroborated usage 200",
-        build: (taskId) => {
-          return makeEphemeralResponse(taskId, {
             egress: {
               requests: [],
               requestsTruncated: false,
@@ -1123,10 +1155,10 @@ describe("Codex ephemeral subscription usage routes", () => {
 
     // 1) Details returns 429 Retry-After: 120 while usage succeeds -> usage cached, cooldown active.
     mountTaskHandler((taskId, excluded) => {
+      const usageBody = makeUsageObservationBody({ availableCount: 2 });
       return makeEphemeralResponse(taskId, {
         availableCount: 2,
         excludeDetails: excluded,
-        detailsStatus: excluded ? "excluded" : "unavailable",
         nextExpiresAt: null,
         egress: {
           requests: excluded
@@ -1136,6 +1168,7 @@ describe("Codex ephemeral subscription usage routes", () => {
                   method: "GET",
                   path: "/backend-api/wham/usage",
                   status: 200,
+                  subscriptionUsageBody: usageBody,
                 },
               ]
             : [
@@ -1144,6 +1177,7 @@ describe("Codex ephemeral subscription usage routes", () => {
                   method: "GET",
                   path: "/backend-api/wham/usage",
                   status: 200,
+                  subscriptionUsageBody: usageBody,
                 },
                 {
                   host: "chatgpt.com",
@@ -1191,12 +1225,6 @@ describe("Codex ephemeral subscription usage routes", () => {
     mountTaskHandler((taskId) => {
       return makeEphemeralResponse(taskId, {
         exitCode: 1,
-        stdout: JSON.stringify({
-          provider: "codex",
-          status: "error",
-          snapshot: null,
-          failure: { code: "upstream_auth", upstreamStatus: 401 },
-        }),
         egress: {
           requests: [
             {
@@ -1334,12 +1362,6 @@ describe("Codex ephemeral subscription usage routes", () => {
         return HttpResponse.json(
           makeEphemeralResponse(body.taskId, {
             exitCode: 1,
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "error",
-              snapshot: null,
-              failure: { code: "upstream_auth", upstreamStatus: 401 },
-            }),
             egress: {
               requests: [
                 {

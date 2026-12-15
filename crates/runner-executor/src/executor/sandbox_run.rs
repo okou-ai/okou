@@ -2342,7 +2342,7 @@ pub(super) async fn register_proxy(
         && context
             .feature_flags
             .as_ref()
-            .and_then(|flags| flags.get("_sandboxSubscriptionUsage"))
+            .and_then(|flags| flags.get("_ephemeralSubscriptionUsage"))
             .copied()
             == Some(true);
     let publication = config

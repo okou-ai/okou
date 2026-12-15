@@ -299,12 +299,13 @@ export function prepareCodexResetCreditExpiryRead(
 export interface EphemeralResetCreditDetailsObservation {
   readonly status: number | null;
   readonly retryAfterSeconds?: number;
+  readonly resetCreditDetails?: {
+    readonly nextExpiresAt: string | null;
+  };
 }
 
 export interface EphemeralResetCreditAfterDispatchInput {
   readonly excludeDetails: boolean;
-  readonly detailsStatus?: "fetched" | "excluded" | "unavailable";
-  readonly nextExpiresAt?: string | null;
   readonly availableCount?: number | null;
   readonly egressObservation?: EphemeralResetCreditDetailsObservation | null;
 }
@@ -317,6 +318,32 @@ function parseFutureExpiry(value: string | null | undefined): Date | null {
   return !Number.isNaN(parsed.getTime()) && parsed.getTime() > now()
     ? parsed
     : null;
+}
+
+function applyNonOkDetailsObservation(
+  entry: Entry,
+  observation: EphemeralResetCreditDetailsObservation,
+): boolean {
+  if (observation.status === 200) {
+    return false;
+  }
+  if (observation.status === 429) {
+    const retryMs =
+      observation.retryAfterSeconds !== undefined &&
+      observation.retryAfterSeconds > 0
+        ? observation.retryAfterSeconds * 1000
+        : COOLDOWN_MS;
+    entry.cooldownUntil = now() + retryMs;
+    record("rate_limited");
+    return true;
+  }
+  if (observation.status === 503 || observation.status === 401) {
+    entry.cooldownUntil = now() + COOLDOWN_MS;
+    record(observation.status === 503 ? "unavailable" : "unauthorized");
+    return true;
+  }
+  record("unexpected_failure");
+  return true;
 }
 
 function createEntrySession(
@@ -396,49 +423,32 @@ export function prepareCodexEphemeralResetCreditExpiry(
         entry.trustedUntil = 0;
       }
       const observation = input.egressObservation;
-      if (observation) {
-        if (observation.status === 429) {
-          const retryMs =
-            observation.retryAfterSeconds !== undefined &&
-            observation.retryAfterSeconds > 0
-              ? observation.retryAfterSeconds * 1000
-              : COOLDOWN_MS;
-          entry.cooldownUntil = now() + retryMs;
-          record("rate_limited");
-          return null;
-        }
-        if (observation.status === 503 || observation.status === 401) {
-          entry.cooldownUntil = now() + COOLDOWN_MS;
-          record(observation.status === 503 ? "unavailable" : "unauthorized");
-          return null;
-        }
-        if (observation.status !== 200) {
-          record("unexpected_failure");
-          return null;
-        }
+      if (observation && applyNonOkDetailsObservation(entry, observation)) {
+        return null;
       }
       if (input.availableCount === 0) {
-        if (input.detailsStatus === "fetched" && observation?.status === 200) {
-          record("success");
+        if (observation?.status === 200) {
+          record(
+            observation.resetCreditDetails !== undefined
+              ? "success"
+              : "unexpected_failure",
+          );
         }
         return null;
       }
       if (input.excludeDetails) {
         return cachedValue();
       }
-      if (input.detailsStatus === "fetched") {
-        if (observation?.status !== 200) {
-          record("unexpected_failure");
-          return null;
-        }
-        entry.expiresAt = parseFutureExpiry(input.nextExpiresAt);
+      if (observation?.resetCreditDetails !== undefined) {
+        entry.expiresAt = parseFutureExpiry(
+          observation.resetCreditDetails.nextExpiresAt,
+        );
         entry.trustedUntil = now() + TTL_MS;
         record("success");
         return entry.expiresAt;
       }
-      if (input.detailsStatus === "unavailable") {
+      if (observation || (input.availableCount ?? 0) > 0) {
         record("unexpected_failure");
-        return null;
       }
       return null;
     },

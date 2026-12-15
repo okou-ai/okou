@@ -25,7 +25,7 @@ export interface AdmittedExecutionFacts {
   readonly nativeContinuation: NativeContinuation;
   readonly featureFlags: {
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
-    readonly [FeatureSwitchKey.SandboxSubscriptionUsage]: boolean;
+    readonly [FeatureSwitchKey.EphemeralSubscriptionUsage]: boolean;
   };
   readonly okouToken: string;
   readonly limitsPresentationSlides?: boolean;

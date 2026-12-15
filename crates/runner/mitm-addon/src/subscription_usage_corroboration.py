@@ -1,14 +1,18 @@
 """Bounded, allowlisted MITM observation for Codex subscription-usage reads.
 
-Observes exact Codex quota responses (``GET https://chatgpt.com/backend-api/wham/usage``)
-authorized by the ``model-provider:codex-oauth-token`` firewall using unambiguous
-account-bound credentials injected by this proxy, strictly for Runs opted into
-running-sandbox subscription-usage observation (`observeSubscriptionUsage: true`).
+Single host-side observation/extraction engine shared by both trigger modes:
+- **Running sandboxes**: observes ``GET https://chatgpt.com/backend-api/wham/usage``
+  authorized by ``model-provider:codex-oauth-token`` with unambiguous account-bound
+  credentials injected by this proxy, and emits ``VM0_SUBSCRIPTION_USAGE_OBSERVATION_V1``
+  records over the host-only addon stderr pipe.
+- **EphemeralTasks**: observes ``GET https://chatgpt.com/backend-api/wham/usage``
+  and ``GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits`` on
+  admitted ephemeral flows where host egress rules inject both ``authorization``
+  and ``chatgpt-account-id``, returning the allowlisted extracted payload to the
+  ephemeral registry for synchronous delivery back to the API.
 
 Raw response bytes are decoded incrementally up to ``MAX_DECODED_BYTES`` and
-discarded immediately on overflow, release, or finalization. Only parsed
-allowlisted quota/plan/credit fields (or HTTP 401 auth rejections) are emitted
-over the host-only addon pipe to the Runner.
+discarded immediately on overflow, release, or finalization.
 """
 
 from __future__ import annotations
@@ -20,12 +24,14 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from mitmproxy import http
 
 import addon_process_logging
 import body_decoding
 import content_encoding
+import ephemeral_registry
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import runtime_url_parsing
@@ -35,26 +41,29 @@ MAX_DECODED_BYTES = 64 * 1024
 MAX_SAFE_INT = (1 << 53) - 1
 
 _FLOW_STATE = "_subscription_usage_corroboration_state"
+_EPHEMERAL_FLOW_STATE = "_ephemeral_subscription_usage_state"
 _CODEX_FIREWALL_NAME = "model-provider:codex-oauth-token"
 _CODEX_PROVIDER_TYPE = "codex-oauth-token"
 _REQUIRED_SECRET_ALIASES = frozenset({"CHATGPT_ACCESS_TOKEN", "CHATGPT_ACCOUNT_ID"})
+_REQUIRED_EPHEMERAL_INJECTED_HEADERS = frozenset({b"authorization", b"chatgpt-account-id"})
 _EXPECTED_HOST = "chatgpt.com"
 _EXPECTED_PATH = "/backend-api/wham/usage"
+_RESET_CREDITS_PATH = "/backend-api/wham/rate-limit-reset-credits"
 _HTTPS_PORT = 443
 _HTTP_STATUS_OK = 200
 _HTTP_STATUS_UNAUTHORIZED = 401
 _PRINTABLE_ASCII_MIN = 0x21
 _PRINTABLE_ASCII_MAX = 0x7E
 _MAX_PLAN_TYPE_BYTES = 64
+_MAX_RESET_CREDIT_ENTRIES = 512
+_MIN_RFC3339_YEAR = 1970
+_MAX_RFC3339_YEAR = 9999
 _IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
 _CREDIT_BALANCE_RE = re.compile(r"^\d+(?:\.\d+)?$")
 
 
 @dataclass(slots=True)
-class _FlowState:
-    run_id: str
-    account_id: str
-    auth_injected: bool = False
+class _BodyState:
     stream_started: bool = False
     stream_finished: bool = False
     zstd_buffered: bool = False
@@ -69,6 +78,18 @@ class _FlowState:
     def clear_buffer(self) -> None:
         self.buf.clear()
         self.decoder = None
+
+
+@dataclass(slots=True)
+class _FlowState(_BodyState):
+    run_id: str = ""
+    account_id: str = ""
+    auth_injected: bool = False
+
+
+@dataclass(slots=True)
+class _EphemeralFlowState(_BodyState):
+    path: str = ""
 
 
 def _valid_identifier(value: object) -> str | None:
@@ -217,7 +238,7 @@ def confirm_auth_injected(flow: http.HTTPFlow) -> None:
     state.auth_injected = True
 
 
-def _create_body_decoder(state: _FlowState, encoding: str | None) -> bool:
+def _create_body_decoder(state: _BodyState, encoding: str | None) -> bool:
     def feed_decoded(decoded: bytes) -> None:
         if state.body_invalid:
             return
@@ -238,7 +259,7 @@ def _create_body_decoder(state: _FlowState, encoding: str | None) -> bool:
     return True
 
 
-def _finish_decoder(state: _FlowState) -> None:
+def _finish_decoder(state: _BodyState) -> None:
     if state.decoder is None or state.body_invalid:
         return
     state.decoder.feed(b"")
@@ -259,17 +280,12 @@ def _decode_buffered_zstd(raw_bytes: bytes, headers: http.Headers) -> bytes | No
     return decoded
 
 
-def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
-    """Return a bounded stream observer for eligible HTTP 200 Codex usage responses."""
-    state = flow.metadata.get(_FLOW_STATE)
-    if not isinstance(state, _FlowState) or not state.auth_injected or flow.response is None:
+def _make_stream_observer(
+    state: _BodyState, response: http.Response
+) -> Callable[[bytes], None] | None:
+    if response.status_code != _HTTP_STATUS_OK:
         return None
-    if not _auth_invariants_hold(flow, state):
-        release_flow(flow)
-        return None
-    if flow.response.status_code != _HTTP_STATUS_OK:
-        return None
-    encoding = content_encoding.read_folded(flow.response.headers)
+    encoding = content_encoding.read_folded(response.headers)
     if encoding == "zstd":
         state.zstd_buffered = True
 
@@ -302,6 +318,46 @@ def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | N
             decoder.feed(chunk)
 
     return observe
+
+
+def _resolve_decoded_body(state: _BodyState, response: http.Response) -> bytes | None:
+    decoded_bytes: bytes | None = None
+    if not state.stream_started and not state.body_invalid:
+        raw_content = response.raw_content
+        encoding = content_encoding.read_folded(response.headers)
+        if raw_content is None:
+            state.invalidate_body()
+        elif encoding == "zstd":
+            decoded_bytes = _decode_buffered_zstd(raw_content, response.headers)
+            if decoded_bytes is None:
+                state.invalidate_body()
+        elif _create_body_decoder(state, encoding) and state.decoder:
+            state.decoder.feed(raw_content)
+            _finish_decoder(state)
+            decoded_bytes = bytes(state.buf)
+    elif state.zstd_buffered and not state.body_invalid:
+        decoded_bytes = _decode_buffered_zstd(bytes(state.buf), response.headers)
+        if decoded_bytes is None:
+            state.invalidate_body()
+    elif not state.body_invalid:
+        if state.stream_started and not state.stream_finished:
+            _finish_decoder(state)
+        decoded_bytes = bytes(state.buf)
+
+    if state.body_invalid or decoded_bytes is None:
+        return None
+    return decoded_bytes
+
+
+def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
+    """Return a bounded stream observer for eligible HTTP 200 Codex usage responses."""
+    state = flow.metadata.get(_FLOW_STATE)
+    if not isinstance(state, _FlowState) or not state.auth_injected or flow.response is None:
+        return None
+    if not _auth_invariants_hold(flow, state):
+        release_flow(flow)
+        return None
+    return _make_stream_observer(state, flow.response)
 
 
 def _strict_object_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -399,7 +455,7 @@ def _extract_window(raw: object) -> dict[str, object] | None:
 def _extract_credits(raw: object) -> dict[str, object] | None:
     if not isinstance(raw, dict) or not isinstance(raw.get("unlimited"), bool):
         return None
-    out: dict[str, object] = {"unlimited": raw["unlimited"]}
+    out: dict[str, object] = {"unlimited": raw["unlimited"], "balance": None}
     balance = raw.get("balance")
     if isinstance(balance, str):
         trimmed = balance.strip()
@@ -457,6 +513,68 @@ def _extract_body(raw_bytes: bytes) -> dict[str, object] | None:
         return None
 
 
+def _parse_rfc3339_utc(value: str) -> datetime | None:
+    if not value or ("T" not in value and "t" not in value):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    utc = parsed.astimezone(UTC)
+    if not _MIN_RFC3339_YEAR <= utc.year <= _MAX_RFC3339_YEAR:
+        return None
+    return utc
+
+
+def _extract_reset_credit_details(
+    raw_bytes: bytes, *, now_epoch: float | None = None
+) -> dict[str, object] | None:
+    try:
+        parsed: object = json.loads(
+            raw_bytes.decode("utf-8"),
+            object_pairs_hook=_strict_object_pairs,
+            parse_constant=_reject_constant,
+        )
+        if not isinstance(parsed, dict):
+            return None
+        raw_credits = parsed.get("credits")
+        if raw_credits is None:
+            return {"nextExpiresAt": None}
+        if not isinstance(raw_credits, list) or len(raw_credits) > _MAX_RESET_CREDIT_ENTRIES:
+            return None
+
+        now_dt = datetime.fromtimestamp(time.time() if now_epoch is None else now_epoch, tz=UTC)
+        earliest: datetime | None = None
+        for entry in raw_credits:
+            if not isinstance(entry, dict):
+                return None
+            status = entry.get("status")
+            if status is not None and not isinstance(status, str):
+                return None
+            raw_expires = entry.get("expires_at")
+            if raw_expires is not None and not isinstance(raw_expires, str):
+                return None
+            if status != "available" or not raw_expires:
+                continue
+            candidate = _parse_rfc3339_utc(raw_expires)
+            if (
+                candidate is not None
+                and candidate > now_dt
+                and (earliest is None or candidate < earliest)
+            ):
+                earliest = candidate
+
+        return {
+            "nextExpiresAt": (
+                earliest.isoformat().replace("+00:00", "Z") if earliest is not None else None
+            )
+        }
+    except TypeError, ValueError, UnicodeDecodeError, RecursionError:
+        return None
+
+
 def finalize_response(flow: http.HTTPFlow) -> None:
     """Emit one allowlisted Codex usage observation over the host-only addon pipe."""
     state = flow.metadata.pop(_FLOW_STATE, None)
@@ -474,30 +592,8 @@ def finalize_response(flow: http.HTTPFlow) -> None:
         status_code = flow.response.status_code
         extracted_body: dict[str, object] | None = None
         if status_code == _HTTP_STATUS_OK:
-            decoded_bytes: bytes | None = None
-            if not state.stream_started and not state.body_invalid:
-                raw_content = flow.response.raw_content
-                encoding = content_encoding.read_folded(flow.response.headers)
-                if raw_content is None:
-                    state.invalidate_body()
-                elif encoding == "zstd":
-                    decoded_bytes = _decode_buffered_zstd(raw_content, flow.response.headers)
-                    if decoded_bytes is None:
-                        state.invalidate_body()
-                elif _create_body_decoder(state, encoding) and state.decoder:
-                    state.decoder.feed(raw_content)
-                    _finish_decoder(state)
-                    decoded_bytes = bytes(state.buf)
-            elif state.zstd_buffered and not state.body_invalid:
-                decoded_bytes = _decode_buffered_zstd(bytes(state.buf), flow.response.headers)
-                if decoded_bytes is None:
-                    state.invalidate_body()
-            elif not state.body_invalid:
-                if state.stream_started and not state.stream_finished:
-                    _finish_decoder(state)
-                decoded_bytes = bytes(state.buf)
-
-            if state.body_invalid or decoded_bytes is None:
+            decoded_bytes = _resolve_decoded_body(state, flow.response)
+            if decoded_bytes is None:
                 return
             extracted_body = _extract_body(decoded_bytes)
             if extracted_body is None:
@@ -525,4 +621,80 @@ def release_flow(flow: http.HTTPFlow) -> None:
     """Discard in-flight buffers without emitting a false observation."""
     state = flow.metadata.pop(_FLOW_STATE, None)
     if isinstance(state, _FlowState):
+        state.clear_buffer()
+
+
+def _matches_exact_ephemeral_codex_request(
+    flow: http.HTTPFlow, rule: ephemeral_registry.Rule, path: str
+) -> bool:
+    if (
+        rule.host != _EXPECTED_HOST
+        or rule.port != _HTTPS_PORT
+        or path not in (_EXPECTED_PATH, _RESET_CREDITS_PATH)
+        or flow.request.method.upper() != "GET"
+        or flow.request.scheme.lower() != "https"
+        or flow.request.port != _HTTPS_PORT
+        or flow.request.path != path
+        or bool(flow.request.query)
+    ):
+        return False
+    injected_names = {name for name, _ in rule.inject_headers}
+    return _REQUIRED_EPHEMERAL_INJECTED_HEADERS.issubset(injected_names)
+
+
+def prepare_ephemeral_flow(flow: http.HTTPFlow, rule: ephemeral_registry.Rule, path: str) -> None:
+    """Attach bounded allowlisted observation to admitted Codex ephemeral requests."""
+    release_ephemeral_flow(flow)
+    if not _matches_exact_ephemeral_codex_request(flow, rule, path):
+        return
+    flow.metadata[_EPHEMERAL_FLOW_STATE] = _EphemeralFlowState(path=path)
+
+
+def ephemeral_response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
+    """Return a bounded stream observer for admitted HTTP 200 Codex ephemeral responses."""
+    state = flow.metadata.get(_EPHEMERAL_FLOW_STATE)
+    if not isinstance(state, _EphemeralFlowState) or flow.response is None:
+        return None
+    if (
+        flow.request.method.upper() != "GET"
+        or flow.request.path != state.path
+        or bool(flow.request.query)
+    ):
+        release_ephemeral_flow(flow)
+        return None
+    return _make_stream_observer(state, flow.response)
+
+
+def finalize_ephemeral_response(
+    flow: http.HTTPFlow,
+) -> tuple[dict[str, object] | None, dict[str, object] | None]:
+    """Return ``(subscription_usage_body, reset_credit_details)`` for an ephemeral flow."""
+    state = flow.metadata.pop(_EPHEMERAL_FLOW_STATE, None)
+    if not isinstance(state, _EphemeralFlowState):
+        return None, None
+    try:
+        if (
+            flow.response is None
+            or flow.response.status_code != _HTTP_STATUS_OK
+            or flow.request.method.upper() != "GET"
+            or flow.request.path != state.path
+            or bool(flow.request.query)
+        ):
+            return None, None
+        decoded_bytes = _resolve_decoded_body(state, flow.response)
+        if decoded_bytes is None:
+            return None, None
+        if state.path == _EXPECTED_PATH:
+            return _extract_body(decoded_bytes), None
+        if state.path == _RESET_CREDITS_PATH:
+            return None, _extract_reset_credit_details(decoded_bytes)
+        return None, None
+    finally:
+        state.clear_buffer()
+
+
+def release_ephemeral_flow(flow: http.HTTPFlow) -> None:
+    """Discard ephemeral observation buffers without recording a partial body."""
+    state = flow.metadata.pop(_EPHEMERAL_FLOW_STATE, None)
+    if isinstance(state, _EphemeralFlowState):
         state.clear_buffer()

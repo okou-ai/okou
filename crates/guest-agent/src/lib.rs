@@ -139,16 +139,15 @@
 //! payload script. Spawns an independent official Codex `app-server` process
 //! over dedicated stdio pipes with isolated `HOME`, `CODEX_HOME`, `TMPDIR`, and
 //! working directory, trusted proxy CA settings, and placeholder ChatGPT auth
-//! omitting `chatgpt_plan_type`. Reads `account/rateLimits/read` without
-//! inference or credit consumption and writes one bounded
-//! [`SubscriptionUsageResult`](guest_contracts::subscription_usage::SubscriptionUsageResult)
-//! JSON line to stdout.
+//! omitting `chatgpt_plan_type`. Triggers `account/rateLimits/read` without
+//! inference or credit consumption so the host MITM proxy observes and extracts
+//! the upstream response, writing nothing to stdout.
 //!
 //! Exit codes:
 //! - [`SUBSCRIPTION_USAGE_EXIT_SUCCESS`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_SUCCESS)
-//!   (`0`) when `status` is `ok`.
+//!   (`0`) when the app-server read RPC succeeded.
 //! - [`SUBSCRIPTION_USAGE_EXIT_FAILED`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_FAILED)
-//!   (`1`) when `status` is `error` (classified failure without raw CLI output).
+//!   (`1`) when setup, spawn, timeout, cancellation, protocol, or RPC failed.
 //! - [`SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST`](guest_contracts::subscription_usage::SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST)
 //!   (`2`) when CLI arguments are invalid.
 

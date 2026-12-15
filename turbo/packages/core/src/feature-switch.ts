@@ -316,13 +316,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.EphemeralSubscriptionUsage]: {
     maintainer: "liangyou@okou.ai",
     description:
-      "Refresh personal subscription usage on demand through official Runner ephemeral tasks instead of direct API HTTP requests.",
-    enabled: false,
-  },
-  [FeatureSwitchKey.SandboxSubscriptionUsage]: {
-    maintainer: "liangyou@okou.ai",
-    description:
-      "Collect personal subscription quota and plan metadata inside eligible running sandboxes.",
+      "Collect personal subscription quota and plan metadata inside eligible running sandboxes and on-demand official Runner ephemeral tasks instead of direct API HTTP requests.",
     enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {

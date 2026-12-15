@@ -158,6 +158,56 @@ describe("Runner ephemeral task contracts", () => {
       ).toBe(success);
     }
     expect(
+      ephemeralEgressObservationSchema.parse({
+        host: "chatgpt.com",
+        method: "GET",
+        path: "/backend-api/wham/usage",
+        status: 200,
+        subscriptionUsageBody: {
+          planType: "pro",
+          primaryWindow: {
+            usedPercent: 25,
+            limitWindowSeconds: 18_000,
+            resetAtEpochSeconds: 1_800_000_000,
+          },
+          credits: { unlimited: false, balance: 12.5 },
+          resetCreditsAvailableCount: 2,
+        },
+      }),
+    ).toMatchObject({
+      subscriptionUsageBody: {
+        planType: "pro",
+        credits: { unlimited: false, balance: 12.5 },
+        resetCreditsAvailableCount: 2,
+      },
+    });
+    expect(
+      ephemeralEgressObservationSchema.parse({
+        host: "chatgpt.com",
+        method: "GET",
+        path: "/backend-api/wham/rate-limit-reset-credits",
+        status: 200,
+        resetCreditDetails: {
+          nextExpiresAt: "2030-06-01T14:00:00Z",
+        },
+      }),
+    ).toMatchObject({
+      resetCreditDetails: {
+        nextExpiresAt: "2030-06-01T14:00:00Z",
+      },
+    });
+    expect(
+      ephemeralEgressObservationSchema.safeParse({
+        host: "chatgpt.com",
+        method: "GET",
+        path: "/backend-api/wham/rate-limit-reset-credits",
+        status: 200,
+        resetCreditDetails: {
+          nextExpiresAt: "not-a-timestamp",
+        },
+      }).success,
+    ).toBe(false);
+    expect(
       ephemeralTaskResponseSchema.parse({
         ...response,
         egress: { requests: [], requestsTruncated: false, deniedCount: 0 },
