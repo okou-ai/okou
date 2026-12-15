@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.150.2](https://github.com/okou-ai/okou/compare/android-v0.150.1...android-v0.150.2) (2026-12-15)
+
+
+### Refactoring
+
+* **android:** simplify local and shared preview architecture ([#56464](https://github.com/okou-ai/okou/issues/56464)) ([8179c96](https://github.com/okou-ai/okou/commit/8179c969ca2f37512d5903ddad275b3e091f5297))
+
 ## [0.150.1](https://github.com/okou-ai/okou/compare/android-v0.150.0...android-v0.150.1) (2026-12-15)
 
 

@@ -20,11 +20,16 @@ import { monotonicNow } from "../lib/time.ts";
 import { theme$ } from "./theme.ts";
 import { createAttachmentResourceUrl$ } from "./attachment-resource-url.ts";
 import {
+  currentLeftThread$,
+  currentRightThread$,
+} from "./chat-page/chat-thread-pane-state.ts";
+import {
   createDeferredPromise,
   isNonArrayRecord,
   onRef,
   resetSignal,
   onDomEventFn,
+  waitForToken,
 } from "./utils.ts";
 
 export interface MarkdownHtmlPreviewSignals {
@@ -176,6 +181,30 @@ function mountHtmlPreviewFrame(
   };
 }
 
+// The sandbox can report its size after the iframe load event. Restore the
+// owning pane's current reading anchor or tail once the new height applies.
+const restorePreviewScroll$ = command(
+  async ({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
+    const transition = frame.getAnimations?.().find((animation) => {
+      return (
+        "transitionProperty" in animation &&
+        animation.transitionProperty === "height"
+      );
+    });
+    if (transition) {
+      await waitForToken(Promise.allSettled([transition.finished]), signal);
+      signal.throwIfAborted();
+    }
+    for (const thread$ of [currentLeftThread$, currentRightThread$]) {
+      const thread = get(thread$);
+      if (thread && get(thread.scrollContainer$)?.contains(frame)) {
+        await set(thread.restoreScrollPosition$, signal);
+        return;
+      }
+    }
+  },
+);
+
 function createMarkdownHtmlPreviewSignals(
   initial: HtmlPreviewBlock,
   baseUrl: string,
@@ -222,19 +251,23 @@ function createMarkdownHtmlPreviewSignals(
       const send = mountHtmlPreviewFrame(
         frame,
         signal,
-        (measured) => {
+        onDomEventFn<number>(async (measured) => {
+          const block = get(block$);
           const height = String(
-            get(block$).streaming
-              ? Math.min(360, Math.max(96, measured))
-              : measured,
+            block.streaming ? Math.min(360, Math.max(96, measured)) : measured,
           );
-          if (frame.height !== height) {
-            frame.height = height;
-          }
           if (!loaded.settled()) {
             loaded.resolve();
           }
-        },
+          if (frame.height === height) {
+            return;
+          }
+          frame.height = height;
+          if (block.surface !== "chat") {
+            return;
+          }
+          await set(restorePreviewScroll$, frame, signal);
+        }),
         fail,
       );
       const paint = async (block: HtmlPreviewBlock, revision: AbortSignal) => {

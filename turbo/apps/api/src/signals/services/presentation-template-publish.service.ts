@@ -13,29 +13,18 @@ import {
 } from "@okouai/api-contracts/contracts/presentation-templates";
 import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
 
-import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import type { PresentationTemplateRow } from "./presentation-template-data.service";
 import {
   checkTemplatePages,
-  loadTemplatePackage$,
-  resolveTemplateUploads$,
-  type ResolvedUpload,
+  checkTemplateSource,
+  publishValidatedTemplatePackage$,
+  resolveRequiredTemplateUploads$,
+  templateRejected,
   type TemplatePackageLimits,
+  type TemplateRejected,
 } from "./template-package.service";
-import { publishTemplateGuidanceBundle$ } from "./template-guidance-bundle.service";
-
-function checkSource(source: ResolvedUpload): string | null {
-  const accepted: readonly string[] =
-    PRESENTATION_TEMPLATE_SOURCE_CONTENT_TYPES;
-  if (!accepted.includes(source.contentType)) {
-    return `The source deck must be one of: ${accepted.join(", ")}`;
-  }
-  if (source.sizeBytes > MAX_PRESENTATION_TEMPLATE_SOURCE_BYTES) {
-    return `The source deck must be ${MAX_PRESENTATION_TEMPLATE_SOURCE_BYTES.toString()} bytes or smaller`;
-  }
-  return null;
-}
 
 const PRESENTATION_TEMPLATE_PACKAGE_LIMITS: TemplatePackageLimits =
   Object.freeze({
@@ -46,15 +35,8 @@ const PRESENTATION_TEMPLATE_PACKAGE_LIMITS: TemplatePackageLimits =
   });
 
 type PublishResult =
-  | { readonly kind: "published"; readonly templateId: string }
-  | {
-      readonly kind: "rejected";
-      readonly response: ReturnType<typeof badRequestMessage>;
-    };
-
-function rejected(message: string): PublishResult {
-  return { kind: "rejected", response: badRequestMessage(message) };
-}
+  | { readonly kind: "published"; readonly row: PresentationTemplateRow }
+  | TemplateRejected;
 
 /**
  * Turn a finished analysis into a ready template.
@@ -76,19 +58,15 @@ export const publishPresentationTemplate$ = command(
     const db = set(writeDb$);
     const { body } = args;
     const ids = [body.sourceFileId, ...body.pageFileIds, body.packageFileId];
-    const uploads = await set(
-      resolveTemplateUploads$,
+    const resolved = await set(
+      resolveRequiredTemplateUploads$,
       { ownerUserId: args.ownerUserId, orgId: args.orgId, ids },
       signal,
     );
-    signal.throwIfAborted();
-
-    const missing = ids.find((id) => {
-      return !uploads.has(id);
-    });
-    if (missing) {
-      return rejected(`Uploaded file not found: ${missing}`);
+    if (resolved.kind === "rejected") {
+      return resolved;
     }
+    const { uploads } = resolved;
     // Non-null: every id was just proven present.
     const source = uploads.get(body.sourceFileId)!;
     const packageUpload = uploads.get(body.packageFileId)!;
@@ -96,33 +74,30 @@ export const publishPresentationTemplate$ = command(
       return uploads.get(id)!;
     });
 
-    const sourceError = checkSource(source);
-    if (sourceError) {
-      return rejected(sourceError);
+    const validationError =
+      checkTemplateSource(source, {
+        accepted: PRESENTATION_TEMPLATE_SOURCE_CONTENT_TYPES,
+        maxBytes: MAX_PRESENTATION_TEMPLATE_SOURCE_BYTES,
+        typeLabel: "The source deck",
+        sizeLabel: "The source deck",
+      }) ??
+      checkTemplatePages(pages, {
+        contentType: PRESENTATION_TEMPLATE_PAGE_CONTENT_TYPE,
+        maxPageBytes: MAX_PRESENTATION_TEMPLATE_PAGE_BYTES,
+        maxTotalBytes: MAX_PRESENTATION_TEMPLATE_TOTAL_PAGE_BYTES,
+      });
+    if (validationError) {
+      return templateRejected(validationError);
     }
-    const pageError = checkTemplatePages(pages, {
-      contentType: PRESENTATION_TEMPLATE_PAGE_CONTENT_TYPE,
-      maxPageBytes: MAX_PRESENTATION_TEMPLATE_PAGE_BYTES,
-      maxTotalBytes: MAX_PRESENTATION_TEMPLATE_TOTAL_PAGE_BYTES,
-    });
-    if (pageError) {
-      return rejected(pageError);
-    }
-    const packageResult = await set(
-      loadTemplatePackage$,
+
+    const publishedPackage = await set(
+      publishValidatedTemplatePackage$,
       { upload: packageUpload, limits: PRESENTATION_TEMPLATE_PACKAGE_LIMITS },
       signal,
     );
-    signal.throwIfAborted();
-    if (packageResult.kind === "rejected") {
-      return rejected(packageResult.message);
+    if (publishedPackage.kind === "rejected") {
+      return publishedPackage;
     }
-    const guidanceBundle = await set(
-      publishTemplateGuidanceBundle$,
-      packageResult.files,
-      signal,
-    );
-    signal.throwIfAborted();
     const currentTime = nowDate();
     const [created] = await db
       .insert(presentationTemplates)
@@ -132,7 +107,7 @@ export const publishPresentationTemplate$ = command(
         title: body.title,
         sourceStorageKey: source.storageKey,
         sourceFilename: source.filename,
-        guidanceBundle,
+        guidanceBundle: publishedPackage.guidanceBundle,
         pageKeys: pages.map((page) => {
           return page.storageKey;
         }),
@@ -147,6 +122,6 @@ export const publishPresentationTemplate$ = command(
       throw new Error("Failed to create the presentation template");
     }
 
-    return { kind: "published", templateId: created.id };
+    return { kind: "published", row: created };
   },
 );

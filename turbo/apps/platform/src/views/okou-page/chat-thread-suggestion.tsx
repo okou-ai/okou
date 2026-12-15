@@ -1,7 +1,7 @@
 import type { ComponentProps, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { cn, PopoverContent, Skeleton } from "@okouai/ui";
-import { FileText, Folder, MessageCircle, Package } from "lucide-react";
+import { FileText, Folder, Laptop, MessageCircle, Package } from "lucide-react";
 import type { ComposerChatThreadSuggestion } from "../../signals/okou-page/chat-thread-suggestion-domain.ts";
 import { SLASH_ROW_MARKED } from "./slash-template-panel.tsx";
 
@@ -19,6 +19,9 @@ function scrollSelectedSuggestionIntoView(
 }
 
 function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
+  if (suggestion.kind === "remote_device") {
+    return suggestion.kind;
+  }
   if (suggestion.kind === "artifact") {
     return "artifact";
   }
@@ -30,6 +33,7 @@ function suggestionKind(suggestion: ComposerChatThreadSuggestion) {
 
 // Ranked rows interleave sources, so each row carries its own type icon.
 const SUGGESTION_ICONS = {
+  remote_device: Laptop,
   artifact: Package,
   directory: Folder,
   file: FileText,

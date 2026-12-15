@@ -193,3 +193,33 @@ test("composer-draft-005 keeps each member's draft private within one workspace"
     draftAttachments: null,
   });
 });
+
+test("draft reads expose the computer label and identity in text spans and feedback notes", async () => {
+  const member = newMember();
+  const deviceId = randomUUID();
+  const reference = {
+    type: "remote_device" as const,
+    deviceId,
+    nameSnapshot: "Studio Mac",
+  };
+  await accept(
+    saveDraft(member, {
+      draftUserMessage: {
+        version: 1,
+        parts: [
+          reference,
+          { type: "text", text: " Check storage" },
+          { type: "feedback", quote: "disk report", note: [reference] },
+        ],
+      },
+      draftAttachments: null,
+    }),
+    [204],
+  );
+  const text = { type: "text", text: "@Studio Mac", remoteDeviceId: deviceId };
+  expect((await readDraft(member)).body.draftUserMessage?.parts).toStrictEqual([
+    text,
+    { type: "text", text: " Check storage" },
+    { type: "feedback", quote: "disk report", note: [text] },
+  ]);
+});

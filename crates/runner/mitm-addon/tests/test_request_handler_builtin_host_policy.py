@@ -32,23 +32,23 @@ class _FailOnIterationDict(dict[str, object]):
         raise AssertionError("resolved host policy objects must not be reparsed during requests")
 
 
-def _write_host_policy_registry(
+def _write_inline_host_policy_registry(
     tmp_path,
     *,
     firewall_name: str,
     base: str,
-    host_policy: dict[str, object],
-    marked_builtin: bool = True,
+    host_policy: dict[str, object] | None,
+    api_fields: dict[str, object] | None = None,
     sandbox_fields: dict[str, object] | None = None,
 ):
     api_entry: dict[str, object] = {
         "base": base,
         "auth": {"headers": {"Authorization": "Bearer ${{ secrets.TEST_TOKEN }}"}},
-        "hostPolicy": host_policy,
+        **(api_fields or {}),
         "permissions": [{"name": "full-access", "rules": ["ANY /{path+}"]}],
     }
-    if marked_builtin:
-        api_entry[builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER] = True
+    if host_policy is not None:
+        api_entry["hostPolicy"] = host_policy
     return _write_registry(
         tmp_path,
         client_ip="10.200.0.5",
@@ -73,11 +73,13 @@ def _write_resolved_host_policy_registry(
     firewall_name: str,
     base: str,
     host_policy: dict[str, object],
+    sandbox_fields: dict[str, object] | None = None,
 ):
     registry_path = _write_registry(
         tmp_path,
         client_ip="10.200.0.5",
         sandbox_info={
+            **(sandbox_fields or {}),
             "runId": "run-resolved-host-policy",
             "billableFirewalls": [],
             "cliAgentType": "claude-code",
@@ -126,10 +128,26 @@ def _write_resolved_host_policy_registry(
     return registry_path
 
 
+def _install_compiled_provider_policy(reg_path):
+    # The resolver would reject a mismatched base before reaching either request hook.
+    # Give the matching route a real token compiled against an allowed base.
+    context = registry.get_sandbox_context("10.200.0.5", str(reg_path))
+    assert context is not None
+    api = context[0]["firewalls"][0]["apis"][0]
+    compiled = builtin_host_policy.validate_credentialed_builtin_base(
+        firewall_name="jira",
+        base="https://acme.atlassian.net",
+        auth_config=api["auth"],
+        host_policy=api["hostPolicy"],
+    )
+    assert compiled is not None
+    api[builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER] = compiled
+
+
 async def test_runtime_host_policy_blocks_public_destination_private_endpoint(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_resolved_host_policy_registry(
         tmp_path,
         firewall_name="strapi",
         base="https://strapi.example.com",
@@ -165,7 +183,7 @@ async def test_runtime_host_policy_blocks_public_destination_private_endpoint(
 async def test_runtime_host_policy_allows_public_destination_public_endpoint(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_resolved_host_policy_registry(
         tmp_path,
         firewall_name="strapi",
         base="https://strapi.example.com",
@@ -195,7 +213,7 @@ async def test_runtime_host_policy_allows_public_destination_public_endpoint(
 async def test_runtime_host_policy_blocks_public_destination_hostname_without_ip_endpoint(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_resolved_host_policy_registry(
         tmp_path,
         firewall_name="strapi",
         base="https://strapi.example.com",
@@ -229,7 +247,7 @@ async def test_runtime_host_policy_blocks_public_destination_hostname_without_ip
 async def test_runtime_host_policy_blocks_public_destination_private_request_host(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_inline_host_policy_registry(
         tmp_path,
         firewall_name="strapi",
         base="https://10.0.0.5",
@@ -263,12 +281,11 @@ async def test_runtime_host_policy_blocks_public_destination_private_request_hos
 async def test_runtime_host_policy_enforces_inline_public_destination_policy(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_inline_host_policy_registry(
         tmp_path,
         firewall_name="strapi",
         base="https://strapi.example.com",
         host_policy={"kind": "publicDestination"},
-        marked_builtin=False,
     )
     flow = real_flow(
         with_response=False,
@@ -293,39 +310,6 @@ async def test_runtime_host_policy_enforces_inline_public_destination_policy(
     assert body["destination_host"] == "10.0.0.5"
     assert flow.metadata[metadata_keys.FIREWALL_ACTION] == "DENY"
     assert flow.metadata[metadata_keys.FIREWALL_ERROR] == "unsafe_public_destination"
-    auth_fetch.assert_not_called()
-    assert "Authorization" not in flow.request.headers
-
-
-async def test_runtime_host_policy_rejects_malformed_provider_policy(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
-):
-    reg_path = _write_host_policy_registry(
-        tmp_path,
-        firewall_name="malformed-provider",
-        base="https://api.com",
-        host_policy={"kind": "providerOwned", "suffixes": ["com"]},
-    )
-    flow = real_flow(
-        with_response=False,
-        client_ip="10.200.0.5",
-        host="203.0.113.10",
-        sni="api.com",
-        path="/v1/items",
-        request_headers=headers(("Host", "api.com")),
-    )
-
-    with (
-        mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"),
-        fake_firewall_headers() as auth_fetch,
-    ):
-        await mitm_addon.request(flow)
-
-    assert flow.response is not None
-    assert flow.response.status_code == 403
-    body = json.loads(flow.response.content)
-    assert body["error"] == "builtin_host_policy_denied"
-    assert body["reason"] == "invalid_host_policy"
     auth_fetch.assert_not_called()
     assert "Authorization" not in flow.request.headers
 
@@ -361,7 +345,7 @@ async def test_runtime_host_policy_blocks_provider_owned_request_authority(
     port,
     expected_reason,
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_inline_host_policy_registry(
         tmp_path,
         firewall_name="jira",
         base=base,
@@ -381,6 +365,7 @@ async def test_runtime_host_policy_blocks_provider_owned_request_authority(
         mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"),
         fake_firewall_headers() as auth_fetch,
     ):
+        _install_compiled_provider_policy(reg_path)
         await mitm_addon.request(flow)
 
     assert flow.response is not None
@@ -395,7 +380,7 @@ async def test_runtime_host_policy_blocks_provider_owned_request_authority(
 async def test_runtime_host_policy_allows_provider_owned_request_authority(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_resolved_host_policy_registry(
         tmp_path,
         firewall_name="jira",
         base="https://acme.atlassian.net",
@@ -425,7 +410,7 @@ async def test_runtime_host_policy_allows_provider_owned_request_authority(
 async def test_runtime_host_policy_blocks_requestheaders_credential_injection(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_inline_host_policy_registry(
         tmp_path,
         firewall_name="jira",
         base="https://attacker.example.com",
@@ -449,6 +434,7 @@ async def test_runtime_host_policy_blocks_requestheaders_credential_injection(
         mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"),
         fake_firewall_headers(headers={"Authorization": "Bearer resolved"}) as auth_fetch,
     ):
+        _install_compiled_provider_policy(reg_path)
         requestheaders_result = mitm_addon.requestheaders(flow)
         await await_requestheaders_result(requestheaders_result)
 
@@ -475,7 +461,7 @@ async def test_runtime_host_policy_blocks_requestheaders_credential_injection(
 async def test_runtime_host_policy_allows_requestheaders_credential_injection(
     tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_resolved_host_policy_registry(
         tmp_path,
         firewall_name="jira",
         base="https://acme.atlassian.net",
@@ -612,19 +598,26 @@ async def test_resolved_public_destination_host_policy_uses_compiled_policy(
     auth_fetch.assert_awaited_once()
 
 
+@pytest.mark.parametrize(
+    ("marker", "policy"),
+    [
+        (True, {"kind": "providerOwned", "suffixes": ["com"]}),
+        ("invalid", {"kind": "providerOwned", "suffixes": ["atlassian.net"]}),
+        (True, {"kind": "providerOwned", "suffixes": ["atlassian.net"]}),
+        (True, None),
+        (None, {"kind": "providerOwned", "suffixes": ["atlassian.net"]}),
+    ],
+)
 async def test_runtime_host_policy_rejects_invalid_runtime_marker(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, marker, policy
 ):
-    reg_path = _write_host_policy_registry(
+    reg_path = _write_inline_host_policy_registry(
         tmp_path,
         firewall_name="jira",
         base="https://acme.atlassian.net",
-        host_policy={"kind": "providerOwned", "suffixes": ["atlassian.net"]},
+        host_policy=policy,
+        api_fields={builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER: marker},
     )
-    registry_data = json.loads(reg_path.read_text())
-    api = registry_data["sandboxes"]["10.200.0.5"]["firewalls"][0]["firewall"]["apis"][0]
-    api[builtin_host_policy.BUILTIN_HOST_POLICY_RUNTIME_MARKER] = "invalid"
-    reg_path.write_text(json.dumps(registry_data))
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",

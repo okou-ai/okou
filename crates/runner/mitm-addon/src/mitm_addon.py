@@ -480,20 +480,6 @@ def _builtin_host_policy_error_for_firewall_allow(
         return None
     if not _firewall_allow_injects_ordinary_upstream_credentials(allow):
         return None
-    runtime_host_policy = allow.api_entry[marker_name]
-    if runtime_host_policy is True:
-        runtime_host_policy = allow.api_entry.get("hostPolicy")
-    elif not isinstance(runtime_host_policy, builtin_host_policy.CompiledBuiltinHostPolicy):
-        return builtin_host_policy.BuiltinRuntimeHostPolicyError(
-            reason="invalid_host_policy",
-            message=(f'builtin firewall "{allow.name}" runtime host policy state is invalid'),
-        )
-    trusted_host = flow_metadata.trusted_authority_host(flow.metadata)
-    if not trusted_host:
-        return builtin_host_policy.BuiltinRuntimeHostPolicyError(
-            reason="trusted_authority_unavailable",
-            message="trusted request authority is unavailable",
-        )
     upstream_endpoint = upstream_destination_binding.bound_destination_endpoint_for_flow(
         flow,
         allowed_kinds=frozenset(("connector_auth",)),
@@ -501,10 +487,10 @@ def _builtin_host_policy_error_for_firewall_allow(
     try:
         builtin_host_policy.validate_credentialed_builtin_request_destination(
             firewall_name=allow.name,
-            trusted_host=trusted_host,
+            trusted_host=flow_metadata.trusted_authority_host(flow.metadata),
             trusted_port=flow.request.port,
             auth_config=allow.api_entry.get("auth"),
-            host_policy=runtime_host_policy,
+            host_policy=allow.api_entry[marker_name],
             upstream_endpoint=upstream_endpoint,
         )
     except builtin_host_policy.BuiltinRuntimeHostPolicyError as e:

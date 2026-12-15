@@ -258,3 +258,21 @@ export function projectDisplay(
     ].join(":"),
   };
 }
+
+/** Allow native DIP rounding, but never treat a clipped viewport as a fit. */
+export function fittedDensity(
+  size: DisplaySize,
+  requested: Viewport,
+  actual: PresentationGeometry,
+): number {
+  const { device, nativeDpr } = actual;
+  if (
+    requested.width <= Math.round(device.width) + 1 &&
+    requested.height <= Math.round(device.height) + 1
+  ) {
+    return size.dpr;
+  }
+  return (
+    nativeDpr * Math.min(device.width / size.width, device.height / size.height)
+  );
+}

@@ -1,4 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -1858,7 +1860,9 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   await expect(
     findFastControl("link", /Review launch notes/),
   ).resolves.toHaveAttribute("href", "/chats/" + deviceId);
-  await click(await screen.findByText("View usage"));
+  const usage = await findFastControl("button", "View usage");
+  await click(usage);
+  expect(usage).toHaveAttribute("aria-expanded", "true");
   await expect(screen.findByText("Jules")).resolves.toBeVisible();
   await click(await findFastControl("link", /Build Mac.*Online/));
   await screen.findByRole("region", { name: "Build Mac" });
@@ -1878,4 +1882,190 @@ test("The Computers beta moves the directory out of Connectors", async () => {
     "href",
     "/computers",
   );
+});
+
+async function openComputerChat() {
+  const expiresAt = new Date(now() + 3_600_000).toISOString();
+  const extended = new Date(now() + 24 * 3_600_000).toISOString();
+  let device: RemoteDeviceWireItem = {
+    id: deviceId,
+    displayName: "Build Mac",
+    accessAllowed: true,
+    accessExpiresAt: expiresAt,
+    connections: [
+      {
+        id: deviceId,
+        displayName: "Build Mac",
+        kind: "desktop",
+        sshDependencyIds: [],
+        lastSeenAt: null,
+      },
+    ],
+  };
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [device] });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setAccess,
+    ({ body, params, respond }) => {
+      if (
+        params.deviceId === deviceId &&
+        body.mode === "for" &&
+        body.hours === 24
+      ) {
+        device = { ...device, accessExpiresAt: extended };
+      }
+      return respond(200, device);
+    },
+  );
+  mockResourceHost();
+  await setupPage({
+    context,
+    path: "/computers",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const row = (await screen.findByText("Build Mac")).closest(
+    "a",
+  )?.parentElement;
+  if (!row) {
+    throw new Error("Missing computer row");
+  }
+  await click(await findFastControl("button", "New chat", row));
+  const dialog = await screen.findByRole("dialog", { name: "New chat" });
+  return { dialog, expiresAt, extended };
+}
+
+test("starting a computer chat seeds a removable reference and shows its grant deadline", async () => {
+  const { dialog, expiresAt, extended } = await openComputerChat();
+  await within(dialog).findByText(formatLocalDateTime(expiresAt), {
+    exact: false,
+  });
+  const user = userEvent.setup({ delay: null });
+  const editor = await within(dialog).findByRole("textbox", {
+    name: "Message",
+  });
+  await user.click(editor);
+  const selection = document.getSelection();
+  selection?.selectAllChildren(editor);
+  selection?.collapseToEnd();
+  await user.paste("Inspect disk space");
+  const extend = await findFastControl("button", "Extend access", dialog);
+  await user.click(extend);
+  await user.click(await screen.findByText("Allow 24h"));
+  await within(dialog).findByText(formatLocalDateTime(extended), {
+    exact: false,
+  });
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(extend).toHaveFocus();
+  });
+  expect(editor).toHaveTextContent("Inspect disk space");
+  const chip = await findFastControl("button", "Build Mac", dialog);
+  await click(chip);
+  await click(await screen.findByText("Remove reference"));
+  await waitFor(() => {
+    expect(chip).not.toBeInTheDocument();
+  });
+  expect(within(dialog).queryByText("Extend access")).toBeNull();
+});
+
+test("sending from Computers opens the new thread without clearing the workspace draft", async () => {
+  const saved: unknown[] = [];
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    saved.push(body);
+    return respond(204);
+  });
+  const sent = context.mocks.deferred<unknown>();
+  mockChatLifecycle(context, {
+    onSendRequest(body) {
+      sent.resolve(body);
+    },
+  });
+  const { dialog } = await openComputerChat();
+  const user = userEvent.setup({ delay: null });
+  const editor = await within(dialog).findByRole("textbox", {
+    name: "Message",
+  });
+  expect(editor.querySelector("[data-computer-task-hint]")).toHaveAttribute(
+    "data-computer-task-hint",
+    "What should I do on this computer?",
+  );
+  await expect(
+    findFastControl("button", "Send", dialog),
+  ).resolves.toBeDisabled();
+  await user.click(editor);
+  const selection = document.getSelection();
+  selection?.selectAllChildren(editor);
+  selection?.collapseToEnd();
+  fireEvent(document, new Event("selectionchange"));
+  await user.paste("Check disk space");
+  await waitFor(() => {
+    expect(editor).toHaveTextContent("Check disk space");
+  });
+  click(await findFastControl("button", "Send", dialog));
+  await expect(sent.promise).resolves.toMatchObject({
+    userMessage: {
+      parts: [
+        { type: "remote_device", deviceId, nameSnapshot: "Build Mac" },
+        { type: "text", text: expect.stringContaining("Check disk space") },
+      ],
+    },
+  });
+  await waitFor(() => {
+    expect(location.pathname).toMatch(/^\/chats\//);
+  });
+  expect(saved).toStrictEqual([]);
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  click(await findFastControl("button", "Build Mac"));
+  await screen.findByText("Agent access");
+  expect(screen.queryByText("Remove reference")).toBeNull();
+});
+
+test("a saved computer reference reopens as a chip and plain text stays literal", async () => {
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: deviceId,
+              displayName: "Build Mac",
+              kind: "desktop",
+              sshDependencyIds: [],
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(composerDraftContract.get, ({ respond }) => {
+    return respond(200, {
+      draftUserMessage: {
+        version: 1,
+        parts: [
+          { type: "text", text: "@Build Mac", remoteDeviceId: deviceId },
+          { type: "text", text: " compare with @Build Mac" },
+        ],
+      },
+      draftAttachments: null,
+    });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  });
+  const editor = await screen.findByRole("textbox", { name: "Message" });
+  click(await findFastControl("button", "Build Mac", editor));
+  click(await screen.findByText("Remove reference"));
+  await waitFor(() => {
+    expect(editor).toHaveTextContent(/^compare with @Build Mac$/);
+  });
 });

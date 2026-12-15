@@ -1,9 +1,14 @@
 package ai.okou.android
 
 import java.io.Closeable
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
 import java.security.KeyStore
 import java.security.Provider
 import java.security.Security
+import javax.net.ServerSocketFactory
 import javax.net.ssl.ManagerFactoryParameters
 import javax.net.ssl.TrustManager
 import javax.net.ssl.TrustManagerFactory
@@ -22,6 +27,7 @@ class FixtureHttpsServer : Closeable {
         try {
             // Preserve the existing HTTP/1 disconnect/recovery fixture semantics over TLS.
             server.protocols = listOf(Protocol.HTTP_1_1)
+            server.serverSocketFactory = FixtureServerSocketFactory
             val certificates =
                 HandshakeCertificates.Builder().heldCertificate(FixtureTrust.certificate).build()
             server.useHttps(certificates.sslSocketFactory(), false)
@@ -37,6 +43,40 @@ class FixtureHttpsServer : Closeable {
 
     override fun close() {
         trust.use { server.close() }
+    }
+}
+
+private object FixtureServerSocketFactory : ServerSocketFactory() {
+    override fun createServerSocket() = FixtureServerSocket()
+
+    override fun createServerSocket(port: Int) = FixtureServerSocket(port)
+
+    override fun createServerSocket(port: Int, backlog: Int) = FixtureServerSocket(port, backlog)
+
+    override fun createServerSocket(port: Int, backlog: Int, address: InetAddress?) =
+        FixtureServerSocket(port, backlog, address)
+}
+
+private class FixtureServerSocket : ServerSocket {
+    constructor() : super()
+
+    constructor(
+        port: Int,
+        backlog: Int = 0,
+        address: InetAddress? = null,
+    ) : super(port, backlog, address)
+
+    override fun accept(): Socket {
+        val socket = super.accept()
+        try {
+            // MockWebServer flushes HTTP/1 headers separately. Don't hold a small body
+            // until the client acknowledges the headers on a reused connection.
+            socket.tcpNoDelay = true
+            return socket
+        } catch (error: SocketException) {
+            socket.close()
+            throw error
+        }
     }
 }
 

@@ -572,7 +572,7 @@ class CustomConnectorConversationCardTest {
             return when {
                 path == "/api/custom-connectors" && request.method == "GET" -> {
                     failListStatus?.let {
-                        return MockResponse().setResponseCode(it)
+                        return MockResponse().setResponseCode(it).setHeader("Retry-After", "0")
                     }
                     val first = firstConnectorJson()
                     val list =

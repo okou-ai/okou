@@ -43,11 +43,10 @@ const measure = async () => {
     parent.postMessage({ type: "markdown-html-error", session }, targetOrigin);
     return;
   }
-  globalThis.requestAnimationFrame(() => {
-    if (current !== revision) return;
-    initialized = true;
-    reportHeight();
-  });
+  // Offscreen sandbox frames can suspend animation frames until scrolled
+  // into view. The layout read is synchronous once fonts and images are ready.
+  initialized = true;
+  reportHeight();
 };
 
 // Follow the growing right edge of a streamed document. Keep unchanged nodes

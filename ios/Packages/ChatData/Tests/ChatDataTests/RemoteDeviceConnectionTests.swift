@@ -17,7 +17,7 @@ import Testing
       body: """
         {"devices":[{"id":"\(connectionID)","displayName":"Build Mac","accessAllowed":true,
         "accessExpiresAt":null,"connections":[{"id":"\(connectionID)","kind":"desktop",
-        "displayName":"Build Mac","lastSeenAt":null}]}]}
+        "displayName":"Build Mac","lastSeenAt":null,"sshDependencyIds":[]}]}]}
         """)
   }
   let service = ChatRemoteDevices(client: fixture.client)

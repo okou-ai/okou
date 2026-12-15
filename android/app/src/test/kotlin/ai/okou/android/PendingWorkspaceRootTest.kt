@@ -690,7 +690,7 @@ class PendingWorkspaceRootTest {
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Unavailable }
         row.assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { app.authorizationResponse.complete(Unit) }
-        compose.waitUntil(10_000) { sessionState().opening is OpeningWorkspace.Authorized }
+        compose.waitThroughRetries { sessionState().opening is OpeningWorkspace.Authorized }
         row.assertIsDisplayed().assertIsEnabled()
     }
 
@@ -971,7 +971,7 @@ class PendingWorkspaceRootTest {
         compose.onNodeWithTag("message_input").assertExists()
         compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
-        compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
+        compose.waitThroughRetries { sessionState().stage == SessionStage.Ready }
         compose.onNodeWithTag("message_input").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         row.assertExists()

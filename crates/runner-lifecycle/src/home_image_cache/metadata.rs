@@ -135,7 +135,7 @@ impl HomeImageCache {
             }
             Err(e) => return Err(e),
         };
-        validate_metadata(
+        validate_metadata_identity_and_state(
             &metadata,
             &self.inner.cache_scope,
             profile,
@@ -318,7 +318,7 @@ pub(super) fn validate_metadata_structure(metadata: &HomeCacheMetadata) -> Lifec
     Ok(())
 }
 
-fn validate_metadata(
+fn validate_metadata_identity_and_state(
     metadata: &HomeCacheMetadata,
     scope: &str,
     profile: &str,
@@ -326,7 +326,6 @@ fn validate_metadata(
     working_dir: &str,
     size: u64,
 ) -> LifecycleResult<()> {
-    validate_metadata_structure(metadata)?;
     if metadata.cache_scope != scope
         || metadata.profile_name != profile
         || metadata.reuse_key != reuse_key
