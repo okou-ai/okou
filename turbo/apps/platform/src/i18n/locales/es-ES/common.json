@@ -2855,7 +2855,7 @@
     "mine": "Mis ordenadores",
     "noneShared": "No han compartido ordenadores contigo",
     "okou": "Ordenadores Okou",
-    "one": "Un ordenador activo por tarea",
+    "one": "Cada tarea activa requiere un ordenador Okou. Las tareas finalizadas no cuentan para el límite.",
     "others": "Otros miembros",
     "plan": "Hasta {{slots}} ordenadores Okou activos",
     "purchase": "Ejecuta más tareas a la vez en este espacio de trabajo. Facturación mensual.",
