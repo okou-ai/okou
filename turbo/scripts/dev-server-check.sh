@@ -18,7 +18,7 @@ check_port() {
   fi
 }
 
-if [[ "${1:-}" = "--marketing" ]]; then
+if [[ "${1:-}" = "--web" ]]; then
   check_port "Web:      https://www.vm7.ai:8443" "https://www.vm7.ai:8443/"
 fi
 check_port "App:      https://app.vm7.ai:8443"  "https://app.vm7.ai:8443/"
