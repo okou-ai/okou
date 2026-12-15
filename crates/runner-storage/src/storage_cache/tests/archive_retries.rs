@@ -637,10 +637,17 @@ async fn archive_retry_rejects_permanent_statuses_without_another_get() {
 
 #[tokio::test]
 async fn archive_retry_respects_retry_after_before_recovery() {
+    // Keep the two-digit year inside RFC 850's moving window.
+    let yesterday = (Utc::now() - chrono::Days::new(1))
+        .format("%A, %d-%b-%y %T GMT")
+        .to_string();
     let cases = [
         ("1", Duration::from_secs(1)),
         // A comma within one HTTP-date is valid; it is not multiple hints.
-        ("Thu, 01 Jan 1970 00:00:00 GMT", OBJECT_DOWNLOAD_RETRY_DELAY),
+        ("Sun, 06 Nov 1994 08:49:37 GMT", OBJECT_DOWNLOAD_RETRY_DELAY),
+        (yesterday.as_str(), OBJECT_DOWNLOAD_RETRY_DELAY),
+        ("Sun Nov  6 08:49:37 1994", OBJECT_DOWNLOAD_RETRY_DELAY),
+        ("Sat, 31 Dec 2016 23:59:60 GMT", OBJECT_DOWNLOAD_RETRY_DELAY),
     ];
     futures_util::future::join_all(cases.into_iter().map(|(hint, minimum_delay)| async move {
         let temp = tempfile::tempdir().unwrap();
@@ -661,9 +668,9 @@ async fn archive_retry_respects_retry_after_before_recovery() {
         let mut telemetry = new_telemetry();
         populate_cache_through_fresh_delivery(&mut plan, &sandbox, &home, &mut telemetry)
             .await
-            .unwrap();
+            .unwrap_or_else(|error| panic!("{hint}: {error}"));
         // Observe spacing between actual HTTP requests, not unrelated whole-run time.
-        assert!(server.delays.lock().unwrap()[0] >= minimum_delay);
+        assert!(server.delays.lock().unwrap()[0] >= minimum_delay, "{hint}");
         server.finish(2).await;
         assert_staged_archive(&home, &sandbox, &plan, &body).await;
     }))
@@ -675,6 +682,13 @@ async fn archive_retry_does_not_ignore_invalid_or_over_budget_retry_after() {
     for value in [
         "120",
         "Fri, 01 Jan 2100 00:00:00 GMT",
+        "Sun, 06 Nov 1994 08:49:37 EST",
+        "06 Nov 1994 08:49:37 +0000",
+        "Mon, 06 Nov 1994 08:49:37 GMT",
+        "Sun, 06 nov 1994 08:49:37 GMT",
+        "Sun, 6 Nov 1994 08:49:37 GMT",
+        "Sun Nov 6 08:49:37 1994",
+        "Sun, 06 Nov 1994 08:49:60 GMT",
         "invalid",
         "18446744073709551616",
     ] {
@@ -698,7 +712,7 @@ async fn archive_retry_does_not_ignore_invalid_or_over_budget_retry_after() {
             populate_cache_through_fresh_delivery(&mut plan, &sandbox, &home, &mut telemetry)
                 .await
                 .err()
-                .unwrap();
+                .unwrap_or_else(|| panic!("unexpected recovery for Retry-After: {value}"));
         assert!(error.to_string().contains("status=429"));
         server.stop(1).await;
         assert!(sandbox.write_files_calls().is_empty());
