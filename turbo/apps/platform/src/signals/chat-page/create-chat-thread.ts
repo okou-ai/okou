@@ -69,6 +69,10 @@ import {
   markdownCardKey,
   parseMarkdownTree,
 } from "../../lib/markdown/pipeline.ts";
+import {
+  embedMarkdownHtmlPreviews,
+  type MarkdownHtmlPreviewSignals,
+} from "../markdown-html-preview.ts";
 import { createPlainMarkdownTree } from "../../lib/markdown/plain-markdown.ts";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import { featureSwitches$ } from "../external/feature-switch.ts";
@@ -982,10 +986,13 @@ interface EventBodyIdentity {
   readonly requireUrlTerminator: boolean;
   readonly mailDraftBatchEnabled: boolean;
   readonly footnotesEnabled: boolean;
+  readonly htmlPreview: "streaming" | "chat" | false;
 }
 
 interface EventTree extends EventBodyIdentity {
   readonly tree: Root | undefined;
+  readonly previews?: readonly MarkdownHtmlPreviewSignals[];
+  readonly previousTree?: Root;
   /** Diagram sources this event shows, prepared when it becomes visible. */
   readonly diagramCodes?: readonly string[];
 }
@@ -1003,7 +1010,8 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry.workflowRecap === body.workflowRecap &&
     entry.requireUrlTerminator === body.requireUrlTerminator &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
-    entry.footnotesEnabled === body.footnotesEnabled
+    entry.footnotesEnabled === body.footnotesEnabled &&
+    entry.htmlPreview === body.htmlPreview
   );
 }
 
@@ -1019,9 +1027,10 @@ function createEventTreeParser(registries: EventTreeRegistries) {
   const registerCardRef$ = createCardRefRegistrar(registries);
   return command(
     (
-      { set },
+      { get, set },
       plan: RichEventTreePlan,
-    ): { tree: Root; diagramCodes: string[] } => {
+      previous: readonly MarkdownHtmlPreviewSignals[] | undefined,
+    ) => {
       const cards = new Map<string, MarkdownCardRef>();
       for (const descriptor of plan.descriptors) {
         cards.set(
@@ -1034,9 +1043,27 @@ function createEventTreeParser(registries: EventTreeRegistries) {
         math: true,
         mermaid: true,
         footnotes: plan.body.footnotesEnabled,
+        htmlPreview: plan.body.htmlPreview,
         cards,
         tableExportThreadId: chatActionContext.threadId,
       });
+      const previews = plan.body.htmlPreview
+        ? embedMarkdownHtmlPreviews(tree, location.href, (block, index) => {
+            const prior = previous?.[index];
+            if (!prior) {
+              return;
+            }
+            const current = get(prior.block$);
+            if (current.streaming) {
+              set(prior.update$, block);
+              return prior;
+            }
+            // A corrected, already committed fence needs a fresh document.
+            return !block.streaming && block.html === current.html
+              ? prior
+              : undefined;
+          })
+        : undefined;
       const diagramCodes: string[] = [];
       embedMermaidSignals(tree, (code) => {
         diagramCodes.push(code);
@@ -1062,7 +1089,7 @@ function createEventTreeParser(registries: EventTreeRegistries) {
       embedImageLoadSignals(tree, (url) => {
         return set(imageLoads.register$, url);
       });
-      return { tree, diagramCodes };
+      return { tree, diagramCodes, previews };
     },
   );
 }
@@ -1074,12 +1101,30 @@ function needsTreeFeatures(event: ChatEvent): boolean {
     !(
       content.includes("/mail/drafts/batch") ||
       content.includes("[^") ||
-      (event.eventType === "output.message" && startsWithWorkflowRecap(content))
+      (event.eventType === "output.message" &&
+        (content.includes("html-preview") || startsWithWorkflowRecap(content)))
     )
   ) {
     return false;
   }
   return chatEventTreeContent(event) !== null;
+}
+
+function pendingEventTree(
+  body: EventBodyIdentity,
+  plainTree: Root | null,
+  prior: EventTree | undefined,
+): EventTree {
+  // Keep a live frame mounted across the asynchronous parse of the next delta.
+  if (body.htmlPreview && prior?.htmlPreview === "streaming") {
+    return {
+      ...body,
+      tree: plainTree ?? undefined,
+      previousTree: prior.tree ?? prior.previousTree,
+      previews: prior.previews,
+    };
+  }
+  return { ...body, tree: plainTree ?? undefined };
 }
 
 function planEventTreeUpdates(
@@ -1099,16 +1144,22 @@ function planEventTreeUpdates(
       continue;
     }
     const eventId = event.id;
+    const streaming = isTransientOutputMessage(event);
     const body: EventBodyIdentity = {
       content,
       workflowRecap:
         event.eventType === "output.message" && startsWithWorkflowRecap(content)
           ? recapView
           : undefined,
-      requireUrlTerminator: isTransientOutputMessage(event),
+      requireUrlTerminator: streaming,
       mailDraftBatchEnabled:
         features?.[FeatureSwitchKey.MailBatchSend] === true &&
         content.includes("/mail/drafts/batch"),
+      htmlPreview:
+        features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
+        event.eventType === "output.message" &&
+        content.includes("html-preview") &&
+        (streaming ? "streaming" : "chat"),
       footnotesEnabled:
         features?.[FeatureSwitchKey.MarkdownFootnotes] === true &&
         content.includes("[^"),
@@ -1121,9 +1172,7 @@ function planEventTreeUpdates(
       mathEnabled: true,
     });
     next ??= new Map(current);
-    // Hide the prior tree during a rich parse. The pending entry also
-    // deduplicates concurrent ensures for the same body.
-    next.set(eventId, { ...body, tree: plainTree ?? undefined });
+    next.set(eventId, pendingEventTree(body, plainTree, current.get(eventId)));
     if (plainTree === null) {
       richPlans.push({
         eventId,
@@ -1162,8 +1211,9 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
   const eventTrees$ = computed((get): ReadonlyMap<string, Root> => {
     const trees = new Map<string, Root>();
     for (const [eventId, entry] of get(internalEventTrees$)) {
-      if (entry.tree !== undefined) {
-        trees.set(eventId, entry.tree);
+      const tree = entry.tree ?? entry.previousTree;
+      if (tree !== undefined) {
+        trees.set(eventId, tree);
       }
     }
     return trees;
@@ -1182,17 +1232,17 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       for (const plan of richPlans) {
         const pendingEntry = pending.get(plan.eventId);
         if (
+          !pendingEntry ||
           !sameEventBody(pendingEntry, plan.body) ||
-          pendingEntry?.tree !== undefined
+          pendingEntry.tree !== undefined
         ) {
           continue;
         }
-        const { tree, diagramCodes } = set(parseEventTree$, plan);
+        const parsedBody = set(parseEventTree$, plan, pendingEntry.previews);
         parsed ??= new Map(pending);
         parsed.set(plan.eventId, {
           ...plan.body,
-          tree,
-          diagramCodes,
+          ...parsedBody,
         });
       }
       signal.throwIfAborted();

@@ -274,11 +274,18 @@ struct ChatDetailView: View {
     .task(id: thread.id) { await conversation.refresh() }
   }
 
+  private func messageActionContext(_ message: ChatMessage) -> MessageActionContext {
+    MessageActionContext(
+      threadID: conversation.thread.id,
+      isStreaming: transcript.streamed.contains { $0.eventID == message.id },
+      htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true)
+  }
+
   private func renderContext(_ message: ChatMessage) -> MessageRenderPlan.Context {
     let assistant = message.role == .assistant
     return .init(
       webURL: conversation.webURL,
-      action: assistant ? messageActionContext(message, conversation: conversation) : nil,
+      action: assistant ? messageActionContext(message) : nil,
       permissionMember: conversation.permissionActions.member,
       artifacts: assistant ? conversation.artifacts : nil)
   }
@@ -459,7 +466,7 @@ struct ChatDetailView: View {
         MessageBodyView(
           text: message.text, baseURL: conversation.webURL, markdown: conversation.messageMarkdown,
           actionContext: message.role == .assistant
-            ? messageActionContext(message, conversation: conversation) : nil,
+            ? messageActionContext(message) : nil,
           connectorActions: conversation.connectorActions,
           permissionActions: conversation.permissionActions,
           approvals: message.role == .assistant ? conversation.approvals : nil,
@@ -671,13 +678,4 @@ private struct NamedModelChangeLabel: View {
     ConversationModelChangeLabel.label(
       change, configuration: (snapshot ?? models.snapshot).configuration)
   }
-}
-
-@MainActor
-private func messageActionContext(_ message: ChatMessage, conversation: ConversationStore)
-  -> MessageActionContext
-{
-  MessageActionContext(
-    threadID: conversation.thread.id,
-    isStreaming: conversation.streamedOutputs.contains { $0.eventID == message.id })
 }

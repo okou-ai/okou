@@ -1,22 +1,27 @@
 import Foundation
 
-enum MessageMermaidBody {
+enum MessageVisualBody {
   enum Block {
     case markdown(AttributedString)
     case diagram(code: String, original: AttributedString)
+    case htmlPreview(code: String?, original: AttributedString)
   }
 
-  static func blocks(_ content: AttributedString, source: String) -> [Block] {
+  static func blocks(_ content: AttributedString, source: String, action: MessageActionContext?)
+    -> [Block]
+  {
     var blocks: [Block] = []
     var cursor = content.startIndex
     var previousID: Int?
     for run in content.runs {
       guard let component = run.presentationIntent?.components.first,
-        case .codeBlock(let language) = component.kind, language == "mermaid",
+        case .codeBlock(let language) = component.kind,
+        language == "mermaid" || (language == "html-preview" && action?.htmlPreviewEnabled == true),
         component.identity != previousID,
-        let position = run.markdownSourcePosition, let sourceRange = Range(position, in: source),
-        isClosedFence(source[sourceRange])
+        let position = run.markdownSourcePosition, let sourceRange = Range(position, in: source)
       else { continue }
+      let closed = isClosedFence(source[sourceRange])
+      guard closed || (language == "html-preview" && action?.isStreaming == true) else { continue }
       previousID = component.identity
       // Source positions and presentation intents come from the Markdown parser, so quoted
       // examples and other languages cannot accidentally become executable diagram blocks.
@@ -30,7 +35,11 @@ enum MessageMermaidBody {
       let original = AttributedString(content[run.range.lowerBound..<end])
       let characters = String(original.characters)
       let code = characters.hasSuffix("\n") ? String(characters.dropLast()) : characters
-      blocks.append(.diagram(code: code, original: original))
+      if language == "html-preview" {
+        blocks.append(.htmlPreview(code: closed ? code : nil, original: original))
+      } else {
+        blocks.append(.diagram(code: code, original: original))
+      }
       cursor = end
     }
     if cursor < content.endIndex { blocks.append(.markdown(AttributedString(content[cursor...]))) }

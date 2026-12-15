@@ -1,11 +1,11 @@
 import { command } from "ccstate";
-import type { Root } from "hast";
-import { visit } from "unist-util-visit";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { createHtmlPreviewTemplate } from "../../lib/markdown/html-preview.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 
-import { preparePdfAssets } from "../../lib/message-pdf/assets.ts";
+import {
+  markdownImageSources,
+  preparePdfAssets,
+} from "../../lib/message-pdf/assets.ts";
 import { parseMessagePdfTree } from "../../lib/message-pdf/document.ts";
 import { generateMarkdownDocxBlob } from "../../lib/markdown-docx.ts";
 import { generateMessagePdfBlob } from "../../lib/message-pdf/index.ts";
@@ -98,24 +98,6 @@ async function readMarkdownSource(
   };
 }
 
-function imageSources(tree: Root, baseUrl: string): string[] {
-  const sources = new Set<string>();
-  visit(tree, "element", (node) => {
-    if (node.data?.htmlPreview) {
-      for (const source of createHtmlPreviewTemplate(
-        node.data.htmlPreview.html,
-        baseUrl,
-      ).images) {
-        sources.add(source);
-      }
-    }
-    if (node.tagName === "img" && typeof node.properties.src === "string") {
-      sources.add(node.properties.src);
-    }
-  });
-  return [...sources];
-}
-
 function safeHttpUrl(value: string, baseUrl: string): string | undefined {
   if (!URL.canParse(value, baseUrl)) {
     return undefined;
@@ -182,11 +164,13 @@ export const downloadMarkdownArtifact$ = command(
     const features = await get(featureSwitches$);
     signal.throwIfAborted();
     const htmlPreview =
-      input.format === "pdf" && features[FeatureSwitchKey.MarkdownHtmlPreview];
+      input.format === "pdf" &&
+      features[FeatureSwitchKey.MarkdownHtmlPreview] &&
+      "report";
     const footnotes = features[FeatureSwitchKey.MarkdownFootnotes];
     const tree = parseMessagePdfTree(source, htmlPreview, footnotes);
     const imageUrls = await resolveImageUrls(
-      imageSources(tree, documentUrl),
+      markdownImageSources(tree, documentUrl),
       baseUrl,
       resolveResource,
       signal,

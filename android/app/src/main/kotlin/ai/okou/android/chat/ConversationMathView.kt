@@ -49,7 +49,7 @@ private const val MathFontScale = 1.12f
 private const val MathAxisRatio = 0.25f
 private const val GlyphBleedPx = 1f
 
-internal val LocalBeforeMathResize = compositionLocalOf<(() -> Unit)?> { null }
+internal val LocalBeforeRichContentResize = compositionLocalOf<(() -> Unit)?> { null }
 
 internal fun AnnotatedString.Builder.appendMath(formula: MathFormula, render: Boolean = true) {
     val start = length
@@ -75,7 +75,7 @@ internal fun rememberMathRenderings(
 ): Map<MathRenderRequest, MathRenderOutput.Ready> {
     if (requests.isEmpty()) return emptyMap()
     val renderer = LocalConversationMathRenderer.current ?: return emptyMap()
-    val beforeResize by rememberUpdatedState(LocalBeforeMathResize.current)
+    val beforeResize by rememberUpdatedState(LocalBeforeRichContentResize.current)
     val cached = remember(renderer, requests) { requests.associateWith(renderer::cached) }
     var ready by
         remember(renderer, requests) {

@@ -2368,6 +2368,15 @@ CSS, Shell (including Bash), YAML, TOML, Markdown, Swift, C, C++ and diff.
   line included. Append received text even if its fence never closes
   after finish, stop, or interruption. At line 13 add the footer in
   place, then update the count. Color updates preserve geometry.
+- In assistant replies with `markdownHtmlPreview` enabled, reserve a 96dp
+  `SurfaceContainerLow` placeholder for an open `html-preview` fence while
+  streaming. Once the closing fence arrives, replace it with one content-sized
+  static WebView, even if more prose is still arriving. Do not load partial HTML.
+  The conversation owns vertical scrolling. The view cannot run author scripts,
+  navigate, or request network resources. Only embedded images and authorized
+  inline image data can appear. Keep ordinary `html` examples, disabled previews,
+  interrupted open fences and failed previews readable as code. Verify all four
+  cases, a closed preview followed by streamed text, and width changes.
 - Keep source until the Mermaid fence closes and its local preview is ready.
   Render supported flowcharts, sequence, state, class, entity-relationship,
   XY, pie, Gantt, mindmap, and timeline diagrams in current and earlier replies.

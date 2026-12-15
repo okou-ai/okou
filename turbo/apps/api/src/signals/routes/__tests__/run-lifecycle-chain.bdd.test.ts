@@ -1052,6 +1052,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         "Markdown for linear reading or editing and HTML for visual comparisons",
       );
       expect(prompt).toContain("export Markdown to DOCX or PDF");
+      expect(prompt.includes("Inline visuals in web chat:")).toBe(htmlEnabled);
       if (htmlEnabled) {
         expect(prompt).toContain(
           "Markdown reports support closed `html-preview` fenced blocks",

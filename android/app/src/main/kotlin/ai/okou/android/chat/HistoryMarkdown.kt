@@ -452,8 +452,20 @@ private fun HistoryMarkdownBlocks(
                         blockModifier,
                         fenced = block.fenced,
                     )
-                is HistoryMarkdownBlock.Code ->
-                    ConversationCodeCard(block.source, code, blockPath, blockModifier, artifacts)
+                is HistoryMarkdownBlock.Code -> {
+                    val source: @Composable () -> Unit = {
+                        ConversationCodeCard(
+                            block.source,
+                            code,
+                            blockPath,
+                            blockModifier,
+                            artifacts,
+                        )
+                    }
+                    if (block.htmlPreview)
+                        ConversationHtmlPreview(block.source, artifacts, blockModifier, source)
+                    else source()
+                }
                 is HistoryMarkdownBlock.Divider ->
                     Box(blockModifier) {
                         HorizontalDivider(
@@ -1005,7 +1017,8 @@ private sealed interface HistoryMarkdownBlock {
         val source: ReplyMarkdownSource,
     ) : HistoryMarkdownBlock
 
-    data class Code(val source: ConversationCodeSource) : HistoryMarkdownBlock
+    data class Code(val source: ConversationCodeSource, val htmlPreview: Boolean = false) :
+        HistoryMarkdownBlock
 
     data class Math(val formula: MathFormula, val fenced: Boolean = false) : HistoryMarkdownBlock
 
@@ -1592,6 +1605,22 @@ private fun Node.historyMarkdownBlock(
                 fenceCharacter.orEmpty().repeat(openingFenceLength ?: 3) + info.orEmpty()
             }
             return HistoryMarkdownBlock.Math(MathFormula(fallback, source), fenced = true)
+        }
+        // An open fence is a placeholder only in the transient assistant message.
+        if (
+            this is FencedCodeBlock &&
+                actionContext?.htmlPreviewEnabled == true &&
+                info?.trim() == "html-preview" &&
+                (closingFenceLength != null || requireUrlTerminator)
+        ) {
+            val source =
+                reply.lineEndings?.let { conversationCodeSource(it.value) }
+                    ?: ConversationCodeSource(
+                        "html-preview",
+                        literal,
+                        closed = closingFenceLength != null,
+                    )
+            return HistoryMarkdownBlock.Code(source, htmlPreview = true)
         }
         if (reply.lineEndings != null) {
             conversationCodeSource(reply.lineEndings.value)?.let {

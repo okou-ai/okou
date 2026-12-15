@@ -21,6 +21,7 @@ import {
   MARKDOWN_MERMAID_FENCE_ATTRIBUTE,
   rehypeMermaid,
 } from "../rehype-mermaid.ts";
+import type { HtmlPreviewBlock } from "./html-preview.ts";
 import { createBareUrlExtension } from "./bare-url.ts";
 import { findHexRgbColors } from "./hex-rgb-color.ts";
 import { createCjkEmphasisExtension } from "./cjk-emphasis.ts";
@@ -41,8 +42,8 @@ declare module "hast" {
     colorPreview?: string;
     /** Set by `rehypeMermaid`: the diagram a placeholder stands for. */
     mermaid?: { code: string };
-    /** Only closed, explicitly enabled html-preview fences create this marker. */
-    htmlPreview?: { html: string };
+    /** Only explicitly enabled html-preview fences create this marker. */
+    htmlPreview?: HtmlPreviewBlock;
     /** The viewing Chat for a table's cloud export. */
     tableExportThreadId?: string;
   }
@@ -77,7 +78,7 @@ interface MarkdownParseOptions {
    * code blocks.
    */
   readonly mermaid?: boolean;
-  readonly htmlPreview?: boolean;
+  readonly htmlPreview?: HtmlPreviewBlock["surface"] | "streaming" | false;
   /**
    * Cards already registered for this document, keyed by slot URL. A paragraph
    * consisting of a single link whose href resolves here becomes the card; a
@@ -181,7 +182,7 @@ function isClosedFence(raw: string): boolean {
 
 function createMarkedRenderer(
   options: MarkdownParseOptions,
-  htmlBlocks: Map<string, string>,
+  htmlBlocks: Map<string, HtmlPreviewBlock>,
 ): Renderer {
   const renderer = new Renderer();
   if (options.escapeHtml) {
@@ -194,15 +195,18 @@ function createMarkedRenderer(
   }
   const renderCode = renderer.code.bind(renderer);
   renderer.code = (token) => {
-    if (
-      options.htmlPreview &&
-      token.lang?.trim() === "html-preview" &&
-      isClosedFence(token.raw)
-    ) {
-      // A per-parse opaque slot prevents authored HTML from forging a block.
-      const slot = crypto.randomUUID();
-      htmlBlocks.set(slot, token.text);
-      return `<div data-okou-html-preview="${slot}"></div>`;
+    if (options.htmlPreview && token.lang?.trim() === "html-preview") {
+      const closed = isClosedFence(token.raw);
+      if (closed || options.htmlPreview === "streaming") {
+        // A per-parse opaque slot prevents authored HTML from forging a block.
+        const slot = crypto.randomUUID();
+        htmlBlocks.set(slot, {
+          html: token.text,
+          surface: options.htmlPreview === "report" ? "report" : "chat",
+          streaming: !closed,
+        });
+        return `<div data-okou-html-preview="${slot}"></div>`;
+      }
     }
     const html = renderCode(token);
     if (!options.mermaid || !isMermaidCodeToken(token)) {
@@ -732,7 +736,7 @@ export function parseMarkdownTree(
     }
   }
   const math = options.math ? createMarkdownMathContext() : undefined;
-  const htmlBlocks = new Map<string, string>();
+  const htmlBlocks = new Map<string, HtmlPreviewBlock>();
   // Tiptap registers editor-only tokenizers on the global marked instance.
   // Keep display parsing independent of which editors have been opened.
   const parser = math ? new Marked(math.extension) : new Marked();
@@ -764,9 +768,9 @@ export function parseMarkdownTree(
   visit(parsed, "element", (node) => {
     const slot = node.properties.dataOkouHtmlPreview;
     delete node.properties.dataOkouHtmlPreview;
-    const html = typeof slot === "string" ? htmlBlocks.get(slot) : undefined;
-    if (html !== undefined) {
-      node.data = { ...node.data, htmlPreview: { html } };
+    const block = typeof slot === "string" ? htmlBlocks.get(slot) : undefined;
+    if (block) {
+      node.data = { ...node.data, htmlPreview: block };
       node.children = [];
     }
   });

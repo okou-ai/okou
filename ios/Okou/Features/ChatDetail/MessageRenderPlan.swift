@@ -51,6 +51,7 @@ struct MessageRenderPlan: Sendable {
     case remoteDeviceApproval(ChatRemoteDeviceApprovalAction)
     case result(MessageArtifactBody.Card)
     case diagram(code: String, original: AttributedString)
+    case htmlPreview(code: String?, original: AttributedString)
     case table(MessageTable)
 
     var hasStableHeight: Bool {
@@ -69,7 +70,7 @@ struct MessageRenderPlan: Sendable {
         .computerAuthorization, .browserSession,
         .browserUserAction, .elicitation, .bankingAction, .walletAction, .subscriptionReset,
         .planUpgrade,
-        .remoteDeviceApproval, .diagram:
+        .remoteDeviceApproval, .diagram, .htmlPreview:
         false
       }
     }
@@ -144,19 +145,25 @@ struct MessageRenderPlan: Sendable {
   private static func artifactUnits(
     _ content: AttributedString, source: String, context: Context
   ) -> Unit {
-    guard let origin = context.artifacts else { return diagramUnits(content, source: source) }
+    guard let origin = context.artifacts else {
+      return visualUnits(content, source: source, action: context.action)
+    }
     var units: [Unit] = []
     MessageArtifactBody.forEachReplyPart(
       in: content, resolve: origin.resource,
-      markdown: { units.append(diagramUnits($0, source: source)) },
+      markdown: { units.append(visualUnits($0, source: source, action: context.action)) },
       card: { units.append(.result($0)) })
     return .group(units, spacing: 8)
   }
 
-  private static func diagramUnits(_ content: AttributedString, source: String) -> Unit {
-    let units = MessageMermaidBody.blocks(content, source: source).map { block -> Unit in
+  private static func visualUnits(
+    _ content: AttributedString, source: String, action: MessageActionContext?
+  ) -> Unit {
+    let blocks = MessageVisualBody.blocks(content, source: source, action: action)
+    let units = blocks.map { block -> Unit in
       switch block {
       case .markdown(let fragment): tableUnits(fragment)
+      case .htmlPreview(let code, let original): .htmlPreview(code: code, original: original)
       case .diagram(let code, let original): .diagram(code: code, original: original)
       }
     }

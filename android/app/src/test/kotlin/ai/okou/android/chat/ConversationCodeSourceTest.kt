@@ -5,6 +5,8 @@ import ai.okou.android.resolvePalette
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import kotlinx.coroutines.test.runTest
+import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -134,6 +136,35 @@ class ConversationCodeSourceTest {
         assertTrue(closed.closed)
         assertEquals(source, pending.text)
         assertEquals(source, closed.text)
+    }
+
+    @Test
+    fun staticReplyDocumentRemovesNavigationAndOnlyEmbedsResolvedImages() = runTest {
+        val url = "https://chat.invalid/artifacts/abcdefgh01.png"
+        val source =
+            """
+            <style>p{color:green}</style>
+            <p onclick="notify()">Growth <a href="https://example.invalid">24%</a></p>
+            <svg viewBox="0 0 50 20"><text>Sales</text></svg>
+            <img src="$url" srcset="https://example.invalid/pixel">
+            <script>notify()</script><form><input></form><iframe></iframe>
+        """
+                .trimIndent()
+        val bytes = "data:image/png;base64,dGVzdA=="
+        val html =
+            checkNotNull(
+                staticChatDocument(source) {
+                    assertEquals(url, it)
+                    bytes
+                },
+            )
+        val document = Jsoup.parse(html)
+        assertEquals("Growth 24%", document.select("p").text())
+        assertEquals("Sales", document.select("svg text").text())
+        assertEquals(bytes, document.select("img").attr("src"))
+        assertTrue(document.select("script,iframe,form,input,[srcset],[onclick],a[href]").isEmpty())
+        assertFalse(html.contains(url))
+        assertNull(staticChatDocument(source) { null })
     }
 
     @Test

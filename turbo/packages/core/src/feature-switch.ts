@@ -191,7 +191,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.MarkdownHtmlPreview]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Render static HTML, CSS, and SVG blocks in Markdown reports and preserve them in PDF exports.",
+      "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

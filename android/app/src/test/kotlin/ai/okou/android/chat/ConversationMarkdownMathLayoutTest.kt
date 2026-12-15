@@ -242,7 +242,7 @@ class ConversationMarkdownMathLayoutTest {
             MaterialTheme {
                 CompositionLocalProvider(
                     LocalConversationMathRenderer provides renderer,
-                    LocalBeforeMathResize provides { resized++ },
+                    LocalBeforeRichContentResize provides { resized++ },
                 ) {
                     HistoryMarkdown(
                         source.value,

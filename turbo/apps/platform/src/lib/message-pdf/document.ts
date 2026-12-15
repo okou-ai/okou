@@ -45,7 +45,7 @@ const INLINE_ELEMENTS: ReadonlySet<string> = new Set([
 
 export function parseMessagePdfTree(
   source: string,
-  htmlPreview = false,
+  htmlPreview: "chat" | "report" | false = false,
   footnotes = false,
 ): Root {
   return parseMarkdownTree(source, {

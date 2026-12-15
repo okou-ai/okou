@@ -18,6 +18,7 @@ internal data class ConversationActionContext(
     val threadId: String,
     val orgId: String? = null,
     val userId: String? = null,
+    val htmlPreviewEnabled: Boolean = false,
 )
 
 internal sealed interface ConversationActionBlock {

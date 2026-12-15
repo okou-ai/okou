@@ -17,6 +17,7 @@ const INTEGRATION_NOTE_HEADING = "# Integration Note";
 interface IntegrationNotePromptInputs {
   readonly triggerSource: TriggerSource;
   readonly mailBatchSendEnabled: boolean;
+  readonly markdownHtmlPreviewEnabled: boolean;
   readonly agentPhoneChannel?: string | null;
 }
 
@@ -61,6 +62,11 @@ function integrationNoteLines(
         ...(args.mailBatchSendEnabled
           ? [
               "For multiple drafts use `okou mail batch-send --help` before linking individual drafts.",
+            ]
+          : []),
+        ...(args.markdownHtmlPreviewEnabled
+          ? [
+              "- Inline visuals in web chat: when a compact visual comparison or chart clarifies the answer, use a closed `html-preview` fence with responsive, self-contained static HTML, CSS or SVG. Put complete styles first, then write the visual in reading order so it can appear progressively. Keep key facts and all links in surrounding Markdown. Use only embedded images or absolute Okou artifact references. Avoid scripts, controls and external resources. Use `html` fences for source examples.",
             ]
           : []),
       ];
@@ -179,6 +185,10 @@ export function resolveIntegrationNotePrompt(args: {
   return buildIntegrationNotePrompt({
     triggerSource: args.triggerSource,
     agentPhoneChannel: args.agentPhoneChannel,
+    markdownHtmlPreviewEnabled: isFeatureEnabled(
+      FeatureSwitchKey.MarkdownHtmlPreview,
+      args.featureSwitchContext,
+    ),
     mailBatchSendEnabled: isFeatureEnabled(
       FeatureSwitchKey.MailBatchSend,
       args.featureSwitchContext,

@@ -337,6 +337,7 @@ internal fun OkouApp(
     settingsActions: @Composable (SettingsDestination) -> Unit = {},
     settingsVisibility: @Composable (SettingsDestination?) -> Unit = {},
     debugRunLinksEnabled: Boolean = false,
+    htmlPreviewEnabled: Boolean = false,
     conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     cachedStartupChats: ChatListModel? = null,
     forYou: ForYouModel? = null,
@@ -4655,6 +4656,7 @@ internal fun OkouApp(
                                                 } else null,
                                             usageAuthorized = workspaceReady,
                                             debugRunLinksEnabled = debugRunLinksEnabled,
+                                            htmlPreviewEnabled = htmlPreviewEnabled,
                                             onFollowup =
                                                 if (hasComposer && confirmedTarget != null) {
                                                     { prompt ->
@@ -4845,6 +4847,7 @@ internal fun OkouApp(
                                                     actionUserId = actionUserId,
                                                     usageAuthorized = workspaceReady,
                                                     debugRunLinksEnabled = debugRunLinksEnabled,
+                                                    htmlPreviewEnabled = htmlPreviewEnabled,
                                                     onBrowserUnavailable =
                                                         ::reportBrowserUnavailable,
                                                     onCopyFeedback = {
