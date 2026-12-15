@@ -34,7 +34,7 @@ export function createSlackThreadPrompt(
     }
     return {
       userPromptVariables: {
-        channelHistory: context.conversationContext ?? "",
+        channelHistory: context.conversationContext,
         message: material.prompt,
       },
       systemPromptVariables: {

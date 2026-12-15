@@ -3892,7 +3892,7 @@ describe("AgentPhone iMessage group lifecycle", () => {
       });
       const reply = await phone.nextRun();
       expect(reply.nativeContinuation.sessionId).toBeNull();
-      const stored = reply.prompt ?? "";
+      const stored = reply.prompt;
       expect(stored).toContain(`Reply to message ID: ${root.answerId}`);
       expect(stored).toContain(
         `- MSG_ID: ${root.messageId}\n- SENDER: {id: ${phone.handle}}\n- DIRECTION: inbound\n\n@Okou summarize this thread`,

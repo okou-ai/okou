@@ -485,7 +485,7 @@ test(
         text: "<at>Nova</at> read the historical note",
       }),
     );
-    const history = execution.prompt ?? "";
+    const history = execution.prompt;
     expect(history).toContain("[Teams file] historical note.txt (text/plain)");
     expect(history).toContain("[Teams attachment ID] historical-attachment");
     const fileId = /\[ID\] (teams_file_[\w-]+)/u.exec(history)?.[1];

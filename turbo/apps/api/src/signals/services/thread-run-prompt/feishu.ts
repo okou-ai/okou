@@ -38,7 +38,7 @@ export function createFeishuThreadPrompt(
     );
     return {
       userPromptVariables: {
-        channelHistory: context.conversationHistory ?? "",
+        channelHistory: context.conversationHistory,
         message: prompt,
       },
       systemPromptVariables: {

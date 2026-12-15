@@ -39,7 +39,7 @@ export function createTeamsThreadPrompt(
     }
     return {
       userPromptVariables: {
-        channelHistory: context.threadContext ?? "",
+        channelHistory: context.threadContext,
         message: material.prompt,
       },
       systemPromptVariables: {

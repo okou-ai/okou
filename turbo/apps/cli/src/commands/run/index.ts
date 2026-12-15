@@ -149,15 +149,16 @@ routing data or assume a delivery succeeded.`,
             throw new Error(
               "Run context requires a current Okou chat. Start a new Run.",
             );
-          const context = process.env.OKOU_RUN_CONTEXT ?? null;
+          const context = process.env.OKOU_RUN_CONTEXT;
+          if (!context)
+            throw new Error(
+              "No channel details supplied. Verify the destination before sending.",
+            );
           if (options.json) {
             console.log(JSON.stringify({ threadId, context }));
             return;
           }
-          console.log(
-            context ??
-              `Chat thread ${threadId}. No channel details supplied. Verify the destination before sending.`,
-          );
+          console.log(context);
         }),
       ),
   )

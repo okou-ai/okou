@@ -46,7 +46,7 @@ export function createTelegramThreadPrompt(
     }
     return {
       userPromptVariables: {
-        channelHistory: context.threadContext ?? "",
+        channelHistory: context.threadContext,
         message: material.prompt,
       },
       systemPromptVariables: {

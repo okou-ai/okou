@@ -558,7 +558,7 @@ test(
     expect((await inbox.receive(referenced)).body.outcome).toBe("accepted");
     const execution = await inbox.nextExecution();
     expect(execution.prompt).toContain(prompt);
-    const [parentHistory, threadHistory] = (execution.prompt ?? "").split(
+    const [parentHistory, threadHistory] = execution.prompt.split(
       "# Discord Thread Context",
     );
     expect(parentHistory).toContain("# Recent Channel Messages");

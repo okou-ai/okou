@@ -27,11 +27,11 @@ export function createAgentPhoneThreadPrompt(
     );
     return {
       userPromptVariables: {
-        channelHistory: context.threadContext ?? "",
+        channelHistory: context.threadContext,
         message: context.messageText,
       },
       systemPromptVariables: {
-        platform: context.channel ?? "phone",
+        platform: context.channel,
         integrationContext,
         channelUserIdentity: context.phoneHandle
           ? `Text message handle: ${context.phoneHandle}`

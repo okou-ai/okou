@@ -295,14 +295,25 @@ describe("okou run context", () => {
     expect(output).not.toHaveBeenCalled();
   });
 
-  it("reports absent metadata on older launches without guessing a destination", async () => {
+  it("does not report success when the Run has no channel details", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-id");
     vi.stubEnv("OKOU_RUN_CONTEXT", undefined);
-    await runCommand.parseAsync(["context"], { from: "user" });
-    expect(output).toHaveBeenCalledWith(
+    await expect(
+      runCommand.parseAsync(["context"], { from: "user" }),
+    ).rejects.toThrow("CLI exit");
+    expect(errors).toHaveBeenCalledWith(
       expect.stringContaining("Verify the destination"),
     );
+    expect(output).not.toHaveBeenCalled();
   });
+
+  it("prints the assigned Run's routing in plain text", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-id");
+    vi.stubEnv("OKOU_RUN_CONTEXT", "Channel ID: C123");
+    await runCommand.parseAsync(["context"], { from: "user" });
+    expect(output).toHaveBeenCalledWith("Channel ID: C123");
+  });
+
   it("shows only the assigned launch context without requesting another Run", async () => {
     vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-id");
     vi.stubEnv("OKOU_RUN_CONTEXT", "Channel ID: C123");

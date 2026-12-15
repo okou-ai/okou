@@ -133,7 +133,7 @@ async function mentionWithHistory(platform: FeishuPlatform) {
       return id;
     }),
   ).toStrictEqual([execution.runId]);
-  const note = execution.prompt ?? "";
+  const note = execution.prompt;
   expect(note).toContain("The recent release topic");
   expect(note).toContain("Thread root question");
   expect(note).toContain("schedule.txt");
