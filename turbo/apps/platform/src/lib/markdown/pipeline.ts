@@ -35,6 +35,8 @@ import { rehypeRewriteHandle } from "./uiw-nodes.ts";
  */
 declare module "hast" {
   interface Data {
+    /** Destination of a standalone link replaced by a card. */
+    cardUrl?: string;
     workflowRecap?: { card: WorkflowRecapCard; source: "chat" | "shared" };
     /** Set by `uiw-nodes`: the code a copy button copies. */
     copyCode?: string;
@@ -113,7 +115,10 @@ function rehypeCards(options: { cards: ReadonlyMap<string, MarkdownCard> }) {
   return (tree: Root): void => {
     tree.children = tree.children.map((node): RootContent => {
       const href = loneAnchorHref(node);
-      const card = href === undefined ? undefined : options.cards.get(href);
+      if (href === undefined) {
+        return node;
+      }
+      const card = options.cards.get(href);
       if (card === undefined) {
         return node;
       }
@@ -121,7 +126,7 @@ function rehypeCards(options: { cards: ReadonlyMap<string, MarkdownCard> }) {
         type: "element",
         tagName: "div",
         properties: {},
-        data: { card },
+        data: { card, cardUrl: href },
         children: [],
       };
     });
