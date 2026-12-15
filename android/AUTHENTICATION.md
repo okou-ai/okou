@@ -71,11 +71,12 @@ entries. `check<Variant>AuthenticationManifest` also checks the actual merged
 dependency manifest during debug/release assembly: exact package-specific Clerk
 callback filters, permission-protected Google revocation, profile installer and
 FCM (`com.google.android.c2dm.permission.SEND`) entries, debug-only Compose test
-activity, no unknown public components, removed `FirebaseInitProvider` and
-`SentryInitProvider` auto-initializers, a private `OkouFirebaseMessagingService`,
-a private disabled shared-session provider and no app backup. Clerk initialization
-addresses that provider by component name, so it must remain registered even when
-sharing is disabled. No Semgrep baseline is widened.
+activity, no unknown public components, removal of `FirebaseInitProvider`,
+`SentryInitProvider` and `SentryPerformanceProvider`, a private
+`OkouFirebaseMessagingService`, a private disabled shared-session provider and
+no app backup. Clerk initialization addresses that provider by component name,
+so it must remain registered even when sharing is disabled. No Semgrep baseline
+is widened.
 
 ## Ownership and canonical bootstrap
 

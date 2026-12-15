@@ -66,6 +66,19 @@ class AuthenticationManifestTest(unittest.TestCase):
         for package in ["ai.okou.android", "ai.okou.android.debug"]:
             self.audit(fixture(package), package)
 
+    def test_private_sdk_initializers_are_rejected(self):
+        for package in ["ai.okou.android", "ai.okou.android.debug"]:
+            for name in (
+                "com.google.firebase.provider.FirebaseInitProvider",
+                "io.sentry.android.core.SentryInitProvider",
+                "io.sentry.android.core.SentryPerformanceProvider",
+            ):
+                with self.subTest(package=package, provider=name):
+                    root = fixture(package)
+                    ET.SubElement(root.find("application"), "provider", {A + "name": name, A + "exported": "false"})
+                    with self.assertRaises(ValueError):
+                        self.audit(root, package)
+
     def test_dtd_and_entity_input_is_rejected_before_parsing(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "AndroidManifest.xml"
@@ -107,9 +120,6 @@ class AuthenticationManifestTest(unittest.TestCase):
         changed = copy.deepcopy(base)
         share_activity = next(a for a in changed.findall("application/activity") if a.get(A + "name") == policy["SHARE"])
         changed.find("application").remove(share_activity)
-        mutations.append(changed)
-        changed = copy.deepcopy(base)
-        ET.SubElement(changed.find("application"), "provider", {A + "name": policy["FIREBASE_INIT"], A + "exported": "false"})
         mutations.append(changed)
         changed = copy.deepcopy(base)
         for receiver in changed.findall("application/receiver"):
