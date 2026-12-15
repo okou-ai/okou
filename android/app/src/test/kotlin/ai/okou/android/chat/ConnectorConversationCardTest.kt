@@ -50,6 +50,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
@@ -644,8 +647,13 @@ class ConnectorConversationCardTest {
         val api = PermissionApi()
         withPermissions(api) { service ->
             val visible = mutableStateOf(true)
+            val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
             val block = batchRequest()
-            renderConversation(service, send = { AcceptedInput(checkNotNull(it.threadId)) }) {
+            renderConversation(
+                service,
+                send = { AcceptedInput(checkNotNull(it.threadId)) },
+                lifecycleOwner = lifecycle,
+            ) {
                 if (visible.value) ConnectorConversationCard(block, "assistant-message", Modifier)
             }
             compose.waitUntilAtLeastOneExists(hasText("Review") and isEnabled(), 10_000)
@@ -656,10 +664,10 @@ class ConnectorConversationCardTest {
             compose.runOnIdle { visible.value = false }
             compose.onNodeWithText("Review").assertDoesNotExist()
 
-            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
             duration.assertTextContains("7 days")
             api.setGrant("slack", "messages:read")
-            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
 
             compose.waitUntilAtLeastOneExists(hasText("Currently allowed"), 10_000)
             duration.assertTextContains("7 days")
@@ -919,6 +927,7 @@ class ConnectorConversationCardTest {
         send: (SendRequestVariant1) -> AcceptedInput,
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
+        lifecycleOwner: LifecycleOwner = compose.activity,
         observeInput: suspend (String, String) -> InputObservation = { thread, event ->
             InputObservation(thread, event, null)
         },
@@ -951,7 +960,10 @@ class ConnectorConversationCardTest {
                     )
                 }
             }
-            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+            CompositionLocalProvider(
+                LocalLifecycleOwner provides lifecycleOwner,
+                LocalConversationActionCards provides cards,
+            ) {
                 OkouTheme(dark = false) {
                     content()
                     ConversationCardOverlayHost(cards)
