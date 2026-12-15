@@ -85,7 +85,11 @@ export function NodeShortcut({
       type="button"
       className="flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover"
       onClick={() => {
-        open(threadId, paired.id, device.displayName, "dashboard");
+        open(threadId, {
+          connectionId: paired.id,
+          name: device.displayName,
+          type: "dashboard",
+        });
       }}
     >
       {identity}
@@ -109,7 +113,11 @@ export function NodeShortcut({
                   aria-label={label}
                   showTooltip
                   onClick={() => {
-                    open(threadId, paired.id, device.displayName, tab);
+                    open(threadId, {
+                      connectionId: paired.id,
+                      name: device.displayName,
+                      type: tab,
+                    });
                   }}
                 >
                   <Icon size={16} aria-hidden />
@@ -200,7 +208,11 @@ function ComposerDeviceRow({
                 <button
                   type="button"
                   onClick={() => {
-                    open(threadId, desktop.id, device.displayName, "desktop");
+                    open(threadId, {
+                      connectionId: desktop.id,
+                      name: device.displayName,
+                      type: "desktop",
+                    });
                   }}
                 />
               ) : (

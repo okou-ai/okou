@@ -29,7 +29,9 @@ const event = discriminatedUnion("type", [
 ]);
 
 export type TerminalAction =
-  { type: "list" | "create" } | { type: "attach" | "take" | "end"; id: string };
+  | { type: "list" }
+  | { type: "create"; cwd?: string }
+  | { type: "attach" | "take" | "end"; id: string };
 type Request =
   | TerminalAction
   | { type: "input"; id: string; data: string }

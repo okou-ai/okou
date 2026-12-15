@@ -126,6 +126,7 @@ function BoundLocation({
               connectionId={connectionId}
               device={device}
               path={displayPath}
+              cwd={path}
             >
               <ProjectComputer connectionId={connectionId} title={label} />
               <span className="sr-only">{label}</span>

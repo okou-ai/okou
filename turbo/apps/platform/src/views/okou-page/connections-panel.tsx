@@ -118,12 +118,11 @@ function DeviceDetails({
                   size="sm"
                   variant="quiet"
                   onClick={() => {
-                    openDesktop(
-                      threadId,
-                      connection.id,
-                      device.displayName,
-                      "desktop",
-                    );
+                    openDesktop(threadId, {
+                      connectionId: connection.id,
+                      name: device.displayName,
+                      type: "desktop",
+                    });
                   }}
                 >
                   {t(($) => {

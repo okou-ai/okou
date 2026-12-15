@@ -58,6 +58,7 @@ interface Props {
   readonly threadId: string | undefined;
   readonly connectionId: string;
   readonly path?: string;
+  readonly cwd?: string;
   readonly inline?: boolean;
   readonly onRemove?: () => void;
   readonly accessOnly?: boolean;
@@ -102,6 +103,7 @@ function DeviceMenuContent({
   threadId,
   connectionId,
   path,
+  cwd,
   inline,
   onRemove,
   accessOnly,
@@ -110,6 +112,7 @@ function DeviceMenuContent({
   const mount = useSet(signals.mount$);
   const monitor = useSet(mountRemoteHostStatus$);
   const open = useSet(openThreadRemote$);
+  const target = { connectionId, name: device.displayName, cwd };
   const expiry = useDeviceExpiry([device]);
   const pane = useGet(signals.pane$);
 
@@ -144,7 +147,7 @@ function DeviceMenuContent({
           <PopoverClose
             className="flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-state-hover"
             onClick={() => {
-              open(threadId, connectionId, device.displayName, "dashboard");
+              open(threadId, { ...target, type: "dashboard" });
             }}
           >
             {identity}
@@ -180,7 +183,7 @@ function DeviceMenuContent({
                     <PopoverClose
                       render={<PopoverItem />}
                       onClick={() => {
-                        open(threadId, connectionId, device.displayName, tab);
+                        open(threadId, { ...target, type: tab });
                       }}
                     >
                       <Icon />

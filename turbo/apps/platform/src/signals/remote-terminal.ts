@@ -181,6 +181,7 @@ type Request = Parameters<Channel["send"]>[0];
 
 function serialWriter(
   channel: Channel,
+  element: HTMLDivElement,
   signal: AbortSignal,
   close: () => void,
 ) {
@@ -211,7 +212,11 @@ function serialWriter(
       close();
       return;
     }
-    tail = write(tail, request, cost);
+    const message =
+      request.type === "create"
+        ? { ...request, cwd: element.dataset.cwd }
+        : request;
+    tail = write(tail, message, cost);
   };
 }
 
@@ -307,7 +312,7 @@ async function runView(
 ) {
   const channel = await handshake;
   signal.throwIfAborted();
-  const send = serialWriter(channel, signal, close);
+  const send = serialWriter(channel, element, signal, close);
   let id: string | undefined;
   let control = false;
   let screen: ReturnType<typeof mountScreen> | undefined;

@@ -41,13 +41,35 @@ impl ShellEnv {
     }
 }
 
-/// `$SHELL`, else the platform default, like the legacy remote exec.
-pub(super) fn user_shell() -> PathBuf {
-    match std::env::var_os("SHELL").filter(|shell| !shell.is_empty()) {
-        Some(shell) => shell.into(),
-        None if cfg!(target_os = "macos") => "/bin/zsh".into(),
-        None => "/bin/sh".into(),
+fn configured_shell() -> Option<PathBuf> {
+    std::env::var_os("SHELL")
+        .filter(|shell| !shell.is_empty())
+        .map(PathBuf::from)
+}
+
+fn platform_shell() -> PathBuf {
+    if cfg!(target_os = "macos") {
+        "/bin/zsh".into()
+    } else {
+        "/bin/sh".into()
     }
+}
+
+fn user_shell() -> PathBuf {
+    configured_shell().unwrap_or_else(platform_shell)
+}
+
+// A node started by a service or container may not inherit SHELL.
+pub(super) fn terminal_shell() -> PathBuf {
+    configured_shell()
+        .or_else(|| {
+            nix::unistd::User::from_uid(nix::unistd::Uid::current())
+                .ok()
+                .flatten()
+                .map(|user| user.shell)
+                .filter(|path| path.is_absolute())
+        })
+        .unwrap_or_else(platform_shell)
 }
 
 async fn resolve_vars(shell: &Path) -> Option<HashMap<String, String>> {

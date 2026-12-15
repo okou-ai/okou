@@ -14,6 +14,7 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     os::fd::AsRawFd,
+    path::PathBuf,
     process::Stdio,
     sync::{Arc, Mutex, Weak},
     time::Duration,
@@ -76,7 +77,7 @@ enum Event {
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Request {
     List,
-    Create,
+    Create { cwd: Option<PathBuf> },
     Attach { id: Uuid },
     End { id: Uuid },
     Take { id: Uuid },
@@ -140,6 +141,7 @@ impl Session {
     fn start(
         id: Uuid,
         controller: Uuid,
+        cwd: Option<PathBuf>,
         sessions: Weak<Mutex<BTreeMap<Uuid, Session>>>,
     ) -> io::Result<Self> {
         let pair = openpty(Some(&dimensions(80, 24)), None)?;
@@ -150,15 +152,21 @@ impl Session {
         // SAFETY: AsyncFd exclusively owns this File and its stable descriptor.
         let master = Arc::new(unsafe { AsyncFd::register(File::from(pair.master))? });
         let slave = File::from(pair.slave);
-        let shell = super::shell::user_shell();
+        let shell = super::shell::terminal_shell();
         let mut cmd = std::process::Command::new(&shell);
         configure_titles(&mut cmd, &shell);
         cmd.args(["-l", "-i"])
+            .env("SHELL", &shell)
             .env("TERM", "xterm-256color")
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave));
-        if let Some(home) = std::env::var_os("HOME") {
+        if let Some(path) = cwd {
+            if !path.is_absolute() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            cmd.current_dir(path);
+        } else if let Some(home) = std::env::var_os("HOME") {
             cmd.current_dir(home);
         }
         let mut group = ManagedProcessGroup::spawn(
@@ -291,6 +299,11 @@ struct View {
     stop: CancellationToken,
 }
 
+enum SessionTarget {
+    New(Option<PathBuf>),
+    Existing(Uuid),
+}
+
 impl Hub {
     pub(super) fn is_empty(&self) -> bool {
         self.sessions().is_empty()
@@ -305,19 +318,23 @@ impl Hub {
     }
     fn attach(
         &self,
-        requested: Option<Uuid>,
+        target: SessionTarget,
         viewer: Uuid,
     ) -> io::Result<(View, Vec<u8>, u16, u16, bool)> {
         let mut sessions = self.sessions();
-        let id = if let Some(id) = requested {
-            id
-        } else {
-            if sessions.len() >= MAX_SESSIONS {
-                return Err(io::ErrorKind::StorageFull.into());
+        let id = match target {
+            SessionTarget::Existing(id) => id,
+            SessionTarget::New(cwd) => {
+                if sessions.len() >= MAX_SESSIONS {
+                    return Err(io::ErrorKind::StorageFull.into());
+                }
+                let id = Uuid::new_v4();
+                sessions.insert(
+                    id,
+                    Session::start(id, viewer, cwd, Arc::downgrade(&self.0))?,
+                );
+                id
             }
-            let id = Uuid::new_v4();
-            sessions.insert(id, Session::start(id, viewer, Arc::downgrade(&self.0))?);
-            id
         };
         let session = sessions.get(&id).ok_or(io::ErrorKind::NotFound)?;
         let screen = session.screen();
@@ -381,7 +398,7 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
             }
         };
         let attached = view.as_ref().map(|v| v.id);
-        match action {
+        let target = match action {
             Request::List => {
                 let list = {
                     let sessions = hub.sessions();
@@ -401,29 +418,14 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
                     }
                 };
                 write_json(&mut out, &list).await?;
+                continue;
             }
-            Request::Create | Request::Attach { .. } => {
-                let requested = if let Request::Attach { id } = action {
-                    Some(id)
-                } else {
-                    None
-                };
-                let Ok((next, bytes, cols, rows, control)) = hub.attach(requested, viewer) else {
-                    write_json(&mut out, &json!({"type":"unavailable"})).await?;
-                    continue;
-                };
-                write_json(
-                    &mut out,
-                    &json!({"type":"snapshot","id":next.id,"cols":cols,"rows":rows}),
-                )
-                .await?;
-                output(&mut out, &bytes).await?;
-                write_json(&mut out, &json!({"type":"control","control":control})).await?;
-                view = Some(next);
-            }
+            Request::Create { cwd } => SessionTarget::New(cwd),
+            Request::Attach { id } => SessionTarget::Existing(id),
             Request::End { id } => {
                 hub.sessions().remove(&id);
                 write_json(&mut out, &json!({"type":"ended","id":id})).await?;
+                continue;
             }
             Request::Take { id } if attached == Some(id) => {
                 if let Some(session) = hub.sessions().get(&id) {
@@ -431,17 +433,32 @@ async fn interact(io: tokio::io::DuplexStream, hub: &Hub) -> io::Result<()> {
                     screen.controller = viewer;
                     let _ = screen.events.send(Event::Control(viewer));
                 }
+                continue;
             }
             Request::Input { id, data } if attached == Some(id) => {
                 hub.input(id, viewer, data.into_bytes());
+                continue;
             }
             Request::Resize { id, cols, rows } if attached == Some(id) => {
                 if let Some(session) = hub.sessions().get(&id) {
                     session.resize(viewer, cols, rows);
                 }
+                continue;
             }
-            _ => {}
-        }
+            _ => continue,
+        };
+        let Ok((next, bytes, cols, rows, control)) = hub.attach(target, viewer) else {
+            write_json(&mut out, &json!({"type":"unavailable"})).await?;
+            continue;
+        };
+        write_json(
+            &mut out,
+            &json!({"type":"snapshot","id":next.id,"cols":cols,"rows":rows}),
+        )
+        .await?;
+        output(&mut out, &bytes).await?;
+        write_json(&mut out, &json!({"type":"control","control":control})).await?;
+        view = Some(next);
     }
 }
 
@@ -463,10 +480,57 @@ mod tests {
     use serde_json::Value;
 
     #[tokio::test]
+    async fn create_starts_the_shell_in_the_literal_project_directory() {
+        let folder = tempfile::Builder::new()
+            .prefix("project $HOME ")
+            .tempdir()
+            .unwrap();
+        let cwd = folder.path().canonicalize().unwrap();
+        let hub = Hub::default();
+        let (server, mut client) = tokio::io::duplex(65536);
+        let request = async {
+            write_json(&mut client, &json!({"type":"create", "cwd":cwd}))
+                .await
+                .unwrap();
+            let snapshot: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(snapshot["type"], "snapshot");
+            write_json(
+                &mut client,
+                &json!({
+                    "type":"input", "id":snapshot["id"],
+                    "data":"printf 'cwd=%s\\n' \"$(pwd -P)\"; exit\n",
+                }),
+            )
+            .await
+            .unwrap();
+            let mut output = Vec::new();
+            loop {
+                let message: Value = read_json(&mut client).await.unwrap();
+                match message["type"].as_str() {
+                    Some("output") => {
+                        output.extend(STANDARD.decode(message["data"].as_str().unwrap()).unwrap())
+                    }
+                    Some("detached") => break,
+                    _ => {}
+                }
+            }
+            let output = String::from_utf8_lossy(&output);
+            assert!(
+                output.contains(&format!("cwd={}", cwd.display())),
+                "{output:?}"
+            );
+        };
+        tokio::select! {
+            result = interact(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), request) => result.unwrap(),
+        }
+    }
+
+    #[tokio::test]
     async fn list_includes_an_unattached_shells_latest_title() {
         let hub = Hub::default();
         let viewer = Uuid::new_v4();
-        let (mut view, ..) = hub.attach(None, viewer).unwrap();
+        let (mut view, ..) = hub.attach(SessionTarget::New(None), viewer).unwrap();
         let id = view.id.to_string();
         // Keep the command active so a prompt hook cannot replace the title.
         hub.input(

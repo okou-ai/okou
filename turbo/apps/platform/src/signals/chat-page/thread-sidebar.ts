@@ -254,6 +254,7 @@ export type ThreadSidebarTarget =
   | {
       readonly type: "terminal" | "desktop" | "dashboard";
       readonly connectionId: string;
+      readonly cwd?: string;
       readonly name: string;
     }
   | { readonly type: "artifacts" }

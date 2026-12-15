@@ -559,6 +559,7 @@ function ThreadRemotePanel({
   if (enabled || target.type === "dashboard") {
     return (
       <RemoteNodeSidebar
+        cwd={target.cwd}
         connectionId={target.connectionId}
         name={target.name}
         initial={target.type}
@@ -570,6 +571,7 @@ function ThreadRemotePanel({
   if (target.type === "terminal") {
     return (
       <RemoteTerminal
+        cwd={target.cwd}
         connectionId={target.connectionId}
         name={target.name}
         signals={thread.sidebar.node.terminal}
