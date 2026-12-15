@@ -1,3 +1,4 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { serviceLabel } from "./remote-service-permissions.tsx";
 import {
   Button,
@@ -23,7 +24,6 @@ import {
   remoteDeviceApprovalLinkSignals$,
   type RemoteDeviceApprovalSignals,
 } from "../../signals/chat-page/remote-device-approval-block.ts";
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
 import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -270,7 +270,7 @@ export function RemoteDeviceApprovalCard({
 }) {
   const { t } = useTranslation();
   const signal = useGet(pageSignal$);
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const load = useLoadable(signals.status$);
   const lastStatus = useLastResolved(signals.status$);

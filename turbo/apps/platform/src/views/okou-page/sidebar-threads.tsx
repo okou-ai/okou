@@ -1,4 +1,4 @@
-import { nodeSidebarEnabled$ } from "../../signals/remote-node.ts";
+import { computersEnabled$ } from "../../signals/computers.ts";
 import {
   mountRemoteHostStatus$,
   mountRemoteDeviceDirectory$,
@@ -1795,7 +1795,7 @@ function ProjectPresence({
 }: {
   readonly rows: readonly SidebarChatThreadRow[];
 }) {
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const directory = useSet(mountRemoteDeviceDirectory$);
   const localProjects =

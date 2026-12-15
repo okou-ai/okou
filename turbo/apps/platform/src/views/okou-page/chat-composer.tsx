@@ -1,7 +1,7 @@
+import { computersEnabled$ } from "../../signals/computers.ts";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 import { ChatConnectorAccountDialogs } from "./chat-connector-account-dialogs.tsx";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
-import { chatConnectionsSidebarEnabled$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { ComposerRemoteDevicesMenu } from "./composer-remote-devices.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
@@ -1974,7 +1974,7 @@ function ConnectorsPopoverButton({
   onOpenAddDialog: () => void;
 }) {
   const { t } = useTranslation();
-  const sidebar = useLastResolved(chatConnectionsSidebarEnabled$);
+  const sidebar = useLastResolved(computersEnabled$);
   const session = useGet(authenticatedSessionKey$);
   const popoverOpen = useGet(signals.connector.popoverOpen$);
   const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
