@@ -1,5 +1,6 @@
 //! Only exchange SDP inside the paired stream. No signaling service, TURN,
 //! or separate ticket. Dropping that stream also tears down DTLS-SRTP.
+mod hevc;
 use super::{AVC, HEVC, invalid};
 use std::{io, sync::Arc, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
@@ -9,13 +10,17 @@ use webrtc::{
         APIBuilder, interceptor_registry::register_default_interceptors, media_engine::MediaEngine,
     },
     interceptor::registry::Registry,
-    media::Sample,
     peer_connection::{RTCPeerConnection, sdp::session_description::RTCSessionDescription},
     rtcp::payload_feedbacks::{
         full_intra_request::FullIntraRequest, picture_loss_indication::PictureLossIndication,
     },
+    rtp::{
+        codecs::h264::H264Payloader,
+        packetizer::{Packetizer, Payloader, new_packetizer},
+        sequence::new_random_sequencer,
+    },
     rtp_transceiver::{rtp_codec::RTCRtpCodecCapability, rtp_sender::RTCRtpSender},
-    track::track_local::track_local_static_sample::TrackLocalStaticSample,
+    track::track_local::track_local_static_rtp::TrackLocalStaticRTP,
 };
 
 struct Peer(Arc<RTCPeerConnection>);
@@ -33,9 +38,10 @@ impl Drop for Peer {
 
 pub(super) struct Video {
     _peer: Peer,
-    track: Arc<TrackLocalStaticSample>,
+    track: Arc<TrackLocalStaticRTP>,
     sender: Arc<RTCRtpSender>,
     last: Instant,
+    packetizer: Box<dyn Packetizer + Send + Sync>,
 }
 
 async fn answer(offer: String, codec: u8) -> webrtc::error::Result<(Video, String)> {
@@ -50,7 +56,7 @@ async fn answer(offer: String, codec: u8) -> webrtc::error::Result<(Video, Strin
         .await?;
     let peer = Peer(Arc::new(pc));
     let pc = &peer.0;
-    let track = Arc::new(TrackLocalStaticSample::new(
+    let track = Arc::new(TrackLocalStaticRTP::new(
         RTCRtpCodecCapability {
             mime_type: if codec == HEVC {
                 "video/H265"
@@ -81,8 +87,23 @@ async fn answer(offer: String, codec: u8) -> webrtc::error::Result<(Video, Strin
         .await
         .ok_or(webrtc::Error::ErrNoRemoteDescription)?
         .sdp;
+    let payloader: Box<dyn Payloader + Send + Sync> = if codec == HEVC {
+        Box::new(hevc::Hevc)
+    } else {
+        Box::<H264Payloader>::default()
+    };
+    // The track supplies the negotiated payload type and SSRC at write time.
+    let packetizer = new_packetizer(
+        1200,
+        0,
+        0,
+        payloader,
+        Box::new(new_random_sequencer()),
+        90_000,
+    );
     Ok((
         Video {
+            packetizer: Box::new(packetizer),
             _peer: peer,
             track,
             sender,
@@ -129,14 +150,18 @@ impl Video {
             .duration_since(self.last)
             .clamp(Duration::from_millis(1), Duration::from_millis(33));
         self.last = now;
-        self.track
-            .write_sample(&Sample {
-                data: data.into(),
-                duration,
-                ..Default::default()
-            })
-            .await
-            .map_err(io::Error::other)
+        let ticks = (duration.as_secs_f64() * 90_000.0) as u32;
+        let packets = self
+            .packetizer
+            .packetize(&data.into(), ticks)
+            .map_err(io::Error::other)?;
+        for packet in packets {
+            self.track
+                .write_rtp_with_extensions(&packet, &[])
+                .await
+                .map_err(io::Error::other)?;
+        }
+        Ok(())
     }
 }
 
