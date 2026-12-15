@@ -176,7 +176,8 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             content(fixture)
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.onNodeWithText("demo.mp4").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
+            compose.onNodeWithTag("artifact_video_controls").assertIsDisplayed()
             compose
                 .onNodeWithTag("artifact_video_play_overlay", useUnmergedTree = true)
                 .assertIsDisplayed()
