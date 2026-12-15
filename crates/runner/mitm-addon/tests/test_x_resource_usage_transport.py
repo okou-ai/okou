@@ -13,7 +13,7 @@ import pytest
 import usage
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.usage_buffer_helpers import RecordingEnqueue, event
-from usage.buffer import UsageEvent, seen_source_idempotency_keys
+from usage.buffer import UsageEvent, batching, seen_source_idempotency_keys
 from usage.buffer.models import MAX_RESOURCE_BATCH_BYTES
 from usage.counters import delivery_snapshot
 
@@ -51,12 +51,57 @@ def _buffer(tmp_path, events: list[UsageEvent], *, run_id: str = _RUN_ID) -> int
     )
 
 
+def _buffer_sources(tmp_path, events: list[UsageEvent], *, atomic_source_key=None) -> int:
+    return usage.buffer_source_usage_events(
+        "https://api.okou.ai/api/webhooks/run/usage-event",
+        "token-a",
+        _RUN_ID,
+        events,
+        str(tmp_path / "proxy.jsonl"),
+        atomic_source_key=atomic_source_key,
+    )
+
+
 class _Clock(datetime):
     current = datetime(2026, 9, 18, 12, tzinfo=UTC)
 
     @classmethod
     def now(cls, tz=None):
         return cls.current.astimezone(tz)
+
+
+@pytest.mark.parametrize("atomic_source_key", [None, "group"])
+def test_source_admission_encodes_resources_once(tmp_path, atomic_source_key):
+    enqueue = RecordingEnqueue()
+    usage.reset_usage_buffer_for_tests(enqueue_webhook=enqueue)
+    source = _resource_event("single", ids=1000)
+    encoded_resources = 0
+
+    def count_encodes(value):
+        nonlocal encoded_resources
+        data = usage.webhook.encode_webhook_json(value)
+        if b'"resources"' in data:
+            encoded_resources += 1
+        return data
+
+    with patch.object(batching, "encode_webhook_json", count_encodes):
+        assert _buffer_sources(tmp_path, [source], atomic_source_key=atomic_source_key) == 1
+    assert encoded_resources == 1
+    assert usage.flush_usage_events(trigger="test") == 1
+    assert enqueue.last_call.payload["events"] == [source]
+
+
+def test_legacy_source_admission_skips_json_sizing(tmp_path):
+    enqueue = RecordingEnqueue()
+    usage.reset_usage_buffer_for_tests(enqueue_webhook=enqueue)
+    source = event(source_key="legacy")
+    with patch.object(
+        batching, "encode_webhook_json", wraps=usage.webhook.encode_webhook_json
+    ) as encode:
+        assert _buffer_sources(tmp_path, [source]) == 1
+    encode.assert_not_called()
+    assert usage.flush_usage_events(trigger="test") == 1
+    assert enqueue.last_call.payload["events"] == [source]
 
 
 def test_resource_admission_copies_nested_fields_and_dedupes_after_flush(tmp_path):
@@ -160,12 +205,36 @@ def test_oversized_immutable_source_is_rejected_without_rekeying(tmp_path):
     enqueue = RecordingEnqueue()
     usage.reset_usage_buffer_for_tests(enqueue_webhook=enqueue)
     source = _resource_event("large", ids=1001)
-    assert _buffer(tmp_path, [source]) == 0
+    with patch.object(
+        batching, "encode_webhook_json", wraps=usage.webhook.encode_webhook_json
+    ) as encode:
+        assert _buffer(tmp_path, [source]) == 0
+    encode.assert_not_called()
     assert usage.flush_usage_events(trigger="test") == 0
     enqueue.assert_not_called()
     assert seen_source_idempotency_keys([source["idempotencyKey"]]) == set()
     entries = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert any(entry.get("reason") == "x_resource_event_too_large" for entry in entries)
+
+
+def test_resource_wire_limit_is_inclusive_before_consuming_atomic_keys(tmp_path):
+    enqueue = RecordingEnqueue()
+    usage.reset_usage_buffer_for_tests(enqueue_webhook=enqueue)
+    first = _resource_event("first")
+    last = _resource_event("last")
+    last["category"] = 'escaped"\\雪'
+    size = len(usage.webhook.encode_webhook_json({"runId": _RUN_ID, "events": [last]}))
+    last["category"] += "x" * (MAX_RESOURCE_BATCH_BYTES + 1 - size)
+    assert _buffer_sources(tmp_path, [first, last], atomic_source_key="group") == 0
+    assert _buffer(tmp_path, [last]) == 0
+    last["category"] = last["category"][:-1]
+    assert _buffer_sources(tmp_path, [first, last], atomic_source_key="group") == 2
+    assert usage.flush_usage_events(trigger="test") == 2
+    assert [payload["events"] for payload in enqueue.payloads] == [[first], [last]]
+    assert (
+        len(usage.webhook.encode_webhook_json(enqueue.last_call.payload))
+        == MAX_RESOURCE_BATCH_BYTES
+    )
 
 
 def test_resource_id_heavy_batches_trigger_existing_flush_threshold(tmp_path):
