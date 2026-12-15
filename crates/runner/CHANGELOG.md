@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.269.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.20...runner-rs-v0.269.21) (2026-12-15)
+
+
+### Documentation
+
+* **runner:** distinguish data router budget checks from terminal settlement ([#56540](https://github.com/okou-ai/okou/issues/56540)) ([fa7abf1](https://github.com/okou-ai/okou/commit/fa7abf1c376847a026e003a453120b41f358fd98))
+
+
+### Refactoring
+
+* **runner:** stop forwarding unused network admission results in firewall auth ([#56539](https://github.com/okou-ai/okou/issues/56539)) ([aa54421](https://github.com/okou-ai/okou/commit/aa54421a7c4802c796c0db3a595620669c3e90e0))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.269.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.269.19...runner-rs-v0.269.20) (2026-12-15)
 
 
