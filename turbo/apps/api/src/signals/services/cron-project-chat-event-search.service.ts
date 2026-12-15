@@ -398,17 +398,15 @@ const projectThreadWithState$ = command(
   },
 );
 
-const projectThread$ = command(
-  async (
-    { set },
-    thread: CandidateThread,
-    signal: AbortSignal,
-  ): Promise<ThreadProjectionStats> => {
-    signal.throwIfAborted();
-    const db = set(writeDb$);
-    const chatThreadId = thread.chatThreadId;
-    const [projectionThread] = await db
-      .select(projectionThreadSelection())
+const loadProjectionThread$ = command(
+  async ({ set }, where: SQL | undefined, signal: AbortSignal) => {
+    const [thread] = await set(writeDb$)
+      .select({
+        chatThreadId: chatThreads.id,
+        userId: chatThreads.userId,
+        orgId: chatThreads.orgId,
+        ...projectionThreadSelection(),
+      })
       .from(chatThreads)
       .leftJoin(
         chatEventSequences,
@@ -418,9 +416,25 @@ const projectThread$ = command(
         chatEventSearchMessageWatermarks,
         eq(chatEventSearchMessageWatermarks.chatThreadId, chatThreads.id),
       )
-      .where(eq(chatThreads.id, chatThreadId))
+      .where(where)
       .limit(1);
     signal.throwIfAborted();
+    return thread;
+  },
+);
+
+const projectThread$ = command(
+  async (
+    { set },
+    thread: CandidateThread,
+    signal: AbortSignal,
+  ): Promise<ThreadProjectionStats> => {
+    signal.throwIfAborted();
+    const projectionThread = await set(
+      loadProjectionThread$,
+      eq(chatThreads.id, thread.chatThreadId),
+      signal,
+    );
     if (!projectionThread) {
       return emptyThreadProjectionStats();
     }
@@ -440,46 +454,17 @@ export const projectChatThreadSearch$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    const [thread] = await set(writeDb$)
-      .select({
-        chatThreadId: chatThreads.id,
-        userId: chatThreads.userId,
-        orgId: chatThreads.orgId,
-        ...projectionThreadSelection(),
-      })
-      .from(chatThreads)
-      .leftJoin(
-        chatEventSequences,
-        eq(chatEventSequences.chatThreadId, chatThreads.id),
-      )
-      .leftJoin(
-        chatEventSearchMessageWatermarks,
-        eq(chatEventSearchMessageWatermarks.chatThreadId, chatThreads.id),
-      )
-      .where(
-        and(
-          eq(chatThreads.id, owner.threadId),
-          eq(chatThreads.userId, owner.userId),
-          eq(chatThreads.orgId, owner.orgId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
+    const thread = await set(
+      loadProjectionThread$,
+      and(
+        eq(chatThreads.id, owner.threadId),
+        eq(chatThreads.userId, owner.userId),
+        eq(chatThreads.orgId, owner.orgId),
+      ),
+      signal,
+    );
     if (thread) {
-      await set(
-        projectThreadWithState$,
-        {
-          chatThreadId: thread.chatThreadId,
-          userId: thread.userId,
-          orgId: thread.orgId,
-        },
-        {
-          hidden: thread.hidden,
-          lastChatEventSeqId: thread.lastChatEventSeqId,
-          indexedSeqId: thread.indexedSeqId,
-        },
-        signal,
-      );
+      await set(projectThreadWithState$, thread, thread, signal);
     }
   },
 );

@@ -21,7 +21,6 @@ type EnqueueStage =
   | "suggestion_validation"
   | "context_ready"
   | "thread_selection"
-  | "followup_validation"
   | "attachments"
   | "model_capture"
   | "publication";
@@ -89,38 +88,66 @@ export class ChatEnqueueTimingCollector {
     Object.assign(this.contextTiming, dimensions);
   };
 
-  async observeSourceRunQuery<T>(statement: PromiseLike<T>): Promise<T> {
-    const pool: PgPoolAcquisitionCapture = { acquisitions: [] };
+  private async observePgQuery<T>(
+    execute: () => PromiseLike<T>,
+    target: Record<string, string | number>,
+    prefix: "context_source_run" | "publication",
+    onAcquire?: () => void,
+  ): Promise<T> {
+    const pool: PgPoolAcquisitionCapture = {
+      acquisitions: [],
+      ...(onAcquire ? { onAcquire } : {}),
+    };
     const client: PgQueryExecutionCapture = { executions: [] };
     const startedAt = monotonicNow();
     return await withPgPoolAcquisitionCapture(pool, () => {
       return withPgQueryExecutionCapture(client, async () => {
-        return await statement;
+        return await execute();
       });
     }).finally(() => {
       safeSync(() => {
         const finishedAt = monotonicNow();
-        this.dependencyReadyAt.source_run = finishedAt;
+        if (prefix === "context_source_run") {
+          this.dependencyReadyAt.source_run = finishedAt;
+        }
+        const durationMs = finishedAt - startedAt;
         const checkout =
           pool.acquisitions.length === 1 ? pool.acquisitions[0] : undefined;
         const query =
           client.executions.length === 1 ? client.executions[0] : undefined;
-        Object.assign(this.contextTiming, {
-          context_source_run_query_ms: finishedAt - startedAt,
-          context_source_run_pool_acquire_count: pool.acquisitions.length,
-          context_source_run_client_call_count: client.executions.length,
+        Object.assign(target, {
+          [`${prefix}_query_ms`]: durationMs,
+          [`${prefix}_pool_acquire_count`]: pool.acquisitions.length,
+          [`${prefix}_client_call_count`]: client.executions.length,
           ...(checkout
             ? {
-                context_source_run_pool_acquire_ms: checkout.durationMs,
-                context_source_run_pool_acquire_path: checkout.path,
+                [`${prefix}_pool_acquire_ms`]: checkout.durationMs,
+                [`${prefix}_pool_acquire_path`]: checkout.path,
               }
             : {}),
-          ...(query
-            ? { context_source_run_client_call_ms: query.durationMs }
+          ...(query ? { [`${prefix}_client_call_ms`]: query.durationMs } : {}),
+          ...(prefix === "publication" && checkout && query
+            ? {
+                // Client wall time includes network and driver parsing.
+                publication_query_remainder_ms: Math.max(
+                  0,
+                  durationMs - checkout.durationMs - query.durationMs,
+                ),
+              }
             : {}),
         });
       });
     });
+  }
+
+  async observeSourceRunQuery<T>(statement: PromiseLike<T>): Promise<T> {
+    return await this.observePgQuery(
+      () => {
+        return statement;
+      },
+      this.contextTiming,
+      "context_source_run",
+    );
   }
 
   recordVoiceValidationStarted(): void {
@@ -135,46 +162,12 @@ export class ChatEnqueueTimingCollector {
     execute: () => PromiseLike<T>,
     options?: { readonly onAcquire?: () => void },
   ): Promise<T> {
-    const pool: PgPoolAcquisitionCapture = {
-      acquisitions: [],
-      ...(options?.onAcquire ? { onAcquire: options.onAcquire } : {}),
-    };
-    const client: PgQueryExecutionCapture = { executions: [] };
-    const startedAt = monotonicNow();
-    return await withPgPoolAcquisitionCapture(pool, () => {
-      return withPgQueryExecutionCapture(client, async () => {
-        return await execute();
-      });
-    }).finally(() => {
-      safeSync(() => {
-        const durationMs = monotonicNow() - startedAt;
-        const checkout =
-          pool.acquisitions.length === 1 ? pool.acquisitions[0] : undefined;
-        const query =
-          client.executions.length === 1 ? client.executions[0] : undefined;
-        Object.assign(this.publicationTiming, {
-          publication_query_ms: durationMs,
-          publication_pool_acquire_count: pool.acquisitions.length,
-          publication_client_call_count: client.executions.length,
-          ...(checkout
-            ? {
-                publication_pool_acquire_ms: checkout.durationMs,
-                publication_pool_acquire_path: checkout.path,
-              }
-            : {}),
-          ...(query ? { publication_client_call_ms: query.durationMs } : {}),
-          ...(checkout && query
-            ? {
-                // Client wall time includes network and driver parsing.
-                publication_query_remainder_ms: Math.max(
-                  0,
-                  durationMs - checkout.durationMs - query.durationMs,
-                ),
-              }
-            : {}),
-        });
-      });
-    });
+    return await this.observePgQuery(
+      execute,
+      this.publicationTiming,
+      "publication",
+      options?.onAcquire,
+    );
   }
 
   private contextReadyDimensions(

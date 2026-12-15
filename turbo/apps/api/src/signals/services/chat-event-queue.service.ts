@@ -1,3 +1,4 @@
+import { command } from "ccstate";
 import {
   chatEventRunlessInputPredicate,
   chatEvents,
@@ -16,6 +17,7 @@ import {
 } from "drizzle-orm";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 
+import { db$ } from "../external/db";
 import { chatEventTypeIn } from "./chat-event-type.service";
 
 type ChatQueueEventContextType = NonNullable<
@@ -146,6 +148,23 @@ export function revokedChatEventIdsFromRows(
     }),
   );
 }
+
+export const loadRevokedChatEventIds$ = command(
+  async (
+    { get },
+    eventIds: readonly string[],
+  ): Promise<ReadonlySet<string>> => {
+    const read = revokedChatEventReadPlan(eventIds);
+    if (read === null) {
+      return new Set();
+    }
+    const rows = await get(db$)
+      .select(read.columns)
+      .from(read.from)
+      .where(read.where);
+    return revokedChatEventIdsFromRows(rows);
+  },
+);
 
 interface QueueEventIdentityColumns {
   readonly id: AnyPgColumn;
