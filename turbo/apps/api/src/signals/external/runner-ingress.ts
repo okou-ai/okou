@@ -16,6 +16,7 @@ import { singleton } from "../../lib/singleton";
 import { monotonicNow } from "../../lib/time";
 import { safeJsonParse, safeSync, settleIncludingAbort } from "../utils";
 import type { DirectRunTarget } from "../services/direct-run-ownership.service";
+import type { DirectRunCandidate } from "../services/runner-reuse-preference";
 import { recordSandboxOperation } from "./sandbox-op-log";
 import {
   currentRunnerDispatchTransport,
@@ -271,7 +272,8 @@ function dispatchPreparationDimensions(
 }
 
 interface RunnerDispatchPost {
-  readonly target: DirectRunTarget;
+  readonly target: DirectRunCandidate;
+  readonly homeWaitUntil: number | undefined;
   readonly runId: string;
   readonly body: string | Uint8Array<ArrayBuffer>;
   readonly bodyBytes: number;
@@ -306,6 +308,25 @@ function dispatchPoolDimensions(
       api_dispatch_pool_pending: stats.pending,
     }
   );
+}
+
+function dispatchPreferenceDimensions({
+  target: { reuse },
+  homeWaitUntil,
+}: RunnerDispatchPost) {
+  const preference = reuse.kind === "preference" ? reuse : undefined;
+  return {
+    runner_preference_decision_kind: reuse.kind,
+    runner_preference_no_preference_reason:
+      reuse.kind === "noPreference" ? reuse.reason : undefined,
+    runner_preference_tier: preference?.tier,
+    runner_preference_home_evidence:
+      preference?.tier === "predecessorHome"
+        ? preference.home.evidence
+        : undefined,
+    runner_preference_home_hint_sent: homeWaitUntil !== undefined,
+    runner_preference_home_wait_until: homeWaitUntil,
+  };
 }
 
 function dispatchSocketDimensions(timing: RunnerDispatchTiming) {
@@ -413,6 +434,7 @@ export async function postRunnerDispatch(
           body_encoding: encoding,
           api_body_gzip_encode_ms: args.gzipEncodeMs,
           first_ranked_target: args.firstRankedTarget,
+          ...dispatchPreferenceDimensions(args),
           ...dispatchPreparationDimensions(args.preparationTiming, startedAt),
           ...dispatchSocketDimensions(timing),
           ...runnerDispatchHeaderTimings(timing, startedAt),

@@ -1,3 +1,4 @@
+import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import {
   mountRemoteHostStatus$,
@@ -13,6 +14,7 @@ import {
 } from "../../signals/projects/project-thread-drag.ts";
 import {
   ProjectRow,
+  ProjectMenuPopup,
   ProjectStatusRow,
   type ProjectRowLayout,
 } from "../projects/project-row.tsx";
@@ -440,6 +442,7 @@ function ChatThreadMenuTrigger({
 
   return (
     <DropdownMenuTrigger
+      payload={threadRowKey(signals.threadId)}
       render={<ChatThreadMenuButton signals={signals} touch={touch} />}
     >
       <Tooltip>
@@ -509,35 +512,79 @@ function ChatThreadMenuItems({
   );
 }
 
-function ChatThreadMenu({
+function ChatThreadMenuPopup({
   signals,
-  rowIndex,
   touch = false,
-}: ChatThreadMenuProps) {
+}: Pick<ChatThreadMenuProps, "signals" | "touch">) {
   const projectDialog = useGet(projectDialog$);
+  return (
+    <DropdownMenuContent
+      align="end"
+      className={chatThreadMenuContentClassName(touch)}
+      // The Project picker/editor owns focus after this menu hands it off.
+      finalFocus={projectDialog ? false : undefined}
+      data-chat-thread-menu-thread-id={signals.threadId}
+    >
+      <ChatThreadMenuItems signals={signals} />
+    </DropdownMenuContent>
+  );
+}
 
+// A trigger supplies only its stable key. Resolve the current row so an open
+// menu follows renames and folds and cannot target a recycled virtual slot.
+function SidebarRowMenu({
+  rows,
+  touch,
+  children,
+}: {
+  rows: readonly SidebarChatThreadRow[];
+  touch: boolean;
+  children: ReactNode;
+}) {
   const menuOpenChanged = useSet(projectThreadMenuOpenChanged$);
+  // Resolve the feature with the list so opening a local Project doesn't
+  // replace the keyboard-focused popup as the feature resolves.
+  const nodeSidebar = useLastResolved(computersEnabled$) === true;
   return (
     <TooltipProvider delay={200}>
+      {nodeSidebar && <ProjectPresence rows={rows} />}
       <DropdownMenu
-        onOpenChange={(open, details) => {
-          menuOpenChanged(signals.threadId, open, details.trigger);
+        onOpenChange={(open, { trigger }) => {
+          const threadId = trigger?.closest<HTMLElement>(
+            "[data-sidebar-chat-thread-row-id]",
+          )?.dataset.sidebarChatThreadRowId;
+          if (threadId) {
+            menuOpenChanged(threadId, open, trigger);
+          }
         }}
       >
-        <ChatThreadMenuTrigger
-          signals={signals}
-          rowIndex={rowIndex}
-          touch={touch}
-        />
-        <DropdownMenuContent
-          align="end"
-          className={chatThreadMenuContentClassName(touch)}
-          // The Project picker/editor owns focus after this menu hands it off.
-          finalFocus={projectDialog ? false : undefined}
-          data-chat-thread-menu-thread-id={signals.threadId}
-        >
-          <ChatThreadMenuItems signals={signals} />
-        </DropdownMenuContent>
+        {({ payload }) => {
+          const row =
+            payload === undefined
+              ? undefined
+              : rows.find((item) => {
+                  return item.key === payload;
+                });
+          return (
+            <>
+              {children}
+              {row?.kind === "thread" && (
+                <ChatThreadMenuPopup
+                  key={row.key}
+                  signals={row.signals}
+                  touch={touch}
+                />
+              )}
+              {row?.kind === "project" && (
+                <ProjectMenuPopup
+                  key={row.key}
+                  row={row}
+                  nodeSidebar={nodeSidebar}
+                />
+              )}
+            </>
+          );
+        }}
       </DropdownMenu>
     </TooltipProvider>
   );
@@ -787,7 +834,11 @@ export function ChatThreadItem({
           touch ? "h-14 w-12" : "h-8 w-8",
         )}
       >
-        <ChatThreadMenu signals={signals} rowIndex={rowIndex} touch={touch} />
+        <ChatThreadMenuTrigger
+          signals={signals}
+          rowIndex={rowIndex}
+          touch={touch}
+        />
       </div>
     </div>
   );
@@ -1795,16 +1846,13 @@ function ProjectPresence({
 }: {
   readonly rows: readonly SidebarChatThreadRow[];
 }) {
-  const sidebar = useLastResolved(computersEnabled$);
   const monitor = useSet(mountRemoteHostStatus$);
   const directory = useSet(mountRemoteDeviceDirectory$);
-  const localProjects =
-    sidebar &&
-    rows.some((row) => {
-      return (
-        row.kind === "project" && row.project.connectionId && row.project.path
-      );
-    });
+  const localProjects = rows.some((row) => {
+    return (
+      row.kind === "project" && row.project.connectionId && row.project.path
+    );
+  });
   return localProjects ? (
     <span hidden ref={monitor}>
       <span ref={directory} />
@@ -1857,8 +1905,7 @@ function ChatThreadListRowsView({
         : { height };
 
   return (
-    <>
-      <ProjectPresence rows={rows} />
+    <SidebarRowMenu rows={rows} touch={touch}>
       <div
         ref={motionHostRef ?? (touch ? undefined : dragEventsRef)}
         className={cn(
@@ -1915,7 +1962,7 @@ function ChatThreadListRowsView({
         </p>
       )}
       {!touch && <ProjectThreadDragHint />}
-    </>
+    </SidebarRowMenu>
   );
 }
 

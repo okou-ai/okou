@@ -41,9 +41,10 @@ import {
   type DirectRunTarget,
 } from "./direct-run-ownership.service";
 import {
-  rankDirectRunCandidates,
+  selectDirectRunCandidate,
   readDirectRunCandidateSnapshot$,
   observeDirectRunCandidates,
+  type DirectRunCandidate,
   type DirectRunCandidateRows,
   type DirectRunCandidateSnapshotInput,
 } from "./runner-reuse-preference";
@@ -52,7 +53,6 @@ import { recordRunContextSnapshot } from "./run-context-snapshot.service";
 
 type PlacementPreference = Extract<RunnerPreference, { kind: "preference" }>;
 
-type DirectRunCandidates = ReturnType<typeof rankDirectRunCandidates>;
 const MAX_HOME_DEFERRAL_MS = 1000;
 const FINAL_HOME_DELIVERY_MARGIN_MS = 1000;
 type UnacceptedRunResult =
@@ -109,13 +109,14 @@ function warmDirectRunCandidateSnapshot(
   createdAt: Date | null,
 ) {
   const { observedAt } = snapshot.value;
-  const first = rankDirectRunCandidates(
+  const first = selectDirectRunCandidate(
     snapshot.value,
     { predecessorRunId, createdAt: createdAt ?? observedAt },
     observedAt,
-  )[0];
+  );
   return {
     ...snapshot,
+    hasCandidate: first !== undefined,
     warmCandidate: first ? warmRunnerDispatchOrigin(first.hostname) : undefined,
   };
 }
@@ -199,13 +200,8 @@ export const prepareDirectRunDispatch$ = command(
       }
       const [snapshot, context] = preparation.value;
       let placement = snapshot;
-      let candidates = rankDirectRunCandidates(
-        placement.value,
-        input,
-        early ? nowDate() : placement.value.observedAt,
-      );
       // An empty early observation can miss a Runner becoming ready during commit.
-      if (early && candidates.length === 0) {
+      if (early && !snapshot.hasCandidate) {
         placement = await set(
           prepareDirectRunCandidates$,
           input,
@@ -213,16 +209,11 @@ export const prepareDirectRunDispatch$ = command(
           signal,
         );
         signal.throwIfAborted();
-        candidates = rankDirectRunCandidates(
-          placement.value,
-          input,
-          placement.value.observedAt,
-        );
       }
       return {
         input,
         ...completeDirectRunPreparation(input, context.value),
-        candidates,
+        candidateSnapshot: placement.value,
         warmCandidate: placement.warmCandidate,
         preparationTiming: {
           candidateStartedAt: placement.startedAt,
@@ -460,7 +451,8 @@ const offerToProcess$ = command(
   async (
     { set },
     args: {
-      readonly target: DirectRunCandidates[number];
+      readonly target: DirectRunCandidate;
+      readonly preference: PlacementPreference | undefined;
       readonly runId: string;
       readonly body: SerializedDispatch;
       readonly preparedFirstOffer: WireDispatchOffer | undefined;
@@ -480,7 +472,7 @@ const offerToProcess$ = command(
     const offer =
       args.preparedFirstOffer ??
       (await encodeDispatchOffer(
-        createDispatchOffer(args.body, args.target.preference, args.window),
+        createDispatchOffer(args.body, args.preference, args.window),
         args.window,
       ));
     signal.throwIfAborted();
@@ -513,6 +505,7 @@ const offerToProcess$ = command(
           serviceToken: args.token,
           timeoutMs: Math.min(15_000, remaining),
           firstRankedTarget: args.preparationTiming !== undefined,
+          homeWaitUntil: busyRetry?.retryAtExpiry ? busyRetry.until : undefined,
           preparationTiming,
           warmCandidate: args.warmCandidate,
           resolveFirstPostHandoff: args.resolveFirstPostHandoff,
@@ -553,7 +546,7 @@ const offerToProcess$ = command(
 interface PreparedRunDelivery {
   readonly input: AdmittedRunLaunch;
   readonly executionContext: ExecutionContext;
-  readonly candidates: DirectRunCandidates;
+  readonly candidateSnapshot: ReturnType<typeof observeDirectRunCandidates>;
   readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
   readonly preparationTiming: Omit<
     RunnerDispatchPreparationTiming,
@@ -600,6 +593,28 @@ function firstOwnerSnapshotScheduler({
   };
 }
 
+function* dispatchCandidates({
+  candidateSnapshot,
+  input,
+}: PreparedRunDelivery) {
+  // Preferences can expire during preparation or a previous offer. Choose
+  // each owner at dispatch time from the same snapshot and admission clock.
+  const attempted = new Set<string>();
+  while (attempted.size < candidateSnapshot.rows.length) {
+    const target = selectDirectRunCandidate(
+      candidateSnapshot,
+      input,
+      nowDate(),
+      attempted,
+    );
+    if (!target) {
+      return;
+    }
+    yield target;
+    attempted.add(target.runnerId);
+  }
+}
+
 export const dispatchPreparedRun$ = command(
   async ({ get, set }, args: RunDelivery, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -607,10 +622,10 @@ export const dispatchPreparedRun$ = command(
     let owner: DirectRunTarget | null = null;
     let uncertain = false;
     const outcome = await settleIncludingAbort(async () => {
-      const { executionContext, candidates } = args;
+      const { executionContext } = args;
       const window = createDeliveryWindow(get(apiStartTime$));
       const token = `${OFFICIAL_RUNNER_TOKEN_PREFIX}${env("OFFICIAL_RUNNER_SECRET")}`;
-      for (const target of candidates) {
+      for (const target of dispatchCandidates(args)) {
         if (remainingDelivery(window) <= 0) {
           break;
         }
@@ -629,11 +644,17 @@ export const dispatchPreparedRun$ = command(
           break;
         }
         const firstOwner = owner === null;
+        // Fallback reuses placement evidence only. The timed offer and its
+        // busy retry budget belong exclusively to the first owner.
+        const preference =
+          firstOwner && target.reuse.kind === "preference"
+            ? target.reuse
+            : undefined;
         if (firstOwner) {
           reserveFirstOffer(target, args, body.bodyBytes, signal);
         }
         const [preparedFirstOffer, selected] = await joinAll([
-          startFirstOfferEncoding(body, target.preference, window, firstOwner),
+          startFirstOfferEncoding(body, preference, window, firstOwner),
           timedPreparation(() => {
             return set(
               selectDirectRunOwner$,
@@ -660,6 +681,7 @@ export const dispatchPreparedRun$ = command(
           offerToProcess$,
           {
             target,
+            preference,
             runId: input.run.id,
             body,
             preparedFirstOffer,

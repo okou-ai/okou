@@ -294,6 +294,7 @@ export function installContinuityWorkspace(
         serviceTier: thread.serviceTier,
         pinnedAt: thread.pinnedAt,
         archived: thread.archived,
+        hidden: thread.hidden,
         muted: thread.muted ?? false,
         workspace: thread.workspace ?? null,
         computerUseHostId: thread.computerUseHostId,

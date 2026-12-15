@@ -6803,6 +6803,12 @@ function RunWorkSectionContent({
         className={CHAT_THREAD_RESPONSE_STACK_CLASS}
       >
         <AssistantMessages events={main} thread={thread} />
+        {!showHistory && section.remainingActionCards.length > 0 && (
+          <MarkdownEventBody
+            tree={{ type: "root", children: [...section.remainingActionCards] }}
+            mediaPreview
+          />
+        )}
         <PagedGroupActions
           group={group}
           content={main

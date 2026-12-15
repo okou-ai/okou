@@ -44,6 +44,9 @@ import {
   connectorAccountManagerRef$,
   completeConnectorAccountRenameMenu$,
   connectorAccountRenameDraft$,
+  connectorRenameAccount$,
+  connectorRenameMenuClosingId$,
+  connectorRenameEditingId$,
   connectorAccountRenameInputRef$,
   prepareConnectorAccountDeletion$,
   resetConnectorAccountManagerDrafts$,
@@ -126,11 +129,9 @@ function AccountActions({
   const { t } = useTranslation();
   const startRename = useSet(startConnectorAccountRename$);
   const actionsRef = useSet(connectorAccountActionsRef$);
-  const renameDraft = useGet(connectorAccountRenameDraft$);
   const completeRenameMenu = useSet(completeConnectorAccountRenameMenu$);
   const handingOffToRename =
-    renameDraft?.account.id === account.id &&
-    renameDraft.phase === "closing-menu";
+    useGet(connectorRenameMenuClosingId$) === account.id;
   const [, prepareDisconnect] = useLoadableSet(
     prepareConnectorAccountDeletion$,
   );
@@ -226,15 +227,11 @@ function AccountRow({
   readonly enableControl?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const renameDraft = useGet(connectorAccountRenameDraft$);
   const accountLabel = useConnectorAccountLabel();
   const identity = connectorAccountExternalIdentity(account);
   const label = accountLabel(account);
   const needsReconnect = account.connectionStatus === "reconnect-required";
-  if (
-    renameDraft?.account.id === account.id &&
-    renameDraft.phase === "editing"
-  ) {
+  if (useGet(connectorRenameEditingId$) === account.id) {
     return <RenameAccountForm target={target} listed={listed} />;
   }
   return (
@@ -341,10 +338,9 @@ function AccountsCard({
       return [entry.connectionId, entry] as const;
     }),
   );
-  const renameDraft = useGet(connectorAccountRenameDraft$);
   const { rows, displayedRows, messageKey } = accountManagerRows(
     loadable,
-    renameDraft?.account,
+    useGet(connectorRenameAccount$),
   );
   const listedIds = new Set(
     rows.map((row) => {

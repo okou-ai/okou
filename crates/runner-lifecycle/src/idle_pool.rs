@@ -649,14 +649,21 @@ impl IdlePool {
     /// Drain all entries from the pool. Parking permission is controlled by
     /// [`ParkingGate`] so soft-drain resume can reopen parking before
     /// [`crate::lifecycle::RunnerMode::Running`] becomes visible.
+    /// Start the whole batch concurrently or consume it in the returned order.
+    /// Recent exact Homes take the first available reclamation slots.
     pub fn drain(&mut self) -> Vec<IdleDestroyJob> {
-        let jobs: Vec<IdleDestroyJob> = self
-            .exact_entries
-            .drain()
-            .map(|(_, entry)| entry)
-            .chain(self.blank_entries.drain().map(|(_, entry)| entry))
-            .map(IdleEntry::into_destroy_job)
-            .collect();
+        let mut exact: Vec<_> = self.exact_entries.drain().map(|(_, entry)| entry).collect();
+        exact.sort_unstable_by_key(|entry| std::cmp::Reverse(entry.parked_at));
+        let mut previous = None;
+        let mut jobs = Vec::with_capacity(exact.len() + self.blank_entries.len());
+        for entry in exact {
+            jobs.push(entry.into_drain_job(&mut previous));
+        }
+        jobs.extend(
+            self.blank_entries
+                .drain()
+                .map(|(_, entry)| entry.into_destroy_job()),
+        );
         if !jobs.is_empty() {
             self.bump_revision();
         }

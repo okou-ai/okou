@@ -306,14 +306,9 @@ function createRunnerRegistry(group: string) {
       readonly activeReuseProducers?: readonly ActiveReuseProducer[];
       readonly mode?: RunnerHeartbeatBody["mode"];
       readonly ingressServiceActive?: boolean;
-      readonly reply?: (args: {
-        readonly envelope: DispatchEnvelope;
-        readonly bytes: string;
-        readonly rawBytes: Buffer;
-        readonly encoding: string | null;
-        readonly runnerId: string;
-        readonly heartbeatGeneration: number;
-      }) => Response | Promise<Response>;
+      readonly disposition?: (
+        envelope: DispatchEnvelope,
+      ) => "busy" | "rejected";
     } = {},
   ): Promise<RegisteredRunner> {
     const runnerId = options.runnerId ?? randomUUID();
@@ -352,26 +347,20 @@ function createRunnerRegistry(group: string) {
             encoding,
           };
           dispatches.push(captured);
-          if (options.reply) {
-            const response = await options.reply({
-              ...captured,
+          const disposition = options.disposition?.(envelope) ?? "accepted";
+          if (disposition === "accepted") {
+            acceptedByRunId.set(envelope.executionContext.runId, captured);
+            acceptedRunOrder.push(envelope.executionContext.runId);
+          }
+          return HttpResponse.json(
+            {
               runnerId,
               heartbeatGeneration,
-            });
-            if (response.status === 200) {
-              acceptedByRunId.set(envelope.executionContext.runId, captured);
-              acceptedRunOrder.push(envelope.executionContext.runId);
-            }
-            return response;
-          }
-          acceptedByRunId.set(envelope.executionContext.runId, captured);
-          acceptedRunOrder.push(envelope.executionContext.runId);
-          return HttpResponse.json({
-            runnerId,
-            heartbeatGeneration,
-            runId: envelope.executionContext.runId,
-            disposition: "accepted",
-          });
+              runId: envelope.executionContext.runId,
+              disposition,
+            },
+            { status: disposition === "busy" ? 429 : 200 },
+          );
         },
       ),
     );
@@ -982,6 +971,63 @@ describe("Independent finalizing resource dispatch", () => {
     },
   );
 
+  it.each([
+    { sinceCompletionMs: 2500, delayMs: 0, expected: "Home" },
+    // The completion bridge expires 500 ms into these two offers.
+    { sinceCompletionMs: 1000, delayMs: 499, expected: "finalizing" },
+    { sinceCompletionMs: 1000, delayMs: 600, expected: "Home" },
+    { sinceCompletionMs: 2500, delayMs: 2100, expected: "capacity" },
+  ] as const)(
+    "selects by $expected when the exact Sandbox rejects after $delayMs ms",
+    async ({ sinceCompletionMs, delayMs, expected }) => {
+      const fixture = await setupTerminalPredecessor("completed", true);
+      const startedAt = fixture.clock + sinceCompletionMs;
+      mockNow(startedAt);
+      const held = {
+        reuseKey: fixture.reuseKey,
+        lastCompletedAt: fixture.completedAtIso,
+      };
+      const source = {
+        profile: DEFAULT_PROFILE,
+        sourceRunId: fixture.predecessor.runId,
+      };
+      const [exact, home, cold] = await Promise.all([
+        fixture.registry.registerRunner({
+          heldSandboxStates: [{ ...held, reusableSandbox: source }],
+          disposition: () => {
+            mockNow(startedAt + delayMs);
+            return "rejected";
+          },
+        }),
+        fixture.registry.registerRunner({
+          maxConcurrent: 1,
+          heldHomeStates: [
+            { ...held, homeCaches: [{ ...source, homeAffinityVersion: 1 }] },
+          ],
+        }),
+        fixture.registry.registerRunner(LARGE_RUNNER_CAPACITY),
+      ]);
+
+      const next = await fixture.launchChatRun({
+        threadId: fixture.predecessor.threadId,
+        prompt: "Continue after the exact holder declines",
+      });
+      expect(exact.dispatches).toHaveLength(1);
+      const owners = {
+        finalizing: fixture.runnerA,
+        Home: home,
+        capacity: cold,
+      };
+      expect(next.dispatch.envelope.runnerId).toBe(owners[expected].runnerId);
+      expect(next.dispatch.envelope.notAfter).toBe(
+        exact.dispatches[0]?.envelope.notAfter,
+      );
+      await expect(
+        fixture.readRunStatus(next.threadId, next.runId),
+      ).resolves.toBe("running");
+    },
+  );
+
   it(
     "runner-finalizing-source-009 routes to a same-host replacement while its predecessor drains",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1045,19 +1091,11 @@ describe("Independent finalizing resource dispatch", () => {
           heartbeatGeneration: 8,
           hostname: fixture.runnerA.hostname,
           maxConcurrent: 1,
-          reply: ({ envelope, runnerId, heartbeatGeneration }) => {
+          disposition: (envelope) => {
             if (envelope.preferredHomeCheckout) {
               mockNow(envelope.preferredHomeCheckout.waitUntil + 1);
             }
-            return HttpResponse.json(
-              {
-                runnerId,
-                heartbeatGeneration,
-                runId: envelope.executionContext.runId,
-                disposition: "busy",
-              },
-              { status: 429 },
-            );
+            return "busy";
           },
         }),
         fixture.registry.registerRunner({

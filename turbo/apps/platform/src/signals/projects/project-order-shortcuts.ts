@@ -41,6 +41,16 @@ export const setupProjectOrderShortcuts$ = command(
     const move = async (event: KeyboardEvent, direction: -1 | 1) => {
       const id = targetProjectId(event);
       if (id) {
+        // Moving a row no longer moves its portaled menu. Keep keyboard
+        // focus with the project that moved, even if the item stays enabled.
+        if (event.target instanceof Element) {
+          const triggerId = event.target
+            .closest("[data-project-menu-content-id]")
+            ?.getAttribute("aria-labelledby");
+          if (triggerId) {
+            document.getElementById(triggerId)?.focus();
+          }
+        }
         await set(stepProject$, id, direction, signal);
       }
     };

@@ -196,7 +196,6 @@ internal fun PresentationViewerPage(
     val interactiveActive = active && LocalDestinationInteractive.current
     val adjacent = !active
     val skeletonAnimationScale = if (adjacent) 0f else animationScale
-    var siteScroll by scrollPosition
 
     val label =
         description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_presentation)
@@ -226,13 +225,12 @@ internal fun PresentationViewerPage(
                     key(content.url) {
                         HostedArtifactPreview(
                             content = content,
-                            scrollY = siteScroll,
+                            scrollPosition = scrollPosition,
                             pendingProblem = problem.takeUnless { documentVisible },
                             showLoading = showLoading,
                             announceLoading = interactiveActive,
                             skeletonAnimationScale = skeletonAnimationScale,
                             active = active && rememberDestinationResumed(),
-                            onScroll = { siteScroll = it },
                             onVisibilityChanged = { documentVisible = it },
                         )
                     }
@@ -276,13 +274,12 @@ internal fun ArtifactPresentationStartupPlaceholder(loading: Boolean, modifier: 
 @Composable
 private fun BoxWithConstraintsScope.HostedArtifactPreview(
     content: ArtifactContent.HostedPresentation,
-    scrollY: Int,
+    scrollPosition: MutableIntState,
     pendingProblem: ArtifactProblem?,
     showLoading: Boolean,
     announceLoading: Boolean,
     skeletonAnimationScale: Float,
     active: Boolean,
-    onScroll: (Int) -> Unit,
     onVisibilityChanged: (Boolean) -> Unit,
 ) {
     var currentRead by remember { mutableStateOf(content) }
@@ -312,7 +309,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = {
-                        val initialScroll = scrollY
+                        val initialScroll = scrollPosition.intValue
                         var scrolled = false
                         isolatedPreview(
                                 it,
@@ -336,7 +333,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                                 setOnScrollChangeListener { _, _, y, _, previousY ->
                                     if (attempt.active && y != previousY) {
                                         scrolled = true
-                                        onScroll(y)
+                                        scrollPosition.intValue = y
                                     }
                                 }
                             }

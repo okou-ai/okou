@@ -42,7 +42,7 @@ const loadApprovalCard$ = command(
       [200, 404],
       signal,
     );
-    if (thread.status === 404) {
+    if (thread.status === 404 || thread.body.hidden) {
       return null;
     }
 

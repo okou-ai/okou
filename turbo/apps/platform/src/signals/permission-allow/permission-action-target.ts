@@ -48,7 +48,7 @@ export async function verifyPermissionCallbackThread(
     [200],
     signal,
   );
-  if (!chatActionIdMatches(result.body.id, threadId)) {
+  if (result.body.hidden || !chatActionIdMatches(result.body.id, threadId)) {
     throw new Error("Permission callback thread does not match");
   }
 }

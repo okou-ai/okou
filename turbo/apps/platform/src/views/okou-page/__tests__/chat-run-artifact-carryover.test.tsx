@@ -75,6 +75,7 @@ test("chat-run-artifact-carryover-009 formatted history keeps an inline chart an
       summary,
     ]),
   });
+  await expect(screen.findByTestId("plan-upgrade-card")).resolves.toBeVisible();
   click(await findAction("button", "Expand work history"));
   await expect(
     screen.findByRole("heading", { name: "Tidal observations" }),

@@ -1,8 +1,11 @@
 import { command, computed } from "ccstate";
-import { replayChatThreadEvents } from "@okouai/core/chat-thread-event-replay";
+import { visibleChatThreads } from "./visible-chat-threads.ts";
 
 import { syncActiveChatEvents$ } from "../chat-page/chat-event-signal-registry.ts";
-import { catchUpChatThreadEventSource$ } from "../chat-page/chat-thread-event-sourcing.ts";
+import {
+  catchUpChatThreadEventSource$,
+  chatThreadMetaMap$,
+} from "../chat-page/chat-thread-event-sourcing.ts";
 import {
   chatThreadIndicators$,
   handleChatThreadReadCursorUpdated$,
@@ -88,24 +91,20 @@ const executeCatchUpChatEvent$ = command(
       ),
     ]);
     signal.throwIfAborted();
-    const recentThreadIds = replayChatThreadEvents(
-      threadEvents.snapshot?.chatThreads ?? [],
-      threadEvents.events,
-    )
-      .filter((thread) => {
-        return !thread.hidden;
-      })
+    const threadIds = visibleChatThreads(threadEvents)
       .sort((left, right) => {
         const sortAt = right.sortAt.localeCompare(left.sortAt);
         return sortAt === 0 ? right.id.localeCompare(left.id) : sortAt;
       })
-      .slice(0, RECENT_CHAT_EVENT_CATCH_UP_THREAD_COUNT)
+      .filter((thread, index) => {
+        return (
+          index < RECENT_CHAT_EVENT_CATCH_UP_THREAD_COUNT ||
+          indicators.threads[thread.id] !== undefined
+        );
+      })
       .map((thread) => {
         return thread.id;
       });
-    const threadIds = [
-      ...new Set([...Object.keys(indicators.threads), ...recentThreadIds]),
-    ];
     const updatedThreadIds = await set(
       catchUpChatEventsInDatabase$,
       threadIds,
@@ -168,7 +167,7 @@ const startThreadListSync$ = command(({ get, set }): void => {
 });
 
 const handleChatDatabaseRealtimeMessage$ = command(
-  ({ set }, payload: unknown, signal: AbortSignal): boolean => {
+  ({ get, set }, payload: unknown, signal: AbortSignal): boolean => {
     signal.throwIfAborted();
     if (!isRealtimeInboundMessage(payload)) {
       throw new Error("Chat database realtime message is invalid");
@@ -177,7 +176,7 @@ const handleChatDatabaseRealtimeMessage$ = command(
     const threadId = topic.startsWith("chatThreadMessageCreated:")
       ? topic.slice("chatThreadMessageCreated:".length)
       : null;
-    if (threadId !== null && threadId.length > 0) {
+    if (threadId !== null && get(chatThreadMetaMap$).has(threadId)) {
       const syncThroughSeqId = chatThreadMessageSyncThroughSeqId(payload);
       // Dispatch the exact thread sync before the broader cache warm.
       // Both run detached so a slow consumer side effect or cache warm cannot
