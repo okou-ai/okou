@@ -188,10 +188,13 @@ fn apply_guest_storage(
 fn apply_guest_instructions(overrides: &MockSandboxOverrides, root: &Path, first_exec: usize) {
     for call in overrides.agent_instructions_calls().iter().skip(first_exec) {
         if call.operation == InstructionOperation::Apply {
-            assert!(guest_storage_apply::apply_agent_instructions(
-                &guest_path(root, "/home/user"),
-                &call.metadata,
-            ));
+            assert_eq!(
+                guest_storage_apply::apply_agent_instructions(
+                    &guest_path(root, "/home/user"),
+                    &call.metadata,
+                ),
+                Ok(())
+            );
         }
     }
 }

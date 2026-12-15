@@ -149,10 +149,7 @@ fn run(input: ManifestInput, runtime_dir: &Path) -> Result<(), ApplyFailure> {
             let Ok(metadata) = read_instruction_metadata() else {
                 return Err(ApplyFailure::Failed);
             };
-            guest_storage_apply::apply_agent_instructions_with_result(
-                std::path::Path::new("/home/user"),
-                &metadata,
-            )
+            guest_storage_apply::apply_agent_instructions(Path::new("/home/user"), &metadata)
         }
         ManifestInput::FilesStdin(source) => {
             let stale_start = Instant::now();
