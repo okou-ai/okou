@@ -294,14 +294,25 @@ readiness budget. The controller requests release from the other sessions before
 retiring their channels. It reacquires the full lock set in the original host
 order and refreshes GitHub authorization before sending cleanup.
 PR state and stabilized owner discovery are fresh under those locks.
-Exact owner association protects older CI generations; unresolved
-association fails closed instead of guessing from a reused branch. Proven live
-owners are reported as deferred, and reopened PRs are retained. Other batches
-continue after errors; failed/unknown cleanup and lock outcomes fail the job.
+When Actions omits a run's PRs, the controller lists PRs across all states by
+source owner and branch, including PRs outside the batch. An unmerged close
+can also remove the commit-to-PR association. A matching head requires the
+full source repository, branch, SHA and a PR lifetime covering the original run
+creation time. This protects matching namespaces without blocking unrelated
+branches. Concurrent PRs on the same branch can still be ambiguous.
+If the head changed, commit lookup can identify older owners, but cannot rule
+out other historical owners by itself. Only positive associations are cached
+for a run ID and SHA during this invocation.
+
+Proven live owners are deferred and reopened PRs are retained. An unresolved
+association retains the affected namespace as `unverified` while verified
+siblings can proceed. Failed GitHub reads block the batch. Other batches
+continue after errors. Failed or unknown cleanup and lock outcomes fail the job.
 Owner discovery fails closed when a status search reports or returns GitHub's
 1,000-run limit. Below that cap, `total_count` is not a coverage predicate: counts
 can drift even within one page. Paginated results are deduplicated by run ID, and
-selected PR owner ID sets must agree across consecutive sweeps (at most four).
+selected PR owner IDs and their confirmation status must agree across consecutive
+sweeps (at most four).
 Previously observed selected owners missing from a later sweep are refreshed by
 exact ID regardless of count equality. Still-active runs remain owners across
 status changes and repeated omissions; only confirmed completed runs leave the

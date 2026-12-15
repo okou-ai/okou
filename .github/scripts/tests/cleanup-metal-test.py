@@ -51,6 +51,7 @@ if 'graphql' in args:
    reopened = rtext(os.path.join(root,'metal-a/ssh.log')).count('session\n') == 2
   state = 'OPEN' if locked and reopened else 'CLOSED'
   pulls[f'p{n}']={'number':n,'state':state,'createdAt':'2026-10-01T00:00:00Z','closedAt':'2026-10-02T00:00:00Z','headRefName':'reused','headRepository':{'nameWithOwner':'okou-ai/okou'}}
+  pulls[f'p{n}'].update(data.get('pulls',{}).get(str(n),{}))
  print(json.dumps({'data':{'repository':pulls}}))
 elif any(a.endswith('/actions/runs') for a in args):
  if data.get('api_error'):sys.exit(1)
@@ -75,6 +76,10 @@ elif any('/actions/runs/' in a for a in args):
  if record is None:sys.exit(1)
  print(record['created_at'] if '--jq' in args else json.dumps(record))
 elif any('/commits/' in a for a in args):print(json.dumps([[{'number':n} for n in data.get('associated',[])]]))
+elif 'repos/okou-ai/okou/pulls' in args:
+ if data.get('head_error'):sys.exit(1)
+ pages=data.get('head_pages',[[]]) if 'state=all' in args and 'head=okou-ai:reused' in args else [[]]
+ print(json.dumps(pages if '--paginate' in args else pages[:1]))
 else:raise SystemExit('unexpected gh call')
 """
 
@@ -1201,6 +1206,123 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertTrue(config.exists())
         self.assertIn('"unverified": 1', result.stdout)
+
+    def closed_head(self, number=42):
+        return {
+            "number": number,
+            "created_at": "2026-10-01T00:00:00Z",
+            "closed_at": "2026-10-02T00:00:00Z",
+            "head": {
+                "repo": {"full_name": "okou-ai/okou"},
+                "ref": "reused",
+                "sha": "a" * 40,
+            },
+        }
+
+    def test_close_finds_active_owner_even_outside_target(self):
+        owner = {
+            **self.owner(associated=False),
+            "path": ".github/workflows/runner-image.yml",
+            "created_at": "2026-10-01T12:00:00Z",
+        }
+        self.github(
+            runs=[owner],
+            pulls={43: {"state": "MERGED", "headRefName": "docs"}},
+            head_pages=[[self.closed_head()]],
+        )
+        owned = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
+        unrelated = self.resource("var/lib/vm0-runner/stripe/pr-43/config")
+        result = self.controller(RUNNER_PR_NUMBERS="42")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout.splitlines()[0]),
+            {"pr": 42, "outcome": "deferred_owner", "runs": [10]},
+        )
+        self.assertTrue(owned.exists())
+        result = self.controller(RUNNER_PR_NUMBERS="43")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(unrelated.exists())
+
+    def test_scheduled_sweep_distinguishes_reused_and_overlapping_heads(self):
+        for host in ("metal-a", "metal-b"):
+            (self.root / host / "var/lock").mkdir(parents=True)
+        owner = {
+            **self.owner(associated=False),
+            "path": ".github/workflows/turbo.yml",
+            "created_at": "2026-10-01T12:00:00Z",
+        }
+        earlier = {**self.closed_head(41), "closed_at": "2026-10-01T11:59:59Z"}
+        self.github(
+            runs=[owner],
+            pulls={41: {"closedAt": earlier["closed_at"]}, 43: {"headRefName": "docs"}},
+            head_pages=[[earlier], [self.closed_head()]],
+        )
+        configs = {
+            n: self.resource(f"var/lib/vm0-runner/stripe/pr-{n}/config")
+            for n in (41, 42, 43)
+        }
+        result = self.controller("--maintain-hosts")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([n for n, path in configs.items() if path.exists()], [42])
+        self.assertIn('"deferred_owner": 1', result.stdout)
+        self.assertIn('"cleaned": 2', result.stdout)
+
+    def test_unproven_head_preserves_only_possible_owner(self):
+        owner = {**self.owner(associated=False), "created_at": "2026-10-01T12:00:00Z"}
+        other = self.closed_head(99)
+        mismatches = [
+            {**other, "head": {**other["head"], **change}}
+            for change in (
+                {"repo": {"full_name": "okou-ai/another"}},
+                {"ref": "different"},
+                {"sha": "b" * 40},
+            )
+        ]
+        self.github(
+            runs=[owner],
+            pulls={
+                42: {"headRefName": "renamed"},
+                43: {"headRefName": "docs", "closedAt": "2026-10-01T11:59:59Z"},
+            },
+            head_pages=[mismatches + [{**other, "created_at": "2026-10-01T12:00:01Z"}]],
+        )
+        possible = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
+        unrelated = self.resource("var/lib/vm0-runner/stripe/pr-43/config")
+        result = self.controller()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(possible.exists())
+        self.assertFalse(unrelated.exists())
+        self.assertIn("owner association unresolved for run 10, PR #42", result.stdout)
+
+    def test_head_lookup_error_cannot_authorize_cleanup(self):
+        config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
+        self.github(
+            runs=[self.owner(associated=False)], associated=[99], head_error=True
+        )
+        result = self.controller()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(config.exists())
+        self.assertIn('"unverified": 1', result.stdout)
+
+    def test_missing_run_rechecks_possible_concurrent_owner(self):
+        owner = {**self.owner(associated=False), "created_at": "2026-10-01T12:00:00Z"}
+        changed = self.closed_head(42)
+        changed["head"]["sha"] = "b" * 40
+        self.github(
+            head_pages=[[changed, self.closed_head(99)]],
+            run_pages={
+                "in_progress": [
+                    [{"total_count": 1, "workflow_runs": [owner]}],
+                    [{"total_count": 0, "workflow_runs": []}],
+                ]
+            },
+            run_details={"10": {**owner, "status": "queued"}},
+        )
+        config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
+        result = self.controller()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertTrue(config.exists())
+        self.assertIn("owner association unresolved for run 10, PR #42", result.stdout)
 
     def test_historical_run_ambiguity_is_not_overridden_by_new_commit_association(self):
         config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
