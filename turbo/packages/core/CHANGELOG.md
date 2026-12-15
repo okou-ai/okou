@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.974.1](https://github.com/okou-ai/okou/compare/core-v8.974.0...core-v8.974.1) (2026-12-15)
+
+
+### Refactoring
+
+* **app:** keep For you visible when the feed is empty ([#56743](https://github.com/okou-ai/okou/issues/56743)) ([22ccf01](https://github.com/okou-ai/okou/commit/22ccf01e7c8594568b5b765318c3f630b27f4675))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.50.1
+
 ## [8.974.0](https://github.com/okou-ai/okou/compare/core-v8.973.0...core-v8.974.0) (2026-12-15)
 
 

@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1300.1](https://github.com/okou-ai/okou/compare/app-v0.1300.0...app-v0.1300.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* align remote desktop connection stats and remove the idle hint ([#56815](https://github.com/okou-ai/okou/issues/56815)) ([421b295](https://github.com/okou-ai/okou/commit/421b29596e3b4f53e4fa5953e5b685bc741289c9))
+* keep agent access open and group device permissions by control and network ([#56799](https://github.com/okou-ai/okou/issues/56799)) ([6328047](https://github.com/okou-ai/okou/commit/6328047b6934606e4e21de715fefa8a7b9efd974))
+
+
+### Refactoring
+
+* **app:** keep For you visible when the feed is empty ([#56743](https://github.com/okou-ai/okou/issues/56743)) ([22ccf01](https://github.com/okou-ai/okou/commit/22ccf01e7c8594568b5b765318c3f630b27f4675))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.50.1
+    * @okouai/core bumped to 8.974.1
+    * @okouai/ui bumped to 1.30.3
+
 ## [0.1300.0](https://github.com/okou-ai/okou/compare/app-v0.1299.0...app-v0.1300.0) (2026-12-15)
 
 

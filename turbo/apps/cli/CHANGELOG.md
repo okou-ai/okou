@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.29.1](https://github.com/okou-ai/okou/compare/cli-v11.29.0...cli-v11.29.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* keep agent access open and group device permissions by control and network ([#56799](https://github.com/okou-ai/okou/issues/56799)) ([6328047](https://github.com/okou-ai/okou/commit/6328047b6934606e4e21de715fefa8a7b9efd974))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.50.1
+    * @okouai/core bumped to 8.974.1
+    * @okouai/pi-agent-runtime bumped to 1.57.1
+
 ## [11.29.0](https://github.com/okou-ai/okou/compare/cli-v11.28.0...cli-v11.29.0) (2026-12-15)
 
 

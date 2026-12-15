@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.151.5](https://github.com/okou-ai/okou/compare/android-v0.151.4...android-v0.151.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* keep agent access open and group device permissions by control and network ([#56799](https://github.com/okou-ai/okou/issues/56799)) ([6328047](https://github.com/okou-ai/okou/commit/6328047b6934606e4e21de715fefa8a7b9efd974))
+
 ## [0.151.4](https://github.com/okou-ai/okou/compare/android-v0.151.3...android-v0.151.4) (2026-12-15)
 
 
