@@ -303,7 +303,7 @@ internal fun ConversationCodeCard(
                 }
                 if (diagram == null || sourceExpanded || returning != null) {
                     CodeText(
-                        if (reader != null && openFullCode == null) source.text else source.preview,
+                        if (openFullCode == null) source.text else source.preview,
                         source.language,
                         background,
                         Modifier.fillMaxWidth()
@@ -314,7 +314,7 @@ internal fun ConversationCodeCard(
                                 bottom = 12.dp,
                             )
                             .markdownHorizontalScroll(horizontal),
-                        enabled = reader != null && interactive,
+                        enabled = interactive,
                         onFocus = retainSource,
                     )
                     if (

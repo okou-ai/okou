@@ -654,14 +654,13 @@ internal constructor(
                 ArtifactContent.Media(url, video = true, cacheKey = mediaKey, posterUrl = poster)
             type.startsWith("audio/") ->
                 ArtifactContent.Media(url, video = false, cacheKey = mediaKey)
-            type in documentTypes ||
-                (type == "application/octet-stream" && extension in documentExtensions) -> {
+            isPreviewableDocument(type, access.name) -> {
                 val text =
                     transfers
                         .download(url, MAX_TEXT_BYTES)
                         .toString(Charsets.UTF_8)
                         .removePrefix("\uFEFF")
-                val markdown = type == "text/markdown" || extension in setOf("md", "markdown")
+                val markdown = isMarkdownDocument(type, access.name)
                 val document =
                     if (markdown)
                         withContext(Dispatchers.Default) {
@@ -1128,16 +1127,31 @@ private val thumbnailImageTypes =
         "image/svg+xml",
         "image/webp",
     )
-private const val MAX_TEXT_BYTES = 256L * 1024
+internal const val MAX_TEXT_BYTES = 256L * 1024
 private val documentTypes =
     setOf(
         "text/plain",
         "text/markdown",
         "text/csv",
+        "text/comma-separated-values",
         "text/tab-separated-values",
         "application/json",
     )
 private val documentExtensions = setOf("txt", "md", "markdown", "csv", "tsv", "json", "log")
+private val markdownExtensions = setOf("md", "markdown")
+
+internal fun isPreviewableDocument(contentType: String, filename: String): Boolean {
+    val extension = filename.fileExtension()
+    val type = artifactFileType(contentType, extension)
+    return type in documentTypes ||
+        ((type == "application/octet-stream" || type.isEmpty()) && extension in documentExtensions)
+}
+
+internal fun isMarkdownDocument(contentType: String, filename: String): Boolean {
+    val extension = filename.fileExtension()
+    val type = artifactFileType(contentType, extension)
+    return type == "text/markdown" || extension in markdownExtensions
+}
 
 internal fun artifactHttpsUrl(value: String): HttpUrl? =
     TrustedPlatformUrls.parseHttpUrl(value)?.url?.takeIf { it.isHttps }

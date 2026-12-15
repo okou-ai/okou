@@ -138,7 +138,7 @@ internal class PdfEntrySurfacesTest {
     }
 
     @Test
-    fun stagedDraftPdfOpensNativeViewerWhileNonPdfOpensFilePreviewSheet() {
+    fun stagedDraftPdfAndTextOpenFullScreenViewersWhileBinaryOpensFilePreviewSheet() {
         ComposerApiFixture().use { fixture ->
             val journal = ComposerJournalStore(compose.activity, temporary.root)
             val viewModels = ViewModelStore()
@@ -172,7 +172,16 @@ internal class PdfEntrySurfacesTest {
                     size = 16L,
                     staged = true,
                 )
-            val attachmentsState = mutableStateOf(listOf(pdfAttachment, textAttachment))
+            val zipAttachment =
+                DraftChatAttachment(
+                    key = "10000000-1000-4000-8000-000000000103",
+                    filename = "archive.zip",
+                    contentType = "application/zip",
+                    size = 128L,
+                    staged = true,
+                )
+            val attachmentsState =
+                mutableStateOf(listOf(pdfAttachment, textAttachment, zipAttachment))
             try {
                 assertEquals(
                     ComposerCommit.Committed,
@@ -220,6 +229,11 @@ internal class PdfEntrySurfacesTest {
                         parentFile!!.mkdirs()
                         writeText("Plain note body")
                     }
+                val zipFile =
+                    model.attachmentFile(zipAttachment.key).apply {
+                        parentFile!!.mkdirs()
+                        writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+                    }
                 attachRobolectricDisplay(compose.activity)
                 val target = ComposerTarget()
                 compose.setContent {
@@ -239,25 +253,29 @@ internal class PdfEntrySurfacesTest {
                                 openLocalImages = { _, _ -> error("Unexpected image viewer") },
                                 restoreImage = null,
                                 onImageFocusRestored = {},
-                                openLocalPdf = { key ->
-                                    model.showDraftPdf(
-                                        ChatDraftPdfVisit(
+                                openLocalFile = { attachment, kind ->
+                                    model.showDraftFile(
+                                        ChatDraftFileVisit(
                                             target.key,
                                             ServerDraftTarget().key,
-                                            key,
+                                            attachment.key,
+                                            kind,
+                                            attachment.filename,
+                                            attachment.resolvedContentType(),
+                                            attachment.size,
                                             false,
                                         ),
                                     )
                                 },
                             )
-                            model.draftPdfVisit?.let { visit ->
-                                ChatDraftPdfViewer(
+                            model.draftFileVisit?.let { visit ->
+                                ChatDraftFileViewer(
                                     model = model,
                                     target = target,
                                     visit = visit,
                                     attachments = attachmentsState.value,
                                     listPaneWidth = null,
-                                    onBack = { model.showDraftPdf(null) },
+                                    onBack = { model.showDraftFile(null) },
                                 )
                             }
                         }
@@ -283,20 +301,30 @@ internal class PdfEntrySurfacesTest {
 
                 // 2. Removing the staged PDF while viewer is open closes PdfDocument and shows
                 // unavailable.
-                compose.runOnIdle { attachmentsState.value = listOf(textAttachment) }
+                compose.runOnIdle { attachmentsState.value = listOf(textAttachment, zipAttachment) }
                 compose.waitUntilExactlyOneExists(hasText("PDF unavailable"), 5_000)
                 assertTrue(
                     "Expected draft PdfDocument closed when removed",
                     openedHandle.closed.get(),
                 )
 
-                // 3. Dismiss PDF viewer, then tap non-PDF draft -> still opens
-                // ChatAttachmentFilePreview.
+                // 3. Dismiss PDF viewer, then tap text draft -> opens full-screen document reader.
                 compose.onNodeWithContentDescription("Back").performClick()
                 compose.waitForIdle()
                 compose.onNodeWithContentDescription("notes.txt").performClick()
                 compose.waitUntilExactlyOneExists(hasText("Plain note body"), 5_000)
+                compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
+                compose.onNodeWithText("Open with").assertDoesNotExist()
                 assertNotNull(txtFile)
+
+                // 4. Dismiss document viewer, then tap unpreviewable archive -> stays in
+                // SettingsSheet.
+                compose.onNodeWithContentDescription("Back").performClick()
+                compose.waitForIdle()
+                compose.onNodeWithContentDescription("archive.zip").performClick()
+                compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
+                compose.onNodeWithText("Save").assertIsDisplayed()
+                assertNotNull(zipFile)
             } finally {
                 viewModels.clear()
                 runBlocking { journal.close() }
@@ -365,7 +393,9 @@ internal class PdfEntrySurfacesTest {
                                 openLocalImages = { _, _ -> error("Unexpected image viewer") },
                                 restoreImage = null,
                                 onImageFocusRestored = {},
-                                openLocalPdf = { openedLocalPdf.add(it) },
+                                openLocalFile = { attachment, _ ->
+                                    openedLocalPdf.add(attachment.key)
+                                },
                             )
                         }
                     }
@@ -655,7 +685,9 @@ internal class PdfEntrySurfacesTest {
                                 openLocalImages = { _, _ -> error("Unexpected image viewer") },
                                 restoreImage = null,
                                 onImageFocusRestored = {},
-                                openLocalPdf = { error("Unstaged PDF should not open viewer") },
+                                openLocalFile = { _, _ ->
+                                    error("Unstaged PDF should not open viewer")
+                                },
                             )
                         }
                     }

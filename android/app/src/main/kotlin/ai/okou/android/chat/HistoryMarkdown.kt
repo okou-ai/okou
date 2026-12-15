@@ -2152,6 +2152,7 @@ private class ReplyCopy(val imageLabel: String, val authorizedNames: Map<String,
 /** The artifact loader builds one tree off the UI thread for rendering and viewer targets. */
 internal class ArtifactMarkdownDocument(
     private val source: String,
+    private val inlineImages: Boolean = true,
     timeFormat: (() -> MarkdownTimeFormat)? = null,
 ) {
     private fun parse(format: MarkdownTimeFormat?) =
@@ -2159,7 +2160,7 @@ internal class ArtifactMarkdownDocument(
             source,
             artifactCards = false,
             interactiveLinks = true,
-            inlineImages = true,
+            inlineImages = inlineImages,
             showCode = true,
             timeFormat = format,
         )
