@@ -14,6 +14,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { pushSubscriptions } from "@okouai/db/schema/push-subscription";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 
+import { pgIntegerDecoder } from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
@@ -221,6 +222,58 @@ const sendWebPushTargets$ = command(
   },
 );
 
+const countUnreadIosThreadsByCutoff$ = command(
+  async (
+    { get },
+    userId: string,
+    cutoffs: readonly (Date | null)[],
+    signal: AbortSignal,
+  ): Promise<ReadonlyMap<number, number>> => {
+    const distinct = new Map<number, Date | null>();
+    for (const cutoff of cutoffs) {
+      const key = cutoff?.getTime() ?? -1;
+      if (!distinct.has(key)) {
+        distinct.set(key, cutoff);
+      }
+    }
+    if (distinct.size === 0) {
+      return new Map();
+    }
+    const entries = [...distinct.entries()];
+    const selection = Object.fromEntries(
+      entries.map(([, cutoff], index) => {
+        return [
+          `c${index}`,
+          sql`count(*) filter (where ${unreadIosNotificationThreadCondition(userId, cutoff)})::int`.mapWith(
+            pgIntegerDecoder,
+          ),
+        ];
+      }),
+    );
+    const [row] = await get(db$)
+      .select(selection)
+      .from(chatThreads)
+      .where(eq(chatThreads.userId, userId));
+    signal.throwIfAborted();
+    return new Map(
+      entries.map(([key], index) => {
+        return [key, Number(row?.[`c${index}`] ?? 0)];
+      }),
+    );
+  },
+);
+
+function iosBadgeCutoff(
+  subscription: Pick<
+    typeof iosPushRegistrations.$inferSelect,
+    "badgeClearedRevision" | "revision" | "badgeClearedAt"
+  >,
+): Date | null {
+  return subscription.badgeClearedRevision === subscription.revision
+    ? subscription.badgeClearedAt
+    : null;
+}
+
 /**
  * Send push notifications to all registered devices for a user.
  *
@@ -282,21 +335,21 @@ export const sendUserPushNotifications$ = command(
       return;
     }
 
-    const unreadCounts = await Promise.all(
-      targets.ios.map((subscription) => {
-        return subscription.notificationStateRevision !== subscription.revision
-          ? Promise.resolve(undefined)
-          : get(db$).$count(
-              chatThreads,
-              unreadIosNotificationThreadCondition(
-                args.userId,
-                subscription.badgeClearedRevision === subscription.revision
-                  ? subscription.badgeClearedAt
-                  : null,
-              ),
-            );
-      }),
+    const syncedIos = targets.ios.filter((subscription) => {
+      return subscription.notificationStateRevision === subscription.revision;
+    });
+    const countsByCutoff = await set(
+      countUnreadIosThreadsByCutoff$,
+      args.userId,
+      syncedIos.map(iosBadgeCutoff),
+      signal,
     );
+    const unreadCounts = targets.ios.map((subscription) => {
+      return subscription.notificationStateRevision !== subscription.revision
+        ? undefined
+        : (countsByCutoff.get(iosBadgeCutoff(subscription)?.getTime() ?? -1) ??
+            0);
+    });
     signal.throwIfAborted();
     const androidDelivery =
       targets.android.length > 0 ? androidRunNotification(args) : null;
@@ -374,18 +427,17 @@ export const synchronizeUserPushBadge$ = command(
     if (subscriptions.length === 0) {
       return;
     }
+    const countsByCutoff = await set(
+      countUnreadIosThreadsByCutoff$,
+      userId,
+      subscriptions.map(iosBadgeCutoff),
+      signal,
+    );
     await Promise.all(
-      subscriptions.map(async (subscription) => {
-        const unreadCount = await get(db$).$count(
-          chatThreads,
-          unreadIosNotificationThreadCondition(
-            userId,
-            subscription.badgeClearedRevision === subscription.revision
-              ? subscription.badgeClearedAt
-              : null,
-          ),
-        );
-        signal.throwIfAborted();
+      subscriptions.map((subscription) => {
+        const unreadCount =
+          countsByCutoff.get(iosBadgeCutoff(subscription)?.getTime() ?? -1) ??
+          0;
         const badge: NativePushDelivery = {
           notificationId: `badge:${userId}`,
           payload: JSON.stringify({ aps: { badge: unreadCount } }),

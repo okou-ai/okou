@@ -3649,7 +3649,6 @@ export function renderCustomConnectorTemplateForRuntime(args: {
   readonly template: string;
   readonly connectorId: string;
   readonly fields: readonly CustomConnectorField[];
-  readonly configuredValueMarkers?: ReadonlySet<string>;
 }): string | null {
   const fieldByReference = new Map<string, CustomConnectorField>(
     args.fields.map((field) => {
@@ -3670,27 +3669,10 @@ export function renderCustomConnectorTemplateForRuntime(args: {
       namespace === "oauth" &&
       key === CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_SECRET_NAME
     ) {
-      if (
-        args.configuredValueMarkers &&
-        !args.configuredValueMarkers.has(
-          customConnectorValueMarkerKey({
-            kind: "secret",
-            key: CUSTOM_CONNECTOR_OAUTH_ACCESS_TOKEN_RUNTIME_KEY,
-          }),
-        )
-      ) {
-        return null;
-      }
       continue;
     }
     const field = fieldByReference.get(`${namespace}.${key}`);
     if (!field) {
-      return null;
-    }
-    if (
-      args.configuredValueMarkers &&
-      !args.configuredValueMarkers.has(customConnectorValueMarkerKey(field))
-    ) {
       return null;
     }
   }

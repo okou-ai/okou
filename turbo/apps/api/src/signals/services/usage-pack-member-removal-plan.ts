@@ -6,7 +6,7 @@ import {
 } from "@okouai/db/schema/usage-pack-subscription";
 import { usagePackCreditGrants } from "@okouai/db/schema/usage-pack-credit-grant";
 import { usagePackCreditRefunds } from "@okouai/db/schema/usage-pack-credit-refund";
-import { and, eq, inArray, desc, ne, getTableColumns } from "drizzle-orm";
+import { and, eq, inArray, desc, getTableColumns } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { object } from "zod";
 import { usagePackOverdraftTransferSql } from "@okouai/db/operations/usage-pack-overdraft-transfer";
@@ -125,7 +125,6 @@ function* invalidateUsagePackChangePreviewsPlan(args: {
   readonly orgId: string;
   readonly at: Date;
   readonly reason: string;
-  readonly preservedChangeId?: string;
 }): FinancialPlan<void> {
   yield* usagePackSqlWrite(
     usagePackSqlUpdate(
@@ -136,16 +135,10 @@ function* invalidateUsagePackChangePreviewsPlan(args: {
         completedAt: args.at,
         updatedAt: args.at,
       },
-      args.preservedChangeId
-        ? and(
-            eq(usagePackAllocationChanges.orgId, args.orgId),
-            eq(usagePackAllocationChanges.status, "previewed"),
-            ne(usagePackAllocationChanges.id, args.preservedChangeId),
-          )
-        : and(
-            eq(usagePackAllocationChanges.orgId, args.orgId),
-            eq(usagePackAllocationChanges.status, "previewed"),
-          ),
+      and(
+        eq(usagePackAllocationChanges.orgId, args.orgId),
+        eq(usagePackAllocationChanges.status, "previewed"),
+      ),
     ),
   );
 }

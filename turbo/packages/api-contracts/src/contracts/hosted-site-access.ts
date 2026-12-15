@@ -84,12 +84,6 @@ export const hostedSiteVisibilitySchema = zEnum([
 
 export type HostedSiteVisibility = zInfer<typeof hostedSiteVisibilitySchema>;
 
-export const hostedSiteVisibilityStatusSchema = object({
-  siteId: uuid(),
-  visibility: hostedSiteVisibilitySchema,
-  revision: uuid().nullable(),
-});
-
 export const hostedSiteBannerStatusSchema = object({
   siteId: uuid(),
   showBanner: boolean(),

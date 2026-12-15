@@ -1,6 +1,6 @@
 import { getStartedClaims } from "@okouai/db/schema/get-started-claim";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
-import { and, eq, getTableColumns, or, sql, SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, sql, SQL } from "drizzle-orm";
 import { orgPlanEntitlementValues } from "./org-plan-entitlements.service";
 
 export function slackRewardIdentity(
@@ -27,14 +27,6 @@ export function slackRewardIdentity(
       eq(getStartedClaims.actorUserId, userId),
       eq(getStartedClaims.questKey, "slack"),
       eq(getStartedClaims.sourceKey, workspaceId),
-    ),
-    awardsWhere: or(
-      eq(getStartedClaims.rewardKey, `slack:${workspaceId}`),
-      and(
-        eq(getStartedClaims.orgId, orgId),
-        eq(getStartedClaims.questKey, "slack"),
-        eq(getStartedClaims.status, "granted"),
-      ),
     ),
     rewardKey: `slack:${workspaceId}`,
     conflict: {

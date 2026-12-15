@@ -5074,8 +5074,6 @@
     "ask": "確認",
     "authorizedCount": "{{value}} 台を許可済み",
     "cancel": "キャンセル",
-    "connectionAddedAccessNudge": "{{connection}} を保存しました。Okou でこのデバイスを使うには上でアクセス権限を変更してください。",
-    "connectionAddedBadge": "追加済み",
     "connections": "接続",
     "continuationFailed": "デバイスへのアクセスは許可されました。タスクを続行できませんでした。",
     "continueTask": "タスクを続行",

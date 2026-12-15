@@ -1091,10 +1091,6 @@ export {
   type GithubOauthInstallQuery,
 } from "./github-oauth";
 export {
-  adAttributionMetadataSchema,
-  type AdAttributionMetadata,
-} from "./acquisition-attribution";
-export {
   billingStatusContract,
   billingCheckoutCompletionContract,
   billingConcurrencyCheckoutContract,

@@ -2,16 +2,10 @@ import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import { hostedSites, hostedDeployments } from "@okouai/db/runtime/hosted-site";
-import { presentationArtifacts } from "@okouai/db/schema/artifact";
 import { db$, writeDb$ } from "../external/db";
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { artifactPaywallApplies$ } from "./artifact-paywall.service";
-import {
-  hostedSiteDirectArtifact,
-  hostedSiteDirectArtifactJoin,
-  hostedSitePresentationArtifact,
-  hostedSitePresentationArtifactJoin,
-} from "./hosted-site-artifact.service";
+import type { SitePolicy } from "./hosted-site-access.service";
 
 type Owner = {
   readonly siteId: string;
@@ -107,40 +101,9 @@ export const updateHostedSiteBanner$ = command(
 
 /** Call only after delivery authority and the current viewer have been checked. */
 export const hostedSitePresentation$ = command(
-  async ({ get, set }, siteId: string, signal: AbortSignal) => {
-    const [site] = await get(db$)
-      .select({
-        orgId: hostedSites.orgId,
-        userId: hostedSites.userId,
-        publicSlug: hostedSites.publicSlug,
-        slug: hostedSites.slug,
-        showBanner: hostedSites.showBanner,
-        directTitle: hostedSiteDirectArtifact.title,
-        presentationTitle: hostedSitePresentationArtifact.title,
-      })
-      .from(hostedSites)
-      .leftJoin(
-        presentationArtifacts,
-        eq(presentationArtifacts.hostedSiteId, hostedSites.id),
-      )
-      .leftJoin(
-        hostedSiteDirectArtifact,
-        hostedSiteDirectArtifactJoin({ matchAuthor: true }),
-      )
-      .leftJoin(
-        hostedSitePresentationArtifact,
-        hostedSitePresentationArtifactJoin({ matchAuthor: true }),
-      )
-      .where(
-        and(
-          eq(hostedSites.id, siteId),
-          eq(hostedSites.linkLayoutSegment, "okou"),
-          isNull(hostedSites.deletedAt),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!site) {
+  async ({ set }, policy: NonNullable<SitePolicy>, signal: AbortSignal) => {
+    const { site } = policy;
+    if (site.linkLayoutSegment !== "okou") {
       return undefined;
     }
     // The owner's current plan decides, so a downgrade restores the banner and
@@ -149,7 +112,7 @@ export const hostedSitePresentation$ = command(
     return {
       showBanner: site.showBanner || paywalled,
       downloadAllowed: !paywalled,
-      title: site.directTitle ?? site.presentationTitle ?? site.slug,
+      title: policy.bannerTitle,
       siteUrl: `${hostedLinkOrigin("current", site.publicSlug)}/`,
     };
   },

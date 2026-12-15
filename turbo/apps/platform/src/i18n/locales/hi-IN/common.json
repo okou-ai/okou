@@ -5105,8 +5105,6 @@
     "ask": "पूछें",
     "authorizedCount": "{{value}} अधिकृत",
     "cancel": "रद्द करें",
-    "connectionAddedAccessNudge": "{{connection}} सहेजा गया। जब आप चाहें कि Okou इस डिवाइस का उपयोग करे, तो ऊपर एक्सेस बदलें।",
-    "connectionAddedBadge": "जोड़ा गया",
     "connections": "कनेक्शन",
     "continuationFailed": "डिवाइस की पहुँच दी गई। कार्य जारी नहीं हो सका।",
     "continueTask": "कार्य जारी रखें",

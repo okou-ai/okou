@@ -5165,8 +5165,6 @@
     "ask": "Preguntar",
     "authorizedCount": "{{value}} con acceso",
     "cancel": "Cancelar",
-    "connectionAddedAccessNudge": "{{connection}} guardado. Cambia el acceso arriba cuando quieras que Okou use este dispositivo.",
-    "connectionAddedBadge": "Añadido",
     "connections": "Conexiones",
     "continuationFailed": "Se concedió acceso al dispositivo. La tarea no pudo continuar.",
     "continueTask": "Continuar tarea",

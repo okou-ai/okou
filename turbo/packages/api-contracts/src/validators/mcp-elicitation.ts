@@ -653,61 +653,6 @@ export type McpElicitationFieldIssue =
   | { readonly code: "select_at_least_one" }
   | { readonly code: "too_many_options"; readonly max: number };
 
-export function formatElicitationFieldIssue(
-  issue: McpElicitationFieldIssue,
-): string {
-  switch (issue.code) {
-    case "required": {
-      return "This field is required";
-    }
-    case "invalid_boolean": {
-      return "Must be a boolean";
-    }
-    case "invalid_text": {
-      return "Must be text";
-    }
-    case "invalid_number": {
-      return "Must be a valid number";
-    }
-    case "invalid_integer": {
-      return "Must be a whole number";
-    }
-    case "number_too_small": {
-      return `Must be at least ${issue.min}`;
-    }
-    case "number_too_large": {
-      return `Must be at most ${issue.max}`;
-    }
-    case "string_too_short": {
-      return `Must be at least ${issue.min} characters`;
-    }
-    case "string_too_long": {
-      return `Must be at most ${issue.max} characters`;
-    }
-    case "invalid_format": {
-      return `Must be a valid ${issue.format}`;
-    }
-    case "invalid_option": {
-      return issue.required ? "Select a valid option" : "Invalid option";
-    }
-    case "invalid_option_list": {
-      return "Must be a list of options";
-    }
-    case "duplicate_options": {
-      return "Selections must be unique";
-    }
-    case "too_few_options": {
-      return `Select at least ${issue.min}`;
-    }
-    case "select_at_least_one": {
-      return "Select at least one option";
-    }
-    case "too_many_options": {
-      return `Select at most ${issue.max}`;
-    }
-  }
-}
-
 export type ElicitationContentValidationResult =
   | { readonly valid: true; readonly content: McpElicitationContent }
   | {

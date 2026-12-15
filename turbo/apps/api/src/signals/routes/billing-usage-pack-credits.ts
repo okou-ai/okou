@@ -34,43 +34,47 @@ const getUsagePackCredits$ = command(async ({ get }, signal: AbortSignal) => {
     return allocation !== undefined;
   })();
   signal.throwIfAborted();
-  const balanceArgs = { orgId: auth.orgId, userId: auth.userId };
-  const body = await (async () => {
-    const at = nowDate();
-    const plan = usagePackCreditBalanceReadPlan({ ...balanceArgs, at });
+  const at = nowDate();
+  if (auth.orgRole === "admin") {
+    const plan = organizationUsagePackCreditBalancesReadPlan({
+      orgId: auth.orgId,
+      at,
+    });
     const rows = await db
       .select(plan.columns)
       .from(usagePackCreditGrants)
       .where(plan.condition)
-      .orderBy(desc(usagePackCreditGrants.createdAt));
-    return usagePackCreditBalanceFromRows(rows);
-  })();
-  signal.throwIfAborted();
-  if (auth.orgRole === "admin") {
-    const organizationBalanceArgs = { orgId: auth.orgId };
-    const memberCredits = await (async () => {
-      const at = nowDate();
-      const plan = organizationUsagePackCreditBalancesReadPlan({
-        ...organizationBalanceArgs,
-        at,
-      });
-      const rows = await db
-        .select(plan.columns)
-        .from(usagePackCreditGrants)
-        .where(plan.condition)
-        .orderBy(
-          usagePackCreditGrants.userId,
-          desc(usagePackCreditGrants.createdAt),
-        );
-      return organizationUsagePackCreditBalancesFromRows(rows);
-    })();
+      .orderBy(
+        usagePackCreditGrants.userId,
+        desc(usagePackCreditGrants.createdAt),
+      );
     signal.throwIfAborted();
+    const body = usagePackCreditBalanceFromRows(
+      rows.filter((row) => {
+        return row.memberId === auth.userId;
+      }),
+    );
+    const memberCredits = organizationUsagePackCreditBalancesFromRows(rows);
     return {
       status: 200 as const,
       body: { ...body, hasUsagePack, memberCredits },
     };
   }
-  return { status: 200 as const, body: { ...body, hasUsagePack } };
+  const plan = usagePackCreditBalanceReadPlan({
+    orgId: auth.orgId,
+    userId: auth.userId,
+    at,
+  });
+  const rows = await db
+    .select(plan.columns)
+    .from(usagePackCreditGrants)
+    .where(plan.condition)
+    .orderBy(desc(usagePackCreditGrants.createdAt));
+  signal.throwIfAborted();
+  return {
+    status: 200 as const,
+    body: { ...usagePackCreditBalanceFromRows(rows), hasUsagePack },
+  };
 });
 
 export const billingUsagePackCreditsRoutes: readonly RouteEntry[] = [

@@ -70,20 +70,8 @@ export type ResolvedConnectorActionMethod = ResolvedConnectorSlug & {
   readonly runtimeMethod: ConnectorRuntimeMethod;
 };
 
-export type ConnectorSlugResolution =
-  ResolvedConnectorSlug | ConnectorSlugResolutionFailure;
-
 export type ConnectorActionMethodResolution =
   ResolvedConnectorActionMethod | ConnectorActionResolutionFailure;
-
-export type ConnectorSlugsResolution =
-  | {
-      readonly ok: true;
-      readonly connectors: readonly ResolvedConnectorSlug[];
-    }
-  | (ConnectorSlugResolutionFailure & {
-      readonly connectorSlug: ConnectorSlug;
-    });
 
 /**
  * Resolves connector execution contracts, never connector discovery policy.
@@ -97,10 +85,6 @@ export type ConnectorSlugsResolution =
  * local executable capability.
  */
 export interface ConnectorActionResolver {
-  readonly resolveSlug: (args: {
-    readonly connectorSlug: ConnectorSlug;
-    readonly requireExecutable: boolean;
-  }) => ConnectorSlugResolution;
   readonly resolveMethod: (args: {
     readonly connectorSlug: ConnectorSlug;
     readonly authMethodId: ConnectorAuthMethodId;
@@ -111,10 +95,6 @@ export interface ConnectorActionResolver {
     readonly authMethodId: ConnectorAuthMethodId;
     readonly expectedGrantKind: ConnectorCatalogGrantKind;
   }) => ConnectorActionMethodResolution;
-  readonly resolveSlugs: (args: {
-    readonly connectorSlugs: readonly ConnectorSlug[];
-    readonly requireExecutable: boolean;
-  }) => ConnectorSlugsResolution;
 }
 
 function lacksExecutableCapability(args: {
@@ -137,11 +117,10 @@ function lacksExecutableCapability(args: {
 
 function resolvedSlug(args: {
   readonly connectorSlug: ConnectorSlug;
-  readonly requireExecutable: boolean;
   readonly runtimeConnector: ConnectorRuntimeConnector;
   readonly snapshot: ConnectorRuntimeSelection;
 }): ResolvedConnectorSlug | ConnectorSlugResolutionFailure {
-  if (args.requireExecutable && lacksExecutableCapability(args)) {
+  if (lacksExecutableCapability(args)) {
     return { ok: false, reason: "missing_executable_capability" };
   }
   return {
@@ -187,22 +166,6 @@ function executableMethod(args: {
 export function createConnectorActionResolver(
   snapshot: ConnectorRuntimeSelection,
 ): ConnectorActionResolver {
-  const resolveSlug: ConnectorActionResolver["resolveSlug"] = (input) => {
-    const runtimeConnector = getConnectorRuntimeConnector(
-      snapshot,
-      input.connectorSlug,
-    );
-    if (runtimeConnector === undefined) {
-      return { ok: false, reason: "unknown_connector" };
-    }
-    return resolvedSlug({
-      connectorSlug: input.connectorSlug,
-      requireExecutable: input.requireExecutable,
-      runtimeConnector,
-      snapshot,
-    });
-  };
-
   const resolveMethod: ConnectorActionResolver["resolveMethod"] = (input) => {
     const runtimeConnector = getConnectorRuntimeConnector(
       snapshot,
@@ -233,7 +196,6 @@ export function createConnectorActionResolver(
 
     const selectedSlug = resolvedSlug({
       connectorSlug: input.connectorSlug,
-      requireExecutable: true,
       runtimeConnector,
       snapshot,
     });
@@ -248,7 +210,6 @@ export function createConnectorActionResolver(
   };
 
   return {
-    resolveSlug,
     resolveMethod,
 
     resolveNewActionMethod(input) {
@@ -270,21 +231,6 @@ export function createConnectorActionResolver(
       }
 
       return resolveMethod(input);
-    },
-
-    resolveSlugs(input) {
-      const connectors: ResolvedConnectorSlug[] = [];
-      for (const connectorSlug of input.connectorSlugs) {
-        const resolved = resolveSlug({
-          connectorSlug,
-          requireExecutable: input.requireExecutable,
-        });
-        if (!resolved.ok) {
-          return { ...resolved, connectorSlug };
-        }
-        connectors.push(resolved);
-      }
-      return { ok: true, connectors };
     },
   };
 }
