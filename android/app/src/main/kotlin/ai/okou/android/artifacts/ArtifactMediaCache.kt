@@ -75,11 +75,7 @@ internal class ArtifactMediaCache(
     private val appContext = context.applicationContext
     private val databaseProvider = StandaloneDatabaseProvider(appContext)
     val cache: SimpleCache =
-        SimpleCache(
-            directory.apply { mkdirs() },
-            LeastRecentlyUsedCacheEvictor(maxBytes),
-            databaseProvider,
-        )
+        SimpleCache(directory, LeastRecentlyUsedCacheEvictor(maxBytes), databaseProvider)
     val cacheDataSourceFactory: CacheDataSource.Factory =
         CacheDataSource.Factory()
             .setCache(cache)
