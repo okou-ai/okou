@@ -325,7 +325,41 @@ class ElicitationActionCardTest {
         compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
     }
 
-    private fun render(enabled: suspend () -> Boolean = { true }, content: @Composable () -> Unit) {
+    @Test
+    fun passiveReceiptClosingSheetUnblocksOpeningAnotherFormAfterChatSwitch() {
+        val formA =
+            elicitationFixtureRequest(
+                """"name":{"type":"string","title":"Display name"}""",
+                """"name"""",
+            )
+        val formB =
+            formA.copy(
+                requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                threadId = "11111111-1111-4111-8111-111111111111",
+            )
+        val history = MutableStateFlow(ConversationUiState())
+        val activeForm = mutableStateOf(formA)
+        render(history = history) { ElicitationActionCard(activeForm.value) }
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+
+        history.value = historyWithInput(formA.threadId, formA.requestId, FollowupDelivery.Sent)
+        await("Response submitted")
+        compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
+
+        history.value = ConversationUiState()
+        activeForm.value = formB
+        await("Answer")
+        compose.onNodeWithText("Answer").performClick()
+        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+    }
+
+    private fun render(
+        enabled: suspend () -> Boolean = { true },
+        history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
+        content: @Composable () -> Unit,
+    ) {
         val switches =
             WorkspaceFeatureSwitches({
                 if (enabled()) setOf("mcpFormElicitation") else emptySet()
@@ -337,7 +371,7 @@ class ElicitationActionCardTest {
                     ElicitationActionModel(
                         api,
                         switches,
-                        MutableStateFlow(ConversationUiState()),
+                        history,
                         {},
                         { throw it },
                         scope,

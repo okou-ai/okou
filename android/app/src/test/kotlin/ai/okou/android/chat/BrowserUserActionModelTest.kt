@@ -466,6 +466,44 @@ internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() 
             assertEquals(updated, loaded.request)
         }
     }
+
+    @Test
+    fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() = runTest {
+        val history = MutableStateFlow(ConversationUiState())
+        withModel(initialState = ActionState.SUCCEEDED, history = history) { api, model, _ ->
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            val handler = api.composer.chats.commandResponse
+            api.composer.chats.commandResponse = { call ->
+                if (call.method == "POST") {
+                    entered.complete(Unit)
+                    check(release.await(5, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(503)
+                } else {
+                    handler(call)
+                }
+            }
+            try {
+                model.continueRequest(request)
+                entered.await()
+                history.value =
+                    historyWithInput(
+                        request.threadId,
+                        api.response.callbackIds.success.clientEventId,
+                        FollowupDelivery.Revoked,
+                    )
+                release.countDown()
+                val settled = model.settled { it.followup == FollowupState.Revoked }
+                assertEquals(FollowupState.Revoked, settled.followup)
+
+                history.value = ConversationUiState()
+                assertEquals(FollowupState.Revoked, model.currentEntry(request)?.followup)
+                assertEquals(FollowupState.Revoked, model.observe(request).first()?.followup)
+            } finally {
+                release.countDown()
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

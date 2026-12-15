@@ -239,7 +239,14 @@ internal constructor(
                 put(request, Entry(authorized, followup = delivery.toFollowupState()))
                 if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
             } catch (failure: ApiFailure) {
-                put(request, Entry(authorized, followup = FollowupState.Failed))
+                put(
+                    request,
+                    reconcile(
+                        request,
+                        Entry(authorized, followup = FollowupState.Failed),
+                        history?.value,
+                    ),
+                )
                 if (failure.isWorkspaceSessionFailure()) onFailure(failure)
             } finally {
                 if (cards.takePending(request)) refresh(request)

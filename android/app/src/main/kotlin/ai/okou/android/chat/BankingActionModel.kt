@@ -381,7 +381,10 @@ internal constructor(
                 if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
             } catch (error: ApiFailure) {
                 ensureActive()
-                setContinuation(key, FollowupState.Failed)
+                val settled =
+                    continuation.recorded(request.threadId, key.clientEventId)?.toFollowupState()
+                        ?: FollowupState.Failed
+                setContinuation(key, settled)
                 if (error.isWorkspaceSessionFailure()) {
                     failure(error, reading = false)
                 }

@@ -436,6 +436,45 @@ class ElicitationActionModelTest {
         }
     }
 
+    @Test
+    fun failedWriteWithRecordedReceiptSettlesEditorReportsSessionFailureAndUnblocksOtherForms() =
+        runTest {
+            val sessionFailures = mutableListOf<ApiFailure>()
+            withModel(onSessionFailure = { sessionFailures += it }) { api, model, history, _, _ ->
+                val sendGate = CompletableDeferred<Unit>()
+                api.send = {
+                    sendGate.await()
+                    throw ApiFailure.Http(401, null, null, null)
+                }
+                show(model, form)
+                assertTrue(model.open(form))
+                model.edit(form, "name", JsonPrimitive("Ada"))
+                model.submit(form)
+                runCurrent()
+                history.value =
+                    historyWithInput(form.threadId, form.requestId, FollowupDelivery.Revoked)
+                runCurrent()
+                sendGate.complete(Unit)
+                runCurrent()
+                assertEquals(1, sessionFailures.size)
+
+                history.value = ConversationUiState()
+                runCurrent()
+                val settled = model.observe(form).first()
+                assertEquals(ElicitationReceipt.Answered, settled.entry.receipt)
+                assertNull(settled.editor)
+
+                val otherForm =
+                    form.copy(
+                        requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                        threadId = "11111111-1111-4111-8111-111111111111",
+                    )
+                show(model, otherForm)
+                assertTrue(model.open(otherForm))
+                assertEquals(otherForm, model.observe(otherForm).first().editor?.request)
+            }
+        }
+
     private fun TestScope.show(model: ElicitationActionModel, request: ElicitationActionRequest) {
         model.activate(request)
         runCurrent()

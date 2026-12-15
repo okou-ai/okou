@@ -382,27 +382,27 @@ internal constructor(
                 if (delivery == FollowupDelivery.Sent) onAccepted(key.threadId)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                if (effectiveEntry(key).receipt == ElicitationReceipt.Answered)
-                    return@launchOperation
-                if (error.isWorkspaceSessionFailure()) {
-                    onSessionFailure(error)
-                } else {
+                if (effectiveEntry(key).receipt == ElicitationReceipt.Answered) {
+                    settle(key, ElicitationReceipt.Answered)
+                } else if (!error.isWorkspaceSessionFailure()) {
                     update(key) { it.copy(problem = ElicitationProblem.WriteFailed) }
                 }
+                if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
             }
         }
     }
 
     private fun readFailed(key: ElicitationReceiptKey, error: ApiFailure) {
-        if (error.isWorkspaceSessionFailure()) {
-            onSessionFailure(error)
-        } else if (effectiveEntry(key).receipt != ElicitationReceipt.Answered) {
+        if (effectiveEntry(key).receipt == ElicitationReceipt.Answered) {
+            settle(key, ElicitationReceipt.Answered)
+        } else if (!error.isWorkspaceSessionFailure()) {
             if (error is ApiFailure.Http && error.status in setOf(400, 403, 404)) {
                 settle(key, ElicitationReceipt.Unavailable)
             } else {
                 update(key) { it.copy(problem = ElicitationProblem.ReadFailed) }
             }
         }
+        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
     }
 
     internal fun clear() {

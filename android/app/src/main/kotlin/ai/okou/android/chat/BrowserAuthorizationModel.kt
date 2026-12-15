@@ -185,7 +185,14 @@ internal constructor(
             put(request, Entry(ApprovalState.Authorized, id, delivery.toFollowupState()))
             if (delivery == FollowupDelivery.Sent) onAccepted(request.threadId)
         } catch (error: ApiFailure) {
-            put(request, Entry(ApprovalState.Authorized, id, FollowupState.Failed))
+            put(
+                request,
+                reconcile(
+                    request,
+                    Entry(ApprovalState.Authorized, id, FollowupState.Failed),
+                    history?.value,
+                ),
+            )
             if (error.isWorkspaceSessionFailure()) onFailure(error)
         }
     }

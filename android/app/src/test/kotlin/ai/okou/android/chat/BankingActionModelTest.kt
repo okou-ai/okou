@@ -2,8 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
+import ai.okou.android.jsonResponse
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -604,6 +607,65 @@ class BankingActionModelTest {
                 store.clear()
             }
         } finally {
+            store.clear()
+            jobs.forEach { it.join() }
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        val history = MutableStateFlow(ConversationUiState())
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        try {
+            BankingApiFixture().use { api ->
+                api.status = bankingStatusFixture(granted = true)
+                val previous = api.composer.chats.commandResponse
+                api.composer.chats.commandResponse = { request ->
+                    if (
+                        request.method == "POST" &&
+                            request.requestUrl?.encodedPath == "/api/chat/events"
+                    ) {
+                        entered.complete(Unit)
+                        check(release.await(5, TimeUnit.SECONDS))
+                        jsonResponse(
+                                """{"error":{"code":"SERVICE_UNAVAILABLE","message":"Down"}}""",
+                            )
+                            .setResponseCode(503)
+                    } else {
+                        previous(request)
+                    }
+                }
+                val model = createModel(store, api, history = history)
+                model.activate(key)
+                model.state.first { !it.reading && it.status != null }
+                model.continueRequest(key, bankingRequest)
+                entered.await()
+                history.value =
+                    historyWithInput(
+                        bankingRequest.threadId,
+                        key.clientEventId,
+                        FollowupDelivery.Revoked,
+                    )
+                release.countDown()
+                model.state.first { !it.busy }
+
+                history.value = ConversationUiState()
+                assertEquals(
+                    FollowupState.Revoked,
+                    model.state.value.continuations[key.clientEventId],
+                )
+                assertEquals(
+                    FollowupState.Revoked,
+                    model.currentCard(key, bankingRequest).followup,
+                )
+                store.clear()
+            }
+        } finally {
+            release.countDown()
             store.clear()
             jobs.forEach { it.join() }
             Dispatchers.resetMain()

@@ -394,6 +394,48 @@ internal class BrowserAuthorizationModelTest {
         }
     }
 
+    @Test
+    fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() = runTest {
+        val request = ConversationWorkspaceRequest.Browser("revoked-followup", thread, "Continue")
+        val history = MutableStateFlow(ConversationUiState())
+        val sendGate = CompletableDeferred<Unit>()
+        val service =
+            fakeService(
+                read = {
+                    BrowserAuthorizationRequest(
+                        id = browserId,
+                        chatThreadId = thread,
+                        expiresAt = "2026-12-08T01:00:00Z",
+                        completedAt = "2026-12-08T00:00:00Z",
+                        cloudBrowserEnabled = true,
+                    )
+                },
+            )
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sendGate.await()
+                    throw ApiFailure.Http(503, null, null, null)
+                }
+            }
+        withModel(service = service, composer = composer, history = history) { model ->
+            model.activate(request)
+            runCurrent()
+            model.allow(request)
+            runCurrent()
+            history.value = historyWithInput(thread, browserId, FollowupDelivery.Revoked)
+            sendGate.complete(Unit)
+            advanceUntilIdle()
+
+            history.value = ConversationUiState()
+            assertEquals(
+                Entry(ApprovalState.Authorized, browserId, FollowupState.Revoked),
+                model.state.value[request],
+            )
+            assertEquals(FollowupState.Revoked, model.observe(request).first().followup)
+        }
+    }
+
     private fun fakeService(
         read: suspend (String) -> BrowserAuthorizationRequest = {
             BrowserAuthorizationRequest(

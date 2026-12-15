@@ -555,7 +555,10 @@ internal constructor(
             if (settled == FollowupState.Sent) onAccepted(request.threadId)
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
-            update(request) { it.copy(followup = FollowupState.Failed) }
+            val settled =
+                continuation.recorded(request.threadId, callback.clientEventId)?.toFollowupState()
+                    ?: FollowupState.Failed
+            update(request) { it.copy(followup = settled) }
             if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
         }
     }

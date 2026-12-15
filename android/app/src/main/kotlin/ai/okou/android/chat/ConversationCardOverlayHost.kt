@@ -59,7 +59,10 @@ internal fun ConversationCardOverlayHost(
                         if (model.dismiss(target.request)) cards.closeOverlay(target)
                     }
                 } else {
-                    CloseConversationOverlay(cards, target)
+                    LaunchedEffect(cards, model, target) {
+                        model.closeEditor(target.request)
+                        cards.closeOverlay(target)
+                    }
                 }
             }
             is Banking -> {

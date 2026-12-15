@@ -473,6 +473,37 @@ class ConversationHandoffTest {
         }
     }
 
+    @Test
+    fun failedConsentFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() = runTest {
+        val request = ConversationHandoff.Consent(consent, thread, state)
+        val history = MutableStateFlow(ConversationUiState())
+        val sendGate = CompletableDeferred<Unit>()
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    sendGate.await()
+                    throw ApiFailure.Http(503, null, null, null)
+                }
+            }
+        withModel(
+            read = { HandoffResult(HandoffStatus.Authorized, authorizationId = authorization) },
+            composer = composer,
+            history = history,
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            model.continueConsent(request, "Continue")
+            runCurrent()
+            history.value = historyWithInput(thread, authorization, FollowupDelivery.Revoked)
+            sendGate.complete(Unit)
+            advanceUntilIdle()
+
+            history.value = ConversationUiState()
+            assertEquals(FollowupState.Revoked, model.state.value[request]?.followup)
+            assertEquals(FollowupState.Revoked, model.observe(request).first().followup)
+        }
+    }
+
     private suspend fun TestScope.withModel(
         read: suspend (ConversationHandoff) -> HandoffResult,
         composer: ChatComposerService = TestChatComposerService(),
