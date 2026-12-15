@@ -1,5 +1,6 @@
 import type { PreparedRtc } from "@okouai/core/node-tunnel/webrtc";
-import type RFB from "@novnc/novnc";
+import { desktopInput } from "../lib/desktop/input.ts";
+import { desktopCapabilities, desktopVideo } from "./remote-desktop-video.ts";
 import {
   openBrowserService,
   secureDesktopStream,
@@ -28,63 +29,110 @@ export interface DesktopClient {
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
 
-// Websock accepts an already-open binary channel. noVNC reuses its send
-// buffer as soon as send returns, so snapshot writes before awaiting crypto.
-function binaryChannel(
+// Serialize AES-GCM counters and bound queued input if the link stops draining.
+function sender(
   secure: Awaited<ReturnType<typeof secureDesktopStream>>,
   stop: () => void,
+  signal: AbortSignal,
 ) {
   let pending = Promise.resolve();
   let queued = 0;
-  const channel = {
-    binaryType: "arraybuffer",
-    protocol: "",
-    readyState: "open",
-    onopen: null,
-    onmessage: null as ((event: MessageEvent<ArrayBuffer>) => void) | null,
-    onclose: null as ((event: CloseEvent) => void) | null,
-    onerror: null,
-    close() {
-      if (channel.readyState === "closed") {
-        return;
-      }
-      channel.readyState = "closed";
-      stop();
-      // Match WebSocket event ordering. noVNC arms its disconnect timeout
-      // after close() returns and clears it when the close event arrives.
-      queueMicrotask(() => {
-        channel.onclose?.(
-          new CloseEvent("close", { wasClean: true, code: 1000 }),
-        );
-      });
-    },
-    send(data: Uint8Array) {
-      if (channel.readyState === "closed") {
-        return;
-      }
-      queued += data.length;
-      if (queued > 1024 * 1024) {
-        channel.close();
-        return;
-      }
-      const copy = data.slice();
-      pending = writeAfter(pending, copy);
-    },
-  };
   async function writeAfter(
     previous: Promise<void>,
-    copy: Uint8Array<ArrayBuffer>,
+    data: Uint8Array<ArrayBuffer>,
   ) {
     await previous;
-    if (channel.readyState === "open") {
-      const [result] = await Promise.allSettled([secure.write(copy)]);
-      if (result.status === "rejected") {
-        channel.close();
+    if (!signal.aborted) {
+      const [outcome] = await Promise.allSettled([secure.write(data)]);
+      if (outcome.status === "rejected") {
+        stop();
       }
     }
-    queued -= copy.length;
+    queued -= data.length;
   }
-  return channel;
+  return (data: Uint8Array<ArrayBuffer>) => {
+    queued += data.length;
+    if (queued > 64 * 1024) {
+      stop();
+      return;
+    }
+    pending = writeAfter(pending, data);
+  };
+}
+
+type Channel = Awaited<ReturnType<typeof secureDesktopStream>>;
+
+async function negotiate(secure: Channel, direct: boolean) {
+  if (new TextDecoder().decode(await secure.read(4)) !== "OKS2") {
+    throw new Error("Unsupported desktop protocol");
+  }
+  const flags = await desktopCapabilities(direct);
+  await secure.write(Uint8Array.of(flags));
+  const header = new DataView((await secure.read(6)).buffer);
+  const width = header.getUint16(0);
+  const height = header.getUint16(2);
+  const codec = header.getUint8(4);
+  if (
+    !width ||
+    width > 3840 ||
+    !height ||
+    height > 2160 ||
+    ![1, 2, 3].includes(codec)
+  ) {
+    throw new Error("Invalid desktop display");
+  }
+  return { flags, codec, width, height, localCursor: header.getUint8(5) === 1 };
+}
+
+async function receiveFrames(
+  secure: Channel,
+  worker: Worker,
+  input: ReturnType<typeof desktopInput>,
+  send: ReturnType<typeof sender>,
+  { direct, lifetime }: { direct: boolean; lifetime: AbortSignal },
+) {
+  while (!lifetime.aborted) {
+    const packet = new DataView((await secure.read(5)).buffer);
+    const kind = packet.getUint8(0);
+    const size = packet.getUint32(1);
+    if (kind === 0 && !size && !direct) {
+      send(Uint8Array.of(0));
+    } else if (kind === 3 && size <= 65_536) {
+      input.shape(await secure.read(size));
+    } else if (
+      !direct &&
+      (kind === 1 || kind === 2) &&
+      size &&
+      size <= 16 * 1024 * 1024
+    ) {
+      const data = (await secure.read(size)).buffer;
+      worker.postMessage({ data, key: kind === 1 }, [data]);
+    } else {
+      throw new Error("Invalid desktop packet");
+    }
+  }
+}
+
+function createDisplay(width: number, height: number, lifetime: AbortSignal) {
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("role", "application");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.style.width = `min(100cqw, ${(100 * width) / height}cqh)`;
+  canvas.style.aspectRatio = `${width}/${height}`;
+  const worker = new Worker(
+    new URL("../lib/desktop/desktop-video-worker.ts", import.meta.url),
+    { type: "module" },
+  );
+  lifetime.addEventListener(
+    "abort",
+    () => {
+      worker.terminate();
+      canvas.remove();
+    },
+    { once: true },
+  );
+  return { canvas, worker };
 }
 
 export async function runDesktopClient(
@@ -96,111 +144,111 @@ export async function runDesktopClient(
   },
   version: string,
   element: HTMLElement,
-  signal: AbortSignal,
+  { lifetime, stop }: { lifetime: AbortSignal; stop: () => void },
   update: (phase: DesktopPhase, client?: DesktopClient) => void,
 ) {
   let failure: DesktopPhase = "connectionFailed";
-  const resources: { close?: () => void; viewer?: RFB } = {};
   async function run() {
-    const { default: RemoteFramebuffer } = await import("@novnc/novnc");
-    signal.throwIfAborted();
-    const { session, stream } = await openBrowserService({
+    const { session, stream, direct } = await openBrowserService({
       ...options,
       version,
       target: "svc:screen",
-      signal,
+      signal: lifetime,
     });
-    const close = () => {
+    if (lifetime.aborted) {
       session.close();
-    };
-    resources.close = close;
-    signal.addEventListener("abort", close, { once: true });
-    signal.throwIfAborted();
+      return;
+    }
+    lifetime.addEventListener(
+      "abort",
+      () => {
+        session.close();
+      },
+      { once: true },
+    );
     failure = "nativeUnavailable";
     const secure = await secureDesktopStream(
       stream,
       options.pairingKey,
-      "okou-screen-v1",
+      "okou-screen-v2",
     );
-    signal.throwIfAborted();
-    const channel = binaryChannel(secure, close);
-    // @types/novnc describes the complete RTC API, Websock uses only the
-    // binary channel properties above.
-    const viewer = new RemoteFramebuffer(element, channel as RTCDataChannel, {
-      shared: true,
-    });
-    resources.viewer = viewer;
-    const embedded = element.dataset.embedded === "true";
-    if (embedded) {
-      viewer.background = "transparent";
-    }
-    viewer.scaleViewport = true;
-    viewer.showDotCursor = true;
-    viewer.viewOnly = true;
-    viewer.focusOnClick = false;
-    let localCursor = false;
-    viewer.addEventListener("desktopname", ({ detail }) => {
-      localCursor =
-        detail.name === "Okou/local-cursor" &&
-        !window.matchMedia("(pointer: coarse)").matches;
-    });
-    function setControl(enabled: boolean) {
-      viewer.viewOnly = !enabled;
-      viewer.focusOnClick = enabled;
-      if (localCursor) {
-        // Private RFB SetEncodings hint OKC1/OKC0. The host still captures
-        // its pointer for observers and clients without this extension.
-        channel.send(Uint8Array.of(2, 0, 0, 1, 79, 75, 67, enabled ? 49 : 48));
-        viewer.showDotCursor = !enabled;
-        element.toggleAttribute("data-local-cursor", enabled);
-      }
-    }
+    const { flags, codec, width, height, localCursor } = await negotiate(
+      secure,
+      direct,
+    );
+    lifetime.throwIfAborted();
+    const video = await desktopVideo(secure, flags, codec, lifetime, stop);
+    lifetime.throwIfAborted();
+    const { canvas, worker } = createDisplay(width, height, lifetime);
+    const send = sender(secure, stop, lifetime);
+    const input = desktopInput(
+      canvas,
+      localCursor && !window.matchMedia("(pointer: coarse)").matches,
+      send,
+      lifetime,
+    );
+    const traffic = {
+      get received() {
+        return secure.received + (video?.received ?? 0);
+      },
+      get sent() {
+        return secure.sent;
+      },
+    };
     const client: DesktopClient = {
       monitor(owner, publish) {
-        monitorDesktop(element, session, secure, owner, publish);
+        monitorDesktop(
+          element,
+          session,
+          traffic,
+          AbortSignal.any([owner, lifetime]),
+          publish,
+        );
       },
       control(enabled) {
-        setControl(enabled);
+        input.control(enabled);
         if (enabled) {
-          viewer.focus();
+          canvas.focus({ preventScroll: true });
         } else {
-          viewer.blur();
+          canvas.blur();
         }
         update(enabled ? "controlling" : "watching", client);
       },
     };
-    viewer.addEventListener("connect", () => {
-      failure = "disconnected";
-      if (embedded) {
-        update("watching", client);
-        return;
+    worker.addEventListener("error", stop);
+    worker.addEventListener("messageerror", stop);
+    worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+      if (data === "paint") {
+        element.dispatchEvent(new Event("desktop-frame"));
+      } else if (data === "ack" && !video) {
+        send(Uint8Array.of(0));
+      } else {
+        stop();
       }
-      // Enable input after authentication. Focus stays in the chat until the
-      // user clicks the desktop, so connecting cannot redirect ongoing typing.
-      setControl(true);
-      update("controlling", client);
     });
-    viewer.addEventListener("disconnect", close);
-    while (!signal.aborted && channel.readyState === "open") {
-      const data = await secure.receive();
-      if (signal.aborted || !data.byteLength) {
-        break;
-      }
-      channel.onmessage?.(new MessageEvent("message", { data }));
-    }
+    element.append(canvas);
+    const surface = canvas.transferControlToOffscreen();
+    worker.postMessage(
+      { surface, codec, stream: video?.stream },
+      video ? [surface, video.stream] : [surface],
+    );
+    // Connecting must not redirect typing from the chat. Only click or an
+    // explicit switch to control focuses the remote desktop.
+    const embedded = element.dataset.embedded === "true";
+    input.control(!embedded);
+    failure = "disconnected";
+    update(embedded ? "watching" : "controlling", client);
+    await receiveFrames(secure, worker, input, send, {
+      direct: Boolean(video),
+      lifetime,
+    });
   }
   const [outcome] = await Promise.allSettled([run()]);
-  if (resources.close) {
-    signal.removeEventListener("abort", resources.close);
-    resources.close();
-  }
-  resources.viewer?.disconnect();
-  if (!signal.aborted) {
-    update(
-      outcome.status === "rejected" &&
-        outcome.reason instanceof UnsupportedServiceError
-        ? "unsupported"
-        : failure,
-    );
-  }
+  stop();
+  update(
+    outcome.status === "rejected" &&
+      outcome.reason instanceof UnsupportedServiceError
+      ? "unsupported"
+      : failure,
+  );
 }

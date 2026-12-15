@@ -337,23 +337,51 @@ Reconnect requires a fresh grant. Unsupported nodes have no fallback.
 After `opened`, the browser and node exchange ephemeral uncompressed P-256
 public keys (65 bytes each, client first). HKDF-SHA256 takes the ECDH secret
 as input, the decoded pairing key as salt and the concatenation of ASCII
-`okou-screen-v1`, client public key and node public key as info. Split its 64
+`okou-screen-v2`, client public key and node public key as info. Split its 64
 output bytes into client-to-node and node-to-client AES-256-GCM keys in order.
 Each direction starts at sequence zero. A record has a big-endian u16 byte
 length followed by ciphertext and a 16-byte tag. Use at most 16 KiB plaintext,
 empty AAD and a big-endian 96-bit counter nonce. Reject invalid records and
 close on EOF. Each side first sends an authenticated empty record, client
-first. After verifying the client and checking local screen availability,
-the node speaks RFB 3.8 over the encrypted stream without opening a TCP
-socket. RFB security type None is confined to that authenticated stream.
-The browser advertises continuous updates (-313), JPEG (21) and optionally
-H.264 (50). Each update carries a full image or one Annex B access unit.
-Only keyboard and pointer events reach the local helper. Closing the stream
-closes the helper pipes. Loss of Mac screen permissions also ends active capture.
+first. The v2 key purpose requires both endpoints to update together.
+
+### Native video
+
+After pairing the node sends ASCII `OKS2`. The browser sends a capability
+byte (bit 0 AVC, bit 1 HEVC, bit 2 direct video). The node replies with
+big-endian u16 width and height, u8 codec (1 AVC, 2 HEVC, 3 JPEG) and u8
+local cursor support. The Mac prefers HEVC when both ends support it.
+A direct session can request up to 3840 × 2160 at 120 Hz. Actual cadence
+depends on display changes, refresh rate and encoder capacity.
+
+The browser sends a big-endian u32 length and UTF-8 SDP offer, or zero for
+in-stream video. Only a direct tunnel with a compatible video receiver
+offers a track. The node answers a nonempty offer with a length-prefixed
+SDP answer or zero to decline. After a nonempty answer the browser sends
+a single byte, 1 for a connected receiver or 0 for in-stream video.
+SDP and DTLS fingerprints stay inside the paired channel. The video-only
+peer uses host candidates and DTLS-SRTP. It has no separate access grant
+and closes with the authorized stream. Capture starts after this choice.
+There is no live transport switching or replay of input.
+
+Inside the channel, each downstream packet has a u8 kind, big-endian u32
+length and payload. Kind 0 probes unloaded latency, 1 carries a key frame
+and 2 carries a delta frame (Annex B access unit or independent JPEG,
+16 MiB maximum). The track replaces only the video packets. Kind 3 carries
+a PNG cursor with two leading u8 hotspot coordinates, or a single zero
+for the default cursor. Observers see the cursor in the captured image.
+
+Upstream commands are 0 (acknowledge probe or decoded frame), 1 (u8 local
+cursor enabled), 2 (u8 key down, u32 X11 keysym) and 3 (u8 button mask,
+u16 x, u16 y), with multibyte fields in network order. The sender limits
+outstanding in-stream frames to six and adjusts bitrate using excess delay
+above the best observed round trip. Raw frames may be replaced before
+encoding and decoded pictures before paint. Never drop encoded references.
 
 The endpoints trust the HTTPS API and authenticated host wake for pairing.
-The pipe relay sees routing metadata, sizes and timing. The browser uses
-noVNC to render the native RFB stream. The view-only toggle governs browser input and grants no authorization.
+The Pipe relay sees routing metadata, sizes and timing. View-only mode
+governs browser input and grants no authorization. Closing the stream
+closes the helper pipes. Loss of Mac screen permissions ends active capture.
 
 ## L5 HTTP Services
 

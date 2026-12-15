@@ -5,6 +5,17 @@ export function mockDedicatedWorker(
   respond: (message: unknown) => Promise<unknown>,
   signal: AbortSignal,
 ): () => void {
+  const canvas = HTMLCanvasElement.prototype;
+  const transfer = Object.getOwnPropertyDescriptor(
+    canvas,
+    "transferControlToOffscreen",
+  );
+  Object.defineProperty(canvas, "transferControlToOffscreen", {
+    configurable: true,
+    value(this: HTMLCanvasElement) {
+      return { width: this.width, height: this.height };
+    },
+  });
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "Worker");
   class DedicatedWorkerMock extends EventTarget {
     private terminated = false;
@@ -19,7 +30,7 @@ export function mockDedicatedWorker(
 
     private async deliver(message: unknown): Promise<void> {
       const data = await respond(message);
-      if (!this.terminated && !signal.aborted) {
+      if (data !== undefined && !this.terminated && !signal.aborted) {
         this.dispatchEvent(new MessageEvent("message", { data }));
       }
     }
@@ -34,6 +45,11 @@ export function mockDedicatedWorker(
     value: DedicatedWorkerMock,
   });
   return () => {
+    if (transfer) {
+      Object.defineProperty(canvas, "transferControlToOffscreen", transfer);
+    } else {
+      Reflect.deleteProperty(canvas, "transferControlToOffscreen");
+    }
     if (descriptor) {
       Object.defineProperty(globalThis, "Worker", descriptor);
     } else {
