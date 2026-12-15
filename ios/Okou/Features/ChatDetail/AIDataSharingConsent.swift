@@ -47,6 +47,8 @@ final class AIDataSharingConsent {
   func grant() {
     accepted = true
     let write = storage.accept(version: Self.disclosureVersion)
+    // The queue keeps an earlier write; only its waiter is replaced.
+    acceptance?.cancel()
     acceptance = Task {
       do { try await write.value } catch {
         // This session keeps the answer; an unsaved one is asked again after relaunch.
@@ -58,7 +60,15 @@ final class AIDataSharingConsent {
   }
 
   /// The storage queue finishes an accepted write before it closes.
-  func close() -> Task<Void, Never> { storage.close() }
+  func close() -> Task<Void, Never> {
+    let acceptance = acceptance
+    self.acceptance = nil
+    let closing = storage.close()
+    return Task {
+      await acceptance?.value
+      await closing.value
+    }
+  }
 }
 
 extension EnvironmentValues {
