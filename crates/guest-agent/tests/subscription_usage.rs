@@ -15,6 +15,7 @@ use guest_contracts::subscription_usage::{
     SUBSCRIPTION_USAGE_COMMAND, SUBSCRIPTION_USAGE_EXIT_FAILED,
     SUBSCRIPTION_USAGE_EXIT_INVALID_REQUEST, SUBSCRIPTION_USAGE_EXIT_SUCCESS,
 };
+use httpmock::prelude::*;
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType,
 };
@@ -490,7 +491,7 @@ def main():
                     raise RuntimeError("expected history.persistence = none")
                 if (cfg.get("analytics") or {}).get("enabled") is not False:
                     raise RuntimeError("expected analytics.enabled = false")
-                if cfg.get("features") != {"plugins": False, "hooks": False, "apps": False, "goals": False}:
+                if cfg.get("features") != {"plugins": False, "hooks": False, "apps": False, "goals": False, "memories": False}:
                     raise RuntimeError("expected hardened features table")
             params = msg.get("params") or {}
             exclude_details = bool(params.get("excludeResetCreditDetails", False))
@@ -1478,5 +1479,397 @@ async fn invalid_cli_arguments_return_exit_2_without_echoing_input() -> TestResu
         assert!(out.stdout.is_empty());
         assert!(!String::from_utf8_lossy(&out.stderr).contains("SECRET_ARG"));
     }
+    Ok(())
+}
+
+fn write_fake_main_codex_app_server(dir: &Path) -> TestResult<PathBuf> {
+    write_executable_script(
+        dir,
+        "fake-main-codex",
+        r#"#!/usr/bin/env python3
+import json
+import os
+import sys
+import time
+
+def emit(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+thread_id = "0193abcd-ef01-7234-89ab-cdef01234567"
+turn_id = "turn-1"
+codex_home = os.environ.get("CODEX_HOME", "")
+wait_for_file = os.environ.get("FAKE_MAIN_WAIT_FOR_FILE", "")
+wait_ms = int(os.environ.get("FAKE_MAIN_WAIT_MS", "0"))
+
+for raw in sys.stdin:
+    line = raw.strip()
+    if not line:
+        continue
+    msg = json.loads(line)
+    method = msg.get("method")
+    req_id = msg.get("id")
+    if method == "initialize":
+        emit({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "userAgent": "fake-main/1.0",
+                "codexHome": codex_home,
+                "platformFamily": "unix",
+                "platformOs": "linux",
+            },
+        })
+    elif method == "initialized":
+        continue
+    elif method == "thread/start":
+        emit({"jsonrpc": "2.0", "id": req_id, "result": {"thread": {"id": thread_id}}})
+    elif method == "turn/start":
+        emit({"jsonrpc": "2.0", "id": req_id, "result": {"turn": {"id": turn_id}}})
+        emit({
+            "jsonrpc": "2.0",
+            "method": "turn/started",
+            "params": {
+                "threadId": thread_id,
+                "turn": {
+                    "id": turn_id,
+                    "status": "inProgress",
+                    "error": None,
+                    "startedAt": 10,
+                    "completedAt": None,
+                    "durationMs": None,
+                },
+            },
+        })
+        if wait_for_file:
+            deadline = time.monotonic() + 10.0
+            while not os.path.exists(wait_for_file) and time.monotonic() < deadline:
+                time.sleep(0.02)
+        if wait_ms > 0:
+            time.sleep(wait_ms / 1000.0)
+        emit({
+            "jsonrpc": "2.0",
+            "method": "turn/completed",
+            "params": {
+                "threadId": thread_id,
+                "turn": {
+                    "id": turn_id,
+                    "status": "completed",
+                    "error": None,
+                    "startedAt": 10,
+                    "completedAt": 20,
+                    "durationMs": 1000,
+                },
+            },
+        })
+"#,
+    )
+}
+
+struct RunningSandboxLaunch<'a> {
+    api_url: &'a str,
+    run_id: &'a str,
+    main_codex_bin: &'a Path,
+    probe_codex_bin: &'a Path,
+    chatgpt_base_url: Option<&'a str>,
+    ca_cert_path: Option<&'a Path>,
+    temp_parent: &'a Path,
+    oauth_mode: bool,
+    refresh_flag: bool,
+    extra_user_env: &'a [(&'a str, &'a str)],
+}
+
+fn spawn_running_sandbox_turn(
+    root: &Path,
+    launch: &RunningSandboxLaunch<'_>,
+) -> TestResult<tokio::process::Child> {
+    let home = root.join("home");
+    let runtime_dir = root.join("runtime");
+    let payload_dir = runtime_dir.join(guest_contracts::env::RUN_PAYLOAD_PRIVATE_DIR_NAME);
+    fs::create_dir_all(&home)?;
+    fs::create_dir_all(&payload_dir)?;
+
+    let feature_flags = if launch.refresh_flag {
+        r#"{"_sandboxSubscriptionUsage":true,"_refreshSubscriptionUsage":true}"#.to_string()
+    } else {
+        r#"{"_sandboxSubscriptionUsage":true}"#.to_string()
+    };
+    let payload_path = payload_dir.join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
+    fs::write(
+        &payload_path,
+        serde_json::to_vec(&guest_contracts::env::RunPayload {
+            prompt: "hello".to_string(),
+            feature_flags,
+            ..guest_contracts::env::RunPayload::default()
+        })?,
+    )?;
+
+    let mut user_env = BTreeMap::new();
+    if launch.oauth_mode {
+        user_env.insert("CHATGPT_ACCOUNT_ID", "acct_live");
+        user_env.insert("CODEX_OAUTH_ACCOUNT_ID", "acct_live");
+    }
+    for &(key, value) in launch.extra_user_env {
+        user_env.insert(key, value);
+    }
+    let user_env_dir = runtime_dir.join(guest_contracts::env::USER_ENV_PRIVATE_DIR_NAME);
+    fs::create_dir_all(&user_env_dir)?;
+    let user_env_path = user_env_dir.join(guest_contracts::env::USER_ENV_FILENAME);
+    fs::write(&user_env_path, serde_json::to_vec(&user_env)?)?;
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_guest-agent"));
+    command
+        .env_clear()
+        .env(
+            "PATH",
+            std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".to_string()),
+        )
+        .env("SHELL", "/bin/sh")
+        .env("HOME", &home)
+        .env(guest_contracts::env::RUN_ID_ENV, launch.run_id)
+        .env(guest_contracts::env::CANONICAL_API_URL_ENV, launch.api_url)
+        .env(guest_contracts::env::CANONICAL_API_TOKEN_ENV, "test-token")
+        .env(
+            guest_contracts::env::CANONICAL_SANDBOX_ID_ENV,
+            "00000000-0000-4000-8000-000000000abc",
+        )
+        .env(guest_contracts::env::CLI_AGENT_TYPE_ENV, "codex")
+        .env("OKOU_TEST_CODEX_HOME_DIR", home.join(".codex"))
+        .env(guest_contracts::env::USE_MOCK_CODEX_ENV, "true")
+        .env(
+            guest_contracts::env::CANONICAL_MOCK_CODEX_PATH_ENV,
+            launch.main_codex_bin,
+        )
+        .env(
+            guest_contracts::env::CANONICAL_RUN_PAYLOAD_FILE_ENV,
+            &payload_path,
+        )
+        .env(
+            guest_contracts::env::CANONICAL_USER_ENV_FILE_ENV,
+            &user_env_path,
+        )
+        .env(
+            guest_contracts::runtime_paths::CANONICAL_GUEST_RUNTIME_DIR_ENV,
+            &runtime_dir,
+        )
+        .env(
+            "OKOU_TEST_SUBSCRIPTION_USAGE_CODEX_BIN",
+            launch.probe_codex_bin,
+        )
+        .env(
+            "OKOU_TEST_SUBSCRIPTION_USAGE_TEMP_PARENT",
+            launch.temp_parent,
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(base_url) = launch.chatgpt_base_url {
+        command.env("OKOU_TEST_SUBSCRIPTION_USAGE_CHATGPT_BASE_URL", base_url);
+    }
+    if let Some(ca_cert) = launch.ca_cert_path {
+        command.env("SSL_CERT_FILE", ca_cert);
+    }
+    Ok(command.spawn()?)
+}
+
+#[tokio::test]
+async fn running_sandbox_background_trigger_gating_and_cleanup() -> TestResult {
+    let api_server = MockServer::start();
+    for path in [
+        "/api/webhooks/run/heartbeat",
+        "/api/webhooks/run/events",
+        "/api/webhooks/run/telemetry",
+        "/api/webhooks/run/complete",
+    ] {
+        api_server.mock(|when, then| {
+            when.method(POST).path(path);
+            then.status(200)
+                .header("Content-Type", "application/json")
+                .json_body(json!({"success": true}));
+        });
+    }
+
+    let scripts = tempfile::tempdir()?;
+    let main_codex = write_fake_main_codex_app_server(scripts.path())?;
+    let probe_peer = write_codex_http_peer(scripts.path())?;
+
+    let usage_body = json!({
+        "plan_type": "pro",
+        "rate_limit": {
+            "allowed": true,
+            "limit_reached": false,
+            "primary_window": {
+                "used_percent": 25,
+                "limit_window_seconds": 18_000,
+                "reset_after_seconds": 3600,
+                "reset_at": 1_800_000_000
+            }
+        },
+        "rate_limit_reset_credits": { "available_count": 2 }
+    });
+
+    // 1. OAuth mode + _refreshSubscriptionUsage triggers one background /wham/usage probe
+    //    with excludeResetCreditDetails=true (no /rate-limit-reset-credits call).
+    {
+        let https = ControlledHttpsServer::start(
+            MockHttpResponse::json(200, "OK", &usage_body),
+            MockHttpResponse::json(200, "OK", &json!({ "credits": [] })),
+        )
+        .await?;
+        let temp_parent = tempfile::tempdir()?;
+        let case_root = tempfile::tempdir()?;
+        let release_file = case_root.path().join("release-turn");
+        let release_str = release_file.to_string_lossy().into_owned();
+        let mut child = spawn_running_sandbox_turn(
+            case_root.path(),
+            &RunningSandboxLaunch {
+                api_url: &api_server.base_url(),
+                run_id: "bg-trigger-happy",
+                main_codex_bin: &main_codex,
+                probe_codex_bin: &probe_peer,
+                chatgpt_base_url: Some(&https.base_url()),
+                ca_cert_path: Some(&https.ca_cert_path),
+                temp_parent: temp_parent.path(),
+                oauth_mode: true,
+                refresh_flag: true,
+                extra_user_env: &[("FAKE_MAIN_WAIT_FOR_FILE", &release_str)],
+            },
+        )?;
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while https.recorded_requests().is_empty() {
+            if let Some(status) = child.try_wait()? {
+                let output = child.wait_with_output().await?;
+                panic!(
+                    "guest-agent exited early ({status}) before background probe hit /backend-api/wham/usage: stdout={} stderr={}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr),
+                );
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "background probe did not hit /backend-api/wham/usage"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        fs::write(&release_file, b"go")?;
+        let output =
+            tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await??;
+        assert!(
+            output.status.success(),
+            "guest-agent failed: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let requests = https.recorded_requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].method, "GET");
+        assert_eq!(requests[0].path, "/backend-api/wham/usage");
+        assert_dir_empty(temp_parent.path())?;
+    }
+
+    // 2. Without _refreshSubscriptionUsage OR without OAuth mode, zero background probes spawn.
+    for (run_id, oauth_mode, refresh_flag) in [
+        ("bg-trigger-flag-off", true, false),
+        ("bg-trigger-non-oauth", false, true),
+    ] {
+        let https = ControlledHttpsServer::start(
+            MockHttpResponse::json(200, "OK", &usage_body),
+            MockHttpResponse::json(200, "OK", &json!({ "credits": [] })),
+        )
+        .await?;
+        let temp_parent = tempfile::tempdir()?;
+        let case_root = tempfile::tempdir()?;
+        let child = spawn_running_sandbox_turn(
+            case_root.path(),
+            &RunningSandboxLaunch {
+                api_url: &api_server.base_url(),
+                run_id,
+                main_codex_bin: &main_codex,
+                probe_codex_bin: &probe_peer,
+                chatgpt_base_url: Some(&https.base_url()),
+                ca_cert_path: Some(&https.ca_cert_path),
+                temp_parent: temp_parent.path(),
+                oauth_mode,
+                refresh_flag,
+                extra_user_env: &[("FAKE_MAIN_WAIT_MS", "250")],
+            },
+        )?;
+        let output =
+            tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await??;
+        assert!(
+            output.status.success(),
+            "{run_id} failed: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            https.recorded_requests().is_empty(),
+            "{run_id} unexpectedly spawned a background probe"
+        );
+        assert_dir_empty(temp_parent.path())?;
+    }
+
+    // 3. Early turn exit cancels & kills a hanging background probe and cleans its temp workspace.
+    {
+        let temp_parent = tempfile::tempdir()?;
+        let case_root = tempfile::tempdir()?;
+        let pid_file = case_root.path().join("bg-grandchild.pid");
+        let ready_file = case_root.path().join("bg-ready");
+        let ready_str = ready_file.to_string_lossy().into_owned();
+        let hanging_probe = write_executable_script(
+            scripts.path(),
+            "hanging-bg-probe",
+            &format!(
+                r#"#!/bin/sh
+set -eu
+mkdir -p "$CODEX_HOME/locked"
+printf 'z' > "$CODEX_HOME/locked/secret"
+chmod 000 "$CODEX_HOME/locked/secret"
+chmod 500 "$CODEX_HOME/locked"
+sleep 60 &
+echo "$!" > {}
+touch {}
+wait
+"#,
+                shell_quote::quote_shell_arg(&pid_file.to_string_lossy()),
+                shell_quote::quote_shell_arg(&ready_str),
+            ),
+        )?;
+
+        let started = tokio::time::Instant::now();
+        let child = spawn_running_sandbox_turn(
+            case_root.path(),
+            &RunningSandboxLaunch {
+                api_url: &api_server.base_url(),
+                run_id: "bg-trigger-early-exit",
+                main_codex_bin: &main_codex,
+                probe_codex_bin: &hanging_probe,
+                chatgpt_base_url: None,
+                ca_cert_path: None,
+                temp_parent: temp_parent.path(),
+                oauth_mode: true,
+                refresh_flag: true,
+                extra_user_env: &[("FAKE_MAIN_WAIT_FOR_FILE", &ready_str)],
+            },
+        )?;
+        let output =
+            tokio::time::timeout(Duration::from_secs(10), child.wait_with_output()).await??;
+        assert!(
+            output.status.success(),
+            "early-exit guest-agent failed: stderr={}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "early turn exit should not wait for the 14s probe timeout"
+        );
+        assert!(
+            ready_file.exists(),
+            "hanging background probe never started"
+        );
+        let grandchild_pid: i32 = fs::read_to_string(&pid_file)?.trim().parse()?;
+        wait_for_pid_exit(grandchild_pid, Duration::from_secs(5))?;
+        assert_dir_empty(temp_parent.path())?;
+    }
+
     Ok(())
 }

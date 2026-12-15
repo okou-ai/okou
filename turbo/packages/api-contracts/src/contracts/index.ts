@@ -283,7 +283,6 @@ export {
   type WebhookStoragesCommitContract,
   webhookUsageEventContract,
   webhookSubscriptionUsageContract,
-  WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES,
   type WebhookClerkContract,
   type WebhookUsageEventContract,
   type WebhookSubscriptionUsageContract,

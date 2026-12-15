@@ -13,7 +13,6 @@ import type { infer as zInfer } from "zod";
 
 import { env, optionalEnv } from "../../lib/env";
 import { now, nowDate } from "../../lib/time";
-import { generateEphemeralSubscriptionUsageToken } from "../auth/tokens";
 import { db$ } from "../external/db";
 import {
   fetchRunnerControl,
@@ -25,8 +24,16 @@ import {
   startUntrackedBestEffortCleanup,
   throwIfAbort,
 } from "../utils";
-import type { prepareCodexEphemeralResetCreditExpiry } from "./codex-reset-credit-expiry.service";
-import { createCodexUsageRequestError } from "./codex-usage.service";
+import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
+import {
+  parseCodexResetCreditDetailsJson,
+  type prepareCodexEphemeralResetCreditExpiry,
+} from "./codex-reset-credit-expiry.service";
+import {
+  createCodexUsageRequestError,
+  parseCodexUsageResponseJson,
+  type CodexUsageMetadata,
+} from "./codex-usage.service";
 import { runSubscriptionQuery$ } from "./personal-subscription-refresh-persistence.service";
 import {
   isOfficialRunnerGroup,
@@ -70,13 +77,6 @@ type CodexEphemeralExpiry = ReturnType<
 export interface CodexEphemeralUsageMetrics {
   isolatedLaunches: number;
   providerCalls: number;
-}
-
-export interface CodexEphemeralUsageTaskOutcome {
-  readonly excludeDetails: boolean;
-  readonly usageObservation: EphemeralEgressObservation | null;
-  readonly detailsObservation: EphemeralEgressObservation | null;
-  readonly taskError: Error | null;
 }
 
 function isValidAccountId(value: string): boolean {
@@ -149,7 +149,6 @@ function buildEphemeralTaskRequest(args: {
   readonly taskId: string;
   readonly accountId: string;
   readonly accessToken: string;
-  readonly observationToken: string;
   readonly excludeDetails: boolean;
   readonly taskTimeoutMs: number;
   readonly guestTimeoutMs: number;
@@ -166,6 +165,7 @@ function buildEphemeralTaskRequest(args: {
       exactPaths: [exactPath],
       injectHeaders,
       stripHeaders: ["cookie"],
+      captureResponseBody: true,
     };
   };
   const rules: EphemeralEgressRule[] = [baseRule(CHATGPT_USAGE_PATH)];
@@ -192,7 +192,6 @@ function buildEphemeralTaskRequest(args: {
     },
     egress: {
       rules,
-      observationToken: args.observationToken,
     },
     capture: {
       stdoutMaxBytes: 0,
@@ -250,19 +249,11 @@ async function dispatchEphemeralTaskAttempt(
     readonly secret: string;
     readonly accountId: string;
     readonly accessToken: string;
-    readonly observationToken: string;
     readonly excludeDetails: boolean;
   },
   signal: AbortSignal,
 ): Promise<{ readonly taskId: string; readonly response: Response }> {
-  const {
-    targets,
-    secret,
-    accountId,
-    accessToken,
-    observationToken,
-    excludeDetails,
-  } = args;
+  const { targets, secret, accountId, accessToken, excludeDetails } = args;
   const deadlineMs = now() + OVERALL_DEADLINE_MS;
   const maxAttempts = Math.min(MAX_ATTEMPTS, targets.length);
   let lastPreAdmissionError: Error | undefined;
@@ -297,7 +288,6 @@ async function dispatchEphemeralTaskAttempt(
         taskId,
         accountId,
         accessToken,
-        observationToken,
         excludeDetails,
         taskTimeoutMs,
         guestTimeoutMs,
@@ -407,6 +397,19 @@ async function parseAndValidateTaskResponse(
   return { task, usageObservation, detailsObservation };
 }
 
+function recordFailedDetailsObservation(
+  expiry: CodexEphemeralExpiry,
+  excludeDetails: boolean,
+  detailsObservation: EphemeralEgressObservation | null,
+): void {
+  if (!excludeDetails && detailsObservation) {
+    expiry.afterDispatch({
+      excludeDetails: false,
+      egressObservation: detailsObservation,
+    });
+  }
+}
+
 // Trust only the Runner host proxy observation for upstream HTTP status so
 // untrusted guest output never affects auth backoff or cache state.
 function resolveErrorUpstreamStatus(
@@ -422,48 +425,120 @@ function resolveErrorUpstreamStatus(
   return null;
 }
 
-function resolveTaskError(
-  task: EphemeralTaskResponse,
-  usageObservation: EphemeralEgressObservation | null,
-): Error | null {
+function decodeObservedUsageResponse(args: {
+  readonly task: EphemeralTaskResponse;
+  readonly usageObservation: EphemeralEgressObservation | null;
+  readonly detailsObservation: EphemeralEgressObservation | null;
+  readonly excludeDetails: boolean;
+  readonly expiry: CodexEphemeralExpiry;
+  readonly idToken?: string | null;
+}): CodexUsageMetadata {
+  const {
+    task,
+    usageObservation,
+    detailsObservation,
+    excludeDetails,
+    expiry,
+    idToken,
+  } = args;
+  const recordDetailsFailure = () => {
+    recordFailedDetailsObservation(expiry, excludeDetails, detailsObservation);
+  };
+
   if (task.status !== "completed") {
-    return new Error(
+    recordDetailsFailure();
+    throw new Error(
       `Codex ephemeral usage task did not complete cleanly (status=${task.status}, exitCode=${String(task.exitCode)})`,
     );
   }
+
   const upstreamErrorStatus = resolveErrorUpstreamStatus(usageObservation);
   if (upstreamErrorStatus !== null) {
-    return createCodexUsageRequestError(upstreamErrorStatus);
+    recordDetailsFailure();
+    throw createCodexUsageRequestError(upstreamErrorStatus);
   }
+
   if (task.exitCode !== 0) {
-    return new Error(
+    recordDetailsFailure();
+    throw new Error(
       `Codex ephemeral usage task exited with code ${String(task.exitCode)}`,
     );
   }
+
   if (usageObservation?.status !== 200) {
-    return new Error(
+    recordDetailsFailure();
+    throw new Error(
       "Codex ephemeral usage task completed without host-observed usage 200",
     );
   }
-  return null;
+
+  if (
+    usageObservation.responseBodyTruncated ||
+    usageObservation.responseBody === undefined
+  ) {
+    recordDetailsFailure();
+    throw new Error(
+      "Codex ephemeral usage response body was unavailable or truncated",
+    );
+  }
+
+  const observedAtMs = now();
+  const parsedUsage = parseCodexUsageResponseJson(
+    usageObservation.responseBody,
+    observedAtMs,
+    observedAtMs,
+  );
+  if (!parsedUsage) {
+    recordDetailsFailure();
+    throw new Error("Codex ephemeral usage response body shape unrecognized");
+  }
+
+  let detailsObserved = false;
+  let parsedExpiresAt: Date | null = null;
+  if (
+    !excludeDetails &&
+    detailsObservation?.status === 200 &&
+    !detailsObservation.responseBodyTruncated &&
+    detailsObservation.responseBody !== undefined
+  ) {
+    const parsedDetails = parseCodexResetCreditDetailsJson(
+      detailsObservation.responseBody,
+      observedAtMs,
+    );
+    if (parsedDetails.ok) {
+      detailsObserved = true;
+      parsedExpiresAt = parsedDetails.expiresAt;
+    }
+  }
+
+  const nextExpiresAt = expiry.afterDispatch({
+    excludeDetails,
+    availableCount: parsedUsage.subscriptionResetCredits,
+    egressObservation: detailsObservation,
+    detailsObserved,
+    parsedExpiresAt,
+  });
+
+  return {
+    accountEmail: extractCodexAccountEmailFromIdToken(idToken),
+    ...parsedUsage,
+    subscriptionResetCreditsNextExpiresAt: nextExpiresAt,
+  };
 }
 
-export const runCodexEphemeralUsageTask$ = command(
+export const readCodexEphemeralUsage$ = command(
   async (
     { set },
     args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly accountRowId: string;
-      readonly readId: string;
       readonly accessToken: string;
       readonly accountId: string;
+      readonly idToken?: string | null;
       readonly expiry: CodexEphemeralExpiry;
       readonly runnerTargets?: readonly RunnerControlTarget[];
       readonly metrics?: CodexEphemeralUsageMetrics;
     },
     signal: AbortSignal,
-  ): Promise<CodexEphemeralUsageTaskOutcome> => {
+  ): Promise<CodexUsageMetadata> => {
     signal.throwIfAborted();
     if (!isValidAccountId(args.accountId)) {
       throw new Error("Codex accountId is invalid for ephemeral usage task");
@@ -487,13 +562,6 @@ export const runCodexEphemeralUsageTask$ = command(
       accountId: args.accountId,
       accessToken: args.accessToken,
     });
-    const observationToken = generateEphemeralSubscriptionUsageToken({
-      userId: args.userId,
-      orgId: args.orgId,
-      accountId: args.accountRowId,
-      readId: args.readId,
-      allowDetails: !excludeDetails,
-    });
 
     const settledResponse = await dispatchEphemeralTaskAttempt(
       {
@@ -501,7 +569,6 @@ export const runCodexEphemeralUsageTask$ = command(
         secret,
         accountId: args.accountId,
         accessToken: args.accessToken,
-        observationToken,
         excludeDetails,
       },
       signal,
@@ -521,11 +588,13 @@ export const runCodexEphemeralUsageTask$ = command(
         signal,
       );
 
-    return {
-      excludeDetails,
+    return decodeObservedUsageResponse({
+      task,
       usageObservation,
       detailsObservation,
-      taskError: resolveTaskError(task, usageObservation),
-    };
+      excludeDetails,
+      expiry: args.expiry,
+      idToken: args.idToken,
+    });
   },
 );

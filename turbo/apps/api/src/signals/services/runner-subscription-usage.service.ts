@@ -5,22 +5,15 @@ import type {
 } from "@okouai/api-contracts/contracts/webhooks";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import { now } from "../../lib/time";
-import type {
-  EphemeralSubscriptionUsageAuth,
-  FirewallAuth,
-} from "../../types/auth";
+import type { FirewallAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import {
-  invalidateCodexResetCreditExpiry,
-  parseCodexResetCreditDetailsJson,
-} from "./codex-reset-credit-expiry.service";
+import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
   parseCodexUsageResponseJson,
   type ParsedCodexUsageResponse,
@@ -37,13 +30,6 @@ const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
-
-export type SubscriptionUsageWebhookAuth =
-  | { readonly kind: "run"; readonly auth: FirewallAuth }
-  | {
-      readonly kind: "ephemeral";
-      readonly auth: EphemeralSubscriptionUsageAuth;
-    };
 
 interface EligibleRunScope {
   readonly orgId: string;
@@ -194,24 +180,28 @@ function shouldIgnoreRunObservation(
   );
 }
 
-const publishRunningSandboxUsage$ = command(
+export const publishSubscriptionUsageWebhook$ = command(
   async (
     { get, set },
     args: {
       readonly auth: FirewallAuth;
       readonly body: WebhookSubscriptionUsageRequest;
-      readonly effectiveObservedAtMs: number;
-      readonly nowMs: number;
     },
     signal: AbortSignal,
   ): Promise<WebhookSubscriptionUsageResponse> => {
-    if (args.body.endpoint !== "usage") {
+    const nowMs = now();
+    const effectiveObservedAtMs = resolveEffectiveObservedAtMs(
+      args.body.observedAtMs,
+      nowMs,
+    );
+    if (effectiveObservedAtMs === null) {
       return { status: "ignored" };
     }
+
     const parsed = parseUsageWebhookPayload(
       args.body,
-      args.effectiveObservedAtMs,
-      args.nowMs,
+      effectiveObservedAtMs,
+      nowMs,
     );
     if (!parsed) {
       return { status: "ignored" };
@@ -251,7 +241,7 @@ const publishRunningSandboxUsage$ = command(
         account,
         args.body.httpStatus,
         parsed.effectiveObservedAtMs,
-        args.nowMs,
+        nowMs,
       )
     ) {
       return { status: "ignored" };
@@ -262,7 +252,7 @@ const publishRunningSandboxUsage$ = command(
     const cacheUpdate = subscriptionCacheUpdate({
       account,
       readId: randomUUID(),
-      nowMs: args.nowMs,
+      nowMs,
       observed: usage
         ? {
             snapshot: {
@@ -276,7 +266,7 @@ const publishRunningSandboxUsage$ = command(
           }
         : undefined,
       usageRetryAfterMs: isAuthRejected
-        ? usageAuthRetryAfterMs(args.nowMs)
+        ? usageAuthRetryAfterMs(nowMs)
         : undefined,
     });
 
@@ -322,231 +312,5 @@ const publishRunningSandboxUsage$ = command(
     return {
       status: isAuthRejected ? "auth_rejected" : "published",
     };
-  },
-);
-
-function ownedActivePendingReadCondition(
-  auth: EphemeralSubscriptionUsageAuth,
-  nowMs: number,
-) {
-  const cache = modelProviderAccounts.subscriptionUsageCache;
-  return and(
-    eq(modelProviderAccounts.id, auth.accountId),
-    eq(modelProviderAccounts.orgId, auth.orgId),
-    eq(modelProviderAccounts.userId, auth.userId),
-    eq(modelProviderAccounts.type, CODEX_PROVIDER_TYPE),
-    isNull(modelProviderAccounts.disconnectedAt),
-    eq(modelProviderAccounts.needsReconnect, false),
-    sql`CASE
-      WHEN ${cache}->'pendingRead'->>'id' = ${auth.readId}
-      THEN (${cache}->'pendingRead'->>'expiresAtMs')::bigint > ${nowMs}
-      ELSE false
-    END`,
-  );
-}
-
-const publishEphemeralResetCreditDetails$ = command(
-  async (
-    { set },
-    args: {
-      readonly auth: EphemeralSubscriptionUsageAuth;
-      readonly body: WebhookSubscriptionUsageRequest;
-      readonly nowMs: number;
-    },
-    signal: AbortSignal,
-  ): Promise<WebhookSubscriptionUsageResponse> => {
-    const { auth, body, nowMs } = args;
-    if (
-      !auth.allowDetails ||
-      body.httpStatus !== 200 ||
-      body.responseBody === undefined
-    ) {
-      return { status: "ignored" };
-    }
-    const details = parseCodexResetCreditDetailsJson(body.responseBody, nowMs);
-    if (!details.ok) {
-      return { status: "ignored" };
-    }
-    const cache = modelProviderAccounts.subscriptionUsageCache;
-    const expiryIso = details.expiresAt?.toISOString() ?? null;
-    const expiryPatch =
-      expiryIso === null
-        ? sql`jsonb_build_object('subscriptionResetCreditsNextExpiresAt', to_jsonb(NULL::text))`
-        : sql`CASE
-            WHEN coalesce((${cache}->'pendingRead'->>'usageObserved')::boolean, false)
-              AND (${cache}->>'subscriptionResetCredits') = '0'
-            THEN jsonb_build_object('subscriptionResetCreditsNextExpiresAt', to_jsonb(NULL::text))
-            ELSE jsonb_build_object('subscriptionResetCreditsNextExpiresAt', to_jsonb(${expiryIso}::text))
-          END`;
-    const [updated] = await set(writeDb$)
-      .update(modelProviderAccounts)
-      .set({
-        subscriptionUsageCache: sql`jsonb_set(
-          ${cache} || ${expiryPatch},
-          '{pendingRead,detailsObserved}',
-          'true'::jsonb,
-          true
-        )`,
-      })
-      .where(ownedActivePendingReadCondition(auth, nowMs))
-      .returning({ id: modelProviderAccounts.id });
-    signal.throwIfAborted();
-    return { status: updated ? "published" : "ignored" };
-  },
-);
-
-const publishEphemeralUsage$ = command(
-  async (
-    { get, set },
-    args: {
-      readonly auth: EphemeralSubscriptionUsageAuth;
-      readonly body: WebhookSubscriptionUsageRequest;
-      readonly effectiveObservedAtMs: number;
-      readonly nowMs: number;
-    },
-    signal: AbortSignal,
-  ): Promise<WebhookSubscriptionUsageResponse> => {
-    const { auth, body, effectiveObservedAtMs, nowMs } = args;
-    if (body.accountId !== undefined && body.accountId !== auth.accountId) {
-      return { status: "ignored" };
-    }
-    if (body.endpoint === "reset_credit_details") {
-      return await set(
-        publishEphemeralResetCreditDetails$,
-        { auth, body, nowMs },
-        signal,
-      );
-    }
-
-    const parsed = parseUsageWebhookPayload(body, effectiveObservedAtMs, nowMs);
-    if (!parsed) {
-      return { status: "ignored" };
-    }
-
-    const cache = modelProviderAccounts.subscriptionUsageCache;
-    if (parsed.kind === "auth_rejected") {
-      const retryPatch: Partial<ModelProviderSubscriptionUsageCache> = {
-        usageRetryAfterMs: usageAuthRetryAfterMs(nowMs),
-      };
-      const [updated] = await set(writeDb$)
-        .update(modelProviderAccounts)
-        .set({
-          subscriptionUsageCache: sql`${cache} || ${sql.param(retryPatch, cache)}::jsonb`,
-          tokenExpiresAt: null,
-        })
-        .where(ownedActivePendingReadCondition(auth, nowMs))
-        .returning({ id: modelProviderAccounts.id });
-      signal.throwIfAborted();
-      return { status: updated ? "auth_rejected" : "ignored" };
-    }
-
-    const [account] = await get(db$)
-      .select()
-      .from(modelProviderAccounts)
-      .where(ownedActivePendingReadCondition(auth, nowMs))
-      .limit(1);
-    signal.throwIfAborted();
-    if (!account) {
-      return { status: "ignored" };
-    }
-
-    const cacheUpdate = subscriptionCacheUpdate({
-      account,
-      readId: auth.readId,
-      nowMs,
-      observed: {
-        snapshot: {
-          planType: parsed.usage.planType,
-          workspaceName: parsed.usage.workspaceName,
-          subscriptionCredits: parsed.usage.subscriptionCredits,
-          subscriptionResetCredits: parsed.usage.subscriptionResetCredits,
-          subscriptionResetCreditsNextExpiresAt: auth.allowDetails
-            ? null
-            : undefined,
-        },
-        usage: parsed.usage.subscriptionUsage,
-        startedAtMs: parsed.effectiveObservedAtMs,
-      },
-    });
-    const { lastAttemptId: _ignoredAttemptId, ...usageSnapshot } =
-      cacheUpdate.subscriptionUsageCache;
-    const quotaObserved =
-      cacheUpdate.subscriptionUsageCachedAt?.getTime() !==
-      account.subscriptionUsageCachedAt?.getTime();
-    const pendingReadPatch = quotaObserved
-      ? sql`'{"usageObserved":true,"quotaObserved":true}'::jsonb`
-      : sql`'{"usageObserved":true}'::jsonb`;
-    const preserveObservedDetailsExpiry =
-      parsed.usage.subscriptionResetCredits === 0
-        ? sql`'{}'::jsonb`
-        : sql`CASE
-            WHEN coalesce((${cache}->'pendingRead'->>'detailsObserved')::boolean, false)
-              AND ${cache} ? 'subscriptionResetCreditsNextExpiresAt'
-            THEN jsonb_build_object(
-              'subscriptionResetCreditsNextExpiresAt',
-              ${cache}->'subscriptionResetCreditsNextExpiresAt'
-            )
-            ELSE '{}'::jsonb
-          END`;
-    const [updated] = await set(writeDb$)
-      .update(modelProviderAccounts)
-      .set({
-        ...cacheUpdate,
-        subscriptionUsageCache: sql`${sql.param(usageSnapshot, cache)}::jsonb
-          || CASE WHEN ${cache} ? 'lastAttemptId' THEN jsonb_build_object('lastAttemptId', ${cache}->'lastAttemptId') ELSE '{}'::jsonb END
-          || ${preserveObservedDetailsExpiry}
-          || jsonb_build_object('pendingRead', (${cache}->'pendingRead') || ${pendingReadPatch})`,
-      })
-      .where(
-        and(
-          ownedActivePendingReadCondition(auth, nowMs),
-          eq(modelProviderAccounts.updatedAt, account.updatedAt),
-        ),
-      )
-      .returning({ id: modelProviderAccounts.id });
-    signal.throwIfAborted();
-    return { status: updated ? "published" : "ignored" };
-  },
-);
-
-export const publishSubscriptionUsageWebhook$ = command(
-  async (
-    { set },
-    args: {
-      readonly auth: SubscriptionUsageWebhookAuth;
-      readonly body: WebhookSubscriptionUsageRequest;
-    },
-    signal: AbortSignal,
-  ): Promise<WebhookSubscriptionUsageResponse> => {
-    const nowMs = now();
-    const effectiveObservedAtMs = resolveEffectiveObservedAtMs(
-      args.body.observedAtMs,
-      nowMs,
-    );
-    if (effectiveObservedAtMs === null) {
-      return { status: "ignored" };
-    }
-    if (args.auth.kind === "ephemeral") {
-      return await set(
-        publishEphemeralUsage$,
-        {
-          auth: args.auth.auth,
-          body: args.body,
-          effectiveObservedAtMs,
-          nowMs,
-        },
-        signal,
-      );
-    }
-    return await set(
-      publishRunningSandboxUsage$,
-      {
-        auth: args.auth.auth,
-        body: args.body,
-        effectiveObservedAtMs,
-        nowMs,
-      },
-      signal,
-    );
   },
 );

@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use crate::cli::line_reader::{BoundedLineError, read_bounded_utf8_line};
 use crate::cli::process_group::ChildProcessGroup;
 use crate::codex_auth::{REFRESH_TOKEN_NOOP_URL, reconcile_codex_usage_probe_auth};
+use crate::workload_containment::WorkloadContainment;
 
 use super::CodexSubscriptionUsageRequest;
 use super::workspace::IsolatedWorkspace;
@@ -94,6 +95,7 @@ impl Drop for ManagedCodexChild {
 
 pub(super) async fn trigger(
     request: &CodexSubscriptionUsageRequest,
+    containment: Option<&WorkloadContainment>,
     cancel: CancellationToken,
 ) -> bool {
     if cancel.is_cancelled() {
@@ -114,7 +116,7 @@ pub(super) async fn trigger(
     }
 
     let deadline = Instant::now() + request.timeout;
-    let outcome = run_isolated_probe(&workspace, request, deadline, &cancel).await;
+    let outcome = run_isolated_probe(&workspace, request, containment, deadline, &cancel).await;
     let _ = workspace.remove();
     outcome.is_ok()
 }
@@ -153,7 +155,8 @@ fn build_config_toml(chatgpt_base_url_override: Option<&str>) -> String {
          plugins = false\n\
          hooks = false\n\
          apps = false\n\
-         goals = false\n",
+         goals = false\n\
+         memories = false\n",
     );
     config
 }
@@ -176,6 +179,11 @@ fn quote_toml_basic_string(value: &str) -> String {
     }
     quoted.push('"');
     quoted
+}
+
+#[cfg(debug_assertions)]
+pub(super) fn has_test_codex_binary_override() -> bool {
+    std::env::var_os(TEST_CODEX_BIN_ENV).is_some_and(|v| !v.is_empty())
 }
 
 fn resolve_codex_binary() -> PathBuf {
@@ -210,6 +218,7 @@ fn resolve_temp_parent() -> PathBuf {
 async fn run_isolated_probe(
     workspace: &IsolatedWorkspace,
     request: &CodexSubscriptionUsageRequest,
+    containment: Option<&WorkloadContainment>,
     deadline: Instant,
     cancel: &CancellationToken,
 ) -> Result<(), ()> {
@@ -232,6 +241,11 @@ async fn run_isolated_probe(
         .kill_on_drop(true);
     for (name, value) in request.proxy_ca_env.entries() {
         command.env(name, value);
+    }
+    if let Some(containment) = containment {
+        containment
+            .configure_command(&mut command)
+            .map_err(|_| ())?;
     }
 
     let mut child = command.spawn().map_err(|_| ())?;
@@ -467,6 +481,7 @@ mod tests {
         assert!(config.contains("hooks = false"));
         assert!(config.contains("apps = false"));
         assert!(config.contains("goals = false"));
+        assert!(config.contains("memories = false"));
     }
 
     #[test]

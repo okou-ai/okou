@@ -24,7 +24,6 @@ pub(crate) struct PreparedRequest {
     pub(super) guest_stdin: Vec<u8>,
     // Separate host-only credentials from the fully encoded Guest request.
     pub(super) rules: Vec<EphemeralEgressRule>,
-    pub(super) observation_token: Option<api_contracts::SecretUtf8Text<2048>>,
 }
 
 impl PreparedRequest {
@@ -77,16 +76,10 @@ impl PreparedRequest {
         decode_ephemeral_exec_inputs(&guest.files).map_err(|_| PreflightError::Invalid)?;
         let timeout_ms = guest.timeout_ms as u32;
 
-        let (raw_rules, observation_token) = match request.egress {
-            Some(egress) => (egress.rules, egress.observation_token),
-            None => (Vec::new(), None),
-        };
-        if let Some(token) = observation_token.as_ref() {
-            let raw = token.expose();
-            if raw.is_empty() || !raw.bytes().all(|byte| (b'!'..=b'~').contains(&byte)) {
-                return Err(PreflightError::Invalid);
-            }
-        }
+        let raw_rules = request
+            .egress
+            .map(|egress| egress.rules)
+            .unwrap_or_default();
         if raw_rules.len() > 16 {
             return Err(PreflightError::Invalid);
         }
@@ -97,9 +90,6 @@ impl PreparedRequest {
         if !MitmEphemeralControl::registration_fits_frame(
             timeout_ms + REGISTRATION_GRACE_MS,
             &rules,
-            observation_token
-                .as_ref()
-                .map(api_contracts::SecretUtf8Text::expose),
         ) {
             return Err(PreflightError::TooLarge);
         }
@@ -108,7 +98,6 @@ impl PreparedRequest {
             timeout_ms,
             guest_stdin,
             rules,
-            observation_token,
         })
     }
 }
@@ -172,6 +161,7 @@ fn prepare_rule(rule: RequestEgressRule) -> Result<EphemeralEgressRule, Prefligh
         exact_paths,
         inject_headers,
         strip_headers,
+        capture_response_body: rule.capture_response_body.unwrap_or(false),
     })
 }
 

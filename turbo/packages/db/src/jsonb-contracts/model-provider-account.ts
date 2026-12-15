@@ -7,9 +7,6 @@ export interface ModelProviderSubscriptionUsageCache {
     readonly id: string;
     readonly startedAtMs: number;
     readonly expiresAtMs: number;
-    readonly usageObserved?: true;
-    readonly quotaObserved?: true;
-    readonly detailsObserved?: true;
   };
   // Last completed refresh attempt ID, so waiting callers stop polling when
   // an attempt finishes without advancing subscriptionUsageCachedAt.

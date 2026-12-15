@@ -1132,11 +1132,11 @@ export const webhookMemoryArchiveContract = c.router({
   },
 });
 
-export const WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES = 16 * 1024;
+const WEBHOOK_SUBSCRIPTION_USAGE_RESPONSE_BODY_MAX_BYTES = 16 * 1024;
 
 const webhookSubscriptionUsageBodySchema = object({
   accountId: uuid().optional(),
-  endpoint: zEnum(["usage", "reset_credit_details"]),
+  endpoint: literal("usage"),
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),
   responseBody: string()

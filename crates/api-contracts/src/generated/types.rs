@@ -255,6 +255,9 @@ pub mod runners {
             /// Headers stripped from matched requests.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub strip_headers: Option<Vec<String>>,
+            /// Whether the host proxy should capture a bounded UTF-8 response body for matched requests.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub capture_response_body: Option<bool>,
         }
 
         /// Policy installed in the Runner's host proxy.
@@ -263,9 +266,6 @@ pub mod runners {
         pub struct RequestEgress {
             /// Allowed HTTPS destinations, checked in order.
             pub rules: Vec<RequestEgressRule>,
-            /// Optional host-only bearer token used by the proxy to forward matched usage responses to the API.
-            #[serde(default, skip_serializing_if = "Option::is_none")]
-            pub observation_token: Option<crate::SecretUtf8Text<2048>>,
         }
 
         /// Workload outputs to retain in the control response.
@@ -339,6 +339,12 @@ pub mod runners {
             /// Optional bounded Retry-After delay in whole seconds observed on 429 or 503 responses.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             pub retry_after_seconds: Option<u32>,
+            /// Optional bounded UTF-8 response body captured when the matched rule opted in.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub response_body: Option<String>,
+            /// Whether response body capture was omitted because the response exceeded capture bounds, failed decoding, or ended incomplete.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub response_body_truncated: Option<bool>,
         }
 
         /// Bounded host-side proxy observations.

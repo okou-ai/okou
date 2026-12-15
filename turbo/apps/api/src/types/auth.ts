@@ -132,16 +132,3 @@ export interface SkillImportAuth {
   readonly provider: WorkflowImportSource;
   readonly sessionId: string;
 }
-
-/**
- * Host-only observation credential for an EphemeralTask Codex usage read.
- * Deliberately absent from `AuthContext`: only the subscription-usage webhook
- * handler verifies this token.
- */
-export interface EphemeralSubscriptionUsageAuth {
-  readonly userId: string;
-  readonly orgId: string;
-  readonly accountId: string;
-  readonly readId: string;
-  readonly allowDetails: boolean;
-}

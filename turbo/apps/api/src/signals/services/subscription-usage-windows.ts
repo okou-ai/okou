@@ -1,7 +1,4 @@
-import type {
-  SubscriptionUsageMetadata,
-  SubscriptionUsageWindowMetadata,
-} from "./model-provider-subscription-usage.types";
+import type { SubscriptionUsageWindowMetadata } from "./model-provider-subscription-usage.types";
 
 const MINUTE_SECONDS = 60;
 const HOUR_SECONDS = 60 * MINUTE_SECONDS;
@@ -119,37 +116,4 @@ export function codexResetWindow<
     return duration > 0 ? left : right;
   }
   return new Date(right.resetAt) < new Date(left.resetAt) ? right : left;
-}
-
-// Known durations identify their slot regardless of provider order.
-// Other durations and missing durations follow primary/secondary order.
-export function codexUsageFromWindows(
-  primary: SubscriptionUsageWindowMetadata | null,
-  secondary: SubscriptionUsageWindowMetadata | null,
-  nowMs: number,
-): SubscriptionUsageMetadata | null {
-  function forPeriod(
-    seconds: number,
-    positional: SubscriptionUsageWindowMetadata | null,
-  ): SubscriptionUsageWindowMetadata | null {
-    const candidates = [primary, secondary].filter(
-      (window): window is SubscriptionUsageWindowMetadata => {
-        return window !== null && window.windowSeconds === seconds;
-      },
-    );
-    if (
-      positional &&
-      positional.windowSeconds !== FIVE_HOUR_SECONDS &&
-      positional.windowSeconds !== WEEK_SECONDS
-    ) {
-      candidates.push(positional);
-    }
-    return selectLiveWindow(candidates, nowMs);
-  }
-  const fiveHour = forPeriod(FIVE_HOUR_SECONDS, primary);
-  const weekly = forPeriod(WEEK_SECONDS, secondary);
-  if (!fiveHour && !weekly) {
-    return null;
-  }
-  return { fiveHour, weekly };
 }

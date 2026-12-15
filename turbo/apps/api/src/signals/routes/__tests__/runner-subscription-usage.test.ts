@@ -18,7 +18,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
-  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
@@ -135,42 +134,20 @@ function makeChatgptUsageJson(options: {
   });
 }
 
-async function completeEphemeralTaskWithWebhooks(
+function completeEphemeralTask(
   body: {
     readonly taskId: string;
-    readonly egress?: { readonly observationToken?: string };
+    readonly egress?: {
+      readonly rules: readonly Record<string, unknown>[];
+    };
   },
   options: { readonly usedPercent: number; readonly availableCount: number },
 ) {
-  const token = body.egress?.observationToken;
-  expect(token).toMatch(/^vm0_sub_usage_/u);
-  await expect(
-    publishUsage(token!, {
-      endpoint: "usage",
-      observedAtMs: now(),
-      httpStatus: 200,
-      responseBody: JSON.stringify({
-        plan_type: "pro",
-        rate_limit: {
-          primary_window: {
-            used_percent: options.usedPercent,
-            limit_window_seconds: FIVE_HOURS,
-            reset_at: Math.floor((now() + 3_600_000) / 1000),
-          },
-        },
-        credits: { balance: "10", unlimited: false },
-        rate_limit_reset_credits: { available_count: options.availableCount },
-      }),
-    }),
-  ).resolves.toStrictEqual({ status: "published" });
-  await expect(
-    publishUsage(token!, {
-      endpoint: "reset_credit_details",
-      observedAtMs: now(),
-      httpStatus: 200,
-      responseBody: JSON.stringify({ credits: [] }),
-    }),
-  ).resolves.toStrictEqual({ status: "published" });
+  expect(body.egress).toBeDefined();
+  expect(body.egress).not.toHaveProperty("observationToken");
+  for (const rule of body.egress?.rules ?? []) {
+    expect(rule).toMatchObject({ captureResponseBody: true });
+  }
 
   return HttpResponse.json({
     taskId: body.taskId,
@@ -188,12 +165,27 @@ async function completeEphemeralTaskWithWebhooks(
           method: "GET",
           path: "/backend-api/wham/usage",
           status: 200,
+          responseBody: JSON.stringify({
+            plan_type: "pro",
+            rate_limit: {
+              primary_window: {
+                used_percent: options.usedPercent,
+                limit_window_seconds: FIVE_HOURS,
+                reset_at: Math.floor((now() + 3_600_000) / 1000),
+              },
+            },
+            credits: { balance: "10", unlimited: false },
+            rate_limit_reset_credits: {
+              available_count: options.availableCount,
+            },
+          }),
         },
         {
           host: "chatgpt.com",
           method: "GET",
           path: "/backend-api/wham/rate-limit-reset-credits",
           status: 200,
+          responseBody: JSON.stringify({ credits: [] }),
         },
       ],
       requestsTruncated: false,
@@ -378,6 +370,7 @@ describe("Unified MITM subscription usage webhook", () => {
         tokens,
         "Run on Codex Account A",
       );
+      expect(execution.featureFlags).toBeUndefined();
       const validBody: WebhookSubscriptionUsageRequest = {
         accountId: accountA.providerId,
         endpoint: "usage",
@@ -439,16 +432,20 @@ describe("Unified MITM subscription usage webhook", () => {
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
-      // Running-sandbox firewall token ignores reset_credit_details endpoint.
-      await expect(
-        publishUsage(execution.firewallToken, {
-          accountId: accountA.providerId,
-          endpoint: "reset_credit_details",
-          observedAtMs: now(),
-          httpStatus: 200,
-          responseBody: JSON.stringify({ credits: [] }),
+      // Non-usage endpoints are rejected by the strict webhook schema.
+      await accept(
+        app()(webhookSubscriptionUsageContract).publish({
+          headers: { authorization: `Bearer ${execution.firewallToken}` },
+          body: {
+            accountId: accountA.providerId,
+            endpoint: "reset_credit_details" as "usage",
+            observedAtMs: now(),
+            httpStatus: 200,
+            responseBody: JSON.stringify({ credits: [] }),
+          },
         }),
-      ).resolves.toStrictEqual({ status: "ignored" });
+        [400],
+      );
 
       // Run bound to A publishes strictly to A.
       await expect(
@@ -481,8 +478,8 @@ describe("Unified MITM subscription usage webhook", () => {
   );
 
   it(
-    "populates fresh cache with zero EphemeralTasks, falls back to EphemeralTask after TTL via webhook, and rolls back cleanly when disabled",
-    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    "emits _refreshSubscriptionUsage only when cache is due, populates fresh cache with zero EphemeralTasks, falls back to EphemeralTask after TTL, and rolls back cleanly when disabled",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 2, 10, 0, 0);
       mockNow(start);
@@ -503,9 +500,11 @@ describe("Unified MITM subscription usage webhook", () => {
           }
           const body = (await request.json()) as {
             readonly taskId: string;
-            readonly egress?: { readonly observationToken?: string };
+            readonly egress?: {
+              readonly rules: readonly Record<string, unknown>[];
+            };
           };
-          return await completeEphemeralTaskWithWebhooks(body, {
+          return completeEphemeralTask(body, {
             usedPercent: 12,
             availableCount: 1,
           });
@@ -537,12 +536,12 @@ describe("Unified MITM subscription usage webhook", () => {
       ephemeralCalls = 0;
       directCalls = 0;
 
+      // Empty cache -> Run admission emits both _sandboxSubscriptionUsage and _refreshSubscriptionUsage.
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
-      expect(
-        run1.execution.featureFlags?.[
-          FeatureSwitchKey.SandboxSubscriptionUsage
-        ],
-      ).toBeTruthy();
+      expect(run1.execution.featureFlags).toStrictEqual({
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+        _refreshSubscriptionUsage: true,
+      });
 
       const published = await publishUsage(run1.execution.firewallToken, {
         accountId: account.providerId,
@@ -560,6 +559,12 @@ describe("Unified MITM subscription usage webhook", () => {
       });
       expect(published).toStrictEqual({ status: "published" });
 
+      // Fresh cache -> next Run admission enables host MITM observation without triggering a background probe.
+      const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
+      expect(run2.execution.featureFlags).toStrictEqual({
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+      });
+
       // List reads receive fresh snapshot with 0 EphemeralTask and 0 direct reads.
       const item = await listSubscription(actor, account.providerId);
       expect(ephemeralCalls).toBe(0);
@@ -569,7 +574,7 @@ describe("Unified MITM subscription usage webhook", () => {
       expect(item?.subscriptionResetCredits).toBe(2);
 
       // After 5m TTL, a stale list read without a newer running-sandbox publish
-      // falls back to an isolated EphemeralTask read that posts via observationToken.
+      // falls back to an isolated EphemeralTask read returning responseBody synchronously.
       mockNow(start + FIVE_MINUTES_MS + 1000);
       ephemeralSucceeds = true;
       ephemeralCalls = 0;
@@ -584,9 +589,26 @@ describe("Unified MITM subscription usage webhook", () => {
         12,
       );
 
+      // Host-observed 401 arms 60m cooldown -> Run admission omits _refreshSubscriptionUsage
+      // even after the 5m cache TTL expires.
+      mockNow(start + FIVE_MINUTES_MS + 2000);
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "usage",
+          observedAtMs: now(),
+          httpStatus: 401,
+        }),
+      ).resolves.toStrictEqual({ status: "auth_rejected" });
+      mockNow(start + 2 * FIVE_MINUTES_MS + 2000);
+      await refreshRunnerHeartbeat();
+      const run3 = await launchCodexRun(actor, tokens, "Cooldown Codex run");
+      expect(run3.execution.featureFlags).toStrictEqual({
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+      });
+
       // Disabling the flag ignores running-sandbox webhooks and rolls back
       // immediately to direct API reads.
-      mockNow(start + 2 * FIVE_MINUTES_MS + 2000);
       await setFeatureSwitches(actor, {
         [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
       });
@@ -602,6 +624,7 @@ describe("Unified MITM subscription usage webhook", () => {
       directSucceeds = true;
       ephemeralCalls = 0;
       directCalls = 0;
+      mockNow(start + 70 * 60_000);
       const directRollback = await listSubscription(actor, account.providerId);
       expect(ephemeralCalls).toBe(0);
       expect(directCalls).toBe(1);

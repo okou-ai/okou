@@ -23,6 +23,78 @@ use guest_contracts::subscription_usage::{
 };
 use tokio_util::sync::CancellationToken;
 
+use crate::workload_containment::WorkloadContainment;
+
+/// ExecutionContext feature flag requesting one background Codex usage probe
+/// during a running sandbox turn.
+pub(crate) const REFRESH_SUBSCRIPTION_USAGE_FEATURE_FLAG: &str = "_refreshSubscriptionUsage";
+
+const RUNNING_SANDBOX_TRIGGER_TIMEOUT: Duration = Duration::from_secs(14);
+const RUNNING_SANDBOX_CLEANUP_GRACE: Duration = Duration::from_secs(1);
+
+pub(crate) fn has_test_codex_binary_override() -> bool {
+    #[cfg(debug_assertions)]
+    {
+        codex::has_test_codex_binary_override()
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        false
+    }
+}
+
+/// Best-effort background Codex usage trigger scoped to one running sandbox turn.
+///
+/// Spawns the isolated probe once in the background and ignores its output so
+/// the host MITM proxy observes the upstream `/wham/usage` response. Always
+/// call [`Self::cancel_and_cleanup`] before exiting the turn; `Drop` remains a
+/// synchronous cancellation safety net.
+pub(crate) struct BackgroundCodexUsageTrigger {
+    cancel: CancellationToken,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl BackgroundCodexUsageTrigger {
+    pub(crate) fn start(containment: Option<WorkloadContainment>) -> Self {
+        let cancel = CancellationToken::new();
+        let task_cancel = cancel.clone();
+        let request = CodexSubscriptionUsageRequest {
+            account_id: None,
+            exclude_reset_credit_details: true,
+            timeout: RUNNING_SANDBOX_TRIGGER_TIMEOUT,
+            proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
+        };
+        let task = tokio::spawn(async move {
+            let _ = codex::trigger(&request, containment.as_ref(), task_cancel).await;
+        });
+        Self {
+            cancel,
+            task: Some(task),
+        }
+    }
+
+    pub(crate) async fn cancel_and_cleanup(mut self) {
+        self.cancel.cancel();
+        if let Some(mut task) = self.task.take()
+            && tokio::time::timeout(RUNNING_SANDBOX_CLEANUP_GRACE, &mut task)
+                .await
+                .is_err()
+        {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for BackgroundCodexUsageTrigger {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
 /// Trusted proxy CA environment variables forwarded to the isolated probe child.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProxyCaEnv {
@@ -84,7 +156,7 @@ pub async fn collect_codex(
         return false;
     }
 
-    codex::trigger(request, cancel).await
+    codex::trigger(request, None, cancel).await
 }
 
 #[derive(Debug, PartialEq, Eq)]

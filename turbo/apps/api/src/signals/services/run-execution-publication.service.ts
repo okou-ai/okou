@@ -81,6 +81,8 @@ export const prepareExecutionNetworkPolicy$ = command(
   },
 );
 
+const REFRESH_SUBSCRIPTION_USAGE_FLAG = "_refreshSubscriptionUsage";
+
 export function buildExecutionContext(args: {
   readonly run: ExecutionPublicationRun;
   readonly reuseKey: string;
@@ -90,6 +92,7 @@ export function buildExecutionContext(args: {
   readonly subscriptionAccount?: {
     readonly providerType: string;
     readonly accountId: string;
+    readonly usageDue?: boolean;
   };
 }) {
   const refreshes = args.networkPolicyInputs
@@ -100,10 +103,20 @@ export function buildExecutionContext(args: {
     featureFlags: preparedFeatureFlags,
     ...runnerContext
   } = args.preparedContext;
-  const runnerFeatureFlags = preparedFeatureFlags[
-    FeatureSwitchKey.SandboxSubscriptionUsage
-  ]
-    ? { [FeatureSwitchKey.SandboxSubscriptionUsage]: true }
+  const sandboxUsageEnabled = Boolean(
+    preparedFeatureFlags[FeatureSwitchKey.SandboxSubscriptionUsage],
+  );
+  const refreshSubscriptionUsage =
+    sandboxUsageEnabled &&
+    args.subscriptionAccount?.providerType === "codex-oauth-token" &&
+    args.subscriptionAccount.usageDue === true;
+  const runnerFeatureFlags = sandboxUsageEnabled
+    ? {
+        [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
+        ...(refreshSubscriptionUsage
+          ? { [REFRESH_SUBSCRIPTION_USAGE_FLAG]: true }
+          : {}),
+      }
     : undefined;
   return {
     ...runnerContext,

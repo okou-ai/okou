@@ -16,13 +16,16 @@ import type { prepareCodexResetCreditExpiryRead } from "./codex-reset-credit-exp
 import type {
   SubscriptionCreditsMetadata,
   SubscriptionUsageMetadata,
+  SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
 import {
   codexResetWindow,
-  codexUsageFromWindows,
   codexWindowPeriod,
+  FIVE_HOUR_SECONDS,
   providerUsageWindow,
+  selectLiveWindow,
+  WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
 const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
@@ -97,7 +100,7 @@ type RateLimitWindow = zInfer<typeof rateLimitWindowSchema>;
 type CodexNamedMetadata = zInfer<typeof namedMetadataSchema>;
 type CodexUsageResponse = zInfer<typeof codexUsageResponseSchema>;
 
-interface CodexUsageMetadata {
+export interface CodexUsageMetadata {
   readonly accountEmail: string | null;
   readonly planType: string | null;
   readonly workspaceName: string | null;
@@ -262,6 +265,40 @@ export interface ParsedCodexUsageResponse {
   readonly subscriptionResetCredits: number | null;
 }
 
+function subscriptionUsageFromRateLimit(
+  primary: SubscriptionUsageWindowMetadata | null,
+  secondary: SubscriptionUsageWindowMetadata | null,
+  nowMs: number,
+): SubscriptionUsageMetadata | null {
+  // Known durations identify their slot regardless of provider order.
+  // Other durations and missing durations follow primary/secondary order.
+  function forPeriod(
+    seconds: number,
+    positional: SubscriptionUsageWindowMetadata | null,
+  ) {
+    const candidates = [primary, secondary].filter(
+      (window): window is SubscriptionUsageWindowMetadata => {
+        return window !== null && window.windowSeconds === seconds;
+      },
+    );
+    if (
+      positional &&
+      positional.windowSeconds !== FIVE_HOUR_SECONDS &&
+      positional.windowSeconds !== WEEK_SECONDS
+    ) {
+      candidates.push(positional);
+    }
+    return selectLiveWindow(candidates, nowMs);
+  }
+  const fiveHour = forPeriod(FIVE_HOUR_SECONDS, primary);
+  const weekly = forPeriod(WEEK_SECONDS, secondary);
+
+  if (!fiveHour && !weekly) {
+    return null;
+  }
+  return { fiveHour, weekly };
+}
+
 function extractCodexUsageFields(
   data: CodexUsageResponse,
   receivedAtMs: number,
@@ -275,7 +312,7 @@ function extractCodexUsageFields(
     data.rate_limit?.secondary_window,
     receivedAtMs,
   );
-  const subscriptionUsage = codexUsageFromWindows(
+  const subscriptionUsage = subscriptionUsageFromRateLimit(
     primary,
     secondary,
     windowReferenceMs,

@@ -160,7 +160,6 @@ impl RetainedSandbox {
             timeout_ms,
             guest_stdin,
             rules,
-            observation_token,
         } = request;
         let client_ip = self
             .sandbox
@@ -181,13 +180,10 @@ impl RetainedSandbox {
                 client_ip,
                 timeout_ms + REGISTRATION_GRACE_MS,
                 &rules,
-                observation_token
-                    .as_ref()
-                    .map(api_contracts::SecretUtf8Text::expose),
                 Instant::now() + CONTROL_TIMEOUT,
             )
             .await;
-        drop((rules, observation_token));
+        drop(rules);
         if let Err(error) = registered {
             if MitmEphemeralControl::registration_was_rejected(&error) {
                 self.registration = None;
@@ -382,6 +378,8 @@ fn task_response(
                     path: request.path,
                     status: request.status.map(u64::from),
                     retry_after_seconds: request.retry_after_seconds,
+                    response_body: request.response_body,
+                    response_body_truncated: request.response_body_truncated,
                 })
                 .collect(),
             requests_truncated: summary.requests_truncated,

@@ -1,5 +1,6 @@
 """Process-local egress policy and observations for non-Run sandboxes."""
 
+import json
 import math
 import re
 import threading
@@ -27,9 +28,11 @@ _MAX_RULES = 16
 _MAX_REQUESTS = 32
 _MAX_DENIED_COUNT = (1 << 32) - 1
 _MAX_ENTRIES = 256
-_MAX_OBSERVATION_TOKEN_LENGTH = 2_048
-_OBSERVATION_TOKEN_MIN = 0x21
-_OBSERVATION_TOKEN_MAX = 0x7E
+MAX_RESPONSE_BODY_BYTES = 16 * 1024
+_MAX_TOTAL_RESPONSE_BODY_JSON_BYTES = 32 * 1024
+# runner_control rejects control replies over 64 KiB; keep serialized requests
+# under 56 KiB so the JSON-RPC envelope always fits with margin.
+_MAX_REQUESTS_JSON_BYTES = 56 * 1024
 _MAX_RETRY_AFTER_LENGTH = 128
 _MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60
 _TWO_DIGIT_YEAR_WINDOW = 50
@@ -58,6 +61,7 @@ _OPTIONAL_RULE_KEYS = {
     "exactPaths",
     "injectHeaders",
     "stripHeaders",
+    "captureResponseBody",
 }
 _PROTECTED_HEADERS = (
     frozenset(
@@ -175,6 +179,7 @@ class Rule:
     exact_paths: frozenset[str]
     inject_headers: tuple[tuple[bytes, bytes], ...] = field(repr=False)
     strip_headers: frozenset[bytes]
+    capture_response_body: bool = False
 
     def matches(self, host: str, port: int, method: str, path: str) -> bool:
         return (
@@ -263,6 +268,9 @@ def _rule(raw: object) -> Rule:
         ):
             raise ValueError("invalid injected header")
         headers[name] = value.encode("ascii")
+    capture_response_body = raw.get("captureResponseBody", False)
+    if type(capture_response_body) is not bool:
+        raise ValueError("invalid captureResponseBody")
     return Rule(
         host,
         port,
@@ -271,6 +279,7 @@ def _rule(raw: object) -> Rule:
         frozenset(exact_paths),
         tuple(sorted(headers.items())),
         frozenset(_header_name(name) for name in strip),
+        capture_response_body,
     )
 
 
@@ -290,19 +299,8 @@ class Observation(TypedDict):
     path: str
     status: int | None
     retryAfterSeconds: NotRequired[int]
-
-
-def _parse_observation_token(egress: dict[str, object]) -> str | None:
-    if "observationToken" not in egress:
-        return None
-    token = egress["observationToken"]
-    if (
-        not isinstance(token, str)
-        or not 1 <= len(token) <= _MAX_OBSERVATION_TOKEN_LENGTH
-        or not all(_OBSERVATION_TOKEN_MIN <= ord(ch) <= _OBSERVATION_TOKEN_MAX for ch in token)
-    ):
-        raise ValueError("invalid observation token")
-    return token
+    responseBody: NotRequired[str]
+    responseBodyTruncated: NotRequired[bool]
 
 
 @dataclass(repr=False)
@@ -313,10 +311,10 @@ class Entry:
     ttl_ms: int
     expires_at: float
     rules: tuple[Rule, ...]
-    observation_token: str | None = field(default=None, repr=False)
     requests: list[Observation] = field(default_factory=list)
     requests_truncated: bool = False
     denied_count: int = 0
+    response_body_json_bytes: int = 0
 
     def active_rules(self) -> tuple[Rule, ...] | None:
         return self.rules if time.monotonic() < self.expires_at else None
@@ -344,17 +342,12 @@ class EphemeralRegistry:
         egress = params["egress"]
         if type(ttl) is not int or not _MIN_TTL_MS <= ttl <= _MAX_TTL_MS:
             raise ValueError("invalid TTL")
-        if (
-            not isinstance(egress, dict)
-            or "rules" not in egress
-            or (egress.keys() - {"rules", "observationToken"})
-        ):
+        if not isinstance(egress, dict) or set(egress) != {"rules"}:
             raise ValueError("invalid egress policy")
         raw_rules = egress["rules"]
         if not isinstance(raw_rules, list) or len(raw_rules) > _MAX_RULES:
             raise ValueError("invalid egress rules")
         rules = tuple(_rule(rule) for rule in raw_rules)
-        observation_token = _parse_observation_token(egress)
         with self._lock:
             now = time.monotonic()
             for entry in self._entries.values():
@@ -362,14 +355,12 @@ class EphemeralRegistry:
                     # Release stale credentials. Preserve deny ownership: the
                     # control server cannot prove the sandbox has stopped.
                     entry.rules = ()
-                    entry.observation_token = None
             existing = self._entries.get(client_ip)
             if existing is not None:
                 if (
                     existing.task_id != task_id
                     or now >= existing.expires_at
                     or existing.rules != rules
-                    or existing.observation_token != observation_token
                     or existing.ttl_ms != ttl
                 ):
                     raise RegistrationConflictError
@@ -384,7 +375,6 @@ class EphemeralRegistry:
                     ttl,
                     now + ttl / 1_000,
                     rules,
-                    observation_token=observation_token,
                 )
         return {"registered": True, "taskId": task_id, "clientIp": client_ip}
 
@@ -400,7 +390,6 @@ class EphemeralRegistry:
                 raise RegistrationConflictError
             del self._entries[client_ip]
             entry.rules = ()
-            entry.observation_token = None
             return {
                 "removed": True,
                 "egress": {
@@ -435,13 +424,44 @@ class EphemeralRegistry:
         status: int,
         *,
         retry_after_seconds: int | None = None,
+        response_body: str | None = None,
+        response_body_truncated: bool = False,
     ) -> None:
         with self._lock:
             entry = self.lookup(client_ip)
-            if entry is not None and entry.registration == registration:
-                entry.requests[index]["status"] = status
-                if retry_after_seconds is not None:
-                    entry.requests[index]["retryAfterSeconds"] = retry_after_seconds
+            if entry is None or entry.registration != registration:
+                return
+            observation = entry.requests[index]
+            observation["status"] = status
+            if retry_after_seconds is not None:
+                observation["retryAfterSeconds"] = retry_after_seconds
+            if response_body_truncated:
+                observation["responseBodyTruncated"] = True
+                return
+            if response_body is None:
+                return
+            body_utf8_len = len(response_body.encode("utf-8"))
+            # Match runner_control's compact ASCII JSON encoding so budget checks
+            # reflect exact control-frame wire size.
+            body_json_len = len(
+                json.dumps(response_body, separators=(",", ":"), allow_nan=False).encode()
+            )
+            if (
+                body_utf8_len > MAX_RESPONSE_BODY_BYTES
+                or entry.response_body_json_bytes + body_json_len
+                > _MAX_TOTAL_RESPONSE_BODY_JSON_BYTES
+            ):
+                observation["responseBodyTruncated"] = True
+                return
+            observation["responseBody"] = response_body
+            serialized_requests_len = len(
+                json.dumps(entry.requests, separators=(",", ":"), allow_nan=False).encode()
+            )
+            if serialized_requests_len > _MAX_REQUESTS_JSON_BYTES:
+                del observation["responseBody"]
+                observation["responseBodyTruncated"] = True
+                return
+            entry.response_body_json_bytes += body_json_len
 
 
 registry = EphemeralRegistry()

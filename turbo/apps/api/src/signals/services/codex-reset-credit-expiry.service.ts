@@ -349,17 +349,7 @@ interface EphemeralResetCreditAfterDispatchInput {
   readonly availableCount?: number | null;
   readonly egressObservation?: EphemeralResetCreditDetailsObservation | null;
   readonly detailsObserved?: boolean;
-  readonly committedExpiresAt?: string | null;
-}
-
-function parseFutureExpiry(value: string | null | undefined): Date | null {
-  if (!value) {
-    return null;
-  }
-  const parsed = new Date(value);
-  return !Number.isNaN(parsed.getTime()) && parsed.getTime() > now()
-    ? parsed
-    : null;
+  readonly parsedExpiresAt?: Date | null;
 }
 
 function applyNonOkDetailsObservation(
@@ -478,7 +468,9 @@ export function prepareCodexEphemeralResetCreditExpiry(
         return cachedValue();
       }
       if (input.detailsObserved) {
-        entry.expiresAt = parseFutureExpiry(input.committedExpiresAt);
+        const candidate = input.parsedExpiresAt ?? null;
+        entry.expiresAt =
+          candidate && candidate.getTime() > now() ? candidate : null;
         entry.trustedUntil = now() + TTL_MS;
         record("success");
         return entry.expiresAt;

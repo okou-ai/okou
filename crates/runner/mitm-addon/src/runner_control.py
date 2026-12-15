@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 import addon_process_logging
-import codex_subscription_usage
 import ephemeral_registry
 import jsonl_writer
 import registry_observation
@@ -221,7 +220,7 @@ class ControlServer:
             if generation != self._generation:
                 return self._error(request_id, "stale_generation")
             if method in {"ephemeral.register", "ephemeral.unregister"}:
-                return await self._ephemeral(request_id, method, request["params"])
+                return self._ephemeral(request_id, method, request["params"])
             if method == "usage.snapshot":
                 params = request["params"]
                 if set(params) != {"runId"}:
@@ -275,7 +274,7 @@ class ControlServer:
             "data": data,
         }
 
-    async def _ephemeral(
+    def _ephemeral(
         self, request_id: str, method: str, params: dict[str, object]
     ) -> dict[str, object]:
         owner = self._ephemeral_owner
@@ -283,18 +282,13 @@ class ControlServer:
             return self._error(request_id, "not_ready")
         try:
             operation = owner.register if method == "ephemeral.register" else owner.unregister
-            data = operation(params)
+            return self._result(request_id, operation(params))
         except TypeError:
             return self._error(request_id, "invalid_request")
         except ephemeral_registry.RegistrationConflictError:
             return self._error(request_id, "conflict")
         except ephemeral_registry.RegistryFullError:
             return self._error(request_id, "busy")
-        if method == "ephemeral.unregister":
-            task_id = params.get("taskId")
-            if isinstance(task_id, str):
-                await codex_subscription_usage.wait_ephemeral_forwards(task_id)
-        return self._result(request_id, data)
 
     async def _delivery(
         self, request_id: str, method: str, params: dict[str, object]

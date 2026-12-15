@@ -137,7 +137,10 @@ export function storedSubscription(account: AccountRow) {
 
 export type StoredSubscription = ReturnType<typeof storedSubscription>;
 
-function freshQuota(stored: StoredSubscription, nowMs: number): boolean {
+function freshQuota(
+  stored: Pick<StoredSubscription, "snapshot" | "cachedAtMs">,
+  nowMs: number,
+): boolean {
   const { snapshot, cachedAtMs } = stored;
   if (!fresh(cachedAtMs, nowMs)) {
     return false;
@@ -181,6 +184,39 @@ export function subscriptionUsageDue(
     return false;
   }
   return !freshQuota(stored, nowMs);
+}
+
+/** Lightweight cache-freshness check for Run admission without loading full account rows. */
+export function isSubscriptionUsageCacheDue(
+  account: Pick<
+    AccountRow,
+    "needsReconnect" | "subscriptionUsageCache" | "subscriptionUsageCachedAt"
+  >,
+  nowMs: number,
+): boolean {
+  if (account.needsReconnect) {
+    return false;
+  }
+  const pendingExpiresAtMs =
+    account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
+  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
+    return false;
+  }
+  const snapshot = account.subscriptionUsageCache
+    ? storedSubscriptionUsageCacheSchema.safeParse(
+        account.subscriptionUsageCache,
+      ).data
+    : undefined;
+  if ((snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
+    return false;
+  }
+  return !freshQuota(
+    {
+      snapshot,
+      cachedAtMs: account.subscriptionUsageCachedAt?.getTime(),
+    },
+    nowMs,
+  );
 }
 
 function selectWindowReset(
