@@ -250,6 +250,22 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Verify the release CLI rejects an ad hoc service signature
+        if: github.event_name == 'pull_request'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          OKOU_NODE_APP_ZIP: ${{ runner.temp }}/node.zip
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path crates/Cargo.toml --target aarch64-apple-darwin -p okou-node
+          workspace="$(mktemp -d)"
+          cp crates/target/aarch64-apple-darwin/release/okou-node "$workspace/"
+          if HOME="$workspace" "$workspace/okou-node" run --service 2>"$workspace/result"; then
+            exit 1
+          fi
+          grep -F 'Invalid Okou Node.app signature' "$workspace/result"
+          test ! -e "$workspace/Okou Node.app"
+
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'
         run: .github/scripts/report-sccache-stats.sh

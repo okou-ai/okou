@@ -79,8 +79,7 @@ pub async fn run_node_service(
 
     let mut capabilities = supported_capabilities();
     #[cfg(target_os = "linux")]
-    if crate::node::screen::greeter_socket().is_some()
-        || crate::doctor::linux::session().is_some()
+    if crate::node::screen::greeter_socket().is_some() || crate::doctor::linux::session().is_some()
     {
         node.native_screen.send_replace(true);
         capabilities.push("node.screen.v2".to_string());

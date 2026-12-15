@@ -5,6 +5,19 @@ import shutil
 import sys
 
 wayland = sys.argv[1] == "Wayland"
+if sys.argv[1] == "seat0":
+    try:
+        seat = seat_session(GLib.MainLoop(), False)
+    except PermissionError as error:
+        print(str(error))
+        sys.exit(0)
+    if seat is None:
+        print("DEFER Private seat socket available. User desktop checks deferred until login.")
+        sys.exit(0)
+    wayland = os.environ["XDG_SESSION_TYPE"] == "wayland"
+    if wayland:
+        print("PORTAL")
+
 agent = shutil.which("agent-desktop")
 if not agent:
     print("INFO Optional agent-desktop is absent from the service PATH.")

@@ -13,7 +13,8 @@ pub(crate) fn session() -> Option<&'static str> {
 }
 
 pub(super) async fn probe(report: &mut Report) {
-    let Some(session) = session() else {
+    let seat = crate::node::screen::greeter_socket().is_some();
+    let Some(session) = (if seat { Some("seat0") } else { session() }) else {
         report.headless = true;
         report.line(
             "SKIP",
@@ -23,23 +24,36 @@ pub(super) async fn probe(report: &mut Report) {
         return;
     };
     report.line("OK", "Session", session);
-    let result = output(Command::new("/usr/bin/python3").args([
-        "-IB",
-        "-c",
-        include_str!("linux.py"),
-        session,
-    ]))
-    .await;
+    // Use the same logind owner and active-session checks as a real pairing.
+    // Import helper definitions without calling its capture entry point.
+    let script = if seat {
+        concat!(
+            "__name__ = 'okou_screen'\n",
+            include_str!("../node/screen.py"),
+            "\n",
+            include_str!("linux.py")
+        )
+    } else {
+        include_str!("linux.py")
+    };
+    let result =
+        output(Command::new("/usr/bin/python3").args(["-IB", "-c", script, session])).await;
     let Ok(result) = result else {
         report.issue(
             "Desktop",
-            "Check /usr/bin/python3, the session bus and display access.",
+            "Check /usr/bin/python3, PyGObject, GStreamer, session bus and display access.",
         );
         return;
     };
     let mut screen = true;
+    let mut wayland = session == "Wayland";
     for line in result.lines() {
-        if let Some(detail) = line.strip_prefix("INFO ") {
+        if line == "PORTAL" {
+            wayland = true;
+        } else if let Some(detail) = line.strip_prefix("DEFER ") {
+            report.line("SKIP", "Desktop", detail);
+            return;
+        } else if let Some(detail) = line.strip_prefix("INFO ") {
             report.line("INFO", "Desktop", detail);
         } else if let Some(detail) = line.strip_prefix("AGENT ") {
             report.issue("agent-desktop", detail);
@@ -52,7 +66,7 @@ pub(super) async fn probe(report: &mut Report) {
         report.line(
             "OK",
             "Remote Desktop",
-            if session == "Wayland" {
+            if wayland {
                 "Portal available. Approve screen, keyboard and pointer access when connecting."
             } else {
                 "X11 prerequisites available"

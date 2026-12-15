@@ -1,6 +1,5 @@
 """Exercise the standalone and embedded probes without enrolling a device."""
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -45,6 +44,10 @@ def check(node, home, embedded):
                 if sys.platform == "darwin":
                     assert "Cannot check screen permissions" not in result.stdout
                     assert "Permission probe failed" not in result.stdout
+                    if "Accessibility and Screen Recording granted" in result.stdout:
+                        assert ("node.screen.v2 enabled locally" in result.stdout) == (not embedded)
+                    else:
+                        assert "ACTION" in result.stdout
                 else:
                     assert "No graphical session" in result.stdout
         finally:
