@@ -230,8 +230,10 @@ internal fun SessionRoot(
                             }
                         } else null
                     val settingsModel = ready?.settings ?: entries?.settings
-                    val activeTimezone =
-                        ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value?.timezone
+                    val preferences =
+                        ready?.preferences?.uiState?.collectAsStateWithLifecycle()?.value
+                    val confirmedTimezone =
+                        preferences?.confirmed?.timezone
                             ?: state.cachedPreferences?.timezone
                             ?: java.util.TimeZone.getDefault().id
                     val switches =
@@ -256,7 +258,7 @@ internal fun SessionRoot(
                         workflowDirectoryReadAnnouncements =
                             entries?.workflowDirectoryReadAnnouncements,
                         workflowDetailReadAnnouncements = entries?.workflowDetailReadAnnouncements,
-                        workflowTimezone = activeTimezone,
+                        workflowTimezone = preferences?.timezone ?: confirmedTimezone,
                         projectExpansion =
                             ready?.projectExpansion
                                 ?: opened?.projectExpansion
@@ -275,7 +277,7 @@ internal fun SessionRoot(
                                 state,
                                 identity.workspaceId,
                                 workspace,
-                                activeTimezone,
+                                confirmedTimezone,
                                 open,
                                 close,
                                 switchWorkspace,
@@ -514,7 +516,7 @@ private fun WorkspaceSettingsContent(
     state: SessionUiState,
     workspaceId: String,
     workspace: WorkspaceMembership?,
-    activeTimezone: String,
+    confirmedTimezone: String,
     open: (SettingsDestination) -> Unit,
     close: () -> Unit,
     switchWorkspace: (String) -> Unit,
@@ -659,7 +661,7 @@ private fun WorkspaceSettingsContent(
                 ModelUsagePage(
                     workspaceName = workspaceName,
                     model = settings.modelUsage,
-                    timezone = activeTimezone,
+                    timezone = confirmedTimezone,
                     startupReadFailed = startupReadFailed,
                 )
             }

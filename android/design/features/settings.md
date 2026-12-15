@@ -857,6 +857,11 @@ installed catalog.
   `https://github.com/okou-ai/okou/commit/<sha>`, restores keyboard focus on Back,
   and exits cleanly to Overview if
   `_debug` is turned off while viewing the page.
+- Change the time zone from Tokyo to Los Angeles and open `Model usage` while
+  the save is pending. Verify the picker shows Los Angeles and `Today` loads
+  Tokyo totals. A rejected save keeps those totals without another request.
+  A confirmed save reloads `Today` once for Los Angeles, even if the Morning
+  Brief schedule still needs repair.
 - With `usageSubscriptionTokens` disabled, verify `Model usage` is hidden under
   `Model` in Settings Overview. With `usageSubscriptionTokens` enabled, verify
   `Model usage` appears below `Model accounts` with `monitoring`, opens using
