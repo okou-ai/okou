@@ -949,10 +949,10 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
         },
         PromptErrorCase {
             chunks: &[
-                "Example:\n```\n⚠ PERMISSION_DENIED (code 403): example\n⚠ Verification Required\n```\n⚠ Verification Required\n",
+                "Example:\n```\n⚠ example\n⚠ PERMISSION_DENIED (code 403): example\n⚠ Verification Required\n```\n⚠ Verification Required\n",
             ],
             expected_partial: Some(
-                "Example:\n```\n⚠ PERMISSION_DENIED (code 403): example\n⚠ Verification Required\n```",
+                "Example:\n```\n⚠ example\n⚠ PERMISSION_DENIED (code 403): example\n⚠ Verification Required\n```",
             ),
             expected_reason: Some(FailureReason::GoogleAccountVerificationRequired),
             expected_message: "Google requires account verification in Antigravity",
@@ -1078,7 +1078,8 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
             "```\n",
         ],
         &[
-            "Example:\n⚠ Error 403, Message: first\n⚠ Error 403, Message: second\n⚠ Error 403, Message: third\n",
+            "Example:\n⚠ Error 403, Message: first\n⚠ Error 403, Message: second\n",
+            "⚠ Error 403, Message: third\n⚠ Verification Required\n",
             "end, Status: PERMISSION_DENIED, Details: []\nMore prose.\n",
         ],
         &["For example:\n⚠ agent executor error:   \n"],

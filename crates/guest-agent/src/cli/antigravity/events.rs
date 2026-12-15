@@ -964,7 +964,7 @@ impl PendingNotice {
     fn split(text: &str) -> (&str, Self) {
         let mut start = text.len();
         let mut failure = None;
-        let mut boundaries = None;
+        let mut boundaries: Option<NoticeBoundaries> = None;
         for (index, _) in text.match_indices('\n') {
             let suffix = &text[index..];
             if TERMINAL_NOTICE_START.starts_with(suffix) {
@@ -974,17 +974,20 @@ impl PendingNotice {
             let Some(body) = suffix.strip_prefix(TERMINAL_NOTICE_START) else {
                 continue;
             };
-            // Only HTTP errors can span three warning lines.
-            if let Some((next, marker)) = body.match_indices(TERMINAL_NOTICE_START).nth(1)
-                && !boundaries
-                    .get_or_insert_with(|| NoticeBoundaries::scan(text))
-                    .allows(index, &body[..next + marker.len()])
+            // Only HTTP errors can span three warning lines. Try the outer
+            // notice directly before indexing a block of quoted examples.
+            let nested = body.match_indices(TERMINAL_NOTICE_START).nth(1);
+            if let (Some(bounds), Some((next, marker))) = (&boundaries, nested)
+                && !bounds.allows(index, &body[..next + marker.len()])
             {
                 continue;
             }
             failure = Self::classify(body);
             if failure.is_none() {
                 if !is_recognized_prompt_error_prefix(body) {
+                    if nested.is_some() {
+                        boundaries.get_or_insert_with(|| NoticeBoundaries::scan(text));
+                    }
                     continue;
                 }
                 // A complete hook or HTTP error owns its warning lines. An
