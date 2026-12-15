@@ -58,6 +58,12 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
+                "app/src/main/kotlin/ai/okou/android/OkouNavDisplay.kt",
+                "import androidx.navigationevent.compose.NavigationBackHandler\n"
+                "fun Host() { NavigationBackHandler(state, onBackCompleted = {}) }\n",
+            )
+            self.write_source(
+                root,
                 "app/src/main/kotlin/ai/okou/android/ExampleNavBack.kt",
                 "import androidx.navigationevent.compose.*\n"
                 "fun Screen() { NavigationBackHandler(state, onBackCompleted = {}) }\n",

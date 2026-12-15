@@ -362,7 +362,8 @@ private fun ArtifactPreviewSequenceContent(
     LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
         if (page.restoreSourceArtifactId != selected) page.restoreSourceArtifactId = null
         visit.selectedIndex = settledPage
-        model.select(
+        model.selectForVisit(
+            visit,
             selected,
             selectedEntry.item,
             sourceChatId = visit.threadId ?: visit.query?.chatThreadId,

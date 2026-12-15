@@ -1,9 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LivePageHost
-import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouNavDisplay
 import ai.okou.android.R
 import ai.okou.android.WorkspacePageDirection
 import ai.okou.android.chat.ChatArtifactActions
@@ -20,7 +19,6 @@ import ai.okou.android.chat.FullCodePage
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.chat.rememberFullCodePageState
-import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationResumed
@@ -37,10 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.atomic.AtomicLong
 import okio.ByteString
 
@@ -122,22 +117,17 @@ internal fun ArtifactDocumentHost(
 ) {
     val interactive = LocalDestinationInteractive.current
     val overlay = retainLivePageContent(interactive, model.documentOverlay)
-    val destination: Any = overlay ?: RootDocumentPage
+    val backStack: List<Any> =
+        if (overlay != null) listOf(RootDocumentPage, overlay) else listOf(RootDocumentPage)
     val rootReading = rememberArtifactPageHolder()
-    LivePageHost(
-        destination,
-        currentWindowSizeDp(),
-        Modifier.fillMaxSize(),
+    OkouNavDisplay(
+        backStack = backStack,
+        modifier = Modifier.fillMaxSize(),
         contentKey = { page ->
             if (page is ArtifactDocumentOverlay) page.overlayId else RootDocumentPage
         },
+        onBack = overlay?.let { current -> { model.closeDocumentOverlay(current) } },
         pauseOnDrag = true,
-        predictiveBack =
-            if (overlay != null) {
-                LivePredictiveBackSpec<Any>(RootDocumentPage) {
-                    model.closeDocumentOverlay(overlay)
-                }
-            } else null,
         transition = { from, to ->
             when {
                 from == RootDocumentPage && to is ArtifactDocumentOverlay ->
@@ -161,7 +151,7 @@ internal fun ArtifactDocumentHost(
     ) { entry ->
         if (entry !is ArtifactDocumentOverlay) {
             rootReading.SaveableStateProvider("root") { root() }
-            return@LivePageHost
+            return@OkouNavDisplay
         }
         val close = { model.closeDocumentOverlay(entry) }
         when (entry) {
@@ -195,29 +185,15 @@ internal fun ArtifactDocumentHost(
                 )
             }
             is ArtifactDocumentOverlay.Visit -> {
-                val owner = rememberViewModelStoreOwner()
-                val viewer =
-                    viewModel<ArtifactCatalogModel>(
-                        viewModelStoreOwner = owner,
-                        key = entry.overlayId.toString(),
-                    ) {
-                        model.documentOverlayModel(entry.visit)
-                    }
-                if (LocalDestinationInteractive.current) {
-                    LifecycleResumeEffect(viewer) {
-                        viewer.setActive(true, showCatalog = false)
-                        onPauseOrDispose { viewer.setActive(false) }
-                    }
-                }
                 val pageState = rememberArtifactPageState()
                 ArtifactPreviewSequence(
-                    model = viewer,
+                    model = model,
                     visit = entry.visit,
                     wide = wide,
                     onBack = close,
                     backLabel = R.string.artifact_return_preview,
                     page = pageState,
-                    saveLauncher = rememberArtifactSaveLauncher(viewer, pageState),
+                    saveLauncher = rememberArtifactSaveLauncher(model, pageState),
                     initiallyExpanded = entry.initiallyExpanded,
                     allowDocumentOverlay = false,
                     onReplaceDocumentVisit = { nextVisit, expanded ->
