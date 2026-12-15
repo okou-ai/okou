@@ -1793,6 +1793,8 @@
         "filesystemFullDescription": "這次執行無法再儲存檔案。請重試後繼續。",
         "filesystemFullTitle": "這次執行的儲存空間用完了",
         "fiveHourReset": "5 小時額度於 {{time}} 重置",
+        "googleAccountVerificationDescription": "請使用同一個 Google 帳戶開啟 Antigravity，完成驗證後再試一次。",
+        "googleAccountVerificationTitle": "Google 帳戶需要驗證",
         "inputTooLargeDescription": "請縮短訊息內容後重新傳送。",
         "inputTooLargeTitle": "你的訊息太大",
         "invalidApiKeyTitle": "你的訂閱登入需要更新",

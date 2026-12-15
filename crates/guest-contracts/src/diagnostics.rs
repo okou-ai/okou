@@ -745,8 +745,10 @@ pub enum FailureReason {
     InvalidCredentials,
     /// The provider account must accept updated consumer terms.
     TermsAcceptanceRequired,
-    /// The provider requires account verification before replying.
+    /// Anthropic requires account verification before replying.
     AccountVerificationRequired,
+    /// Google requires account verification in Antigravity.
+    GoogleAccountVerificationRequired,
     /// The model context window was exhausted.
     ContextWindowExceeded,
     /// The Codex app-server input limit was exceeded.
@@ -805,6 +807,7 @@ impl FailureReason {
             Self::InvalidCredentials => "invalid_credentials",
             Self::TermsAcceptanceRequired => "terms_acceptance_required",
             Self::AccountVerificationRequired => "account_verification_required",
+            Self::GoogleAccountVerificationRequired => "google_account_verification_required",
             Self::ContextWindowExceeded => "context_window_exceeded",
             Self::InputTooLarge => "input_too_large",
             Self::ProviderImageTooLarge => "provider_image_too_large",
@@ -845,6 +848,9 @@ impl From<FailureReason>
             FailureReason::InvalidCredentials => Self::InvalidCredentials,
             FailureReason::TermsAcceptanceRequired => Self::TermsAcceptanceRequired,
             FailureReason::AccountVerificationRequired => Self::AccountVerificationRequired,
+            FailureReason::GoogleAccountVerificationRequired => {
+                Self::GoogleAccountVerificationRequired
+            }
             FailureReason::ContextWindowExceeded => Self::ContextWindowExceeded,
             FailureReason::InputTooLarge => Self::InputTooLarge,
             FailureReason::ProviderImageTooLarge => Self::ProviderImageTooLarge,

@@ -52,6 +52,8 @@
     <string name="run_failure_insufficient_credits_description">Verifique o plano ou o saldo de créditos do seu espaço de trabalho.</string>
     <string name="run_failure_account_verification_required_title">É necessário verificar a conta do Claude</string>
     <string name="run_failure_account_verification_required_description">Sua conta do Claude não pode receber respostas no momento. Consulte o portal de verificação da Anthropic para saber o próximo passo.</string>
+    <string name="run_failure_google_account_verification_required_title">É preciso verificar sua conta do Google</string>
+    <string name="run_failure_google_account_verification_required_description">Abra o Antigravity com a mesma conta do Google, conclua a verificação e tente de novo.</string>
     <string name="run_failure_provider_bad_request_title">O provedor do modelo retornou um erro</string>
     <string name="run_failure_provider_bad_request_description">Tente novamente ou mude para outro modelo para continuar.</string>
     <string name="run_failure_provider_model_restricted_title">O modelo selecionado não está disponível</string>

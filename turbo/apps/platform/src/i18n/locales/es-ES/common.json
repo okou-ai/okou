@@ -1820,6 +1820,8 @@
         "filesystemFullDescription": "Este proceso no pudo guardar más archivos. Vuelve a intentarlo para continuar.",
         "filesystemFullTitle": "Este proceso se quedó sin espacio",
         "fiveHourReset": "El límite de 5 h se restablece {{time}}",
+        "googleAccountVerificationDescription": "Abre Antigravity con la misma cuenta de Google, completa la verificación y vuelve a intentarlo.",
+        "googleAccountVerificationTitle": "Debes verificar tu cuenta de Google",
         "inputTooLargeDescription": "Acorta el mensaje y vuelve a enviarlo.",
         "inputTooLargeTitle": "Tu mensaje es demasiado grande",
         "invalidApiKeyTitle": "Hay que actualizar el inicio de sesión de tu suscripción",

@@ -374,14 +374,19 @@ if mode == "quota-1525":
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
     finish(session)
     sys.exit(0)
-if mode == "ai-credits-low":
+if mode in ("ai-credits-low", "verification-required"):
+    notice = (
+        "Verification Required"
+        if mode == "verification-required"
+        else "Your AI credits balance is too low to continue."
+    )
     send_update(
         session,
         {
             "sessionUpdate": "agent_message_chunk",
             "content": {
                 "type": "text",
-                "text": "\n⚠ Your AI credits balance is too low to continue.\n",
+                "text": f"\n⚠ {notice}\n",
             },
         },
     )
@@ -1159,7 +1164,26 @@ if mode == "steer-after-executor-error-empty":
     finish(session)
     sys.exit(0)
 
-if mode == "steer-inherited-tool-then-error":
+if mode in ("steer-verification-combined", "steer-verification-separate"):
+    (directory / "ready").write_text(str(os.getpid()))
+    (steer_req,) = read_expected_requests("session/prompt")
+    send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    chunks = ["Partial answer.", "\n⚠ Verification Required\n"]
+    if mode == "steer-verification-combined":
+        chunks = ["".join(chunks)]
+    for text in chunks:
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": text},
+            },
+        )
+    send_result(steer_req["id"], {"stopReason": "end_turn"})
+    finish(session)
+    sys.exit(0)
+
+if mode in ("steer-inherited-tool-then-error", "steer-split-verification"):
     send_update(
         session,
         {
@@ -1175,6 +1199,20 @@ if mode == "steer-inherited-tool-then-error":
     # `agy` resolves P1 immediately with `end_turn` on steer arrival while P1's
     # in-flight tool finishes, then fails the LLM call carrying S1.
     send_result(prompt_req["id"], {"stopReason": "end_turn"})
+    if mode == "steer-split-verification":
+        send_update(
+            session,
+            {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "\n⚠ Verifi"},
+            },
+        )
+        remaining = "cation Required\n"
+    else:
+        remaining = (
+            "\n⚠ agent executor error: generating and executing: Error 401, "
+            "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
+        )
     send_update(
         session,
         {
@@ -1189,13 +1227,7 @@ if mode == "steer-inherited-tool-then-error":
         session,
         {
             "sessionUpdate": "agent_message_chunk",
-            "content": {
-                "type": "text",
-                "text": (
-                    "\n⚠ agent executor error: generating and executing: Error 401, "
-                    "Message: provider-private-marker, Status: UNAUTHENTICATED, Details: []\n"
-                ),
-            },
+            "content": {"type": "text", "text": remaining},
         },
     )
     send_result(steer_req["id"], {"stopReason": "end_turn"})

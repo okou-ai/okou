@@ -335,6 +335,7 @@ class HistoryProjectionTest {
                 "provider_request_timeout",
                 "provider_bad_request",
                 "account_verification_required",
+                "google_account_verification_required",
                 "provider_model_restricted",
                 "guest_memory_oom_killed",
                 "future_reason",

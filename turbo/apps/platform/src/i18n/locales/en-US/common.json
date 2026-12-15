@@ -1801,6 +1801,8 @@
         "filesystemFullDescription": "This run couldn't save more files. Try again to continue.",
         "filesystemFullTitle": "This run ran out of space",
         "fiveHourReset": "5h resets {{time}}",
+        "googleAccountVerificationDescription": "Open Antigravity with the same Google account, complete verification, then try again.",
+        "googleAccountVerificationTitle": "Google account verification required",
         "inputTooLargeDescription": "Shorten your message and send it again.",
         "inputTooLargeTitle": "Your message is too large",
         "invalidApiKeyTitle": "Your subscription sign-in needs updating",

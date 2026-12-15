@@ -521,6 +521,7 @@ fn is_info_level_job_failure(diagnostic: &FailureDiagnostic, error: &str) -> boo
                         | FailureReason::InvalidCredentials
                         | FailureReason::TermsAcceptanceRequired
                         | FailureReason::AccountVerificationRequired
+                        | FailureReason::GoogleAccountVerificationRequired
                         | FailureReason::ContextWindowExceeded
                         | FailureReason::ProviderImageTooLarge
                         | FailureReason::OutputTokenLimit

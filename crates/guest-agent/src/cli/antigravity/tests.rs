@@ -3,7 +3,7 @@ use super::backend::{
     build_child_env_values, has_non_empty_recovery_prompt, sanitize_operator_stderr_lines,
     session_id_from_response,
 };
-use super::events::{EventProjector, UsageTotals};
+use super::events::{EventProjector, TurnActivity, UsageTotals};
 use super::*;
 use guest_contracts::diagnostics::FailureReason;
 use guest_contracts::env::NativeContinuation;
@@ -225,6 +225,43 @@ fn tool_call_and_update_project_to_tool_use_and_tool_result() {
 }
 
 #[test]
+fn updates_for_an_existing_tool_do_not_split_the_final_notice() {
+    for first in ["tool_call", "tool_call_update"] {
+        let mut projector = EventProjector::new(MODEL, None);
+        projector.begin_session(SESSION_ID.into());
+        let tool = |kind: &str, status: &str| {
+            session_update(json!({
+                "sessionUpdate": kind, "toolCallId": "tc-1", "name": "list_files", "status": status,
+            }))
+        };
+        let mut events = projector
+            .project_notification(&tool(first, "in_progress"))
+            .unwrap();
+        for (text, status) in [
+            ("Partial.\n⚠ Ver", "in_progress"),
+            ("ification Required\n", "completed"),
+        ] {
+            events.extend(projector.project_notification(&agent_text(text)).unwrap());
+            events.extend(
+                projector
+                    .project_notification(&tool("tool_call_update", status))
+                    .unwrap(),
+            );
+        }
+        events.extend(projector.record_prompt_response(&json!({"stopReason": "end_turn"})));
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0]["message"]["content"][0]["type"], "tool_use");
+        assert_eq!(events[1]["message"]["content"][0]["type"], "tool_result");
+        assert_eq!(events[2]["message"]["content"][0]["text"], "Partial.");
+        let (_, failure) = projector.finish_settled();
+        assert_eq!(
+            failure.unwrap().failure_reason,
+            Some(FailureReason::GoogleAccountVerificationRequired)
+        );
+    }
+}
+
+#[test]
 fn terminal_first_update_flushes_text_and_synthesizes_tool_use_once() {
     let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
@@ -304,7 +341,7 @@ fn terminal_tool_call_emits_tool_use_and_tool_result_once() {
     let projected = projector
         .project_notification_with_progress(&terminal_call)
         .unwrap();
-    assert!(projected.turn_progress);
+    assert_eq!(projected.activity, TurnActivity::Execution);
     assert_eq!(projected.events.len(), 3);
     assert_eq!(
         projected.events[0]["message"]["content"][0],
@@ -332,7 +369,7 @@ fn terminal_tool_call_emits_tool_use_and_tool_result_once() {
     let dup_call = projector
         .project_notification_with_progress(&terminal_call)
         .unwrap();
-    assert!(!dup_call.turn_progress);
+    assert_eq!(dup_call.activity, TurnActivity::Idle);
     assert!(dup_call.events.is_empty());
 
     let dup_update = projector
@@ -343,7 +380,7 @@ fn terminal_tool_call_emits_tool_use_and_tool_result_once() {
             "status": "completed",
         })))
         .unwrap();
-    assert!(!dup_update.turn_progress);
+    assert_eq!(dup_update.activity, TurnActivity::Idle);
     assert!(dup_update.events.is_empty());
 }
 
@@ -417,7 +454,7 @@ fn terminal_tool_call_marks_errors_and_completes_active_tool_without_duplicate_u
             "rawOutput": {"output": "hi", "exit_code": 0},
         })))
         .unwrap();
-    assert!(upgraded.turn_progress);
+    assert_eq!(upgraded.activity, TurnActivity::Idle);
     assert_eq!(upgraded.events.len(), 1);
     assert_eq!(
         upgraded.events[0]["message"]["content"][0],
@@ -905,6 +942,52 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_message: "Antigravity reported an execution error",
         },
         PromptErrorCase {
+            chunks: &["Partial answer.\n⚠ Verifi", "cation Required", "\n"],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::GoogleAccountVerificationRequired),
+            expected_message: "Google requires account verification in Antigravity",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Example:\n```\n⚠ example\n⚠ PERMISSION_DENIED (code 403): example\n⚠ Verification Required\n```\n⚠ Verification Required\n",
+            ],
+            expected_partial: Some(
+                "Example:\n```\n⚠ example\n⚠ PERMISSION_DENIED (code 403): example\n⚠ Verification Required\n```",
+            ),
+            expected_reason: Some(FailureReason::GoogleAccountVerificationRequired),
+            expected_message: "Google requires account verification in Antigravity",
+        },
+        PromptErrorCase {
+            chunks: &["\n⚠ failed to build toolbox: Verification Required\n"],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &["\n⚠ pre-invocation hook: ", "Verification Required\n"],
+            expected_partial: None,
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ A pre-invocation hook stopped the run:\n",
+                "⚠ Verification Required\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ Error 403, Message: private-provider-detail",
+                "\n⚠ Verification Required\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::GoogleAccountVerificationRequired),
+            expected_message: "Google requires account verification in Antigravity",
+        },
+        PromptErrorCase {
             chunks: &[
                 "Partial answer.\n⚠ Auth",
                 "entication expired. Please sign in again. (private-provider-detail)\n",
@@ -990,10 +1073,24 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
             "\nThis is only an example.\n",
         ],
         &["For example:\n⚠ A pre-invocation hook stopped the run:   \n"],
+        &[
+            "Example:\n```\n⚠ A pre-invocation hook stopped the run:\n",
+            "```\n",
+        ],
+        &[
+            "Example:\n⚠ Error 403, Message: first\n⚠ Error 403, Message: second\n",
+            "⚠ Error 403, Message: third\n⚠ Verification Required\n",
+            "end, Status: PERMISSION_DENIED, Details: []\nMore prose.\n",
+        ],
         &["For example:\n⚠ agent executor error:   \n"],
         &["For example:\n⚠ failed to construct executor:   \n"],
         &["For example:\n⚠ Error 500, Message:   \n"],
         &["Summary:\n⚠ Auth", "orization check passed.\n"],
+        &[
+            "Example:\n⚠ Verification Required\n",
+            "This is a quoted notice.",
+        ],
+        &["Summary:\n⚠ Verification Required", " for this transfer.\n"],
     ];
     for chunks in cases {
         let (output, mut preview_rx) = crate::cli::session_output::test_channel(32, "test");
@@ -1036,8 +1133,7 @@ fn normal_assistant_prose_with_warning_glyphs_does_not_false_positive() {
 
 #[test]
 fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_errors() {
-    // A duplicate tool_call must not strip buffered trailing prose (such as `\n`)
-    // from the active text block being flushed.
+    // A duplicate tool_call cannot decide whether a trailing newline starts a notice.
     let mut prose_projector = EventProjector::new(MODEL, None);
     prose_projector.begin_session(SESSION_ID.into());
     let tool = session_update(json!({
@@ -1054,20 +1150,35 @@ fn duplicate_tool_call_and_rpc_error_preserve_trailing_prose_without_leaking_err
     prose_projector
         .project_notification(&agent_text("Line ending with newline\n"))
         .unwrap();
-    let flushed = prose_projector.project_notification(&tool).unwrap();
+    assert!(
+        prose_projector
+            .project_notification(&tool)
+            .unwrap()
+            .is_empty()
+    );
+    let flushed = prose_projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
     assert_eq!(flushed.len(), 1);
     assert_eq!(
         flushed[0]["message"]["content"][0]["text"],
         "Line ending with newline\n"
     );
 
-    // A duplicate tool_call must still keep a complete terminal error suppressed.
+    // A duplicate can arrive just after the newline or after the complete notice.
     let mut err_projector = EventProjector::new(MODEL, None);
     err_projector.begin_session(SESSION_ID.into());
     assert_eq!(err_projector.project_notification(&tool).unwrap().len(), 1);
     err_projector
+        .project_notification(&agent_text("\n"))
+        .unwrap();
+    assert!(
+        err_projector
+            .project_notification(&tool)
+            .unwrap()
+            .is_empty()
+    );
+    err_projector
         .project_notification(&agent_text(
-            "\n⚠ failed to construct executor: private-provider-detail\n",
+            "⚠ failed to construct executor: private-provider-detail\n",
         ))
         .unwrap();
     assert!(
@@ -1584,23 +1695,18 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
         ),
         session_update(json!({"sessionUpdate": "usage_update", "used": 0, "size": 1_048_576})),
         agent_text(""),
-        agent_text("\n⚠ executor is not idle\n"),
     ] {
         let projected = projector
             .project_notification_with_progress(&non_progress)
             .unwrap();
-        assert!(!projected.turn_progress, "{non_progress:?}");
+        assert_eq!(projected.activity, TurnActivity::Idle, "{non_progress:?}");
         assert!(projected.events.is_empty(), "{non_progress:?}");
     }
-
-    // Clear the pending candidate notice via a normal prompt response before testing real progress.
-    let mut projector = EventProjector::new(MODEL, None);
-    projector.begin_session(SESSION_ID.into());
 
     let text = projector
         .project_notification_with_progress(&agent_text("Visible answer"))
         .unwrap();
-    assert!(text.turn_progress);
+    assert_eq!(text.activity, TurnActivity::Text);
     assert!(text.events.is_empty());
 
     let tool_call = session_update(json!({
@@ -1613,13 +1719,13 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
     let first_call = projector
         .project_notification_with_progress(&tool_call)
         .unwrap();
-    assert!(first_call.turn_progress);
+    assert_eq!(first_call.activity, TurnActivity::Execution);
     assert_eq!(first_call.events.len(), 2);
 
     let dup_call = projector
         .project_notification_with_progress(&tool_call)
         .unwrap();
-    assert!(!dup_call.turn_progress);
+    assert_eq!(dup_call.activity, TurnActivity::Idle);
     assert!(dup_call.events.is_empty());
 
     let in_progress_update = projector
@@ -1630,7 +1736,7 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
             "status": "in_progress",
         })))
         .unwrap();
-    assert!(in_progress_update.turn_progress);
+    assert_eq!(in_progress_update.activity, TurnActivity::Idle);
     assert!(in_progress_update.events.is_empty());
 
     let completed_update = session_update(json!({
@@ -1643,45 +1749,31 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
     let first_done = projector
         .project_notification_with_progress(&completed_update)
         .unwrap();
-    assert!(first_done.turn_progress);
+    assert_eq!(first_done.activity, TurnActivity::Idle);
     assert_eq!(first_done.events.len(), 1);
 
     let dup_done = projector
         .project_notification_with_progress(&completed_update)
         .unwrap();
-    assert!(!dup_done.turn_progress);
+    assert_eq!(dup_done.activity, TurnActivity::Idle);
     assert!(dup_done.events.is_empty());
 
-    // Standalone or streaming quota notices do not count as turn progress unless
-    // followed by non-quota assistant output.
-    let mut quota_projector = EventProjector::new(MODEL, None);
-    quota_projector.begin_session(SESSION_ID.into());
-    for chunk in [
-        "\n⚠ Individual quota reached. ",
-        "Please upgrade your subscription to increase your limits. Resets in 36s.\n",
-    ] {
-        let projected = quota_projector
-            .project_notification_with_progress(&agent_text(chunk))
-            .unwrap();
-        assert!(!projected.turn_progress, "{chunk:?}");
-    }
-    quota_projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
-    assert!(quota_projector.has_terminal_prompt_failure());
-
+    // A notice only arms recovery once complete. Later prose disarms it.
     let mut quoted_quota = EventProjector::new(MODEL, None);
     quoted_quota.begin_session(SESSION_ID.into());
-    assert!(
-        !quoted_quota
-            .project_notification_with_progress(&agent_text(QUOTA_NOTICE))
-            .unwrap()
-            .turn_progress
-    );
-    assert!(
-        quoted_quota
-            .project_notification_with_progress(&agent_text("This was only an example."))
-            .unwrap()
-            .turn_progress
-    );
+    for (chunk, activity) in [
+        ("\n⚠ Individual quota reached. ", TurnActivity::Text),
+        (
+            "Please upgrade your subscription to increase your limits. Resets in 36s.\n",
+            TurnActivity::TerminalNotice,
+        ),
+        ("This was only an example.", TurnActivity::Text),
+    ] {
+        let projected = quoted_quota
+            .project_notification_with_progress(&agent_text(chunk))
+            .unwrap();
+        assert_eq!(projected.activity, activity, "{chunk:?}");
+    }
     quoted_quota.record_prompt_response(&json!({"stopReason": "end_turn"}));
     assert!(!quoted_quota.has_terminal_prompt_failure());
 }
@@ -1703,14 +1795,14 @@ fn agent_thought_chunk_counts_as_turn_progress_and_releases_pending_notice() {
         let projected = projector
             .project_notification_with_progress(&non_progress)
             .unwrap();
-        assert!(!projected.turn_progress, "{non_progress:?}");
+        assert_eq!(projected.activity, TurnActivity::Idle, "{non_progress:?}");
         assert!(projected.events.is_empty(), "{non_progress:?}");
     }
 
     let thought = projector
         .project_notification_with_progress(&agent_thought("Analyzing the workspace"))
         .unwrap();
-    assert!(thought.turn_progress);
+    assert_eq!(thought.activity, TurnActivity::Execution);
     assert!(thought.events.is_empty());
 
     // A quoted candidate notice followed by further reasoning must be released as
@@ -1722,7 +1814,7 @@ fn agent_thought_chunk_counts_as_turn_progress_and_releases_pending_notice() {
     let resumed_thought = projector
         .project_notification_with_progress(&agent_thought("Continuing after quoted example"))
         .unwrap();
-    assert!(resumed_thought.turn_progress);
+    assert_eq!(resumed_thought.activity, TurnActivity::Execution);
     assert!(resumed_thought.events.is_empty());
 
     let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
@@ -1785,14 +1877,20 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
                 "size": 1024,
             })))
             .unwrap();
-        assert!(!metadata.turn_progress, "{label}");
+        assert_eq!(metadata.activity, TurnActivity::Idle, "{label}");
         assert!(projector.has_terminal_prompt_failure(), "{label}");
 
         for notification in &recovery_notifications {
             let projected = projector
                 .project_notification_with_progress(notification)
                 .unwrap();
-            assert!(projected.turn_progress, "{label}");
+            assert!(
+                matches!(
+                    projected.activity,
+                    TurnActivity::Execution | TurnActivity::Text
+                ),
+                "{label}"
+            );
         }
         assert!(!projector.has_terminal_prompt_failure(), "{label}");
 
@@ -1817,7 +1915,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
     let thought = projector
         .project_notification_with_progress(&agent_thought("Starting steered prompt"))
         .unwrap();
-    assert!(thought.turn_progress);
+    assert_eq!(thought.activity, TurnActivity::Execution);
     assert!(!projector.has_terminal_prompt_failure());
 
     projector
@@ -1858,7 +1956,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
                 let projected = projector
                     .project_notification_with_progress(&agent_text(whitespace_reply))
                     .unwrap();
-                assert!(!projected.turn_progress);
+                assert_eq!(projected.activity, TurnActivity::Text);
             }
             projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
             assert!(
@@ -1890,7 +1988,7 @@ fn subsequent_non_error_progress_clears_settled_executor_and_standalone_failures
             .project_notification_with_progress(&agent_text(candidate_held_prose))
             .unwrap();
         assert!(
-            !projected.turn_progress,
+            projected.activity == TurnActivity::Text,
             "candidate prefix must stay held until end_turn: {candidate_held_prose:?}"
         );
         let flushed = projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
@@ -1958,7 +2056,7 @@ fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() 
         let projected = projector
             .project_notification_with_progress(&session_update(payload))
             .unwrap();
-        assert!(projected.turn_progress, "{id}");
+        assert_eq!(projected.activity, TurnActivity::Execution, "{id}");
     }
 
     // Prompt 1 settles with an executor failure (or early steer handoff) while
@@ -1973,7 +2071,7 @@ fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() 
 
     // Prompt 2 begins streaming a terminal notice while Prompt 1's inherited
     // tools report progress and finish. None of those inherited updates may
-    // report `turn_progress`, clear Prompt 1's failure, or leak the notice.
+    // confirm a steer, clear Prompt 1's failure, or leak the notice.
     projector
         .project_notification(&agent_text(
             "\n⚠ agent executor error: generating and executing: Error 401, Message: private-token-detail, Status: UNAUTHENTICATED, Details: []\n",
@@ -1987,7 +2085,7 @@ fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() 
             "status": "in_progress",
         })))
         .unwrap();
-    assert!(!inherited_progress.turn_progress);
+    assert_eq!(inherited_progress.activity, TurnActivity::Idle);
     assert!(inherited_progress.events.is_empty());
 
     let inherited_done = projector
@@ -1998,7 +2096,7 @@ fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() 
             "rawOutput": {"output": "done-1", "exit_code": 0},
         })))
         .unwrap();
-    assert!(!inherited_done.turn_progress);
+    assert_eq!(inherited_done.activity, TurnActivity::Idle);
     assert_eq!(inherited_done.events.len(), 1);
     assert_eq!(
         inherited_done.events[0]["message"]["content"][0]["type"],
@@ -2013,7 +2111,7 @@ fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() 
             "rawOutput": {"output": "done-2", "exit_code": 0},
         })))
         .unwrap();
-    assert!(!inherited_call_done.turn_progress);
+    assert_eq!(inherited_call_done.activity, TurnActivity::Idle);
     assert_eq!(inherited_call_done.events.len(), 1);
     assert_eq!(
         inherited_call_done.events[0]["message"]["content"][0]["type"],
@@ -2030,7 +2128,7 @@ fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() 
             "rawOutput": {"output": "done-3", "exit_code": 0},
         })))
         .unwrap();
-    assert!(!inherited_pending_done.turn_progress);
+    assert_eq!(inherited_pending_done.activity, TurnActivity::Idle);
     assert_eq!(inherited_pending_done.events.len(), 2);
     assert_eq!(
         inherited_pending_done.events[0]["message"]["content"][0]["type"],
@@ -2061,12 +2159,12 @@ fn inherited_tool_updates_after_prompt_response_do_not_count_as_turn_progress() 
             "rawOutput": {"output": "ok", "exit_code": 0},
         })))
         .unwrap();
-    assert!(fresh_tool.turn_progress);
+    assert_eq!(fresh_tool.activity, TurnActivity::Execution);
     assert!(!projector.has_terminal_prompt_failure());
 }
 
 #[test]
-fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
+fn flush_safe_text_preserves_safe_prose_and_drops_terminal_notice() {
     let mut notice_projector = EventProjector::new(MODEL, None);
     notice_projector.begin_session(SESSION_ID.into());
     notice_projector
@@ -2074,19 +2172,19 @@ fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
             "Safe partial.\n⚠ agent executor error: private-provider-detail\n",
         ))
         .unwrap();
-    let flushed = notice_projector.flush_after_rpc_error();
+    let flushed = notice_projector.flush_safe_text();
     assert_eq!(flushed.len(), 1);
     assert_eq!(flushed[0]["type"], "assistant");
     assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe partial.");
     assert!(!flushed[0].to_string().contains("private-provider-detail"));
-    assert!(notice_projector.flush_after_rpc_error().is_empty());
+    assert!(notice_projector.flush_safe_text().is_empty());
 
     let mut prose_projector = EventProjector::new(MODEL, None);
     prose_projector.begin_session(SESSION_ID.into());
     prose_projector
         .project_notification(&agent_text("Safe line.\n"))
         .unwrap();
-    let flushed = prose_projector.flush_after_rpc_error();
+    let flushed = prose_projector.flush_safe_text();
     assert_eq!(flushed.len(), 1);
     assert_eq!(flushed[0]["type"], "assistant");
     assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe line.\n");
@@ -2096,7 +2194,7 @@ fn flush_after_rpc_error_preserves_safe_prose_and_drops_terminal_notice() {
     dangling_projector
         .project_notification(&agent_text("Safe partial.\n⚠ "))
         .unwrap();
-    let flushed = dangling_projector.flush_after_rpc_error();
+    let flushed = dangling_projector.flush_safe_text();
     assert_eq!(flushed.len(), 1);
     assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe partial.");
 
@@ -2260,6 +2358,37 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
                 "Appeal at https://example.com/appeal (private-provider-detail)\n",
             ],
             expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "Partial answer.\n⚠ PERMISSION_DENIED (code 403): private-provider-detail\n",
+                "⚠ Verification Required\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "Partial answer.\n⚠ Error 403, Message: private-provider-detail",
+                "\n⚠ Verification Required\n",
+                "Access denied, Status: PERMISSION_DENIED, Details: []\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "Example:\n⚠ Error 400, Message: example, Status: INVALID_ARGUMENT, Details: []",
+                "\n⚠ Error 403, Message: private-provider-detail\n⚠ first\n⚠ Verification Required\n",
+                "Access denied, Status: PERMISSION_DENIED, Details: []\n",
+            ],
+            expected_partial: Some(
+                "Example:\n⚠ Error 400, Message: example, Status: INVALID_ARGUMENT, Details: []",
+            ),
             expected_reason: None,
             expected_message: "Antigravity reported an execution error",
         },
@@ -2584,7 +2713,7 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
         assert!(diagnostic.is_none(), "false positive on {prose:?}");
     }
 
-    // Truncated mid-notice error in pending_notice is dropped on flush_after_rpc_error.
+    // Truncated mid-notice error in pending_notice is dropped on flush_safe_text.
     let mut truncated_projector = EventProjector::new(MODEL, None);
     truncated_projector.begin_session(SESSION_ID.into());
     truncated_projector
@@ -2592,7 +2721,7 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
             "Safe partial.\n⚠ PERMISSION_DENIED (code 403): private-provider-detail",
         ))
         .unwrap();
-    let flushed = truncated_projector.flush_after_rpc_error();
+    let flushed = truncated_projector.flush_safe_text();
     assert_eq!(flushed.len(), 1);
     assert_eq!(flushed[0]["message"]["content"][0]["text"], "Safe partial.");
     assert!(!flushed[0].to_string().contains("private-provider-detail"));
@@ -2620,7 +2749,7 @@ fn standalone_quota_and_credit_notices_without_leading_newline_classify_accurate
         let projected = projector
             .project_notification_with_progress(&agent_text(text))
             .unwrap();
-        assert!(!projected.turn_progress, "{text}");
+        assert_eq!(projected.activity, TurnActivity::TerminalNotice, "{text}");
         projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
         let (_events, diagnostic) = projector.finish_settled();
         assert_eq!(
@@ -2740,42 +2869,27 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         .unwrap();
     projector.record_prompt_response(&json!({"stopReason": "end_turn"}));
 
-    let ordinary_newline = projector
-        .project_notification_with_progress(&agent_text("Safe "))
-        .unwrap();
-    assert!(ordinary_newline.turn_progress);
-    assert!(!projector.has_pending_notice_candidate());
-    let trailing_nl = projector
-        .project_notification_with_progress(&agent_text("line.\n"))
-        .unwrap();
-    assert!(trailing_nl.turn_progress);
-    assert!(
-        !projector.has_pending_notice_candidate(),
-        "ordinary trailing newline must not block steer confirmation"
-    );
+    for chunk in ["Safe ", "line.\n"] {
+        let projected = projector
+            .project_notification_with_progress(&agent_text(chunk))
+            .unwrap();
+        assert_eq!(projected.activity, TurnActivity::Text);
+    }
 
     let partial = projector
         .project_notification_with_progress(&agent_text(
             "More safe.\n⚠ agent executor error: generating and executing: ",
         ))
         .unwrap();
-    assert!(partial.turn_progress);
-    assert!(!partial.notice_text_appended);
-    assert!(
-        projector.has_pending_notice_candidate(),
-        "buffered \\n⚠ prefix must hold steer confirmation until notice resolves"
-    );
-    assert!(!projector.has_pending_terminal_notice());
-    assert!(projector.latch_orphaned_terminal_notice().is_none());
+    assert_eq!(partial.activity, TurnActivity::Text);
+    assert!(projector.settle_terminal_notice().is_none());
 
     let completed_notice = projector
         .project_notification_with_progress(&agent_text(
             "Error 401, Message: private-provider-detail, Status: UNAUTHENTICATED, Details: []\n",
         ))
         .unwrap();
-    assert!(!completed_notice.turn_progress);
-    assert!(completed_notice.notice_text_appended);
-    assert!(projector.has_pending_terminal_notice());
+    assert_eq!(completed_notice.activity, TurnActivity::TerminalNotice);
 
     // Async metadata, empty text chunks, and inherited tool updates keep the
     // pending notice armed without reporting newly appended notice text.
@@ -2800,13 +2914,11 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         let projected = projector
             .project_notification_with_progress(&non_resetting)
             .unwrap();
-        assert!(!projected.turn_progress, "{non_resetting:?}");
-        assert!(!projected.notice_text_appended, "{non_resetting:?}");
-        assert!(projector.has_pending_terminal_notice(), "{non_resetting:?}");
+        assert_eq!(projected.activity, TurnActivity::Idle, "{non_resetting:?}");
     }
 
     let latched = projector
-        .latch_orphaned_terminal_notice()
+        .settle_terminal_notice()
         .expect("complete notice must latch");
     assert_eq!(
         latched.failure.details().0,
@@ -2826,8 +2938,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             .to_string()
             .contains("private-provider-detail")
     );
-    assert!(!projector.has_pending_notice_candidate());
-    assert!(!projector.has_pending_terminal_notice());
+    assert!(projector.settle_terminal_notice().is_none());
 
     let mut preview = String::new();
     while let Ok(chunk) = preview_rx.try_recv() {
@@ -2898,20 +3009,17 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             let armed = p
                 .project_notification_with_progress(&agent_text(notice))
                 .unwrap();
-            assert!(armed.notice_text_appended, "{notice:?}");
-            assert!(p.has_pending_terminal_notice(), "{notice:?}");
+            assert_eq!(armed.activity, TurnActivity::TerminalNotice, "{notice:?}");
 
             let cleared = p.project_notification_with_progress(&disarmer).unwrap();
-            assert!(cleared.turn_progress, "{notice:?} -> {disarmer:?}");
-            assert!(!cleared.notice_text_appended, "{notice:?} -> {disarmer:?}");
             assert!(
-                !p.has_pending_notice_candidate(),
+                matches!(
+                    cleared.activity,
+                    TurnActivity::Text | TurnActivity::Execution
+                ),
                 "{notice:?} -> {disarmer:?}"
             );
-            assert!(
-                !p.has_pending_terminal_notice(),
-                "{notice:?} -> {disarmer:?}"
-            );
+            assert!(p.settle_terminal_notice().is_none());
             p.record_prompt_response(&json!({"stopReason": "end_turn"}));
             assert!(
                 !p.has_terminal_prompt_failure(),
@@ -2946,11 +3054,22 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             .unwrap();
         standalone.record_prompt_response(&json!({"stopReason": "end_turn"}));
 
-        let projected = standalone
-            .project_notification_with_progress(&agent_text(text))
+        // An earlier tool can finish in the middle of a public quota line too.
+        let (prefix, suffix) = text.split_at("⚠ You".len());
+        standalone
+            .project_notification(&agent_text(prefix))
             .unwrap();
-        assert!(!projected.turn_progress, "{text:?}");
-        assert!(projected.notice_text_appended, "{text:?}");
+        standalone
+            .project_notification(&session_update(json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-inherited-active",
+                "status": "in_progress",
+            })))
+            .unwrap();
+        let projected = standalone
+            .project_notification_with_progress(&agent_text(suffix))
+            .unwrap();
+        assert_eq!(projected.activity, TurnActivity::TerminalNotice, "{text:?}");
 
         for inherited_event in [
             session_update(json!({
@@ -2971,19 +3090,15 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
             let step = standalone
                 .project_notification_with_progress(&inherited_event)
                 .unwrap();
-            assert!(!step.turn_progress, "{text:?} -> {inherited_event:?}");
-            assert!(
-                !step.notice_text_appended,
-                "{text:?} -> {inherited_event:?}"
-            );
-            assert!(
-                standalone.has_pending_terminal_notice(),
+            assert_eq!(
+                step.activity,
+                TurnActivity::Idle,
                 "{text:?} -> {inherited_event:?}"
             );
         }
 
         let latched = standalone
-            .latch_orphaned_terminal_notice()
+            .settle_terminal_notice()
             .expect("standalone quota notice must latch");
         assert_eq!(latched.events.len(), 1, "{text:?}");
         assert_eq!(
@@ -3018,7 +3133,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         ))
         .unwrap();
     let latched = chained
-        .latch_orphaned_terminal_notice()
+        .settle_terminal_notice()
         .expect("second notice latches while preserving first failure");
     assert_eq!(
         latched.failure.details().0,
@@ -3036,7 +3151,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         projector.begin_session(SESSION_ID.into());
         projector.project_notification(&agent_text(notice)).unwrap();
         let latched = projector
-            .latch_orphaned_terminal_notice()
+            .settle_terminal_notice()
             .expect("provider stream notice must latch");
         assert_eq!(
             latched.failure.details(),
@@ -3066,7 +3181,7 @@ fn pending_terminal_notice_and_orphaned_latch_preserve_safe_prose_and_classifica
         projector.begin_session(SESSION_ID.into());
         projector.project_notification(&agent_text(notice)).unwrap();
         let latched = projector
-            .latch_orphaned_terminal_notice()
+            .settle_terminal_notice()
             .expect("opaque 404 notice must latch");
         assert_eq!(
             latched.failure.details(),
@@ -3257,7 +3372,7 @@ fn executor_notices_and_orphaned_latch_track_disk_full_signals_without_leaking_r
         ))
         .unwrap();
     let latched = orphaned
-        .latch_orphaned_terminal_notice()
+        .settle_terminal_notice()
         .expect("local disk-full notice must latch");
     assert_eq!(latched.failure.details().0, None);
     assert_eq!(
@@ -3272,7 +3387,7 @@ fn executor_notices_and_orphaned_latch_track_disk_full_signals_without_leaking_r
         ))
         .unwrap();
     let chained = orphaned
-        .latch_orphaned_terminal_notice()
+        .settle_terminal_notice()
         .expect("later notice latches while preserving first disk-full signal");
     assert_eq!(chained.failure.details().0, None);
     assert!(chained.failure.disk_full_signal(&[]));

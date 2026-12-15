@@ -168,43 +168,36 @@ pub(super) fn rpc_disk_probe_policy(error: &JsonRpcError) -> crate::error::CliDi
     classify_rpc_error(error).disk_probe_policy()
 }
 
-pub(super) struct LatchedOrphanedNotice {
+pub(super) struct SettledNotice {
     pub(super) events: Vec<Value>,
     pub(super) failure: PromptFailure,
 }
 
+#[derive(Default)]
 pub(super) struct ProjectedNotification {
     pub(super) events: Vec<Value>,
-    /// True when the notification carries active non-error turn progress for
-    /// the current prompt (reasoning/thought chunks, visible assistant text
-    /// appended outside candidate error notices, or non-duplicate activity on
-    /// a tool call started in the current prompt). Async session metadata and
-    /// updates for tool calls inherited from already-settled prompts stay false.
-    pub(super) turn_progress: bool,
-    /// True when a non-empty `agent_message_chunk` delta leaves a complete,
-    /// recognized terminal prompt notice buffered in the projector.
-    pub(super) notice_text_appended: bool,
+    pub(super) activity: TurnActivity,
+}
+
+/// ACP text can end in a provider error, even after some ordinary prose.
+/// Only reasoning or the start of a new tool proves execution before settlement.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum TurnActivity {
+    #[default]
+    Idle,
+    Text,
+    Execution,
+    TerminalNotice,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToolState {
     /// Observed via non-terminal `tool_call_update` before `tool_use` emission.
-    PendingUse { started_at_prompt: u64 },
+    PendingUse,
     /// `tool_use` emitted; awaiting a terminal status to emit `tool_result`.
-    Active { started_at_prompt: u64 },
+    Active,
     /// Both `tool_use` and `tool_result` emitted.
     Completed,
-}
-
-impl ToolState {
-    fn started_at_prompt(self) -> Option<u64> {
-        match self {
-            Self::PendingUse { started_at_prompt } | Self::Active { started_at_prompt } => {
-                Some(started_at_prompt)
-            }
-            Self::Completed => None,
-        }
-    }
 }
 
 struct ActiveText {
@@ -223,7 +216,7 @@ pub(super) struct EventProjector<'a> {
     last_text: String,
     /// Trailing candidate `"\n⚠ ..."` prompt error held back from live preview
     /// and durable text while waiting to see whether it ends the turn.
-    pending_notice: String,
+    pending_notice: PendingNotice,
     /// Selected terminal RPC failure, or a prompt failure latched from a settled `"\n⚠ ..."` prompt error
     /// or a flushed standalone `"⚠ ..."` quota/credit notice, cleared only when
     /// subsequent non-error progress or a non-error settled reply proves the
@@ -244,7 +237,7 @@ impl<'a> EventProjector<'a> {
             next_message_seq: 0,
             tools: HashMap::new(),
             last_text: String::new(),
-            pending_notice: String::new(),
+            pending_notice: PendingNotice::default(),
             settled_prompt_failure: None,
             usage: UsageTotals::default(),
             completed_prompts: 0,
@@ -275,18 +268,10 @@ impl<'a> EventProjector<'a> {
         notification: &AcpNotification,
     ) -> Result<ProjectedNotification, AgentError> {
         if notification.method != "session/update" {
-            return Ok(ProjectedNotification {
-                events: Vec::new(),
-                turn_progress: false,
-                notice_text_appended: false,
-            });
+            return Ok(ProjectedNotification::default());
         }
         let Some(params) = notification.params.as_ref().and_then(Value::as_object) else {
-            return Ok(ProjectedNotification {
-                events: Vec::new(),
-                turn_progress: false,
-                notice_text_appended: false,
-            });
+            return Ok(ProjectedNotification::default());
         };
         if let Some(expected) = self.session_id.as_deref()
             && let Some(actual) = params.get("sessionId").and_then(Value::as_str)
@@ -297,111 +282,61 @@ impl<'a> EventProjector<'a> {
             ));
         }
         let Some(update) = params.get("update").and_then(Value::as_object) else {
-            return Ok(ProjectedNotification {
-                events: Vec::new(),
-                turn_progress: false,
-                notice_text_appended: false,
-            });
+            return Ok(ProjectedNotification::default());
         };
         let Some(kind) = update.get("sessionUpdate").and_then(Value::as_str) else {
-            return Ok(ProjectedNotification {
-                events: Vec::new(),
-                turn_progress: false,
-                notice_text_appended: false,
-            });
+            return Ok(ProjectedNotification::default());
         };
 
-        let projected = match kind {
+        let mut projected = ProjectedNotification::default();
+        match kind {
             "agent_message_chunk" => {
-                let before_len = self.active_text.as_ref().map_or(0, |a| a.text.len());
-                let mut non_empty_delta = false;
-                if let Some(delta) = extract_text_chunk(update) {
-                    non_empty_delta = !delta.is_empty();
-                    self.project_text_delta(delta)?;
-                }
-                let turn_progress = self.active_text.as_ref().is_some_and(|active| {
-                    active.text.len() > before_len && !is_standalone_notice_candidate(&active.text)
-                });
-                let notice_text_appended = non_empty_delta && self.has_pending_terminal_notice();
-                ProjectedNotification {
-                    events: Vec::new(),
-                    turn_progress,
-                    notice_text_appended,
+                if let Some(delta) = extract_text_chunk(update).filter(|text| !text.is_empty()) {
+                    projected.activity = self.project_text_delta(delta)?;
                 }
             }
-            "agent_thought_chunk" => {
-                let turn_progress =
-                    extract_text_chunk(update).is_some_and(|text| !text.trim().is_empty());
-                if turn_progress {
-                    self.release_pending_notice();
-                }
-                ProjectedNotification {
-                    events: Vec::new(),
-                    turn_progress,
-                    notice_text_appended: false,
-                }
+            "agent_thought_chunk"
+                if extract_text_chunk(update).is_some_and(|text| !text.trim().is_empty()) =>
+            {
+                self.record_execution();
+                projected.activity = TurnActivity::Execution;
             }
-            "tool_call" => {
-                let (events, turn_progress) = self.handle_tool_call(update)?;
-                ProjectedNotification {
-                    events,
-                    turn_progress,
-                    notice_text_appended: false,
-                }
+            "tool_call" | "tool_call_update" => {
+                projected = self.project_tool(update, kind == "tool_call_update")?;
             }
-            "tool_call_update" => {
-                let (events, turn_progress) = self.handle_tool_call_update(update)?;
-                ProjectedNotification {
-                    events,
-                    turn_progress,
-                    notice_text_appended: false,
-                }
-            }
-            _ => ProjectedNotification {
-                events: Vec::new(),
-                turn_progress: false,
-                notice_text_appended: false,
-            },
-        };
+            _ => {}
+        }
         if let Some(context) = &mut self.context {
             context.observe(kind, update, &projected.events);
-        }
-        if projected.turn_progress {
-            self.clear_terminal_prompt_failure();
         }
         Ok(projected)
     }
 
     pub(super) fn record_prompt_response(&mut self, result: &Value) -> Vec<Value> {
-        let stop_reason = result.get("stopReason").and_then(Value::as_str);
-        let mut settled_with_terminal_notice = false;
-        let pending = std::mem::take(&mut self.pending_notice);
-        if !pending.is_empty() {
-            if stop_reason == Some("end_turn")
-                && let Some(detail) = terminal_notice_detail(&pending)
-            {
-                self.settled_prompt_failure
-                    .get_or_insert_with(|| classify_executor_error(detail));
-                settled_with_terminal_notice = true;
-            } else if stop_reason == Some("cancelled") && pending.starts_with("\n⚠") {
-                // Drop complete or truncated error notices racing with cancellation
-                // while preserving ordinary trailing `\n` prose.
-            } else {
-                self.append_text_delta(&pending);
-            }
-        }
-        let mut events = Vec::new();
-        if let Some((text_event, non_error_prose)) = self.flush_active_text_with_status() {
-            if stop_reason == Some("end_turn") && !settled_with_terminal_notice && non_error_prose {
-                self.settled_prompt_failure = None;
-            }
-            events.push(text_event);
-        }
         if let Some(usage) = result.get("usage") {
             self.usage.accumulate(usage);
         }
         self.completed_prompts = self.completed_prompts.saturating_add(1);
-        events
+        let stop_reason = result.get("stopReason").and_then(Value::as_str);
+        if stop_reason == Some("cancelled") {
+            return self.flush_safe_text();
+        }
+        if stop_reason == Some("end_turn")
+            && let Some(notice) = self.settle_terminal_notice()
+        {
+            return notice.events;
+        }
+        // A prefix left at end_turn was ordinary prose.
+        self.release_pending_notice();
+        if stop_reason == Some("end_turn")
+            && self
+                .active_text
+                .as_ref()
+                .is_some_and(|active| !active.text.trim().is_empty())
+        {
+            self.settled_prompt_failure = None;
+        }
+        self.flush_active_text().into_iter().collect()
     }
 
     pub(super) fn has_terminal_prompt_failure(&self) -> bool {
@@ -413,45 +348,21 @@ impl<'a> EventProjector<'a> {
             .is_some_and(|failure| failure.disk_full_signal(stderr))
     }
 
-    pub(super) fn has_pending_notice_candidate(&self) -> bool {
-        self.pending_notice.starts_with("\n⚠") || self.has_standalone_quota_or_credit_notice()
+    /// Both end_turn and an orphaned prompt commit the same classified notice.
+    /// The first unrecovered failure wins until the model makes progress.
+    pub(super) fn settle_terminal_notice(&mut self) -> Option<SettledNotice> {
+        let failure = *self
+            .settled_prompt_failure
+            .get_or_insert(self.pending_notice.failure?);
+        Some(SettledNotice {
+            events: self.flush_safe_text(),
+            failure,
+        })
     }
 
-    /// Recognize a complete notice without classifying it before the prompt settles.
-    pub(super) fn has_pending_terminal_notice(&self) -> bool {
-        terminal_notice_detail(&self.pending_notice).is_some()
-            || self.has_standalone_quota_or_credit_notice()
-    }
-
-    fn has_standalone_quota_or_credit_notice(&self) -> bool {
-        (self.pending_notice.is_empty() || self.pending_notice == "\n")
-            && self.active_text.as_ref().is_some_and(|active| {
-                !active.standalone_notice_disarmed
-                    && standalone_quota_or_credit_failure(&active.text).is_some()
-            })
-    }
-
-    /// Latch a buffered complete terminal notice when an orphaned steered
-    /// `session/prompt` did not receive its JSON-RPC response, dropping raw
-    /// `"\n⚠ ..."` notice text while flushing any safe preceding prose (or a
-    /// standalone quota/credit notice) and preserving any earlier unrecovered
-    /// prompt failure.
-    pub(super) fn latch_orphaned_terminal_notice(&mut self) -> Option<LatchedOrphanedNotice> {
-        if let Some(detail) = terminal_notice_detail(&self.pending_notice) {
-            let failure = *self
-                .settled_prompt_failure
-                .get_or_insert_with(|| classify_executor_error(detail));
-            self.pending_notice.clear();
-            let events = self.flush_active_text().into_iter().collect();
-            return Some(LatchedOrphanedNotice { events, failure });
-        }
-        if self.has_standalone_quota_or_credit_notice() {
-            self.release_pending_notice();
-            let events = self.flush_active_text().into_iter().collect();
-            let failure = self.settled_prompt_failure?;
-            return Some(LatchedOrphanedNotice { events, failure });
-        }
-        None
+    fn record_execution(&mut self) {
+        self.release_pending_notice();
+        self.clear_terminal_prompt_failure();
     }
 
     fn clear_terminal_prompt_failure(&mut self) {
@@ -490,12 +401,11 @@ impl<'a> EventProjector<'a> {
         (events, None)
     }
 
-    /// Flush safe partial assistant text after a prompt JSON-RPC error, cancel
-    /// timeout, or unexpected transport disconnect, dropping any complete or
-    /// truncated `"\n⚠ ..."` terminal notice so raw provider details do not leak.
-    pub(super) fn flush_after_rpc_error(&mut self) -> Vec<Value> {
-        if self.pending_notice.starts_with("\n⚠") {
-            self.pending_notice.clear();
+    /// Suppress framed provider details, including truncated notices on cancellation
+    /// or disconnect. A lone trailing newline and public quota messages stay visible.
+    pub(super) fn flush_safe_text(&mut self) -> Vec<Value> {
+        if self.pending_notice.is_framed() {
+            self.pending_notice = PendingNotice::default();
         } else {
             self.release_pending_notice();
         }
@@ -506,7 +416,7 @@ impl<'a> EventProjector<'a> {
         &mut self,
         failure: PromptFailure,
     ) -> (Vec<Value>, CliFailureDiagnostic) {
-        let mut events = self.flush_after_rpc_error();
+        let mut events = self.flush_safe_text();
         self.settled_prompt_failure = Some(failure);
         let (reason, message) = failure.details();
         let (result, diagnostic) = self.error_result(reason, message);
@@ -550,24 +460,7 @@ impl<'a> EventProjector<'a> {
     }
 
     fn flush_active_text(&mut self) -> Option<Value> {
-        self.flush_active_text_with_status()
-            .map(|(event, _non_error_prose)| event)
-    }
-
-    fn flush_active_text_with_status(&mut self) -> Option<(Value, bool)> {
         let active = self.active_text.take()?;
-        if active.text.is_empty() {
-            return None;
-        }
-        let non_error_prose = if !active.standalone_notice_disarmed
-            && let Some(failure) = standalone_quota_or_credit_failure(&active.text)
-        {
-            self.settled_prompt_failure
-                .get_or_insert_with(|| PromptFailure::from_pair(failure));
-            false
-        } else {
-            !active.text.trim().is_empty()
-        };
         self.last_text = active.text.clone();
         let mut event = self.assistant_event(json!({"type": "text", "text": active.text}));
         if let (Some(preview), Some(fields)) = (active.preview, event.as_object_mut()) {
@@ -576,50 +469,58 @@ impl<'a> EventProjector<'a> {
                 json!(format!("{}:0", preview.finish())),
             );
         }
-        Some((event, non_error_prose))
+        Some(event)
     }
 
-    fn project_text_delta(&mut self, delta: &str) -> Result<(), AgentError> {
-        if delta.is_empty() {
-            return Ok(());
-        }
+    fn project_text_delta(&mut self, delta: &str) -> Result<TurnActivity, AgentError> {
         let current_len = self
             .active_text
             .as_ref()
             .map_or(0, |a| a.text.len())
-            .saturating_add(self.pending_notice.len());
+            .saturating_add(self.pending_notice.text.len());
         if current_len.saturating_add(delta.len()) > ORDINARY_CLI_STDOUT_MAX_LINE_BYTES {
             return Err(AgentError::Execution(
                 "Antigravity response exceeded the guest message limit".into(),
             ));
         }
-        if self.pending_notice.is_empty() && !delta.contains('\n') {
-            self.append_text_delta(delta);
-            return Ok(());
-        }
-        let mut buf = std::mem::take(&mut self.pending_notice);
-        buf.push_str(delta);
-        if let Some(split_at) = find_potential_terminal_notice_start(&buf)
-            && let Some((prefix, pending)) = buf.split_at_checked(split_at)
-        {
-            if !prefix.is_empty() {
-                self.append_text_delta(prefix);
-            }
-            self.pending_notice = pending.to_owned();
+        let mut buffer = std::mem::take(&mut self.pending_notice).text;
+        let text = if buffer.is_empty() {
+            delta
         } else {
-            self.append_text_delta(&buf);
+            buffer.push_str(delta);
+            &buffer
+        };
+        let (prose, mut pending) = PendingNotice::split(text);
+        self.append_text_delta(prose);
+        // Some agy versions emit an unframed quota or credit notice as the entire
+        // answer. Its public text streams normally and shares the same settlement.
+        if let Some(active) = self.active_text.as_ref()
+            && !active.standalone_notice_disarmed
+        {
+            if !is_standalone_notice_candidate(&active.text) {
+                self.clear_terminal_prompt_failure();
+            } else if !pending.is_framed() {
+                pending.failure =
+                    standalone_quota_or_credit_failure(&active.text).map(PromptFailure::from_pair);
+            }
         }
-        Ok(())
+        self.pending_notice = pending;
+        Ok(if self.pending_notice.failure.is_some() {
+            TurnActivity::TerminalNotice
+        } else {
+            TurnActivity::Text
+        })
     }
 
     fn release_pending_notice(&mut self) {
-        if !self.pending_notice.is_empty() {
-            let notice = std::mem::take(&mut self.pending_notice);
-            self.append_text_delta(&notice);
-        }
+        let pending = std::mem::take(&mut self.pending_notice);
+        self.append_text_delta(&pending.text);
     }
 
     fn append_text_delta(&mut self, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
         let active = self.active_text.get_or_insert_with(|| ActiveText {
             text: String::new(),
             preview: self.output.clone().map(AssistantTextStream::new),
@@ -631,96 +532,53 @@ impl<'a> EventProjector<'a> {
         }
     }
 
-    fn handle_tool_call(
+    fn project_tool(
         &mut self,
         update: &Map<String, Value>,
-    ) -> Result<(Vec<Value>, bool), AgentError> {
-        let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) else {
-            return Err(AgentError::Execution(
-                "Missing Antigravity toolCallId".into(),
-            ));
-        };
+        is_update: bool,
+    ) -> Result<ProjectedNotification, AgentError> {
+        let tool_call_id = update
+            .get("toolCallId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| AgentError::Execution("Missing Antigravity toolCallId".into()))?;
         let status = update.get("status").and_then(Value::as_str);
         let terminal = is_terminal_tool_status(status);
         let existing = self.tools.get(tool_call_id).copied();
-        let duplicate = matches!(existing, Some(ToolState::Completed))
-            || (!terminal && matches!(existing, Some(ToolState::Active { .. })));
-        let started_at_prompt = existing
-            .and_then(ToolState::started_at_prompt)
-            .unwrap_or(self.completed_prompts);
-        let inherited = started_at_prompt < self.completed_prompts;
-        let hold_standalone_notice =
-            (duplicate || inherited) && self.has_standalone_quota_or_credit_notice();
-        if ((!duplicate && !inherited) || terminal_notice_detail(&self.pending_notice).is_none())
-            && !hold_standalone_notice
-        {
-            self.release_pending_notice();
+        let active = existing == Some(ToolState::Active);
+        let mut projected = ProjectedNotification::default();
+        if existing == Some(ToolState::Completed) {
+            return Ok(projected);
         }
-        let mut events = Vec::new();
-        if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
-            events.push(text_event);
+        // A tool can finish while the model is reporting an error. Only its
+        // first notification starts work, even when the update arrives first.
+        if existing.is_none() {
+            self.record_execution();
+            projected.activity = TurnActivity::Execution;
+            projected.events.extend(self.flush_active_text());
         }
-        if duplicate {
-            return Ok((events, false));
+        if !terminal && (is_update || active) {
+            if existing.is_none() {
+                self.set_tool_state(tool_call_id, ToolState::PendingUse)?;
+            }
+            return Ok(projected);
         }
-        // Fast tools can finish before ACP observes an in-progress snapshot, so
-        // agy emits their first and only notification as a terminal `tool_call`.
-        if !matches!(existing, Some(ToolState::Active { .. })) {
-            events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);
+        // Fast tools can report completion before a tool_use was observed.
+        if !active {
+            projected.events.push(self.project_new_tool_use(
+                tool_call_id,
+                existing.is_some(),
+                update,
+            )?);
         }
         if terminal {
             self.set_tool_state(tool_call_id, ToolState::Completed)?;
-            events.push(project_tool_result(tool_call_id, status, update));
+            projected
+                .events
+                .push(project_tool_result(tool_call_id, status, update));
         } else {
-            self.set_tool_state(tool_call_id, ToolState::Active { started_at_prompt })?;
+            self.set_tool_state(tool_call_id, ToolState::Active)?;
         }
-        Ok((events, !inherited))
-    }
-
-    fn handle_tool_call_update(
-        &mut self,
-        update: &Map<String, Value>,
-    ) -> Result<(Vec<Value>, bool), AgentError> {
-        let Some(tool_call_id) = update.get("toolCallId").and_then(Value::as_str) else {
-            return Err(AgentError::Execution(
-                "Missing Antigravity toolCallId".into(),
-            ));
-        };
-        let existing = self.tools.get(tool_call_id).copied();
-        if matches!(existing, Some(ToolState::Completed)) {
-            return Ok((Vec::new(), false));
-        }
-        let started_at_prompt = existing
-            .and_then(ToolState::started_at_prompt)
-            .unwrap_or(self.completed_prompts);
-        let inherited = started_at_prompt < self.completed_prompts;
-        let status = update.get("status").and_then(Value::as_str);
-        if !is_terminal_tool_status(status) {
-            if !inherited {
-                self.release_pending_notice();
-            }
-            if existing.is_none() {
-                self.set_tool_state(tool_call_id, ToolState::PendingUse { started_at_prompt })?;
-            }
-            return Ok((Vec::new(), !inherited));
-        }
-
-        let hold_standalone_notice = inherited && self.has_standalone_quota_or_credit_notice();
-        if (!inherited || terminal_notice_detail(&self.pending_notice).is_none())
-            && !hold_standalone_notice
-        {
-            self.release_pending_notice();
-        }
-        let mut events = Vec::new();
-        if !matches!(existing, Some(ToolState::Active { .. })) {
-            if !hold_standalone_notice && let Some(text_event) = self.flush_active_text() {
-                events.push(text_event);
-            }
-            events.push(self.project_new_tool_use(tool_call_id, existing.is_some(), update)?);
-        }
-        self.set_tool_state(tool_call_id, ToolState::Completed)?;
-        events.push(project_tool_result(tool_call_id, status, update));
-        Ok((events, !inherited))
+        Ok(projected)
     }
 
     fn set_tool_state(&mut self, tool_call_id: &str, state: ToolState) -> Result<(), AgentError> {
@@ -1037,37 +895,143 @@ fn is_reset_duration(duration: &str) -> bool {
     fields > 0 && rest.is_empty()
 }
 
-fn terminal_notice_detail(candidate: &str) -> Option<&str> {
-    let detail = candidate
-        .strip_prefix(TERMINAL_NOTICE_START)?
-        .strip_suffix('\n')?;
-    is_recognized_prompt_error(detail).then_some(detail)
+/// The suffix held out of preview and the failure to commit if the turn ends now.
+#[derive(Default)]
+struct PendingNotice {
+    text: String,
+    failure: Option<PromptFailure>,
 }
 
-fn find_potential_terminal_notice_start(buf: &str) -> Option<usize> {
-    buf.match_indices('\n')
-        .map(|(idx, _)| idx)
-        .find(|&idx| buf.get(idx..).is_some_and(is_potential_terminal_notice))
+/// A quoted block can contain many plausible HTTP headers. Locate the last
+/// terminator for each multiline format once, instead of searching the rest
+/// of the answer from every header.
+#[derive(Default)]
+struct NoticeBoundaries {
+    fence: usize,
+    genai: usize,
+    high_traffic: usize,
 }
 
-fn is_potential_terminal_notice(buf: &str) -> bool {
-    if buf.is_empty() {
-        return false;
+impl NoticeBoundaries {
+    fn scan(text: &str) -> Self {
+        let mut boundaries = Self::default();
+        let mut offset = 0;
+        for line in text
+            .strip_suffix('\n')
+            .unwrap_or(text)
+            .split_inclusive('\n')
+        {
+            if line.trim_start().starts_with("```") {
+                boundaries.fence = offset;
+            }
+            if let Some(line) = line.strip_suffix('\n') {
+                if is_genai_status_details_trailer(line) {
+                    boundaries.genai = offset;
+                }
+                if line.ends_with(')') {
+                    boundaries.high_traffic = offset;
+                }
+            }
+            offset += line.len();
+        }
+        boundaries
     }
-    if TERMINAL_NOTICE_START.starts_with(buf) {
-        return true;
+
+    fn allows(&self, index: usize, prefix: &str) -> bool {
+        if index < self.fence || !is_recognized_prompt_error_prefix(prefix) {
+            return false;
+        }
+        let cause = executor_cause(prefix);
+        let mut http = EXECUTOR_LEAF_PREFIXES
+            .iter()
+            .find_map(|leaf| cause.strip_prefix(leaf))
+            .unwrap_or(cause);
+        if let Some(inner) = http.strip_prefix(HIGH_TRAFFIC_PREFIX) {
+            if index < self.high_traffic {
+                return false;
+            }
+            http = inner.strip_prefix(" (").unwrap_or(inner);
+        }
+        index >= self.genai || !http.starts_with("Error ")
     }
-    let Some(after_start) = buf.strip_prefix(TERMINAL_NOTICE_START) else {
-        return false;
-    };
-    if after_start.contains(TERMINAL_NOTICE_START) {
-        return false;
-    }
-    if buf.ends_with('\n') && terminal_notice_detail(buf).is_some() {
-        return true;
-    }
-    is_recognized_prompt_error_prefix(after_start)
 }
+
+impl PendingNotice {
+    fn is_framed(&self) -> bool {
+        self.text.starts_with("\n⚠")
+    }
+
+    fn split(text: &str) -> (&str, Self) {
+        let mut start = text.len();
+        let mut failure = None;
+        let mut boundaries: Option<NoticeBoundaries> = None;
+        for (index, _) in text.match_indices('\n') {
+            let suffix = &text[index..];
+            if TERMINAL_NOTICE_START.starts_with(suffix) {
+                start = index;
+                break;
+            }
+            let Some(body) = suffix.strip_prefix(TERMINAL_NOTICE_START) else {
+                continue;
+            };
+            // Only HTTP errors can span three warning lines. Try the outer
+            // notice directly before indexing a block of quoted examples.
+            let nested = body.match_indices(TERMINAL_NOTICE_START).nth(1);
+            if let (Some(bounds), Some((next, marker))) = (&boundaries, nested)
+                && !bounds.allows(index, &body[..next + marker.len()])
+            {
+                continue;
+            }
+            failure = Self::classify(body);
+            if failure.is_none() {
+                if !is_recognized_prompt_error_prefix(body) {
+                    if nested.is_some() {
+                        boundaries.get_or_insert_with(|| NoticeBoundaries::scan(text));
+                    }
+                    continue;
+                }
+                // A complete hook or HTTP error owns its warning lines. An
+                // unfinished prefix can precede a real notice. Keep both out
+                // of preview until the prompt settles or more text arrives.
+                failure = body
+                    .rsplit_once(TERMINAL_NOTICE_START)
+                    .and_then(|(_, tail)| Self::classify(tail));
+            }
+            start = index;
+            break;
+        }
+        let (prose, suffix) = text.split_at(start);
+        (
+            prose,
+            Self {
+                text: suffix.to_owned(),
+                failure,
+            },
+        )
+    }
+
+    fn classify(body: &str) -> Option<PromptFailure> {
+        let detail = body.strip_suffix('\n')?;
+        if let Some(&(_, cause)) = EXACT_NOTICES.iter().find(|(title, _)| *title == detail) {
+            return Some(cause);
+        }
+        is_recognized_prompt_error(detail).then(|| classify_executor_error(detail))
+    }
+}
+
+const EXACT_NOTICES: &[(&str, PromptFailure)] = &[
+    (
+        "Verification Required",
+        PromptFailure::Reported(
+            Some(FailureReason::GoogleAccountVerificationRequired),
+            "Google requires account verification in Antigravity",
+        ),
+    ),
+    (
+        "executor is not idle",
+        PromptFailure::Opaque { disk_full: false },
+    ),
+];
 
 fn unwrap_executor_wrappers(mut text: &str) -> (&str, bool) {
     let mut unwrapped = false;
@@ -1081,16 +1045,13 @@ fn unwrap_executor_wrappers(mut text: &str) -> (&str, bool) {
     (text, unwrapped)
 }
 
+fn is_hook_detail(line: &str) -> bool {
+    !line.contains('\n') && !matches!(line.trim(), "" | "```")
+}
+
 fn is_recognized_prompt_error(detail: &str) -> bool {
-    if detail.is_empty() || detail.contains(TERMINAL_NOTICE_START) {
-        return false;
-    }
-    if detail == "executor is not idle" {
-        return true;
-    }
     if let Some(rest) = detail.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
-        let rest = rest.strip_prefix('\n').unwrap_or(rest);
-        return !rest.trim().is_empty() && !rest.contains('\n');
+        return is_hook_detail(rest.strip_prefix('\n').unwrap_or(rest));
     }
     let (inner, unwrapped) = unwrap_executor_wrappers(detail);
     if unwrapped && is_valid_executor_error_body(inner) {
@@ -1127,8 +1088,7 @@ fn is_valid_executor_error_body(body: &str) -> bool {
                 && (second
                     .strip_prefix(OUTPUT_RETRIES_EXHAUSTED_PREFIX)
                     .is_some_and(|rest| !rest.trim().is_empty())
-                    || (first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX)
-                        && !second.trim().is_empty()))
+                    || (first.ends_with(PRE_INVOCATION_HOOK_STOP_PREFIX) && is_hook_detail(second)))
         }
     }
 }
@@ -1153,7 +1113,10 @@ fn is_valid_executor_error_body_prefix(body: &str) -> bool {
 }
 
 fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
-    if "executor is not idle".starts_with(after_start) {
+    if EXACT_NOTICES
+        .iter()
+        .any(|(title, _)| title.starts_with(after_start))
+    {
         return true;
     }
     if let Some(rest) = after_start.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
@@ -1599,14 +1562,17 @@ fn starts_with_notice_phrase(value: &str, prefix: &str) -> bool {
     })
 }
 
-fn classify_executor_error(detail: &str) -> PromptFailure {
+fn executor_cause(detail: &str) -> &str {
     let (cause, _) = unwrap_executor_wrappers(detail);
-    let cause = cause
+    cause
         .strip_prefix("failed to ")
         .and_then(|after_failed| after_failed.split_once(": "))
         .filter(|(action, _)| is_valid_failed_to_action(action))
-        .map_or(cause, |(_, rest)| rest);
+        .map_or(cause, |(_, rest)| rest)
+}
 
+fn classify_executor_error(detail: &str) -> PromptFailure {
+    let cause = executor_cause(detail);
     if let Some(inner) = parse_high_traffic_error(cause) {
         if let Some(http) = inner.and_then(extract_http_error)
             && http.status == 429
