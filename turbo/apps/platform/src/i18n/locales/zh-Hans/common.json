@@ -6737,7 +6737,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "通过这些渠道与{{displayName}}协作",
       "title": "{{displayName}}的工作渠道"
     },
     "slack": {

@@ -6737,7 +6737,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Hubungkan dengan {{displayName}} melalui saluran ini",
       "title": "Tempat {{displayName}} bekerja"
     },
     "slack": {

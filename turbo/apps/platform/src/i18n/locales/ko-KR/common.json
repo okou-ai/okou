@@ -6737,7 +6737,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "{{displayName}}와(과) 다음 채널을 통해 연결됨",
       "title": "{{displayName}}가(이) 작동하는 곳"
     },
     "slack": {
