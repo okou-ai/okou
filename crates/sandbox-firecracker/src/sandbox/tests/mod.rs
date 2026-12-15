@@ -8,7 +8,7 @@ use guest_control_proto::{
     MSG_MEMORY_SNAPSHOT_RESULT, MSG_PONG, MSG_SHUTDOWN, MSG_SHUTDOWN_ACK, MemorySnapshot,
     RawMessage,
 };
-use sandbox::{ExecTermination, ProcessControlAck};
+use sandbox::{ExecTermination, GuestStateRestoreTimezone, ProcessControlAck};
 use std::os::unix::fs::PermissionsExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
@@ -3506,61 +3506,64 @@ async fn restore_guest_state_preserves_fixed_request_and_terminal_metadata() {
     let sandbox = test_sandbox_with_state(SandboxState::Running);
     let mut guest = attach_mock_shutdown_guest(&sandbox).await;
     let entropy = [0xA5; 256];
-    let request = GuestStateRestoreRequest {
-        unix_seconds: 1_778_000_000,
-        unix_nanoseconds: 123_000_000,
-        entropy: &entropy,
-        timezone: GuestStateRestoreTimezone::Required("Asia/Shanghai"),
-        instruction_check: None,
-        timeout: Duration::from_secs(5),
-    };
+    for timezone in [
+        GuestStateRestoreTimezone::None,
+        GuestStateRestoreTimezone::BestEffort("Etc/GMT+1"),
+        GuestStateRestoreTimezone::Required("Asia/Shanghai"),
+    ] {
+        let request = GuestStateRestoreRequest {
+            unix_seconds: 1_778_000_000,
+            unix_nanoseconds: 123_000_000,
+            entropy: &entropy,
+            timezone,
+            instruction_check: None,
+            timeout: Duration::from_secs(5),
+        };
 
-    let restore = sandbox.restore_guest_state(&request);
-    let respond = async {
-        let request = read_vsock_message(&mut guest).await;
-        assert_eq!(
-            request.msg_type,
-            guest_control_proto::MSG_GUEST_STATE_RESTORE
-        );
-        let decoded =
-            guest_control_proto::decode_guest_state_restore_request(&request.payload).unwrap();
-        assert_eq!(decoded.timeout_ms, 5_000);
-        assert_eq!(decoded.unix_seconds, 1_778_000_000);
-        assert_eq!(decoded.unix_nanoseconds, 123_000_000);
-        assert_eq!(decoded.entropy, entropy);
-        assert_eq!(
-            decoded.timezone,
-            guest_control_proto::GuestStateRestoreTimezone::Required("Asia/Shanghai")
-        );
+        let restore = sandbox.restore_guest_state(&request);
+        let respond = async {
+            let request = read_vsock_message(&mut guest).await;
+            assert_eq!(
+                request.msg_type,
+                guest_control_proto::MSG_GUEST_STATE_RESTORE
+            );
+            let decoded =
+                guest_control_proto::decode_guest_state_restore_request(&request.payload).unwrap();
+            assert_eq!(decoded.timeout_ms, 5_000);
+            assert_eq!(decoded.unix_seconds, 1_778_000_000);
+            assert_eq!(decoded.unix_nanoseconds, 123_000_000);
+            assert_eq!(decoded.entropy, entropy);
+            assert_eq!(decoded.timezone, timezone);
 
-        let payload = guest_control_proto::encode_guest_state_restore_result(
-            guest_control_proto::ExecTermination::WaitFailed,
-            19,
-            guest_control_proto::ExecCapturedOutput::Captured {
-                bytes: b"err",
-                truncated: true,
-            },
-            "containment cleanup failed",
-        )
-        .unwrap();
-        let response = guest_control_proto::encode(
-            guest_control_proto::MSG_GUEST_STATE_RESTORE_RESULT,
-            request.seq,
-            &payload,
-        )
-        .unwrap();
-        guest.write_all(&response).await.unwrap();
-    };
-    let (result, ()) = tokio::join!(restore, respond);
-    let result = result.unwrap();
+            let payload = guest_control_proto::encode_guest_state_restore_result(
+                guest_control_proto::ExecTermination::WaitFailed,
+                19,
+                guest_control_proto::ExecCapturedOutput::Captured {
+                    bytes: b"err",
+                    truncated: true,
+                },
+                "containment cleanup failed",
+            )
+            .unwrap();
+            let response = guest_control_proto::encode(
+                guest_control_proto::MSG_GUEST_STATE_RESTORE_RESULT,
+                request.seq,
+                &payload,
+            )
+            .unwrap();
+            guest.write_all(&response).await.unwrap();
+        };
+        let (result, ()) = tokio::join!(restore, respond);
+        let result = result.unwrap();
 
-    assert_eq!(result.termination, ExecTermination::WaitFailed);
-    assert_eq!(result.guest_duration_ms, Some(19));
-    assert!(result.stdout.is_empty());
-    assert_eq!(result.stderr, b"err");
-    assert!(!result.stdout_truncated);
-    assert!(result.stderr_truncated);
-    assert_eq!(result.diagnostic, "containment cleanup failed");
+        assert_eq!(result.termination, ExecTermination::WaitFailed);
+        assert_eq!(result.guest_duration_ms, Some(19));
+        assert!(result.stdout.is_empty());
+        assert_eq!(result.stderr, b"err");
+        assert!(!result.stdout_truncated);
+        assert!(result.stderr_truncated);
+        assert_eq!(result.diagnostic, "containment cleanup failed");
+    }
 }
 
 #[test]

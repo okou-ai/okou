@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use guest_contracts::guest_timezone::GuestStateRestoreTimezone;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
@@ -179,17 +180,6 @@ impl AgentInstructionsRequest<'_> {
     pub fn timeout_ms(&self) -> u32 {
         duration_ms(self.timeout)
     }
-}
-
-/// Timezone behavior for a fixed guest-state restore operation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GuestStateRestoreTimezone<'a> {
-    /// Leave the guest timezone unchanged.
-    None,
-    /// Attempt timezone synchronization without failing the restore.
-    BestEffort(&'a str),
-    /// Require timezone synchronization to succeed.
-    Required(&'a str),
 }
 
 /// Request to restore snapshot-sensitive guest state through a fixed helper.

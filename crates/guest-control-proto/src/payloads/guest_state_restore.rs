@@ -23,19 +23,9 @@ const TIMEZONE_BEST_EFFORT: u8 = 1;
 const TIMEZONE_REQUIRED: u8 = 2;
 const INSTRUCTIONS_SUFFIX: u8 = b'I';
 
-/// Typed timezone behavior for the fixed guest-state restore operation.
-///
 /// Named modes require a non-empty name containing only ASCII letters, digits,
 /// `/`, `_`, `-`, and `+`, bounded by [`GUEST_STATE_RESTORE_MAX_TIMEZONE_BYTES`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum GuestStateRestoreTimezone<'a> {
-    /// Do not change timezone state.
-    None,
-    /// Apply the timezone when available without failing the restore.
-    BestEffort(&'a str),
-    /// Require the timezone to exist and apply successfully.
-    Required(&'a str),
-}
+pub use guest_contracts::guest_timezone::GuestStateRestoreTimezone;
 
 /// Decoded fixed guest-state restore request.
 #[derive(Clone, Copy, Eq, PartialEq)]
