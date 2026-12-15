@@ -13,7 +13,7 @@ from mitmproxy.test import taddons
 
 import managed_upload
 import mitm_addon
-from logging_utils import flush_log_path
+from tests.jsonl_log_helpers import read_jsonl_text_after_flush
 from tests.managed_openrouter_helpers import PATHS, PRESET, sandbox
 from tests.managed_wire_helpers import WireSession
 from tests.repeated_bytes_helpers import repeat_bytes
@@ -101,8 +101,7 @@ async def test_native_stream_validates_before_forwarding_and_finishes_once(
         assert managed_upload.get(peer.flow) is None
         if case == "routing":
             network = Path(info["networkLogPath"])
-            assert await asyncio.to_thread(flush_log_path, str(network))
-            saved = await asyncio.to_thread(network.read_text)
+            saved = await asyncio.to_thread(read_jsonl_text_after_flush, network)
             [entry] = [json.loads(line) for line in saved.splitlines()]
             assert entry["request_size"] == len(complete)
             assert "request_body" not in entry
@@ -151,8 +150,7 @@ async def test_headers_eof_rejects_nonempty_body_before_credentials(
             assert not peer.native.streams
             assert managed_upload.get(peer.flow) is None
             proxy = Path(info["proxyLogPath"])
-            assert await asyncio.to_thread(flush_log_path, str(proxy))
-            saved = await asyncio.to_thread(proxy.read_text)
+            saved = await asyncio.to_thread(read_jsonl_text_after_flush, proxy)
             [policy] = [
                 row
                 for line in saved.splitlines()
@@ -274,8 +272,7 @@ async def test_policy_rejection_preserves_an_already_streaming_provider_response
             assert not peer.native.streams
             assert managed_upload.get(peer.flow) is None
             network = Path(info["networkLogPath"])
-            assert await asyncio.to_thread(flush_log_path, str(network))
-            saved = await asyncio.to_thread(network.read_text)
+            saved = await asyncio.to_thread(read_jsonl_text_after_flush, network)
             [entry] = [json.loads(line) for line in saved.splitlines()]
             assert entry["request_size"] == observed
             assert "request_body" not in entry

@@ -9,7 +9,11 @@ import pytest
 import flow_metadata_keys as metadata_keys
 import logging_utils
 import utc_timestamp
-from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
+from tests.jsonl_log_helpers import (
+    jsonl_exists_after_flush,
+    read_jsonl_entries_after_flush,
+    wait_for_jsonl_writes,
+)
 from tests.process_log_helpers import capture_addon_process_events
 from tests.timestamp_helpers import assert_utc_millisecond_timestamp
 
@@ -72,7 +76,7 @@ class TestLogNetworkEntry:
         log_path = tmp_path / "missing" / "net.jsonl"
         with capture_addon_process_events() as log:
             logging_utils.log_network_entry(str(log_path), {"action": "ALLOW"})
-            logging_utils.flush_log_path(str(log_path))
+            assert wait_for_jsonl_writes(log_path)
 
         log.warn.assert_called_once()
         warning = log.warn.call_args.args[0]
@@ -87,8 +91,7 @@ class TestLogNetworkEntry:
         log.warn.assert_called_once()
         warning = log.warn.call_args.args[0]
         assert "Failed to encode network log: TypeError:" in warning
-        logging_utils.flush_log_path(str(log_path))
-        assert not log_path.exists()
+        assert not jsonl_exists_after_flush(log_path)
 
     def test_full_backlog_warns_without_creating_file(self, tmp_path):
         log_path = tmp_path / "net.jsonl"
@@ -101,8 +104,7 @@ class TestLogNetworkEntry:
         log.warn.assert_called_once()
         warning = log.warn.call_args.args[0]
         assert warning == "Dropping network log because the JSONL writer backlog is full"
-        logging_utils.flush_log_path(str(log_path))
-        assert not log_path.exists()
+        assert not jsonl_exists_after_flush(log_path)
 
 
 class TestLogProxyEntry:
@@ -312,7 +314,7 @@ class TestLogProxyEntry:
             logging_utils.log_proxy_entry(
                 str(tmp_path / "missing" / "proxy.jsonl"), "warn", "message"
             )
-            logging_utils.flush_log_path(str(tmp_path / "missing" / "proxy.jsonl"))
+            assert wait_for_jsonl_writes(tmp_path / "missing" / "proxy.jsonl")
 
         log.warn.assert_called_once()
         warning = log.warn.call_args.args[0]
@@ -322,7 +324,7 @@ class TestLogProxyEntry:
     def test_directory_path_warns_and_does_not_raise(self, tmp_path):
         with capture_addon_process_events() as log:
             logging_utils.log_proxy_entry(str(tmp_path), "warn", "message")
-            logging_utils.flush_log_path(str(tmp_path))
+            assert wait_for_jsonl_writes(tmp_path)
 
         log.warn.assert_called_once()
         warning = log.warn.call_args.args[0]
@@ -339,8 +341,7 @@ class TestLogProxyEntry:
         log.warn.assert_called_once()
         warning = log.warn.call_args.args[0]
         assert "Failed to encode proxy log: TypeError:" in warning
-        logging_utils.flush_log_path(str(proxy_path))
-        assert not proxy_path.exists()
+        assert not jsonl_exists_after_flush(proxy_path)
 
     def test_extra_cannot_override_reserved_fields(self, tmp_path):
         proxy_path = tmp_path / "proxy-test.jsonl"
@@ -368,16 +369,15 @@ class TestLogProxyEntry:
 
 
 class TestJsonlWriterBehavior:
-    def test_flush_all_logs_flushes_multiple_paths(self, tmp_path):
+    def test_network_and_proxy_entries_reach_separate_files(self, tmp_path):
         network_path = tmp_path / "network.jsonl"
         proxy_path = tmp_path / "proxy.jsonl"
 
         logging_utils.log_network_entry(str(network_path), {"action": "ALLOW"})
         logging_utils.log_proxy_entry(str(proxy_path), "info", "proxy ready")
-        logging_utils.flush_all_logs()
 
-        [network_entry] = _read_jsonl_entries_without_flush(network_path)
-        [proxy_entry] = _read_jsonl_entries_without_flush(proxy_path)
+        [network_entry] = read_jsonl_entries_after_flush(network_path)
+        [proxy_entry] = read_jsonl_entries_after_flush(proxy_path)
         assert network_entry["action"] == "ALLOW"
         assert proxy_entry["level"] == "info"
         assert proxy_entry["message"] == "proxy ready"
