@@ -139,8 +139,7 @@ internal fun rememberViewportPagingFocusModifier(
     val restoring by rememberUpdatedState(onFocusRestored != null)
     val latestOnFocusRestored by rememberUpdatedState(onFocusRestored)
     val effectiveEnabled =
-        if (keepFocusAfterRestore) active && (enabled || onFocusRestored != null || keepFocus)
-        else enabled
+        active && (enabled || (keepFocusAfterRestore && (onFocusRestored != null || keepFocus)))
     return if (effectiveEnabled) {
         val focus = remember { FocusRequester() }
         val restoreCallback: (() -> Unit)? =

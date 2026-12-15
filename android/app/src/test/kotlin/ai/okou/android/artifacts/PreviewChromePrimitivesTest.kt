@@ -37,6 +37,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -45,6 +46,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -444,5 +446,50 @@ class PreviewChromePrimitivesTest {
         }
         compose.waitUntilExactlyOneExists(hasText(unavailableLabel), 5_000)
         compose.onNodeWithText(savedLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun chatAttachmentFilePreviewSavesAfterStateRestorationWhilePickerIsOpen() {
+        val archive =
+            File(temporary.root, "restored.bin").apply { writeBytes(byteArrayOf(7, 8, 9, 10)) }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                OkouTheme(dark = false) {
+                    ChatAttachmentFilePreview(
+                        filename = "restored.bin",
+                        contentType = "application/octet-stream",
+                        size = archive.length(),
+                        file = LocalFileState.Ready(archive),
+                        close = {},
+                    )
+                }
+            }
+        }
+
+        val saveLabel = compose.activity.getString(R.string.chat_attachment_save)
+        val savedLabel = compose.activity.getString(R.string.artifact_saved)
+        compose.onNodeWithText(saveLabel).assertIsEnabled().performClick()
+        val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+        assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText(saveLabel).assertIsNotEnabled()
+
+        val destination = Uri.parse("content://save-fixture/restored.bin")
+        val output = ByteArrayOutputStream()
+        shadowOf(compose.activity.contentResolver).registerOutputStream(destination, output)
+        compose.activityRule.scenario.onActivity { activity ->
+            assertTrue(
+                activity.activityResultRegistry.dispatchResult(
+                    launch.requestCode,
+                    Activity.RESULT_OK,
+                    Intent().setData(destination),
+                ),
+            )
+        }
+        compose.waitUntilExactlyOneExists(hasText(savedLabel), 5_000)
+        assertTrue(output.toByteArray().contentEquals(byteArrayOf(7, 8, 9, 10)))
+        compose.onNodeWithText(saveLabel).assertIsEnabled()
     }
 }

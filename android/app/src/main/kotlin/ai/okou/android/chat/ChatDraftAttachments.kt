@@ -20,6 +20,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
+import ai.okou.android.state.rememberLocalFileSaveTarget
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -615,7 +616,8 @@ internal fun ChatAttachmentFilePreview(
     var exportFailed by remember(file) { mutableStateOf(false) }
     val loading = !tooLarge && file is LocalFileState.Loading
     val unavailable = !tooLarge && (file is LocalFileState.Unavailable || exportFailed)
-    val pickerTarget = remember { mutableStateOf<String?>(null).asPreviewPickerTarget() }
+    val pickerTargetState = rememberLocalFileSaveTarget()
+    val pickerTarget = remember(pickerTargetState) { pickerTargetState.asPreviewPickerTarget() }
     val export =
         rememberPreviewExportController(
             activeKey = AttachmentExportKey,
