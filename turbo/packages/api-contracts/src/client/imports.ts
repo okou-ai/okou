@@ -1153,7 +1153,28 @@ export const clientContractImportManifest = [
   {
     module: "mail",
     contracts: ["mailContract"],
-    bindings: [],
+    bindings: [
+      {
+        name: "mailBounceReasonSchema",
+        source: "validators/mail",
+        imported: "mailBounceReasonSchema",
+      },
+      {
+        name: "mailBounceSchema",
+        source: "validators/mail",
+        imported: "mailBounceSchema",
+      },
+      {
+        name: "mailDraftStatusSchema",
+        source: "validators/mail",
+        imported: "mailDraftStatusSchema",
+      },
+      {
+        name: "mailProviderSchema",
+        source: "validators/mail",
+        imported: "mailProviderSchema",
+      },
+    ],
   },
   {
     module: "marketing-handoffs",

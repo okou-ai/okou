@@ -17,21 +17,24 @@ import {
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { setResHeader$ } from "../context/hono";
+import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
 import {
   createMailDraftBatch$,
   deleteMailDraft$,
   getMailDraftAttachment$,
-  getMailDraftBatch$,
+  loadOwnedMailDraftBatch$,
+  mailDraftBatchSummary,
   getMailDraft$,
   linkMailDraft$,
   listThreadMail$,
   sendMailDraft$,
   sendMailDrafts$,
+  reviewMailDraftMember$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
@@ -190,14 +193,61 @@ const createBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const getBatchParams$ = pathParamsOf(mailContract.getBatch);
 const getBatchInner$ = command(async ({ get, set }) => {
   const auth = get(organizationAuthContext$);
-  const batch = await set(getMailDraftBatch$, {
+  const batch = await set(loadOwnedMailDraftBatch$, {
     orgId: auth.orgId,
     userId: auth.userId,
     ...get(getBatchParams$),
   });
   return batch === null
     ? notFound("Mail draft batch not found")
-    : { status: 200 as const, body: batch };
+    : { status: 200 as const, body: mailDraftBatchSummary(batch) };
+});
+
+const reviewBatchParams$ = pathParamsOf(mailContract.reviewBatch);
+const reviewBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const { orgId, userId } = get(organizationAuthContext$);
+  const batch = await set(loadOwnedMailDraftBatch$, {
+    orgId,
+    userId,
+    ...get(reviewBatchParams$),
+  });
+  signal.throwIfAborted();
+  if (!batch) {
+    return notFound("Mail draft batch not found");
+  }
+  const cancelled = new AbortController();
+  const owner = AbortSignal.any([
+    signal,
+    get(request$).raw.signal,
+    cancelled.signal,
+  ]);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      await mapConcurrent(batch.mailDraftIds, 8, async (mailDraftId) => {
+        owner.throwIfAborted();
+        const item = await set(
+          reviewMailDraftMember$,
+          { orgId, userId, batch, mailDraftId },
+          owner,
+        );
+        owner.throwIfAborted();
+        controller.enqueue(encoder.encode(JSON.stringify(item) + "\n"));
+      });
+      owner.throwIfAborted();
+      controller.close();
+    },
+    cancel() {
+      cancelled.abort();
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson",
+      "Cache-Control": "private, no-store, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
 });
 
 const getDraftParams$ = pathParamsOf(mailContract.getDraft);
@@ -380,6 +430,10 @@ export const mailRoutes: readonly RouteEntry[] = [
     route: mailContract.getBatch,
     handler: authRoute(mailDraftHumanAuth, getBatchInner$),
     responseTransforms: mailDraftBatchGetIosTransforms,
+  },
+  {
+    route: mailContract.reviewBatch,
+    handler: authRoute(mailDraftHumanAuth, reviewBatchInner$),
   },
   {
     route: mailContract.getDraft,
