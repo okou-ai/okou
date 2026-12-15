@@ -1,7 +1,9 @@
-import { RemoteSessionBar } from "./remote-session-bar.tsx";
+import { Collapsible } from "@base-ui/react/collapsible";
 import {
   Button,
   ToggleButton,
+  DropdownMenuCheckboxItem,
+  DropdownMenuCheckboxItemIndicator,
   DropdownMenuItem,
   DropdownMenuSeparator,
   cn,
@@ -9,7 +11,10 @@ import {
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
+  Activity,
+  ChevronRight,
   ExternalLink,
+  LogOut,
   Maximize,
   Monitor,
   MousePointer2,
@@ -28,6 +33,7 @@ import {
   DesktopStatistics,
   DesktopMenuStats,
 } from "./remote-desktop-statistics.tsx";
+import { RemoteSessionBar } from "./remote-session-bar.tsx";
 
 function DesktopPrompt({ signals }: { readonly signals: DesktopSignals }) {
   const { t } = useTranslation();
@@ -94,6 +100,54 @@ function DesktopControl({
   );
 }
 
+function DesktopMenu({
+  signals,
+  active,
+  onClose,
+}: Pick<DesktopProps, "signals" | "onClose"> & { readonly active: boolean }) {
+  const { t } = useTranslation();
+  const toggle = useSet(signals.toggle$);
+  return (
+    <>
+      <DropdownMenuCheckboxItem
+        checked={active}
+        onCheckedChange={toggle}
+        closeOnClick
+      >
+        <MousePointer2 />
+        {t(($) => {
+          return $.remoteDesktop.input;
+        })}
+        <DropdownMenuCheckboxItemIndicator className="text-primary" />
+      </DropdownMenuCheckboxItem>
+      <Collapsible.Root>
+        <DropdownMenuItem
+          closeOnClick={false}
+          nativeButton
+          render={<Collapsible.Trigger />}
+          className="group w-full"
+        >
+          <Activity />
+          {t(($) => {
+            return $.remoteDesktop.stats;
+          })}
+          <ChevronRight className="ml-auto text-muted-foreground group-aria-expanded:rotate-90" />
+        </DropdownMenuItem>
+        <Collapsible.Panel>
+          <DesktopMenuStats signals={signals} />
+        </Collapsible.Panel>
+      </Collapsible.Root>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={onClose}>
+        <LogOut />
+        {t(($) => {
+          return $.remoteDesktop.disconnect;
+        })}
+      </DropdownMenuItem>
+    </>
+  );
+}
+
 interface DesktopProps {
   readonly connectionId: string;
   readonly name: string;
@@ -113,7 +167,6 @@ export function RemoteDesktop({
 }: DesktopProps) {
   const { t } = useTranslation();
   const mount = useSet(signals.mount$);
-  const toggle = useSet(signals.toggle$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
   const connected = phase === "watching" || phase === "controlling";
@@ -149,26 +202,11 @@ export function RemoteDesktop({
           controlling={phase === "controlling"}
           statistics={<DesktopStatistics signals={signals} />}
           menu={
-            <>
-              <DropdownMenuItem onClick={toggle}>
-                <MousePointer2 />
-                {phase === "controlling"
-                  ? t(($) => {
-                      return $.remoteDesktop.release;
-                    })
-                  : t(($) => {
-                      return $.remoteDesktop.control;
-                    })}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onClose}>
-                <X />
-                {t(($) => {
-                  return $.remoteDesktop.disconnect;
-                })}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DesktopMenuStats signals={signals} />
-            </>
+            <DesktopMenu
+              signals={signals}
+              active={phase === "controlling"}
+              onClose={onClose}
+            />
           }
         >
           <div className="flex items-center gap-2">

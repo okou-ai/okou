@@ -95,20 +95,18 @@ export function RemoteSessionBar({
             title={label}
             className={cn(
               buttonVariants({ variant: "quiet", size: "icon-sm" }),
-              "relative",
+              "data-popup-open:bg-state-hover",
             )}
           >
             <Menu size={16} aria-hidden />
-            {controlling && (
-              <span
-                aria-hidden
-                className="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
-              />
-            )}
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" localPortal className="min-w-48">
-            <div className="px-2 py-1.5">{status}</div>
-            <DropdownMenuSeparator />
+          <DropdownMenuContent align="end" localPortal className="min-w-44">
+            {terminal && (
+              <>
+                <div className="px-2 py-1.5">{status}</div>
+                <DropdownMenuSeparator />
+              </>
+            )}
             {menu}
           </DropdownMenuContent>
         </DropdownMenu>
