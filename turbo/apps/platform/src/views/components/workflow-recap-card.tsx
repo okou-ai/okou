@@ -182,7 +182,7 @@ function RecapSteps({
             className={cn(
               "flex gap-2.5",
               connected &&
-                "relative not-last:before:absolute not-last:before:top-6 not-last:before:-bottom-3 not-last:before:left-2.5 not-last:before:w-px not-last:before:-translate-x-1/2 not-last:before:bg-border",
+                "relative not-last:before:absolute not-last:before:top-6 not-last:before:-bottom-3 not-last:before:left-2.5 not-last:before:w-px not-last:before:-translate-x-1/2 not-last:before:bg-divider",
             )}
           >
             <span
