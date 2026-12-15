@@ -491,17 +491,23 @@ _MAX_ITEM_BYTES = 4096
 _KIND = ScalarField("string", max_bytes=80, overflow_policy="discard")
 _FIRST = FIRST_ARRAY_ELEMENT
 _CHAT: Path = ("choices", _FIRST, "delta")
-_PART: Path = ("candidates", _FIRST, "content", "parts", _FIRST)
-_CALLS: tuple[Path, ...] = (
-    (*_CHAT, "tool_calls", _FIRST, "id"),
-    (*_PART, "functionCall"),
-    ("response", *_PART, "functionCall"),
-)
-_CONTENT: tuple[Path, ...] = (
+_CHAT_TOOL: Path = (*_CHAT, "tool_calls", _FIRST)
+_CHAT_TOOL_ID: Path = (*_CHAT_TOOL, "id")
+_CHAT_CONTENT: tuple[Path, ...] = (
     (*_CHAT, "content"),
     (*_CHAT, "reasoning"),
     (*_CHAT, "reasoning_content"),
-    (*_CHAT, "tool_calls"),
+    (*_CHAT_TOOL, "function", "name"),
+    (*_CHAT_TOOL, "function", "arguments"),
+    (*_CHAT_TOOL, "custom", "name"),
+    (*_CHAT_TOOL, "custom", "input"),
+)
+_PART: Path = ("candidates", _FIRST, "content", "parts", _FIRST)
+_GEMINI_CALLS: tuple[Path, ...] = (
+    (*_PART, "functionCall"),
+    ("response", *_PART, "functionCall"),
+)
+_GEMINI_CONTENT: tuple[Path, ...] = (
     (*_PART, "text"),
     ("response", *_PART, "text"),
 )
@@ -546,8 +552,9 @@ class _OutputEvents:
                 ("type",): _KIND,
                 ("item", "type"): _KIND,
                 ("content_block", "type"): _KIND,
+                **dict.fromkeys((*_CHAT_CONTENT, _CHAT_TOOL_ID), ScalarField("nonempty_string")),
             },
-            value_presence_paths=(*_CALLS, *_CONTENT),
+            value_presence_paths=(*_GEMINI_CALLS, *_GEMINI_CONTENT),
             max_work_units=16384,
         )
 
@@ -582,14 +589,16 @@ class _OutputEvents:
                 kind == "response.output_item.added"
                 and result.values.get(("item", "type")) in ("function_call", "custom_tool_call")
             )
-            or any(k in result.value_present for k in _CALLS)
+            or result.values.get(_CHAT_TOOL_ID) is True
+            or any(k in result.value_present for k in _GEMINI_CALLS)
         )
         if (
             tool
             or (
                 isinstance(kind, str) and (kind.endswith(".delta") or kind == "content_block_delta")
             )
-            or any(k in result.value_present for k in _CONTENT)
+            or any(result.values.get(k) for k in _CHAT_CONTENT)
+            or any(k in result.value_present for k in _GEMINI_CONTENT)
         ):
             _output(self.state, self.timestamp, tool)
 
