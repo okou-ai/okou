@@ -77,6 +77,57 @@ Set `sandbox.max_concurrent_ephemeral` in `runner.yaml` to cap simultaneous
 tasks. The default is two, and zero disables admission. Tasks also reserve from
 the shared Runner resource budget while leaving capacity for a foreground Run.
 
+## Recover an incomplete mount in a retained Home
+
+A successful Home can carry forward a partial restore even after upgrading
+Runner. Older readers could stop after the first gzip member of a tar stream.
+A matching mount path, storage name and version allow reuse without opening the
+archive. Neither the rootfs nor the latest Home publication date proves which
+reader originally extracted those files. There is no fixed expiry for a valid
+Home, and reuse can carry the same files into another generation.
+
+1. Identify the affected Run and mount. Look for `runner-storage-mounts` in
+   `vm0-run-context-{suffix}`. Check the entry under `storageMounts` for
+   `mountPath`, `version`, `writeback` and `outcome` against the captured input.
+   These best-effort records cannot confirm file contents. With the owner's
+   permission, compare the retained files with the exact immutable source.
+   Verify the archive digest for a bundle or the version manifest for Memory.
+   Confirm that the full tar stream contains entries missing from the first
+   gzip member and rule out intentional deletions. If the source is damaged or
+   intent is unclear, stop and resolve it with the owner.
+2. Before retiring an ordinary bundle, identify all consumers of the reference
+   being updated. Pause affected work and let outstanding Runs and writebacks
+   finish. Save local edits and additions outside the disposable Home and
+   record deliberate deletions. **A version change cleans the managed mount.**
+   Proceed only for an isolated mount with owner approval and recoverable edits.
+   Leave unrelated Home files, cache metadata and other mounts alone.
+3. Rebuild from the verified complete source through the owning publisher.
+   For example, saving an editable workflow rebuilds its skill bundle from
+   the definition and attachments. Verify the replacement contains all expected
+   files in one gzip member and has a different compressed SHA-256. Stop if
+   the digest is unchanged. A refreshed download URL cannot retire a version.
+   Keep old immutable objects available for already captured inputs.
+4. Confirm the next Run captured the replacement version. Check both the
+   original prefix and the previously missing files, reconcile saved changes
+   with the owner, then verify reuse on the following Run. A cold cache can
+   require a download of the new bundle on each host. Matching healthy inputs
+   need no forced download. If apply fails, keep the backup and verify the
+   source before retrying. Cleanup and extraction are not transactional.
+
+**Writeback requires separate recovery.** An existing Memory directory can
+pass a root check with files missing. Preserve pending changes and compare
+the captured base, current head and local tree before any further writeback.
+Have the owner resolve deletions and conflicts through the normal Memory
+write path. Verify the resulting head and restored contents. Recompressing
+the same files does not change a file-derived Memory version. Never reset
+Memory from a historical archive or treat a missing file as proof of damage.
+
+Use a Runner with multi-member support and verify older owners have finished
+finalization. A rollback to a single-member reader can reintroduce partial
+restores from split inputs. Keep the replacement reference in use, check for
+Runs still carrying the old input, and repeat verification after rolling forward.
+Do not invalidate the entire Home or rely on cache GC for recovery.
+
 ## Configure Host I/O Capacity
 
 Host-local overrides live in `/etc/vm0-runner/host.env`. The file is parsed by
