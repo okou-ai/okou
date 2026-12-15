@@ -11,10 +11,10 @@ from .models import (
     UsageEvent,
     _AggregateBucket,
     _AggregateKey,
-    _BufferedSourceEvent,
     _DestinationKey,
     _FlushBatch,
     _FlushEvent,
+    _SourceBatch,
 )
 
 
@@ -38,58 +38,65 @@ def source_event_size(run_id: str, event: UsageEvent) -> int | None:
     return event_bytes
 
 
-def source_event_batches(
-    source_events: list[_BufferedSourceEvent],
-) -> Iterator[tuple[str, list[UsageEvent]]]:
-    """Group immutable events without mixing legacy/v1 or resource UTC dates."""
-    groups: dict[tuple[str, str, str], list[_BufferedSourceEvent]] = {}
-    for source in source_events:
-        protocol = source.event.get("protocol", "")
-        day = source.event.get("observedAt", "")[:10] if protocol else ""
-        groups.setdefault((source.run_id, protocol, day), []).append(source)
+class SourceBatches:
+    """Pack live sources once, so the threshold counts the batches we will send."""
 
-    for (run_id, protocol, _day), events in sorted(groups.items()):
-        batch: list[UsageEvent] = []
-        resource_count = 0
-        empty_payload_bytes = _payload_size(run_id, []) if protocol else 0
-        payload_bytes = empty_payload_bytes
-        for source in events:
-            event = source.event
-            event_resource_count = len(event.get("resources", []))
-            event_bytes = source.encoded_size
-            appended_bytes = event_bytes + (WEBHOOK_JSON_ITEM_SEPARATOR_SIZE if batch else 0)
-            if batch and (
-                len(batch) >= USAGE_EVENT_BATCH_SIZE
-                or (
-                    protocol == "x-resource-v1"
-                    and (
-                        resource_count + event_resource_count > MAX_RESOURCE_IDS_PER_BATCH
-                        or payload_bytes + appended_bytes > MAX_RESOURCE_BATCH_BYTES
-                    )
+    def __init__(self) -> None:
+        self._groups: dict[tuple[_DestinationKey, str, str, str], list[_SourceBatch]] = {}
+        self.count = 0
+
+    def append(
+        self, destination: _DestinationKey, run_id: str, event: UsageEvent, encoded_size: int
+    ) -> None:
+        protocol = event.get("protocol", "")
+        day = event.get("observedAt", "")[:10] if protocol else ""
+        batches = self._groups.setdefault((destination, run_id, protocol, day), [])
+        batch = batches[-1] if batches else None
+        resource_count = len(event.get("resources", []))
+        appended_bytes = WEBHOOK_JSON_ITEM_SEPARATOR_SIZE + encoded_size
+        if (
+            batch is None
+            or len(batch.events) >= USAGE_EVENT_BATCH_SIZE
+            or (
+                protocol == "x-resource-v1"
+                and (
+                    batch.resource_count + resource_count > MAX_RESOURCE_IDS_PER_BATCH
+                    or batch.payload_bytes + appended_bytes > MAX_RESOURCE_BATCH_BYTES
                 )
-            ):
-                yield run_id, batch
-                batch = []
-                resource_count = 0
-                payload_bytes = empty_payload_bytes
-                appended_bytes = event_bytes
-            batch.append(event)
-            resource_count += event_resource_count
-            payload_bytes += appended_bytes
-        if batch:
-            yield run_id, batch
+            )
+        ):
+            batch = _SourceBatch(payload_bytes=_payload_size(run_id, []) if protocol else 0)
+            batches.append(batch)
+            self.count += 1
+            appended_bytes = encoded_size
+        batch.events.append(event)
+        batch.resource_count += resource_count
+        batch.payload_bytes += appended_bytes
+
+    def flush_batches(self) -> Iterator[_FlushBatch]:
+        # The final stable sort by destination and run preserves protocol and day order.
+        for key in sorted(self._groups, key=lambda key: key[2:]):
+            destination, run_id, _protocol, _day = key
+            for batch in self._groups[key]:
+                yield _FlushBatch(
+                    destination=destination,
+                    payload=_batch_payload(
+                        run_id, [_source_event_payload(event) for event in batch.events]
+                    ),
+                    source_event_count=len(batch.events),
+                )
 
 
 def build_flush_batches(
     buffer_id: str,
     buckets: dict[_DestinationKey, dict[_AggregateKey, list[_AggregateBucket]]],
-    source_events: dict[_DestinationKey, list[_BufferedSourceEvent]],
+    source_batches: SourceBatches,
     flush_sequence: int,
 ) -> list[_FlushBatch]:
     """Materialize detached stores without owning mutable buffer lifecycle state."""
     batches = [
         *_build_aggregate_flush_batches(buffer_id, buckets, flush_sequence),
-        *_build_source_event_flush_batches(source_events),
+        *source_batches.flush_batches(),
     ]
     batches.sort(key=_flush_batch_sort_key)
     return batches
@@ -114,24 +121,6 @@ def _build_aggregate_flush_batches(
                         source_event_count=sum(event.source_event_count for event in batch_events),
                     )
                 )
-    return batches
-
-
-def _build_source_event_flush_batches(
-    source_events_by_destination: dict[_DestinationKey, list[_BufferedSourceEvent]],
-) -> list[_FlushBatch]:
-    batches: list[_FlushBatch] = []
-    for destination in sorted(source_events_by_destination, key=_destination_sort_key):
-        for run_id, events in source_event_batches(source_events_by_destination[destination]):
-            batches.append(
-                _FlushBatch(
-                    destination=destination,
-                    payload=_batch_payload(
-                        run_id, [_source_event_payload(event) for event in events]
-                    ),
-                    source_event_count=len(events),
-                )
-            )
     return batches
 
 

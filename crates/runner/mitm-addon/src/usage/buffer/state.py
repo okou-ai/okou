@@ -80,9 +80,9 @@ from collections.abc import Iterable
 from ..quantities import MAX_USAGE_QUANTITY, is_usage_quantity
 from ..webhook import WebhookDeliveryOutcome
 from .batching import (
+    SourceBatches,
     build_flush_batches,
     copy_source_event,
-    source_event_batches,
     source_event_size,
 )
 from .logging import _log_rejected_resource_size, _log_rejected_usage_quantity
@@ -97,7 +97,6 @@ from .models import (
     UsageFlushTrigger,
     _AggregateBucket,
     _AggregateKey,
-    _BufferedSourceEvent,
     _DeliveringFlush,
     _DeliveryCompletion,
     _DestinationKey,
@@ -121,7 +120,7 @@ class _UsageBufferState:
             _DestinationKey,
             dict[_AggregateKey, list[_AggregateBucket]],
         ] = {}
-        self._source_events: dict[_DestinationKey, list[_BufferedSourceEvent]] = {}
+        self._source_batches = SourceBatches()
         # Keep source and atomic admission keys across flushes so lifecycle
         # duplicates do not become distinct server-side rows.
         self._seen_source_keys: OrderedDict[str, None] = OrderedDict()
@@ -132,7 +131,7 @@ class _UsageBufferState:
 
     def clear(self) -> None:
         self._buckets = {}
-        self._source_events = {}
+        self._source_batches = SourceBatches()
         self._seen_source_keys.clear()
         self._source_event_count = 0
         self._active_enqueue_count = 0
@@ -172,7 +171,6 @@ class _UsageBufferState:
                 return 0
 
         buckets: dict[_AggregateKey, list[_AggregateBucket]] | None = None
-        source_events: list[_BufferedSourceEvent] | None = None
         destination = _DestinationKey(
             url=url,
             sandbox_token=sandbox_token,
@@ -196,15 +194,7 @@ class _UsageBufferState:
                 continue
             self._seen_source_keys[source_key] = None
             if preserve_source_idempotency or event.get("protocol") == "x-resource-v1":
-                if source_events is None:
-                    source_events = self._source_events.setdefault(destination, [])
-                source_events.append(
-                    _BufferedSourceEvent(
-                        run_id=run_id,
-                        event=copy_source_event(event),
-                        encoded_size=size,
-                    )
-                )
+                self._source_batches.append(destination, run_id, copy_source_event(event), size)
             else:
                 if buckets is None:
                     buckets = self._buckets.setdefault(destination, {})
@@ -250,7 +240,7 @@ class _UsageBufferState:
         return self._estimated_webhook_batch_count() >= MAX_BUFFERED_WEBHOOK_BATCHES
 
     def _estimated_webhook_batch_count(self) -> int:
-        count = 0
+        count = self._source_batches.count
         for buckets in self._buckets.values():
             events_by_run: dict[str, int] = {}
             for aggregate_key, segments in buckets.items():
@@ -261,8 +251,6 @@ class _UsageBufferState:
                 (event_count + USAGE_EVENT_BATCH_SIZE - 1) // USAGE_EVENT_BATCH_SIZE
                 for event_count in events_by_run.values()
             )
-        for source_events in self._source_events.values():
-            count += sum(1 for _ in source_event_batches(source_events))
         return count
 
     def has_schedulable_work(self) -> bool:
@@ -289,18 +277,18 @@ class _UsageBufferState:
         return pending_flush
 
     def snapshot_live_flush(self) -> _PendingFlush | None:
-        if not self._buckets and not self._source_events:
+        if not self._buckets and not self._source_batches.count:
             self._source_event_count = 0
             return None
 
         self._flush_sequence += 1
         flush_sequence = self._flush_sequence
         buckets = self._buckets
-        source_events = self._source_events
+        source_batches = self._source_batches
         self._buckets = {}
-        self._source_events = {}
+        self._source_batches = SourceBatches()
         self._source_event_count = 0
-        batches = build_flush_batches(self._buffer_id, buckets, source_events, flush_sequence)
+        batches = build_flush_batches(self._buffer_id, buckets, source_batches, flush_sequence)
         return _pending_flush_from_batches(flush_sequence, batches)
 
     def begin_delivery(
