@@ -140,7 +140,7 @@
 //! over dedicated stdio pipes with isolated `HOME`, `CODEX_HOME`, `TMPDIR`, and
 //! working directory, trusted proxy CA settings, and placeholder ChatGPT auth
 //! omitting `chatgpt_plan_type`. Triggers `account/rateLimits/read` without
-//! inference or credit consumption so the host MITM proxy observes and extracts
+//! inference or credit consumption so the host MITM proxy observes and forwards
 //! the upstream response, writing nothing to stdout.
 //!
 //! Exit codes:

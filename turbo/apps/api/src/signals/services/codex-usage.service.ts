@@ -225,10 +225,7 @@ function dateFromResetWindow(
     window.reset_after_seconds >= 0
   ) {
     const resetAtMs = receivedAtMs + window.reset_after_seconds * 1000;
-    if (
-      Number.isFinite(resetAtMs) &&
-      resetAtMs <= MAX_EPOCH_SECONDS * 1000
-    ) {
+    if (Number.isFinite(resetAtMs) && resetAtMs <= MAX_EPOCH_SECONDS * 1000) {
       return new Date(resetAtMs);
     }
   }

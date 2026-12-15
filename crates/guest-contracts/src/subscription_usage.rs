@@ -1,10 +1,9 @@
 //! Shared contract for isolated guest subscription-usage probes.
 //!
-//! Running sandboxes invoke the guest-agent library directly, while
 //! EphemeralTasks invoke `/usr/local/bin/guest-agent subscription-usage <provider>`
-//! with literal arguments and no Run environment or payload scripts. Both
-//! paths run the official provider CLI so the Runner host MITM proxy observes
-//! and extracts the upstream response.
+//! with literal arguments and no Run environment or payload scripts, running the
+//! official provider CLI so the Runner host MITM proxy observes and forwards the
+//! upstream response.
 
 /// Guest Agent helper subcommand name.
 pub const SUBSCRIPTION_USAGE_COMMAND: &str = "subscription-usage";

@@ -75,7 +75,7 @@ struct Registered {
     client_ip: Ipv4Addr,
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EphemeralEgressSummary {
     pub requests: Vec<EphemeralEgressObservation>,
@@ -83,7 +83,7 @@ pub struct EphemeralEgressSummary {
     pub denied_count: u32,
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct EphemeralEgressObservation {
     pub host: String,
@@ -94,7 +94,7 @@ pub struct EphemeralEgressObservation {
     pub retry_after_seconds: Option<u32>,
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Unregistered {
     removed: bool,

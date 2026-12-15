@@ -7,6 +7,7 @@ import gzip
 import json
 from compression import zstd
 from email.message import Message
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -16,6 +17,8 @@ import codex_subscription_usage
 import ephemeral_registry
 import flow_metadata_keys as metadata_keys
 import platform_http_transport
+import runner_control
+from tests.control_helpers import exchange, running_control_server, status_request
 
 RUN_ID = "11111111-1111-4111-8111-111111111111"
 ACCOUNT_ID = "22222222-2222-4222-8222-222222222222"
@@ -447,6 +450,7 @@ async def test_ephemeral_forwards_usage_401_and_reset_credit_details() -> None:
             content=b"",
             headers={"content-encoding": "gzip", "transfer-encoding": "chunked"},
         )
+        assert flow.response is not None
         flow.response.headers.pop("content-length", None)
         rule = _make_ephemeral_rule(path="/backend-api/wham/usage")
         entry = _make_ephemeral_entry(rule=rule)
@@ -623,3 +627,137 @@ async def test_ephemeral_chunked_stream_schedules_at_eof_and_drains_on_wait() ->
     assert sent[0]["endpoint"] == "usage"
     assert sent[0]["httpStatus"] == 200
     assert sent[0]["responseBody"] == json.dumps(payload, separators=(",", ":"))
+
+
+async def test_ephemeral_unregister_on_control_thread_drains_main_loop_forward(
+    tmp_path: Path,
+) -> None:
+    owner = ephemeral_registry.EphemeralRegistry()
+    task_id = "00000000-0000-0000-0000-000000000002"
+    client_ip = "10.200.0.2"
+    rule = _make_ephemeral_rule()
+    payload = {"plan_type": "plus"}
+    raw = json.dumps(payload).encode("utf-8")
+
+    started = asyncio.Event()
+    gate = asyncio.Event()
+    sent: list[dict[str, object]] = []
+
+    async def fake_send(
+        _req: object, body: bytes, _progress: object
+    ) -> platform_http_transport.HttpResponse:
+        started.set()
+        await gate.wait()
+        sent.append(json.loads(body.decode("utf-8")))
+        return _ok_response()
+
+    with (
+        running_control_server(
+            runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+        ),
+        patch.object(
+            codex_subscription_usage.platform_api, "get_api_url", return_value="https://api.okou.ai"
+        ),
+        patch.object(
+            codex_subscription_usage.platform_http_transport, "send", side_effect=fake_send
+        ),
+    ):
+        register_reply = await asyncio.to_thread(
+            exchange,
+            tmp_path,
+            status_request()
+            | {
+                "method": "ephemeral.register",
+                "params": {
+                    "taskId": task_id,
+                    "clientIp": client_ip,
+                    "ttlMs": 10_000,
+                    "egress": {
+                        "observationToken": OBSERVATION_TOKEN,
+                        "rules": [
+                            {
+                                "scheme": "https",
+                                "host": "chatgpt.com",
+                                "methods": ["GET"],
+                                "exactPaths": ["/backend-api/wham/usage"],
+                                "injectHeaders": {
+                                    "Authorization": "Bearer secret-token",
+                                    "ChatGPT-Account-Id": "acct-123",
+                                },
+                                "stripHeaders": ["Cookie"],
+                            }
+                        ],
+                    },
+                },
+            },
+        )
+        assert register_reply["type"] == "result"
+        registered_entry = owner.lookup(client_ip)
+        assert registered_entry is not None
+
+        flow = _make_ephemeral_flow(content=b"", headers={"transfer-encoding": "chunked"})
+        assert flow.response is not None
+        flow.response.headers.pop("content-length", None)
+        codex_subscription_usage.prepare_ephemeral_flow(
+            flow, registered_entry, rule, "/backend-api/wham/usage"
+        )
+        observer = codex_subscription_usage.ephemeral_response_stream_observer(flow)
+        assert observer is not None
+        observer(raw)
+        observer(b"")
+        await started.wait()
+
+        # ephemeral.unregister executes on ControlServer's separate runner-control
+        # event loop thread and must drain the main-loop forward without failing.
+        unregister_task = asyncio.create_task(
+            asyncio.to_thread(
+                exchange,
+                tmp_path,
+                status_request()
+                | {
+                    "method": "ephemeral.unregister",
+                    "params": {"taskId": task_id, "clientIp": client_ip},
+                },
+            )
+        )
+        await asyncio.sleep(0.05)
+        assert not unregister_task.done()
+
+        gate.set()
+        unregister_reply = await unregister_task
+        finalize_awaitable = codex_subscription_usage.finalize_ephemeral_response(flow)
+        assert finalize_awaitable is not None
+        await finalize_awaitable
+
+    assert unregister_reply["type"] == "result"
+    unregister_data = unregister_reply["data"]
+    assert isinstance(unregister_data, dict)
+    assert unregister_data["removed"] is True
+    assert len(sent) == 1
+    assert sent[0]["endpoint"] == "usage"
+    assert sent[0]["httpStatus"] == 200
+    assert sent[0]["responseBody"] == json.dumps(payload, separators=(",", ":"))
+
+
+async def test_ephemeral_chunked_invalid_body_clears_buffer_at_eof_without_redecoding() -> None:
+    rule = _make_ephemeral_rule()
+    entry = _make_ephemeral_entry(rule=rule)
+    flow = _make_ephemeral_flow(content=b"", headers={"transfer-encoding": "chunked"})
+    assert flow.response is not None
+    flow.response.headers.pop("content-length", None)
+    codex_subscription_usage.prepare_ephemeral_flow(flow, entry, rule, "/backend-api/wham/usage")
+    observer = codex_subscription_usage.ephemeral_response_stream_observer(flow)
+    assert observer is not None
+    state = flow.metadata[codex_subscription_usage._EPHEMERAL_FLOW_STATE]
+    observer(b"not-valid-json")
+    assert len(state.buf) > 0
+    observer(b"")
+    assert state.eof_handled is True
+    assert len(state.buf) == 0
+    with patch.object(
+        codex_subscription_usage,
+        "_encode_ephemeral_payload",
+        wraps=codex_subscription_usage._encode_ephemeral_payload,
+    ) as encode_spy:
+        assert codex_subscription_usage.finalize_ephemeral_response(flow) is None
+        encode_spy.assert_not_called()

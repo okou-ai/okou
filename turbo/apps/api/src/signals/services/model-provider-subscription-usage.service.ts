@@ -462,18 +462,16 @@ const finalizeEphemeralSubscriptionRead$ = command(
         ? { usageRetryAfterMs: usageAuthRetryAfterMs(nowMs) }
         : {}),
     };
-    const previous = db
-      .$with("ephemeral_read_previous")
-      .as(
-        db
-          .select({
-            id: modelProviderAccounts.id,
-            previousCache: modelProviderAccounts.subscriptionUsageCache,
-          })
-          .from(modelProviderAccounts)
-          .where(ownedPendingRead)
-          .for("no key update"),
-      );
+    const previous = db.$with("ephemeral_read_previous").as(
+      db
+        .select({
+          id: modelProviderAccounts.id,
+          previousCache: modelProviderAccounts.subscriptionUsageCache,
+        })
+        .from(modelProviderAccounts)
+        .where(ownedPendingRead)
+        .for("no key update"),
+    );
     const [finalized] = await get(runSubscriptionQuery$)(
       db
         .with(previous)

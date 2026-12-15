@@ -8,8 +8,10 @@ Single host-side observation forwarder shared by both trigger modes:
 - **EphemeralTasks**: observes ``GET https://chatgpt.com/backend-api/wham/usage``
   and ``GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits`` on
   admitted ephemeral flows with host-injected credentials and a task-scoped
-  ``observationToken``, awaiting delivery to ``POST /api/webhooks/subscription-usage``
-  before releasing the response to the guest.
+  ``observationToken``. Known-length responses within ``MAX_DECODED_BYTES`` are
+  buffered until delivery to ``POST /api/webhooks/subscription-usage`` settles;
+  chunked/unknown-length responses schedule forwarding at EOF and drain during
+  ``ephemeral.unregister``.
 
 MITM performs no provider-specific schema parsing: it decodes up to
 ``MAX_DECODED_BYTES``, validates a UTF-8 JSON object compacting to at most
@@ -20,6 +22,7 @@ Raw response bytes are discarded immediately on overflow, release, or finalizati
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import contextlib
 import ipaddress
 import json
@@ -64,7 +67,7 @@ _IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
 
 _run_forward_tasks: set[asyncio.Task[None]] = set()
 _ephemeral_forwards_lock = threading.Lock()
-_ephemeral_forwards: dict[str, set[asyncio.Task[None]]] = {}
+_ephemeral_forwards: dict[str, set[tuple[asyncio.Task[None], concurrent.futures.Future[None]]]] = {}
 
 
 @dataclass(slots=True)
@@ -99,6 +102,7 @@ class _EphemeralFlowState(_BodyState):
     path: str = ""
     observation_token: str = field(default="", repr=False)
     forward_task: asyncio.Task[None] | None = None
+    eof_handled: bool = False
 
 
 def _valid_identifier(value: object) -> str | None:
@@ -431,37 +435,55 @@ def _schedule_run_forward(token: str, body: bytes, *, log_path: str) -> None:
     task.add_done_callback(_run_forward_tasks.discard)
 
 
+def _complete_done_future(done_future: concurrent.futures.Future[None]) -> None:
+    if not done_future.done():
+        with contextlib.suppress(concurrent.futures.InvalidStateError):
+            done_future.set_result(None)
+
+
 def _schedule_ephemeral_forward(task_id: str, token: str, body: bytes) -> asyncio.Task[None] | None:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return None
     task = loop.create_task(_forward_observation(token, body))
+    done_future: concurrent.futures.Future[None] = concurrent.futures.Future()
+    entry = (task, done_future)
     with _ephemeral_forwards_lock:
-        _ephemeral_forwards.setdefault(task_id, set()).add(task)
+        _ephemeral_forwards.setdefault(task_id, set()).add(entry)
 
-    def _discard(done_task: asyncio.Task[None]) -> None:
+    def _discard(_done_task: asyncio.Task[None]) -> None:
         with _ephemeral_forwards_lock:
-            tasks = _ephemeral_forwards.get(task_id)
-            if tasks is not None:
-                tasks.discard(done_task)
-                if not tasks:
+            entries = _ephemeral_forwards.get(task_id)
+            if entries is not None:
+                entries.discard(entry)
+                if not entries:
                     _ephemeral_forwards.pop(task_id, None)
+        _complete_done_future(done_future)
 
     task.add_done_callback(_discard)
     return task
 
 
 async def wait_ephemeral_forwards(task_id: str) -> None:
-    """Wait until in-flight webhook forwards for ``task_id`` finish or time out."""
+    """Wait until in-flight webhook forwards for ``task_id`` finish or time out.
+
+    Safe to call from a different thread/event loop than mitmproxy's main loop
+    (such as ``runner_control.ControlServer`` handling ``ephemeral.unregister``).
+    """
     with contextlib.suppress(TimeoutError):
         async with asyncio.timeout(_EPHEMERAL_DRAIN_TIMEOUT_SECONDS):
             while True:
                 with _ephemeral_forwards_lock:
-                    pending = tuple(_ephemeral_forwards.get(task_id, ()))
+                    pending = [
+                        done_future
+                        for _, done_future in _ephemeral_forwards.get(task_id, ())
+                        if not done_future.done()
+                    ]
                 if not pending:
                     return
-                await asyncio.wait(pending)
+                wrapped = [asyncio.wrap_future(done_future) for done_future in pending]
+                await asyncio.wait(wrapped)
 
 
 def shutdown() -> None:
@@ -470,10 +492,11 @@ def shutdown() -> None:
         task.cancel()
     _run_forward_tasks.clear()
     with _ephemeral_forwards_lock:
-        pending = [task for tasks in _ephemeral_forwards.values() for task in tasks]
+        pending = [entry for entries in _ephemeral_forwards.values() for entry in entries]
         _ephemeral_forwards.clear()
-    for task in pending:
+    for task, done_future in pending:
         task.cancel()
+        _complete_done_future(done_future)
 
 
 def finalize_response(flow: http.HTTPFlow) -> None:
@@ -650,14 +673,16 @@ def ephemeral_response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes],
 
     def observe_and_forward_at_eof(chunk: bytes) -> None:
         base_observer(chunk)
-        if not chunk and state.forward_task is None:
-            encoded = _encode_ephemeral_payload(state, response)
-            if encoded is not None:
-                state.forward_task = _schedule_ephemeral_forward(
-                    state.task_id, state.observation_token, encoded
-                )
-                if state.forward_task is not None:
-                    state.clear_buffer()
+        if not chunk and not state.eof_handled:
+            state.eof_handled = True
+            try:
+                encoded = _encode_ephemeral_payload(state, response)
+                if encoded is not None:
+                    state.forward_task = _schedule_ephemeral_forward(
+                        state.task_id, state.observation_token, encoded
+                    )
+            finally:
+                state.clear_buffer()
 
     return observe_and_forward_at_eof
 
@@ -670,6 +695,8 @@ def finalize_ephemeral_response(flow: http.HTTPFlow) -> Awaitable[None] | None:
     try:
         if state.forward_task is not None:
             return state.forward_task
+        if state.eof_handled:
+            return None
         if flow.response is None or not _ephemeral_request_invariants_hold(flow, state):
             return None
         encoded = _encode_ephemeral_payload(state, flow.response)
