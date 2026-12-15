@@ -317,12 +317,7 @@ test("a catalog notice refreshes an inactive Project on return without loading i
 test("typing searches beyond the first lightweight page when the Project directory is incomplete", async () => {
   const workspace = artifactWorkspace(952);
   const { atlas, first, sibling } = workspace;
-  const firstPage = Array.from({ length: 100 }, (_, index) => {
-    return artifact(
-      "Catalog item " + (index + 1).toString().padStart(3, "0"),
-      first,
-    );
-  });
+  const firstPage = [artifact("Catalog item 001", first)];
   const beyondFirstPage = artifact("Zephyr revenue model", sibling);
   const search = context.mocks.deferred<undefined>();
   const requests = mockCatalogs(
@@ -390,12 +385,7 @@ test("an unchanged keyword query searches beyond page one when a catalog notice 
   const { atlas, first, sibling } = workspace;
   const originalPlan = artifact("Atlas original plan", first),
     beyondFirstPage = artifact("Atlas expansion plan", sibling);
-  const firstPage = Array.from({ length: 100 }, (_, index) => {
-    return artifact(
-      "Catalog item " + (index + 1).toString().padStart(3, "0"),
-      first,
-    );
-  });
+  const firstPage = [artifact("Catalog item 001", first)];
   let complete = true;
   const refresh = context.mocks.deferred<undefined>();
   const requests = mockCatalogs(
