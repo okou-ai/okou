@@ -125,20 +125,6 @@ fn process_output_mode_stream_uses_bounded_defaults() {
             stream_limit_bytes: ProcessOutputMode::DEFAULT_STREAM_LIMIT_BYTES,
             chunk_limit_bytes: 64 * 1024,
             queue_capacity: ProcessOutputMode::DEFAULT_QUEUE_CAPACITY,
-            stderr_capture_limit_bytes: None,
-        }
-    );
-}
-
-#[test]
-fn process_output_mode_stream_with_stderr_capture_uses_bounded_defaults() {
-    assert_eq!(
-        ProcessOutputMode::stream_with_stderr_capture(4096),
-        ProcessOutputMode::Stream {
-            stream_limit_bytes: ProcessOutputMode::DEFAULT_STREAM_LIMIT_BYTES,
-            chunk_limit_bytes: 64 * 1024,
-            queue_capacity: ProcessOutputMode::DEFAULT_QUEUE_CAPACITY,
-            stderr_capture_limit_bytes: Some(4096),
         }
     );
 }

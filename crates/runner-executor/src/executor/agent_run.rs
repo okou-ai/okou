@@ -61,7 +61,6 @@ use runner_provider::ActiveInputSource;
 use runner_types::ids::RunId;
 use runner_types::types::{ExecutionContext, HomeReuseResult, SandboxStartupPath};
 
-const AGENT_START_STDERR_CAPTURE_LIMIT_BYTES: u32 = 64 * 1024;
 const STORAGE_CACHE_POPULATE_FAILED: &str = "storage-cache-populate-failed";
 const STORAGE_DOWNLOAD_FAILED: &str = "storage-download-failed";
 const USER_CANCELLATION_CONTROL_PAYLOAD: &[u8] = br#"{"type":"user-cancellation"}"#;
@@ -743,15 +742,13 @@ fn agent_failure_error(
     failure_exit_code: i32,
 ) -> String {
     if guest_memory_oom_killed {
-        // The captured stderr tail describes whatever the agent last reported,
-        // not why it stopped. Guest logs retain that tail either way.
+        // A confirmed OOM kill takes precedence over the Agent's last report.
         return GUEST_MEMORY_OOM_KILLED_ERROR.to_string();
     }
     if !stderr.is_empty() {
         return stderr;
     }
-    // Stderr is empty (redirected to log file). Check for a structured error
-    // file written by the guest-agent for final failure handoff.
+    // The guest-agent can leave a structured error file for final failure handoff.
     guest_error.unwrap_or_else(|| agent_exit_failure_message(failure_exit_code))
 }
 
@@ -2479,9 +2476,6 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                 .collect();
             info!(run_id = %context.run_id, count = env_refs.len(), "passing env vars via vsock");
 
-            // Spawn the fixed guest-agent executable with combined stdout/stderr
-            // streamed to the host. A small terminal capture remains available for
-            // bounded pre-start diagnostics.
             validate_agent_bootstrap_exec_boundary(&env_pairs)?;
             info!(run_id = %context.run_id, "spawning agent");
 
@@ -2494,9 +2488,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                 .start_agent_process(&StartAgentProcessRequest {
                     timeout: job_supervisor_timeout(),
                     env: &env_refs,
-                    output: ProcessOutputMode::stream_with_stderr_capture(
-                        AGENT_START_STDERR_CAPTURE_LIMIT_BYTES,
-                    ),
+                    output: ProcessOutputMode::stream(),
                 })
                 .await;
 
