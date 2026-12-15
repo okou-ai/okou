@@ -553,6 +553,9 @@ internal class LocalFileViewerTest {
     @Test
     fun localFileViewerLoadingStateTransitionsCleanlyToReadyAndUnavailable() {
         val pdfFile = File(temporary.root, "deck.pdf").apply { writeText("%PDF-1.7") }
+        val videoFile =
+            File(temporary.root, "clip.mp4").apply { writeBytes(byteArrayOf(0, 0, 0, 24)) }
+        val missingVideoFile = File(temporary.root, "missing.mp4")
         val audioFile = File(temporary.root, "clip.m4a").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         val docFile = File(temporary.root, "notes.txt").apply { writeText("Loaded local text") }
         val pdfHandle = FakePdfDocumentHandle()
@@ -570,6 +573,7 @@ internal class LocalFileViewerTest {
                     val (filename, contentType) =
                         when (kind) {
                             LocalFilePreviewKind.Pdf -> "deck.pdf" to "application/pdf"
+                            LocalFilePreviewKind.Video -> "clip.mp4" to "video/mp4"
                             LocalFilePreviewKind.Audio -> "clip.m4a" to "audio/mp4"
                             else -> "notes.txt" to "text/plain"
                         }
@@ -601,6 +605,23 @@ internal class LocalFileViewerTest {
         compose.runOnIdle { fileState.value = LocalFileState.Ready(pdfFile) }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
+
+        // Video: loading suppresses unavailable error, ready enables Play, missing flips off-main.
+        compose.runOnIdle {
+            kindState.value = LocalFilePreviewKind.Video
+            fileState.value = LocalFileState.Loading
+        }
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_video_controls"), 5_000)
+        compose.onNodeWithText(previewUnavailable).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Play").assertDoesNotExist()
+        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
+        compose.runOnIdle { fileState.value = LocalFileState.Ready(videoFile) }
+        compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
+        compose.onNodeWithContentDescription(moreActions).assertIsDisplayed()
+        compose.runOnIdle { fileState.value = LocalFileState.Ready(missingVideoFile) }
+        compose.waitUntilExactlyOneExists(hasText(previewUnavailable), 5_000)
+        compose.onNodeWithContentDescription("Play").assertDoesNotExist()
+        compose.onNodeWithContentDescription(moreActions).assertDoesNotExist()
 
         // Audio: loading keeps header without unavailable error, then renders ready.
         compose.runOnIdle {

@@ -391,7 +391,7 @@ internal fun LocalFileViewer(
         },
     ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
         val item = items[index]
-        val pageFile = rememberVerifiedLocalFile(item.file)
+        val pageFile = if (items.size == 1) selectedFile else rememberVerifiedLocalFile(item.file)
         val pageMediaType =
             remember(item.contentType, item.filename) {
                 normalizeExportMediaType(item.contentType, item.filename)
