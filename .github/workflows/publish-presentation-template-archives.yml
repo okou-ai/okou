@@ -15,7 +15,7 @@ on:
           - pptx
           - website
       initialize_missing_heads:
-        description: Allow first-time PPTX resource HEAD creation
+        description: Allow first-time presentation resource HEAD creation (html or pptx)
         type: boolean
         default: false
 
@@ -63,8 +63,8 @@ jobs:
             true|false) ;;
             *) echo "::error::HEAD initialization must be a boolean."; exit 1 ;;
           esac
-          if [[ "$PRESENTATION_INITIALIZE_MISSING_HEADS" == true && "$PRESENTATION_OUTPUT_FORMAT" != pptx ]]; then
-            echo "::error::First-time HEAD creation is only supported for PPTX resources."
+          if [[ "$PRESENTATION_INITIALIZE_MISSING_HEADS" == true && "$PRESENTATION_OUTPUT_FORMAT" == website ]]; then
+            echo "::error::First-time HEAD creation is only supported for presentation (html or pptx) resources."
             exit 1
           fi
           printf 'source_directory=%s\n' "$source_directory" >> "$GITHUB_OUTPUT"
