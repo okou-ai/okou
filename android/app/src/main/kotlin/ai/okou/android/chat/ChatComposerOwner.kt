@@ -321,6 +321,7 @@ internal class ChatComposerOwner(
                     value.pending == null &&
                     value.receipt == null &&
                     value.createdThreadId == null &&
+                    value.createdModel == null &&
                     value.sendDestination == null &&
                     !value.destinationUnavailable &&
                     value.recovery == null &&
@@ -1345,6 +1346,7 @@ internal class ChatComposerOwner(
             key,
             old.copy(
                 createdThreadId = null,
+                createdModel = null,
                 sendDestination = null,
                 destinationUnavailable = false,
             ),
@@ -1443,7 +1445,10 @@ internal class ChatComposerOwner(
         journal.entries
             .filterValues { it.createdThreadId == threadId }
             .forEach { (key, entry) ->
-                put(key, entry.copy(createdThreadId = null, sendDestination = null))
+                put(
+                    key,
+                    entry.copy(createdThreadId = null, createdModel = null, sendDestination = null),
+                )
             }
     }
 
@@ -2405,6 +2410,7 @@ internal class ChatComposerOwner(
                 forkModel = null,
                 receipt = TextReceipt(pending.threadId, pending.eventId, disposition),
                 createdThreadId = null,
+                createdModel = null,
                 sendDestination = null,
                 recovery =
                     entry.recovery?.let {
@@ -2422,6 +2428,7 @@ internal class ChatComposerOwner(
                 it.text.isNotEmpty() ||
                     it.pending != null ||
                     it.createdThreadId != null ||
+                    it.createdModel != null ||
                     it.sendDestination != null ||
                     it.destinationUnavailable ||
                     it.recovery != null ||
@@ -2436,6 +2443,8 @@ internal class ChatComposerOwner(
                     (op.key to
                         ComposerEntry(
                             createdThreadId = pending.threadId,
+                            createdModel =
+                                journal.newChatModel.takeIf { !fork && pending.firstInput != null },
                             sendDestination =
                                 pending.firstInput?.let { DraftSendDestination(pending.projectId) },
                         ))

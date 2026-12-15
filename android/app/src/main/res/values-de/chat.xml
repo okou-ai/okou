@@ -28,7 +28,6 @@
     <string name="chat_empty_unread">Keine ungelesenen Chats</string>
     <string name="chat_empty_archived">Keine archivierten Chats</string>
     <string name="chat_empty_muted">Keine stummgeschalteten Chats</string>
-    <string name="chat_untitled">Chat ohne Titel</string>
     <string name="chat_pinned">Angeheftet</string>
     <string name="chat_active">Aktiv</string>
     <string name="chat_actions">Chataktionen</string>

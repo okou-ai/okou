@@ -632,6 +632,17 @@ reverse the same treatment over the restored source. Preserve the existing
 predictive Back treatment when a gesture owns the transition. Show the
 destination directly if its source is unavailable.
 
+For live same-chat title updates in the
+[conversation app bar](../features/conversation.md#transcript-and-app-bar) and
+mounted [chat list rows](../features/inbox.md#chat-and-project-rows), use a
+200ms (Short4) subtle vertical shared-axis crossfade: fade the outgoing title
+out over 75ms with accelerating easing while drifting upward up to 5dp (capped
+at one-third of line height), and fade the incoming title in over 150ms after a
+40ms delay with decelerating easing while drifting upward into place from the
+same offset. Snap container size immediately, clip to bounds only while
+animating, hide the outgoing title from accessibility, and settle directly on
+chat identity changes, window resize, or zero animation scale.
+
 Apply these transitions to draw layers and settle directly on resize or at zero
 animation scale. Use immediate switching between wide detail peers. Fading a
 new live pane can expose the background during loading, and retaining the old
