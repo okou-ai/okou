@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
@@ -263,16 +264,17 @@ private constructor(
             owner: WorkspaceSession,
             chats: ChatListModel,
             featureSwitches: WorkspaceFeatureSwitches,
-            overlayAuthorization: ConversationConnectorAuthorization?,
+            connectorAuthorization: ConnectorModel?,
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
             onConnectorChanged: (String, String?) -> Unit,
             clock: Clock = Clock.System,
-        ): ConversationActionCards =
-            ConversationActionCards(
-                chats.chatChanges,
-                overlayAuthorization?.overlays ?: ConversationCardOverlaySlot(),
-            ) { scope ->
+        ): ConversationActionCards {
+            val overlays = ConversationCardOverlaySlot()
+            val overlayAuthorization = connectorAuthorization?.let {
+                ConversationConnectorAuthorization(it, overlays)
+            }
+            return ConversationActionCards(chats.chatChanges, overlays) { scope ->
                 val history = chats.history.uiState
                 val mailConnectors = owner.connectors
                 ConversationActionCardStores(
@@ -390,6 +392,7 @@ private constructor(
                         ),
                 )
             }
+        }
 
         fun forTesting(
             changes: Flow<ChatChanges> = emptyFlow(),

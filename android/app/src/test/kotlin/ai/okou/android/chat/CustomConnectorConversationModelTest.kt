@@ -954,15 +954,15 @@ class CustomConnectorConversationModelTest {
                             sessionFailure = { throw it },
                         )
                     store.put("auth", auth)
-                    val overlay = ConversationConnectorAuthorization(auth)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(auth, overlays)
                     val composer =
                         object : ChatComposerService by TestChatComposerService() {
                             override suspend fun sendInput(request: SendRequestVariant1) =
                                 send(request)
                         }
                     val cards =
-                        ConversationActionCards.forTesting(invalidations, overlay.overlays) { scope
-                            ->
+                        ConversationActionCards.forTesting(invalidations, overlays) { scope ->
                             ConversationActionCardStores(
                                 connectors =
                                     ConnectorCardStores(

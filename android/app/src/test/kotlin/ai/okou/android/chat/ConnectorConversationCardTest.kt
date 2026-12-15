@@ -897,8 +897,9 @@ class ConnectorConversationCardTest {
                 ConnectorModel(service, authorized = { true }, sessionFailure = { throw it })
             }
             val cards = viewModel {
-                val overlay = ConversationConnectorAuthorization(auth)
-                ConversationActionCards.forTesting(invalidations, overlay.overlays) { scope ->
+                val overlays = ConversationCardOverlaySlot()
+                val overlay = ConversationConnectorAuthorization(auth, overlays)
+                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
                     ConversationActionCardStores(
                         connectors =
                             ConnectorCardStores(

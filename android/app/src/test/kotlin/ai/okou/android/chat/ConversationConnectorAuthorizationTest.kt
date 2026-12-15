@@ -70,11 +70,12 @@ class ConversationConnectorAuthorizationTest {
                                 sessionFailure = { throw it },
                             ),
                         )
-                    val overlay = ConversationConnectorAuthorization(sharedConnector)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(sharedConnector, overlays)
                     val connectorModel =
                         checkNotNull(
                             store
-                                .addCards("connector", overlays = overlay.overlays) { scope ->
+                                .addCards("connector", overlays = overlays) { scope ->
                                     ConversationActionCardStores(
                                         connectors =
                                             ConnectorCardStores(
@@ -189,11 +190,12 @@ class ConversationConnectorAuthorizationTest {
                                 sessionFailure = { throw it },
                             ),
                         )
-                    val overlay = ConversationConnectorAuthorization(sharedConnector)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(sharedConnector, overlays)
                     val connectorModel =
                         checkNotNull(
                             store
-                                .addCards("connector", overlays = overlay.overlays) { scope ->
+                                .addCards("connector", overlays = overlays) { scope ->
                                     ConversationActionCardStores(
                                         connectors =
                                             ConnectorCardStores(
@@ -301,11 +303,12 @@ class ConversationConnectorAuthorizationTest {
                         )
                     val composer = TestChatComposerService()
                     val history = MutableStateFlow(ConversationUiState())
-                    val overlay = ConversationConnectorAuthorization(auth)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(auth, overlays)
                     val model =
                         checkNotNull(
                             store
-                                .addCards("connector", overlays = overlay.overlays) { scope ->
+                                .addCards("connector", overlays = overlays) { scope ->
                                     ConversationActionCardStores(
                                         connectors =
                                             ConnectorCardStores(

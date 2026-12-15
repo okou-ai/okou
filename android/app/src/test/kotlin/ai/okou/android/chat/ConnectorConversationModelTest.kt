@@ -190,9 +190,10 @@ class ConnectorConversationModelTest {
                             sessionFailure = { throw it },
                         )
                     store.put("authorization", authorization)
-                    val overlay = ConversationConnectorAuthorization(authorization)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(authorization, overlays)
                     val cards =
-                        ConversationActionCards.forTesting(overlays = overlay.overlays) { scope ->
+                        ConversationActionCards.forTesting(overlays = overlays) { scope ->
                             ConversationActionCardStores(
                                 connectors =
                                     ConnectorCardStores(
@@ -273,9 +274,10 @@ class ConnectorConversationModelTest {
                             sessionFailure = { throw it },
                         )
                     store.put("authorization", authorization)
-                    val overlay = ConversationConnectorAuthorization(authorization)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(authorization, overlays)
                     val cards =
-                        ConversationActionCards.forTesting(realtime, overlay.overlays) { scope ->
+                        ConversationActionCards.forTesting(realtime, overlays) { scope ->
                             ConversationActionCardStores(
                                 connectors =
                                     ConnectorCardStores(
@@ -1092,9 +1094,10 @@ class ConnectorConversationModelTest {
                     sessionFailure = { throw it },
                 )
             store.put("auth", auth)
-            val overlay = ConversationConnectorAuthorization(auth)
+            val overlays = ConversationCardOverlaySlot()
+            val overlay = ConversationConnectorAuthorization(auth, overlays)
             val cards =
-                ConversationActionCards.forTesting(invalidations, overlay.overlays) { scope ->
+                ConversationActionCards.forTesting(invalidations, overlays) { scope ->
                     ConversationActionCardStores(
                         connectors =
                             ConnectorCardStores(

@@ -399,7 +399,8 @@ class ConversationActionCardsTest {
                                 store.put("connectors", it)
                                 jobs += checkNotNull(it.viewModelScope.coroutineContext[Job])
                             }
-                    val overlay = ConversationConnectorAuthorization(connectorModel)
+                    val overlays = ConversationCardOverlaySlot()
+                    val overlay = ConversationConnectorAuthorization(connectorModel, overlays)
                     val switches =
                         WorkspaceFeatureSwitches({ setOf("mailBatchSend") }).also {
                             store.put("switches", it)
@@ -436,7 +437,7 @@ class ConversationActionCardsTest {
                         }
 
                     val cards =
-                        ConversationActionCards.forTesting(overlays = overlay.overlays) { scope ->
+                        ConversationActionCards.forTesting(overlays = overlays) { scope ->
                             ConversationActionCardStores(
                                 connectors =
                                     ConnectorCardStores(
