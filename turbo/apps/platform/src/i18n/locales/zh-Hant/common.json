@@ -5023,7 +5023,7 @@
     "sent": "已傳送",
     "stats": "連線統計",
     "title": "桌面",
-    "unsupported": "請更新 Okou Desktop 後再使用遠端桌面。",
+    "unsupported": "請更新這台電腦上的 Okou Node 或 Okou Desktop，才能使用遠端桌面。",
     "upload": "上傳速率",
     "watching": "唯讀"
   },

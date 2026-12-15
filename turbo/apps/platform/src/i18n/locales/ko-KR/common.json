@@ -5023,7 +5023,7 @@
     "sent": "송신량",
     "stats": "연결 통계",
     "title": "데스크톱",
-    "unsupported": "Okou Desktop을 업데이트하세요.",
+    "unsupported": "원격 데스크톱을 사용하려면 이 컴퓨터에서 Okou Node 또는 Okou Desktop을 업데이트하세요.",
     "upload": "업로드",
     "watching": "보기 전용"
   },

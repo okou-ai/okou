@@ -47,6 +47,61 @@ to plugins-ugly, use a distribution build of `gstreamer1.0-plugins-bad` with
 `openh264enc`. The helper uses jpegenc if the viewer or host lacks H.264
 support. The node only spawns the helper for an authenticated session.
 
+### Optional X11 login screen on a dedicated Ubuntu workstation
+
+This requires GDM on seat0, a running X11 greeter on display `:0` and
+systemd with a lingering user manager. The Linux node advertises paired
+video before login when its account owns the private systemd socket.
+The socket activates a separate helper as `gdm`. The node stays under
+its normal account and never receives GDM's Xauthority.
+
+**Review sharing first.** All processes running as the selected account,
+including anyone with shell access, can view and control the greeter.
+Anyone authorized to control this node's desktop can interact with the
+login screen. Use a dedicated, trusted account on a single-user machine.
+Leave this disabled on multi-user or untrusted shared hosts.
+
+Install the current node and the dependencies above. Run the following
+from `crates/okou-node` of the matching trusted release as the enrolled
+user. Administrator access is required to install the socket and its
+helper. Keep the helper in sync with the binary when upgrading.
+
+```sh
+sudo install -D -o root -g root -m 0644 src/node/screen.py /usr/local/libexec/okou-gdm-screen.py
+sudo install -o root -g root -m 0644 linux/okou-gdm-screen.socket linux/okou-gdm-screen@.service /etc/systemd/system/
+sudo install -d -m 0755 /etc/systemd/system/okou-gdm-screen.socket.d
+printf '[Socket]\nSocketUser=%s\n' "$(id -u)" | sudo tee /etc/systemd/system/okou-gdm-screen.socket.d/account.conf
+sudo systemctl daemon-reload
+sudo systemctl enable --now okou-gdm-screen.socket
+sudo loginctl enable-linger "$(id -un)"
+systemctl --user restart okou-node.service
+```
+
+Older installations may use `okou-gateway.service`. Use the service name
+shown by `okou-node status` for the restart command.
+
+A seat change closes the video stream. Reopen Desktop after login to
+pair with the enrolled user's active session. Other accounts are refused.
+The user manager must have the current graphical environment. A Wayland
+greeter is unsupported. The node still uses the portal for a logged-in
+Wayland session.
+
+If the dashboard requests an update, update the installed node and restart
+the resident service. The browser requires the v2 screen protocol. A worker
+update alone cannot change the resident process's advertised capabilities.
+
+To revoke login screen access, run
+`sudo systemctl disable --now okou-gdm-screen.socket` and restart the user
+service. Disable lingering
+only if no other services need it.
+
+Run the login screen tests on Ubuntu with the capture dependencies,
+`python3-dbus`, `dbus-daemon`, `xvfb` and `xauth` installed.
+
+```sh
+dbus-run-session -- xvfb-run -a /usr/bin/python3 -I linux/test_screen.py
+```
+
 ## Delegated pipe (beta)
 
 An authorized Sandbox can stream a JWT to a trusted client on A. Set `B` to

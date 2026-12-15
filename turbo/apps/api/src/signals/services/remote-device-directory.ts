@@ -189,6 +189,10 @@ function browserFeatures(capabilities: readonly string[] | undefined) {
   }
   return {
     ownerAccess: true,
+    ...(capabilities.includes("node.screen.v1") &&
+    !capabilities.includes(NODE_SCREEN_CAPABILITY)
+      ? { desktopUpdateRequired: true as const }
+      : {}),
     supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
   };
 }

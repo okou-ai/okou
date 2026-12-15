@@ -1,8 +1,12 @@
 """Linux screen helper, embedded in okou-node. Only the parent owns the tunnel."""
 import ctypes
+import json
 import os
 import secrets
+import select
+import socket
 import struct
+import subprocess
 import sys
 
 import gi
@@ -204,8 +208,78 @@ def pipeline(source, width, height, h264):
     return pipe, encoding
 
 
+def logind(kind, path):
+    return Gio.DBusProxy.new_for_bus_sync(
+        Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None, "org.freedesktop.login1",
+        path, "org.freedesktop.login1." + kind, None)
+
+
+def seat_session(loop, greeter):
+    seat = logind("Seat", "/org/freedesktop/login1/seat/seat0")
+    _, path = seat.get_cached_property("ActiveSession").unpack()
+    if path == "/":
+        raise PermissionError("No active seat")
+    session = logind("Session", path)
+
+    def prop(name):
+        return session.get_cached_property(name).unpack()
+
+    if not prop("Active") or prop("Seat")[0] != "seat0":
+        raise PermissionError("No active local session")
+    if prop("Class") == "greeter":
+        if prop("Type") != "x11":
+            raise PermissionError("The login screen requires X11")
+        if not greeter:
+            return None
+    if prop("User")[0] != os.getuid() or prop("Class") != ("greeter" if greeter else "user"):
+        raise PermissionError("Active session belongs to another account")
+
+    def changed(proxy, properties, invalid):
+        active = proxy.get_cached_property("ActiveSession")
+        if active is None or active.unpack()[1] != path:
+            loop.quit()
+
+    seat.connect("g-properties-changed", changed)
+    seat.connect("notify::g-name-owner", lambda *_: loop.quit())
+    # A lingering user manager can start before GDM. Resolve the display
+    # for this connection only, without changing the daemon's environment.
+    if greeter:
+        os.environ.setdefault("XAUTHORITY", f"/run/user/{os.getuid()}/gdm/Xauthority")
+    else:
+        env = json.loads(subprocess.check_output(
+            ["/usr/bin/systemctl", "--user", "show-environment", "--output=json"], timeout=5))
+        for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
+            os.environ.pop(name, None)
+            if name in env:
+                os.environ[name] = env[name]
+        if prop("Type") == "x11":
+            os.environ.pop("WAYLAND_DISPLAY", None)
+        elif prop("Type") != "wayland":
+            raise PermissionError("No graphical session")
+    os.environ["XDG_SESSION_TYPE"] = prop("Type")
+    return seat
+
+
+def bridge_greeter(path):
+    # stdin and stdout are the paired node's pipes. Only the GDM service
+    # can read the greeter's Xauthority. EOF in either direction ends both.
+    with socket.socket(socket.AF_UNIX) as client:
+        client.connect(path)
+        fd = client.fileno()
+        while True:
+            for src in select.select([0, fd], [], [])[0]:
+                if not os.splice(src, fd if src == 0 else 1, 65536):
+                    return
+
+
 def main():
     loop = GLib.MainLoop()
+    if len(sys.argv) > 1:
+        # Keep the proxy alive for the lifetime of this session. A seat
+        # change ends the stream and a fresh pairing selects the next one.
+        seat = seat_session(loop, sys.argv[1] == "--greeter")
+        if seat is None:
+            return bridge_greeter(sys.argv[2])
     wayland = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("XDG_SESSION_TYPE") == "wayland"
     desktop = Portal(loop) if wayland else X11()
     Gst.init(None)
