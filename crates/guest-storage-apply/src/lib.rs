@@ -658,6 +658,4 @@ fn prepare_empty_artifacts(entries: &[EmptyArtifactPreparation]) -> Result<(), A
 mod tests;
 
 mod agent_instructions;
-pub use agent_instructions::{
-    apply_agent_instructions, apply_agent_instructions_with_result, check_agent_instructions,
-};
+pub use agent_instructions::{apply_agent_instructions, check_agent_instructions};

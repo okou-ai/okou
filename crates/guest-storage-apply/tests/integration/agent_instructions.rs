@@ -2,8 +2,7 @@ use guest_contracts::agent_instructions::{
     InstructionApplication, InstructionCheck, SOURCE_FILENAME, instruction_paths,
 };
 use guest_storage_apply::{
-    ApplyFailure, apply_agent_instructions, apply_agent_instructions_with_result,
-    check_agent_instructions, run_manifest_bytes,
+    ApplyFailure, apply_agent_instructions, check_agent_instructions, run_manifest_bytes,
 };
 use std::{fs, io, path::Path};
 
@@ -56,10 +55,10 @@ fn storage_delivered_instructions_replace_exact_bytes_and_preserve_native_histor
         for content in ["\u{feff} raw\r\n目录 🦉\n".as_bytes(), b""] {
             fs::write(target.join(filename), b"local edit").unwrap();
             let staging = stage(home.path(), framework, content).unwrap();
-            assert!(apply_agent_instructions(
-                home.path(),
-                &metadata(framework).unwrap()
-            ));
+            assert_eq!(
+                apply_agent_instructions(home.path(), &metadata(framework).unwrap()),
+                Ok(())
+            );
             assert_eq!(fs::read(target.join(filename)).unwrap(), content);
             assert_eq!(
                 fs::read(target.join("native-history")).unwrap(),
@@ -90,7 +89,7 @@ fn unsafe_or_missing_instruction_source_preserves_the_current_managed_file() {
             std::os::unix::fs::symlink(external, &source).unwrap();
         }
         assert_eq!(
-            apply_agent_instructions_with_result(home.path(), &metadata("codex").unwrap()),
+            apply_agent_instructions(home.path(), &metadata("codex").unwrap()),
             Err(ApplyFailure::Failed)
         );
         assert_eq!(fs::read(target).unwrap(), b"current instructions");
@@ -105,7 +104,7 @@ fn instruction_application_refuses_symlinked_framework_parents() {
     std::os::unix::fs::symlink(outside.path(), home.path().join(".codex")).unwrap();
     stage(home.path(), "codex", b"replacement").unwrap();
     assert_eq!(
-        apply_agent_instructions_with_result(home.path(), &metadata("codex").unwrap()),
+        apply_agent_instructions(home.path(), &metadata("codex").unwrap()),
         Err(ApplyFailure::TargetUnavailable)
     );
     assert_eq!(
