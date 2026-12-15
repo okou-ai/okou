@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.126.5](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.4...guest-agent-v0.126.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
 ## [0.126.4](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.3...guest-agent-v0.126.4) (2026-12-14)
 
 ## [0.126.3](https://github.com/okou-ai/okou/compare/guest-agent-v0.126.2...guest-agent-v0.126.3) (2026-12-14)

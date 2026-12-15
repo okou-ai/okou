@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.98.0](https://github.com/okou-ai/okou/compare/ios-v0.97.0...ios-v0.98.0) (2026-12-15)
+
+
+### Features
+
+* **app:** render static html previews in chat replies under the markdown switch ([#56327](https://github.com/okou-ai/okou/issues/56327)) ([d77f705](https://github.com/okou-ai/okou/commit/d77f70565a82c7131786d9a3b38391cbf34863b0))
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
 ## [0.97.0](https://github.com/okou-ai/okou/compare/ios-v0.96.0...ios-v0.97.0) (2026-12-14)
 
 

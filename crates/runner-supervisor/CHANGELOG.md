@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.21](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.20...runner-supervisor-v0.33.21) (2026-12-15)
+
+
+### Bug Fixes
+
+* classify antigravity account verification failures ([#56381](https://github.com/okou-ai/okou/issues/56381)) ([8096cdd](https://github.com/okou-ai/okou/commit/8096cdd5c8b246bc6c6b133e1b509220c906eff7))
+
 ## [0.33.20](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.19...runner-supervisor-v0.33.20) (2026-12-14)
 
 ## [0.33.19](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.33.18...runner-supervisor-v0.33.19) (2026-12-14)
