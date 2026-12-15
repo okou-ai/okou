@@ -49,6 +49,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -967,6 +968,197 @@ class ArtifactDocumentOverlayTest {
                     model.observePreview(fixture.summary.id).value?.problem ==
                         ArtifactProblem.Missing &&
                     model.observePreview(fixture.checklist.id).value == null
+            }
+        }
+    }
+
+    @Test
+    fun documentRevisionChangeAndDirectRevocationEvictCachedDocumentScopedOverlayPreviews() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val summaryMarkdown = AtomicReference("# Summary v1")
+            val denySummary = AtomicBoolean(false)
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/artifact-bytes/summary" -> MockResponse().setBody(summaryMarkdown.get())
+                    "/api/artifacts/catalog/${fixture.summary.id}" ->
+                        if (denySummary.get()) MockResponse().setResponseCode(403)
+                        else previous(request)
+                    else -> previous(request)
+                }
+            }
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.summary.id)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+            val v1Revision =
+                checkNotNull(
+                        (model.observePreview(fixture.summary.id).value?.content
+                                as? ArtifactContent.Text)
+                            ?.markdown,
+                    )
+                    .revision
+
+            // Cache a document-scoped overlay preview, close it, then change the parent revision.
+            val firstScopedVisit =
+                documentVisit(
+                    fixture.checklist.id,
+                    threadId = artifactDocumentImageScope(fixture.summary.id),
+                )
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(fixture.summary.id, "link:checklist", firstScopedVisit),
+                )
+                model.selectForVisit(
+                    firstScopedVisit,
+                    fixture.checklist.id,
+                    sourceChatId = firstScopedVisit.threadId,
+                    overlay = true,
+                )
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
+            }
+            compose.runOnUiThread { model.closeDocumentOverlay() }
+            assertTrue(
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text,
+            )
+
+            summaryMarkdown.set("# Summary v2")
+            compose.runOnUiThread {
+                model.setActive(false)
+                model.setActive(true, showCatalog = false)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val nextRevision =
+                    (model.observePreview(fixture.summary.id).value?.content
+                            as? ArtifactContent.Text)
+                        ?.markdown
+                        ?.revision
+                nextRevision != null &&
+                    nextRevision != v1Revision &&
+                    model.observePreview(fixture.checklist.id).value == null
+            }
+
+            // Reopen a document-scoped overlay, then revoke the parent document directly (403).
+            val secondScopedVisit =
+                documentVisit(
+                    fixture.checklist.id,
+                    threadId = artifactDocumentImageScope(fixture.summary.id),
+                )
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        secondScopedVisit,
+                    ),
+                )
+                model.selectForVisit(
+                    secondScopedVisit,
+                    fixture.checklist.id,
+                    sourceChatId = secondScopedVisit.threadId,
+                    overlay = true,
+                )
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
+            }
+
+            denySummary.set(true)
+            compose.runOnUiThread {
+                model.setActive(false)
+                model.setActive(true, showCatalog = false)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.documentOverlay == null &&
+                    model.observePreview(fixture.summary.id).value?.problem ==
+                        ArtifactProblem.Denied &&
+                    model.observePreview(fixture.checklist.id).value == null
+            }
+        }
+    }
+
+    @Test
+    fun sameIdOverlayDoesNotOverwriteRootSourceChatForFailClosedEviction() {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val unavailable = MutableStateFlow<Set<String>>(emptySet())
+            val model = compose.runOnUiThread {
+                ViewModelProvider(
+                    compose.activity,
+                    viewModelFactory {
+                        initializer {
+                            ArtifactCatalogModel(
+                                api.service.artifacts,
+                                unavailableThreads = unavailable,
+                                sessionFailure = {},
+                            )
+                        }
+                    },
+                )[ArtifactCatalogModel::class.java]
+            }
+            compose.runOnUiThread {
+                model.setActive(true, showCatalog = false)
+                model.select(fixture.checklist.id, sourceChatId = CHAT_PERSONAL)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                (model.observePreview(fixture.checklist.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown != null
+            }
+
+            val selfOverlayVisit =
+                documentVisit(
+                    fixture.checklist.id,
+                    threadId = artifactDocumentImageScope(fixture.checklist.id),
+                )
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(fixture.checklist.id, "link:self", selfOverlayVisit),
+                )
+                model.selectForVisit(
+                    selfOverlayVisit,
+                    fixture.checklist.id,
+                    sourceChatId = selfOverlayVisit.threadId,
+                    overlay = true,
+                )
+                // Re-selecting with a different overlay scope must also preserve root ownership.
+                model.selectForVisit(
+                    selfOverlayVisit,
+                    fixture.checklist.id,
+                    sourceChatId = CHAT_IN_PROJECT,
+                    overlay = true,
+                )
+                model.closeDocumentOverlay()
+            }
+            assertNull(model.documentOverlay)
+
+            compose.runOnUiThread { unavailable.value = setOf(CHAT_PERSONAL) }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val preview = model.observePreview(fixture.checklist.id).value
+                preview?.problem == ArtifactProblem.Missing && preview.content == null
             }
         }
     }

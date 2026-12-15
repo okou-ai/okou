@@ -1161,7 +1161,7 @@ internal constructor(
                             ?: overlayPreviewContextChatId()
                     if (effectiveChatId != null && effectiveChatId in historyUnavailableThreads) {
                         failClosedPreview(id, effectiveChatId, existing.state)
-                    } else {
+                    } else if (!isRootPreview(id)) {
                         activePreviews[id] = existing.copy(sourceChatId = sourceChatId)
                         previews.peekKey(id)?.let { cached ->
                             previews[id] = cached.copy(sourceChatId = sourceChatId)
@@ -1217,7 +1217,11 @@ internal constructor(
         mountedPreviews.remove(id)
         activePreviews[id] =
             reused?.let { existing ->
-                if (sourceChatId != null) existing.copy(sourceChatId = sourceChatId) else existing
+                if (!isRootPreview(id) && sourceChatId != null) {
+                    existing.copy(sourceChatId = sourceChatId)
+                } else {
+                    existing
+                }
             } ?: initialPreviewRecord(id, item, sourceChatId, isOverlay = true)
         val currentSave = mutableSaveResult.value
         if (
@@ -1580,14 +1584,7 @@ internal constructor(
         }
     }
 
-    private fun invalidateDocuments(ids: Set<String>) {
-        if (ids.isEmpty()) return
-        val scopes = ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope)
-        inlineImages.invalidate(scopes)
-        if (documentOverlay?.openerArtifactId in ids) {
-            clearOverlayPreviewState()
-            documentOverlay = null
-        }
+    private fun evictDocumentScopedPreviews(scopes: Set<String>) {
         val evictedScoped = linkedMapOf<String, PreviewRecord>()
         fun evictScoped(source: MutableMap<String, PreviewRecord>) {
             val iterator = source.entries.iterator()
@@ -1608,6 +1605,17 @@ internal constructor(
                 .forEach { forgetImage(it.state) }
             evictedScoped.keys.forEach(previewObservers::sync)
         }
+    }
+
+    private fun invalidateDocuments(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val scopes = ids.mapTo(mutableSetOf(), ::artifactDocumentImageScope)
+        inlineImages.invalidate(scopes)
+        if (documentOverlay?.openerArtifactId in ids) {
+            clearOverlayPreviewState()
+            documentOverlay = null
+        }
+        evictDocumentScopedPreviews(scopes)
         if (documentReturn?.artifactId in ids) documentReturn = null
         if (sourceReturnDocument?.artifactId in ids) sourceReturnDocument = null
     }
@@ -3266,10 +3274,17 @@ internal constructor(
         val replacement = (next.content as? ArtifactContent.Text)?.markdown
         val hasContent = next.content != null
         val unavailable = next.content == null && next.problem != null
-        if ((previous != null && previous.revision != replacement?.revision) || unavailable) {
-            inlineImages.invalidate(setOf(artifactDocumentImageScope(id)))
+        val scopeInvalidated =
+            (previous != null && previous.revision != replacement?.revision) || unavailable
+        val documentScopes =
+            if (scopeInvalidated) setOf(artifactDocumentImageScope(id)) else emptySet()
+        if (documentScopes.isNotEmpty()) {
+            inlineImages.invalidate(documentScopes)
         }
         reconcileDocumentState(id, replacement?.revision, hasContent, unavailable)
+        if (documentScopes.isNotEmpty()) {
+            evictDocumentScopedPreviews(documentScopes)
+        }
         activePreviews[id] = record.copy(state = next)
         syncPreview(id)
     }
