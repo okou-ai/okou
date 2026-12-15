@@ -441,7 +441,9 @@ availability and write responses through the actual native route.
 on API 35. Its synthetic HTTP content and private temporary journal do not use
 production credentials or establish physical/OEM keyboard coverage.
 
-`RealtimeApiTest` verifies the installed token POST and actual SDK token bridge;
+`RealtimeApiTest` verifies that the SDK token bridge fetches a fresh JWT on
+initial connection and renewal. Each `GET /api/realtime/token` request carries
+a bearer token and Android client headers and has no body.
 `AblyRealtimeConnectionTest` starts/closes the real Android SDK with held or
 failed authentication. `RealtimeCatchUpTest` keeps canonical history held while
 list changes and status failures remain independent. `NativeRealtimeTest` covers
