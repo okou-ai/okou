@@ -209,9 +209,10 @@ function prepareAntigravityMember(
   const provision = async () => {
     const periodEnd = nowDate();
     periodEnd.setTime(now() + 30 * 24 * 60 * 60 * 1000);
+    // The paid invoice uses the Stripe customer provisioned by organization.created.
+    await deliverOrganizationCreated(context, actor);
     const [runnerGroup] = await Promise.all([
       fixture.api.configureRunnerGroup(),
-      deliverOrganizationCreated(context, actor),
       postSubscriptionInvoicePaid(context.signal, {
         orgId,
         userId: actor.userId,
