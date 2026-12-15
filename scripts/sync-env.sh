@@ -87,7 +87,17 @@ provision_ssh_key() {
   echo "  ✓ SSH key written to ${key_path}"
 }
 
-# --- Main ---
+# Preserve the per-workspace Runner identity when refreshing the templates.
+# The template placeholder must never authenticate a public development tunnel.
+runner_secret=""
+if [[ -f "$SCRIPTS_ENV_LOCAL" ]]; then
+  runner_secret=$(sed -n 's/^OFFICIAL_RUNNER_SECRET=//p' "$SCRIPTS_ENV_LOCAL")
+fi
+if [[ ! "$runner_secret" =~ ^[[:xdigit:]]{64}$ || "$runner_secret" =~ ^0+$ ]]; then
+  runner_secret=$(openssl rand -hex 32)
+fi
+
 sync_with_1password
+sed -i -f - "$API_ENV_LOCAL" "$SCRIPTS_ENV_LOCAL" <<<"s/^OFFICIAL_RUNNER_SECRET=.*/OFFICIAL_RUNNER_SECRET=$runner_secret/"
 configure_runner_group
 provision_ssh_key

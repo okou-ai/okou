@@ -103,34 +103,67 @@ select_runner_target() {
   printf '%s\n' "$selected_target"
 }
 
+# Match vm0/default blank home creation in sandbox-firecracker/home_drive_image:
+# 50 GiB host reserve, 24 GiB home, and 8 KiB filesystem overhead.
+check_runner_space() {
+  local required=$(( (50 + 24) * 1024 * 1024 * 1024 + 8192 ))
+  local available
+  available=$(ssh_cmd '
+    dir=/var/lib/vm0-runner/runners
+    while [ ! -d "$dir" ]; do dir=$(dirname "$dir"); done
+    df -B1 --output=avail "$dir" | tail -1
+  ' | tr -d '[:blank:]\r')
+  if [[ ! "$available" =~ ^[0-9]+$ ]]; then
+    log "Cannot determine free space on $HOST"
+    return 1
+  fi
+  if ((available < required)); then
+    log "$HOST has $((available / 1024 / 1024 / 1024)) GiB free. vm0/default needs at least 74 GiB + 8 KiB free ($required bytes) to create a sandbox."
+    return 1
+  fi
+}
+
 # --- Commands ---
 
 cmd_deploy() {
   RUNNER_SECRET="${OFFICIAL_RUNNER_SECRET:?OFFICIAL_RUNNER_SECRET not set in $ENV_FILE}"
   TARGET=$(select_runner_target)
+  check_runner_space
   # alice-macbook -> https://tunnel-alice-macbook-www.vm7.ai
   API_URL="https://tunnel-${RUNNER_SERVICE_SUFFIX#local-}-www.vm7.ai"
   log "Runner service: $RUNNER_SERVICE_SUFFIX (group: $RUNNER_GROUP, api: $API_URL)"
 
+  # Use the same package, manifest and smoke test as build-runner-cli in CI.
+  CLI_DIR=$(mktemp -d)
+  trap 'rm -rf "$CLI_DIR"' EXIT
+  cd "$PROJECT_ROOT"
+  (cd turbo && pnpm --filter @okouai/cli build)
+  bash .github/scripts/artifacts/build-okou-cli-artifact.sh "$(git rev-parse HEAD)" "$CLI_DIR"
+  npm_config_update_notifier=false bash .github/scripts/artifacts/smoke-okou-cli-artifact.sh "$CLI_DIR/package.tgz"
+
   runner_guest_binaries_load
+  local release_dir="${CARGO_TARGET_DIR:-target}/$TARGET/release"
   local guest_cargo_args=()
-  local guest_env=()
+  local guest_env=(
+    "GUEST_CLI_PATH=$CLI_DIR/package.tgz"
+    "GUEST_CLI_MANIFEST_PATH=$CLI_DIR/manifest.json"
+  )
   local index
   for index in "${!RUNNER_GUEST_PACKAGES[@]}"; do
     guest_cargo_args+=("-p" "${RUNNER_GUEST_PACKAGES[$index]}")
-    guest_env+=("${RUNNER_GUEST_PATH_ENVS[$index]}=target/$TARGET/release/${RUNNER_GUEST_BINARIES[$index]}")
+    guest_env+=("${RUNNER_GUEST_PATH_ENVS[$index]}=$release_dir/${RUNNER_GUEST_BINARIES[$index]}")
   done
 
   # Build guests
   log "Building guest binaries..."
   cd "$CRATES_DIR"
-  cargo build --release --target "$TARGET" "${guest_cargo_args[@]}"
+  cargo build --locked --release --target "$TARGET" "${guest_cargo_args[@]}"
 
   # Build runner
   log "Building runner with embedded guests..."
-  env "${guest_env[@]}" cargo build --release --target "$TARGET" -p runner
+  env "${guest_env[@]}" cargo build --locked --release --target "$TARGET" -p runner
 
-  BINARY="$CRATES_DIR/target/$TARGET/release/runner"
+  BINARY="$release_dir/runner"
   log "Binary: $BINARY ($(du -h "$BINARY" | cut -f1))"
 
   # Stop old service before uploading (avoids "Text file busy").
@@ -181,6 +214,9 @@ cmd_deploy() {
     CONFIG_ARGS+=" --profile $PROFILE --rootfs-hash $ROOTFS_HASH --snapshot-hash $SNAPSHOT_HASH"
   done
 
+  # The template, rootfs and snapshot may have consumed the available space.
+  check_runner_space
+
   # Generate config
   log "Generating config..."
   ssh_cmd "$RUNNER_BIN config \
@@ -203,7 +239,7 @@ cmd_deploy() {
     --config $RUNNER_DIR/runner.yaml $LOCAL_FLAG $MOCK_FLAG"
 
   log "Waiting for Runner readiness..."
-  ssh_cmd "$RUNNER_BIN service wait-running --name $RUNNER_SERVICE_SUFFIX --timeout-secs 120" >/dev/null
+  ssh_cmd "$RUNNER_BIN service wait-running --name $RUNNER_SERVICE_SUFFIX --timeout-secs 120 --check-health" >/dev/null
 
   log "Done! Runner service $RUNNER_SERVICE_SUFFIX deployed to $HOST"
 }

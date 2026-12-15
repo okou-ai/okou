@@ -16,7 +16,7 @@
 # bottlenecks.
 # The shard runner rejects missing, unknown, or duplicate test assignments.
 
-# Shard 1 (20 tests, measured sum 113.6s — extra headroom for Caddy)
+# Shard 1 (22 tests, previous measured sum 113.6s — extra headroom for Caddy)
 1 provision-runner-caddy-test.sh
 1 vm0-monitoring-runner-ingress-collect-test.sh
 1 reconcile-and-start-runner-groups-test.sh
@@ -27,6 +27,7 @@
 1 crates/runner/tests/behavior/tests/runner-behavior-caller-isolation-test.sh
 1 ansible-ssh-control-path-test.sh
 1 dev-runner-test.sh
+1 dev-local-test.sh
 1 verify-okou-cli-artifact-test.sh
 1 tunnel-test.sh
 1 native-only-ci-test.sh
