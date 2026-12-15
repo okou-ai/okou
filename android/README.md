@@ -376,8 +376,10 @@ bash android/scripts/check.sh
 
 This audits source-manifest entry points, Kotlin/Gradle formatting,
 state-holder tests, Robolectric Compose/lifecycle interactions, Android lint, and debug APK
-assembly. Android Lint treats warnings as errors and reports newer dependency
-and Gradle toolchain versions as informational hints. `gradle.properties` sets two Gradle
+assembly. Kotlin compiler warnings fail the build in every Android subproject,
+including local and instrumented test compilations. Android Lint treats warnings
+as errors and reports newer dependency and Gradle toolchain versions as
+informational hints. `gradle.properties` sets two Gradle
 workers, a 2304 MB baseline build heap, and in-process Kotlin compilation for
 small sandboxes. Local runs through `bash android/scripts/gradle.sh` (used by `check.sh`)
 reuse the local Gradle daemon and size the daemon heap to available host/cgroup memory

@@ -191,7 +191,9 @@ internal class ChatDraftAttachmentLayoutTest {
             val filename = compose.onNodeWithText("cover.png", useUnmergedTree = true)
             val status = compose.onNodeWithText("File exceeds 512 MiB", useUnmergedTree = true)
             val layouts = mutableListOf<TextLayoutResult>()
-            status.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            status.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+                assertTrue(it(layouts))
+            }
             assertFalse(layouts.single().hasVisualOverflow)
             assertTrue(
                 filename.getUnclippedBoundsInRoot().bottom <= status.getUnclippedBoundsInRoot().top,

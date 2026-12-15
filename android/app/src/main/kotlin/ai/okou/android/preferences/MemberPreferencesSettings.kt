@@ -77,7 +77,7 @@ internal fun MemberPreferencesSettings(
                 leading = { SettingsIcon(R.drawable.ic_brightness_6) },
                 enabled = state != null,
             ) { dismiss ->
-                if (state == null || model == null) return@SettingsPickerRow
+                if (state == null) return@SettingsPickerRow
                 SettingsRadioSheet(
                     appearanceTitle,
                     dismiss,
@@ -94,7 +94,7 @@ internal fun MemberPreferencesSettings(
                 leading = { SettingsIcon(R.drawable.ic_palette) },
                 enabled = state != null,
             ) { dismiss ->
-                if (state == null || model == null) return@SettingsPickerRow
+                if (state == null) return@SettingsPickerRow
                 PaletteSelectionSheet(
                     colorTitle,
                     dismiss,
@@ -124,7 +124,7 @@ internal fun MemberPreferencesSettings(
                 leading = { SettingsIcon(R.drawable.ic_translate) },
                 enabled = state != null && state.supportedLocales.size > 1,
             ) { dismiss ->
-                if (state == null || model == null) return@SettingsPickerRow
+                if (state == null) return@SettingsPickerRow
                 SettingsRadioSheet(
                     languageTitle,
                     dismiss,

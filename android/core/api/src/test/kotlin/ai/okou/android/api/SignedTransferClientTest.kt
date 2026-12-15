@@ -40,7 +40,7 @@ class SignedTransferClientTest {
             SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 val failure =
                     failure<SignedTransferHttpException> {
-                        transfers.download(server.url("/signed")) { it.readBytes() }
+                        val _ = transfers.download(server.url("/signed")) { it.readBytes() }
                     }
                 assertEquals(429, failure.status)
                 assertEquals(20L, failure.retryAfterSeconds())

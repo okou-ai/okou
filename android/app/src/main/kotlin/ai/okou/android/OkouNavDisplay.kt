@@ -420,7 +420,7 @@ internal fun <T : Any> OkouNavDisplay(
 
     var retainedPredictiveSession by remember { mutableStateOf<OkouPredictiveSession?>(null) }
     val activeGestureSession =
-        if (inPredictiveBack && previousSceneKey != null) {
+        if (inPredictiveBack) {
             OkouPredictiveSession(
                 fromKey = currentSceneKey,
                 toKey = previousSceneKey,
@@ -503,7 +503,7 @@ internal fun <T : Any> OkouNavDisplay(
             }
         }
 
-    if (inPredictiveBack && previousSceneKey != null) {
+    if (inPredictiveBack) {
         LaunchedEffect(currentSceneKey, previousSceneKey, gestureProgress) {
             if (transitionState.currentState != currentSceneKey) {
                 transitionState.snapTo(currentSceneKey)

@@ -782,7 +782,14 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
             val neighborBounds = neighbor.getUnclippedBoundsInRoot()
             val visibleHeight = viewportBottom - neighborBounds.top
             list.performSemanticsAction(SemanticsActions.ScrollBy) {
-                it(0f, with(compose.density) { (neighborBounds.height / 2 - visibleHeight).toPx() })
+                assertTrue(
+                    it(
+                        0f,
+                        with(compose.density) {
+                            (neighborBounds.height / 2 - visibleHeight).toPx()
+                        },
+                    ),
+                )
             }
             val before = neighbor.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(before.top < viewportBottom && before.bottom > viewportBottom)
@@ -1314,7 +1321,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                 awaitText(fixture.summary.title)
                 val list = compose.onNodeWithTag("artifact_list")
                 list.performScrollToNode(hasTestTag("artifact_row_skeleton"))
-                list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 500f) }
+                list.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 500f)) }
                 retained.assertIsDisplayed().getUnclippedBoundsInRoot()
             } finally {
                 releaseFailure.countDown()
@@ -1395,7 +1402,9 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         assertEquals(16.dp, area.right - label.right)
         assertEquals(24.dp, label.top - area.top)
         val layouts = mutableListOf<TextLayoutResult>()
-        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        feedback.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
@@ -2180,7 +2189,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val action = compose.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
         val text = compose.onNodeWithText(label, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
-        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(14.sp, style.fontSize)
         assertEquals(20.sp, style.lineHeight)
@@ -2393,7 +2404,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         compose.onNodeWithTag("artifact_preview_title").performSemanticsAction(
             SemanticsActions.GetTextLayoutResult,
         ) {
-            it(previewTitleLayouts)
+            assertTrue(it(previewTitleLayouts))
         }
         val titleStyle = previewTitleLayouts.single().layoutInput.style
         assertEquals(22.sp, titleStyle.fontSize)
@@ -2733,7 +2744,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val row = compose.onNodeWithText(fixture.summary.title).assertHeightIsAtLeast(72.dp)
         val title = compose.onNodeWithText(fixture.summary.title, useUnmergedTree = true)
         val layouts = mutableListOf<TextLayoutResult>()
-        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val style = layouts.single().layoutInput.style
         assertEquals(16.sp, style.fontSize)
         assertEquals(24.sp, style.lineHeight)
@@ -3263,7 +3276,9 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             1f,
         )
         val layouts = mutableListOf<TextLayoutResult>()
-        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        heading.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         val headingLayout = layouts.single().layoutInput
         assertEquals(14.sp, headingLayout.style.fontSize)
         assertEquals(20.sp, headingLayout.style.lineHeight)
@@ -4524,7 +4539,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
             )
         val source = compose.onNodeWithTag("artifact_source_conversation")
         val initial = source.getUnclippedBoundsInRoot()
-        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 56f) }
+        scroll.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 56f)) }
         val start = source.getUnclippedBoundsInRoot()
         assertTrue(start.top < initial.top)
         source.performClick()
@@ -4643,7 +4658,9 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         val title =
             compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.site.title)
         val layouts = mutableListOf<TextLayoutResult>()
-        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
         assertEquals(1, layouts.single().lineCount)
         assertEquals(TextOverflow.Ellipsis, layouts.single().layoutInput.overflow)
         val bounds = compose.onNodeWithTag("artifact_website_cover").getUnclippedBoundsInRoot()
@@ -4718,7 +4735,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
                 hasAnyDescendant(website) and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
             )
-            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 180f) }
+            .performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 180f)) }
         val readingBounds = displayedCover.getUnclippedBoundsInRoot()
         assertTrue(readingBounds.top < topBounds.top)
 

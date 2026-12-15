@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToIndex
@@ -67,7 +68,7 @@ class ChatRunningWaveTest {
                 }
         }
 
-    @get:Rule val compose = createComposeRule(effectContext = motion)
+    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

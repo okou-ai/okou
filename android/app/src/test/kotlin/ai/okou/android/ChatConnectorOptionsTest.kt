@@ -27,9 +27,11 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentDialog
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -46,7 +48,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -200,7 +202,9 @@ private object EmptyWorkflowService : WorkflowService {
 }
 
 abstract class ChatConnectorOptionsTestFixture {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule
+    val compose =
+        createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
     protected val app
         get() = compose.activity.application as ChatConnectorRootApplication
 
@@ -469,7 +473,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
             compose.onNodeWithText(message).assertIsDisplayed().performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult,
             ) {
-                it(layouts)
+                assertTrue(it(layouts))
             }
             val layout = layouts.single()
             assertTrue(layout.lineCount > 2)

@@ -48,7 +48,7 @@ class SessionConnectorAuthorizationInvalidationTest : SessionModelTestFixture() 
                 val directory = checkNotNull(ready.connectors)
                 val transcript =
                     checkNotNull(ready.actionCards?.connectors?.authorization).authorization
-                val mail = checkNotNull(ready.actionCards?.mailDrafts?.authorization)
+                val mail = checkNotNull(ready.actionCards.mailDrafts?.authorization)
                 assertSame(transcript, mail)
                 assertNotSame(directory, transcript)
                 val revision = directory.chatOptions.state.value.revision
