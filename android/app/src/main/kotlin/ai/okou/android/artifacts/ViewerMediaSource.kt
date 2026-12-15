@@ -14,7 +14,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl
 
 internal sealed interface ViewerMediaSource {
     val preview: ArtifactPreviewState?
@@ -26,9 +25,6 @@ internal sealed interface ViewerMediaSource {
     val thumbnail: Bitmap?
         get() = null
 
-    val onRenewMediaAccess: (suspend () -> HttpUrl?)?
-        get() = null
-
     data class Local(val file: LocalFileState) : ViewerMediaSource
 
     data class Artifact(
@@ -36,8 +32,7 @@ internal sealed interface ViewerMediaSource {
         override val model: ArtifactCatalogModel?,
         val localFile: File? = null,
         override val thumbnail: Bitmap? = null,
-        override val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
-        val onLocalFileFailed: (() -> Unit)? = null,
+        val sourceId: String? = preview?.id,
     ) : ViewerMediaSource
 }
 

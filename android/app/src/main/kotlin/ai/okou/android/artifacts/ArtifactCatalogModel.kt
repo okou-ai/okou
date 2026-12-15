@@ -247,7 +247,7 @@ internal constructor(
         catalogs.clear()
         relatedChatsCache.clear()
         workflowsCache.clear()
-        if (ownsLinkEditors) clearLinkEditors()
+        if (ownsLinkEditors) linkEditors.clear()
         thumbnails.evictAll()
         synchronized(activeThumbnailVersions) { activeThumbnailVersions.clear() }
         activeCatalogState = ArtifactCatalogState()
@@ -1092,7 +1092,7 @@ internal constructor(
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.evictDenied()
-        clearLinkEditors()
+        linkEditors.clear()
         catalogs.clear()
         relatedChatsCache.clear()
         workflowsCache.clear()
@@ -1166,10 +1166,6 @@ internal constructor(
 
     internal fun linkEditor(source: ArtifactLinkSource): ArtifactLinkEditor =
         linkEditors.editor(source)
-
-    private fun clearLinkEditors() {
-        linkEditors.clear()
-    }
 }
 
 /** Coalesces invalidations into one follow-up for the current resource scope. */

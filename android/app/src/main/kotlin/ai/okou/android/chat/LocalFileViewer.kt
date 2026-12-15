@@ -250,7 +250,7 @@ internal fun LocalFileViewer(
             pickerTarget = pickerTargetState,
             feedbackKey = selectedItem.accessKey,
             canStartExport = ::canExport,
-            acceptSaveDestination = { key, _ -> currentItems.any { it.accessKey == key } },
+            acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
             writeSave = { key, uri ->
                 val targetFile = targetFileFor(key)
                 when {
@@ -477,7 +477,6 @@ private fun LocalAudioPreviewPage(
                         active = true,
                         playerOpened = opened,
                         playbackPosition = position,
-                        failed = playbackFailed,
                         onPlaybackFailure = { playbackFailed = true },
                     )
             }

@@ -18,7 +18,6 @@ internal fun AudioArtifactPreview(
     active: Boolean,
     playerOpened: MutableState<Boolean>,
     playbackPosition: MutableLongState,
-    failed: Boolean,
     onPlaybackFailure: () -> Unit,
     paging: Boolean = false,
 ) {
@@ -38,8 +37,8 @@ internal fun AudioArtifactPreview(
             localFile = readableLocal,
             playerOpened = playerOpened,
             playbackPosition = playbackPosition,
-            failed = failed,
-            onRenewMediaAccess = source.onRenewMediaAccess,
+            failed = false,
+            onRenewMediaAccess = source.renewMediaAccessAction(),
             onPlaybackFailure = onPlaybackFailure,
         )
     val showLoading = rememberPreparationSkeleton(controller.preparing)
@@ -52,7 +51,7 @@ internal fun AudioArtifactPreview(
         } else {
             MediaPlaybackControlBar(
                 controller = controller,
-                active = active && !paging && !failed,
+                active = active && !paging,
             )
         }
     }

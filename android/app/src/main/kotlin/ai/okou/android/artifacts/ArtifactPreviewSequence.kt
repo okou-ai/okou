@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -490,7 +491,7 @@ private fun ArtifactPreviewSequenceContent(
             onOpenInBrowser != null
     val restoreToolbarFocus =
         (restoreSourceFocus && fullViewport) || browserFocus.shouldRestore(hasMediaActions)
-    ArtifactPreviewVisitPages(isStandalone, visit.readingHistory) { renderPage ->
+    val visitBody: @Composable (SaveableStateHolder?) -> Unit = { savedPages ->
         ImageViewerGroup(
             pager,
             wide,
@@ -554,7 +555,7 @@ private fun ArtifactPreviewSequenceContent(
                     shareSnackbar = export.snackbar.takeIf { active },
                     startupLoading = standalone?.startupLoading?.takeIf { active },
                 )
-            renderPage(index) {
+            val pageBody: @Composable () -> Unit = {
                 Box(modifier) {
                     if (entryMode.isFullViewport) {
                         val id = entry.source
@@ -599,11 +600,7 @@ private fun ArtifactPreviewSequenceContent(
                                 model = model,
                                 localFile = effectiveLocalFile,
                                 thumbnail = thumbnail,
-                                onRenewMediaAccess = { model.previewStore.renewMediaAccess(id) },
-                                onLocalFileFailed =
-                                    if (entryMode == ArtifactPreviewMode.Pdf) {
-                                        { model.previewStore.fallbackFromLocalPdf(id) }
-                                    } else null,
+                                sourceId = id,
                             )
                         ArtifactPreviewViewportBody(
                             mode = entryMode,
@@ -646,10 +643,7 @@ private fun ArtifactPreviewSequenceContent(
                         )
                     } else {
                         val label = preview?.item?.title ?: entry.description
-                        val showSource =
-                            !isStandalone ||
-                                preview?.isHosted == true ||
-                                !preview?.problem.isImageUnavailable
+                        val showSource = !isStandalone || !preview?.problem.isImageUnavailable
                         val source =
                             sourceChat(preview).takeIf { effectiveSource != null && showSource }
                         val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
@@ -719,9 +713,7 @@ private fun ArtifactPreviewSequenceContent(
                                 preview = previewState,
                                 model = model,
                                 localFile = entry.localFile,
-                                onRenewMediaAccess = {
-                                    model.previewStore.renewMediaAccess(entry.source)
-                                },
+                                sourceId = entry.source,
                             )
                         ArtifactPreview(
                             source = previewSource,
@@ -749,23 +741,11 @@ private fun ArtifactPreviewSequenceContent(
                     }
                 }
             }
+            if (savedPages != null) savedPages.SaveableStateProvider(index, pageBody)
+            else pageBody()
         }
     }
-}
-
-@Composable
-private fun ArtifactPreviewVisitPages(
-    standalone: Boolean,
-    readingHistory: ArtifactPreviewPageHistory,
-    content: @Composable (page: @Composable (Int, @Composable () -> Unit) -> Unit) -> Unit,
-) {
-    if (standalone) {
-        content { _, pageContent -> pageContent() }
-    } else {
-        readingHistory.Content { savedPages ->
-            content { index, pageContent -> savedPages.SaveableStateProvider(index, pageContent) }
-        }
-    }
+    if (isStandalone) visitBody(null) else visit.readingHistory.Content { visitBody(it) }
 }
 
 @Composable

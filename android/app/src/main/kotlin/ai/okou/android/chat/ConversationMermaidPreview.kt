@@ -169,6 +169,7 @@ internal fun ChatDiagramViewer(
     LaunchedWhenInteractive(diagram) { diagram.prepare() }
     val interactive by rememberUpdatedState(LocalDestinationInteractive.current)
     fun canExport() = interactive && current()
+    fun canExportImage() = diagram.image != null && canExport()
 
     val bitmap = diagram.image ?: diagram.preview
     val context = LocalContext.current
@@ -176,8 +177,8 @@ internal fun ChatDiagramViewer(
         rememberLocalPreviewExport(
             activeKey = MermaidChatImageSource,
             pickerTarget = diagram.pickerTarget,
-            canStartExport = { diagram.image != null && canExport() },
-            acceptSaveDestination = { _, _ -> diagram.image != null && canExport() },
+            canStartExport = { canExportImage() },
+            acceptSaveDestination = { canExportImage() },
             writeSave = { _, uri ->
                 val selected = diagram.image
                 if (selected == null) {
@@ -210,7 +211,7 @@ internal fun ChatDiagramViewer(
                 wide,
                 expanded,
                 toggle,
-                saveEnabled = diagram.image != null && export.enabled && canExport(),
+                saveEnabled = export.enabled && canExportImage(),
                 onSave = { export.save(MermaidChatImageSource, DiagramFile, PngType) },
                 onShare = {
                     val selected = diagram.image
@@ -238,7 +239,7 @@ internal fun ChatDiagramViewer(
             chrome =
                 ViewerPageChrome(
                     saveResult = export.saveResultFor(MermaidChatImageSource),
-                    sharing = export.sharing,
+                    sharing = export.isSharing(MermaidChatImageSource),
                     shareSnackbar = export.snackbar,
                 ),
         )

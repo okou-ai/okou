@@ -26,7 +26,6 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -277,16 +276,29 @@ internal fun ArtifactPreview(
         afterHeader =
             browserUrl?.let { url ->
                 {
-                    ArtifactAction(
-                        R.string.artifact_open_website,
-                        R.drawable.ic_open_in_new,
+                    OutlinedButton(
+                        onClick = {
+                            if (active) browserFocus.launch(context, url, onBrowserLaunchFailure)
+                        },
                         modifier =
-                            Modifier.focusRequester(browserFocusRequester).focusProperties {
-                                canFocus = active
-                            },
+                            Modifier.focusRequester(browserFocusRequester)
+                                .focusProperties { canFocus = active }
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape),
+                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     ) {
-                        if (!active) return@ArtifactAction
-                        browserFocus.launch(context, url, onBrowserLaunchFailure)
+                        FlowRow(
+                            horizontalArrangement =
+                                Arrangement.spacedBy(ButtonDefaults.IconSpacing),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_open_in_new),
+                                null,
+                                Modifier.size(ButtonDefaults.IconSize),
+                            )
+                            Text(stringResource(R.string.artifact_open_website))
+                        }
                     }
                 }
             },
@@ -416,33 +428,6 @@ private fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun ArtifactAction(
-    @StringRes label: Int,
-    @DrawableRes icon: Int,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        modifier =
-            modifier
-                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape),
-        enabled = enabled,
-        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-    ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(ButtonDefaults.IconSpacing),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(painterResource(icon), null, Modifier.size(ButtonDefaults.IconSize))
-            Text(stringResource(label))
-        }
-    }
-}
-
-@Composable
 private fun PreviewContent(
     source: ViewerMediaSource,
     active: Boolean,
@@ -522,7 +507,6 @@ private fun PreviewContent(
                     } else source
                 AudioMediaPreview(
                     source = audioSource,
-                    content = content as? ArtifactContent.Media,
                     active = active,
                     paging = paging,
                     problem = problem,
@@ -572,31 +556,22 @@ internal fun PreviewLoading(modifier: Modifier, announce: Boolean = true) {
 
 @Composable
 internal fun PreviewStatus(@StringRes label: Int, ratio: Boolean = true) {
-    PreviewStatusFrame(ratio) { PreviewStatusText(label) }
-}
-
-@Composable
-private fun PreviewStatusFrame(ratio: Boolean, content: @Composable BoxScope.() -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val height = if (ratio) maxWidth / PreviewAspectRatio else AudioPreviewHeight
         val inset = if (maxWidth >= 600.dp) 32.dp else 16.dp
         Box(
             Modifier.fillMaxWidth().heightIn(min = height).padding(inset),
             contentAlignment = Alignment.Center,
-            content = content,
-        )
+        ) {
+            Text(
+                stringResource(label),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
-}
-
-@Composable
-private fun PreviewStatusText(@StringRes label: Int, modifier: Modifier = Modifier) {
-    Text(
-        stringResource(label),
-        modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        textAlign = TextAlign.Center,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 @StringRes
@@ -613,13 +588,13 @@ internal fun ArtifactProblem.previewLabel(): Int =
 @Composable
 private fun AudioMediaPreview(
     source: ViewerMediaSource,
-    content: ArtifactContent.Media?,
     active: Boolean,
     paging: Boolean,
     problem: ArtifactProblem?,
     mediaState: ArtifactPreviewMediaState?,
     modifier: Modifier,
 ) {
+    val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
     val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
     val position = mediaState?.position ?: rememberArtifactMediaPosition()
     val currentRead by rememberUpdatedState(content)
@@ -643,7 +618,6 @@ private fun AudioMediaPreview(
                 active = active,
                 playerOpened = opened,
                 playbackPosition = position,
-                failed = failed,
                 onPlaybackFailure = onPlaybackFailure,
                 paging = paging,
             )

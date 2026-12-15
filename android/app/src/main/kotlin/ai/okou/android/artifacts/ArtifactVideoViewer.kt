@@ -103,7 +103,7 @@ internal fun VideoViewerPage(
             playerOpened = playerOpened,
             playbackPosition = playbackPosition,
             failed = playbackFailed,
-            onRenewMediaAccess = source.onRenewMediaAccess,
+            onRenewMediaAccess = source.renewMediaAccessAction(),
             onPlaybackFailure = {
                 val failed = currentContent
                 if (failed != null) failedRead = failed else failedWithoutRemote = true

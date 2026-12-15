@@ -837,7 +837,6 @@ class ArtifactMediaNarrowLargeFontTest {
                                         active = true,
                                         playerOpened = remember { mutableStateOf(false) },
                                         playbackPosition = remember { mutableLongStateOf(0L) },
-                                        failed = false,
                                         onPlaybackFailure = {},
                                     )
                                 }

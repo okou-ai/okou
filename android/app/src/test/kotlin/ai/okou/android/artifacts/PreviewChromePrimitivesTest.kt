@@ -279,7 +279,7 @@ class PreviewChromePrimitivesTest {
                         ViewerActionFeedbackOverlay(
                             feedback =
                                 resolveViewerActionFeedback(
-                                    sharing = export.sharing,
+                                    sharing = export.isSharing("item-1"),
                                     saveResult = export.saveResultFor("item-1"),
                                 ),
                             snackbar = export.snackbar,

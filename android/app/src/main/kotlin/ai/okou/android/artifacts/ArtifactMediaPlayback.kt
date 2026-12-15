@@ -83,6 +83,12 @@ internal class ArtifactMediaController(
         get() = durationMs != C.TIME_UNSET && durationMs > 0L
 }
 
+internal fun ViewerMediaSource.renewMediaAccessAction(): (suspend () -> HttpUrl?)? {
+    val id = (this as? ViewerMediaSource.Artifact)?.sourceId ?: preview?.id ?: return null
+    val catalog = model ?: return null
+    return { catalog.previewStore.renewMediaAccess(id) }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 internal fun rememberArtifactMediaPlayer(

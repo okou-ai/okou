@@ -250,8 +250,6 @@ internal fun PdfViewerPage(
     val browserUnavailable = stringResource(R.string.browser_unavailable)
     val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
     val linkUnsupported = stringResource(R.string.artifact_pdf_link_unsupported)
-    val currentOnLocalFileFailed by
-        rememberUpdatedState((source as? ViewerMediaSource.Artifact)?.onLocalFileFailed)
     val currentOnLockPagingChanged by rememberUpdatedState(onLockPagingChanged)
 
     val unavailableLocal = localState is LocalFileState.Unavailable
@@ -313,8 +311,8 @@ internal fun PdfViewerPage(
         suspend fun handleOpenFailure(unreadableLocal: Boolean = false) {
             if (usingLocal && source is ViewerMediaSource.Artifact) {
                 localFailed = true
-                currentOnLocalFileFailed?.invoke()
-                    ?: preview?.let { model?.previewStore?.fallbackFromLocalPdf(it.id) }
+                val fallbackId = source.sourceId ?: preview?.id
+                if (fallbackId != null) model?.previewStore?.fallbackFromLocalPdf(fallbackId)
             } else if (unreadableLocal && source is ViewerMediaSource.Local) {
                 loadState = PdfDocumentLoadState.LocalUnavailable
             } else {

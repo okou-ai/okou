@@ -110,9 +110,6 @@ internal class LocalPreviewExport(
     private val saveAction: (key: String, filename: String, contentType: String) -> Unit,
     private val shareAction: (key: String, performShare: suspend () -> ArtifactSaveResult) -> Unit,
 ) {
-    val sharing: Boolean
-        get() = sharingKey != null
-
     fun saveResultFor(key: String): ArtifactSaveResult? =
         saveResult?.second?.takeIf { saveResult.first == key }
 
@@ -131,7 +128,7 @@ internal fun rememberLocalPreviewExport(
     pickerTarget: MutableState<String?>,
     feedbackKey: Any = Unit,
     canStartExport: (String) -> Boolean = { true },
-    acceptSaveDestination: (key: String, uri: Uri) -> Boolean = { _, _ -> true },
+    acceptSaveDestination: (key: String) -> Boolean = { true },
     writeSave: suspend (key: String, uri: Uri) -> ArtifactSaveResult,
     shouldPublishSaveResult: (key: String, outcome: ArtifactSaveResult) -> Boolean = { _, _ ->
         true
@@ -165,7 +162,7 @@ internal fun rememberLocalPreviewExport(
                 }
                 return@rememberLauncherForActivityResult
             }
-            if (!currentAcceptSaveDestination(key, uri)) return@rememberLauncherForActivityResult
+            if (!currentAcceptSaveDestination(key)) return@rememberLauncherForActivityResult
             writingKey = key
             saveResult = null
             scope.launch {
