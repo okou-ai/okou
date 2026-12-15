@@ -14,6 +14,42 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1298.0](https://github.com/okou-ai/okou/compare/app-v0.1297.0...app-v0.1298.0) (2026-12-15)
+
+
+### Features
+
+* **app:** keep remote session visibility and control status in view ([#56738](https://github.com/okou-ai/okou/issues/56738)) ([638c16f](https://github.com/okou-ai/okou/commit/638c16fc3fb17338843cb4cb0f5097ff28349949))
+* **app:** track global keyboard shortcuts in posthog ([#56751](https://github.com/okou-ai/okou/issues/56751)) ([1f75969](https://github.com/okou-ai/okou/commit/1f75969209f3da2245f92a9e9401cc91149de76e))
+* **platform:** add stats for nerds heading to live chat diagnostics ([#56741](https://github.com/okou-ai/okou/issues/56741)) ([2a3f1ad](https://github.com/okou-ai/okou/commit/2a3f1adad2d35bcada8fad76a4402de8b8535467))
+* release trickle ice and web terminals and unify computers controls ([#56746](https://github.com/okou-ai/okou/issues/56746)) ([305921e](https://github.com/okou-ai/okou/commit/305921ee6b616428203b7cbe6bbc7728a9f5c35f))
+
+
+### Bug Fixes
+
+* **app:** keep action cards visible below folded chat replies ([#56756](https://github.com/okou-ai/okou/issues/56756)) ([1aec9f8](https://github.com/okou-ai/okou/commit/1aec9f8527c86e7071141466fe287c55dbceea0e))
+* **platform:** keep final replies below late-confirmed follow-ups ([#56671](https://github.com/okou-ai/okou/issues/56671)) ([ce3bca1](https://github.com/okou-ai/okou/commit/ce3bca1c4a2b93a1c0ed15d6c6be28ff1c97f208))
+* start web terminals in the project folder with the configured login shell ([#56761](https://github.com/okou-ai/okou/issues/56761)) ([345fef7](https://github.com/okou-ai/okou/commit/345fef7ae7f662b0fdfb6d0cc9fd422c4475e7a0))
+
+
+### Refactoring
+
+* remove subscription promotion codes feature switch ([#56753](https://github.com/okou-ai/okou/issues/56753)) ([f1d7c01](https://github.com/okou-ai/okou/commit/f1d7c0139613dd55d50e438535a7af2b85ae0a93))
+
+
+### Performance Improvements
+
+* **platform:** streamline sidebar updates and exclude hidden chats ([#56755](https://github.com/okou-ai/okou/issues/56755)) ([95ca596](https://github.com/okou-ai/okou/commit/95ca596e1ec2592a80e606b2ca80689226e5158e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.48.0
+    * @okouai/core bumped to 8.972.0
+    * @okouai/ui bumped to 1.30.0
+
 ## [0.1297.0](https://github.com/okou-ai/okou/compare/app-v0.1296.0...app-v0.1297.0) (2026-12-15)
 
 

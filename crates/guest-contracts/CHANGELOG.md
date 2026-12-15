@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.43.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.43.0...guest-contracts-v0.43.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **guest-contracts:** reject duplicate inline archive paths during preflight ([#56698](https://github.com/okou-ai/okou/issues/56698)) ([dbacfea](https://github.com/okou-ai/okou/commit/dbacfeae5b28e8400c12c9f9241bf465faa33226))
+
+
+### Refactoring
+
+* **guest:** require the memory root flag on instruction checks ([#56719](https://github.com/okou-ai/okou/issues/56719)) ([d547e9c](https://github.com/okou-ai/okou/commit/d547e9c578ffd75ae9d5bce1b9f89c1706f8357f))
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
 ## [0.43.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.3...guest-contracts-v0.43.0) (2026-12-15)
 
 

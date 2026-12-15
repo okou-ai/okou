@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.21.0](https://github.com/okou-ai/okou/compare/okou-node-v1.20.1...okou-node-v1.21.0) (2026-12-15)
+
+
+### Features
+
+* add okou-node doctor and desktop permission setup for macos and linux ([#56752](https://github.com/okou-ai/okou/issues/56752)) ([57a057c](https://github.com/okou-ai/okou/commit/57a057c4d964ca2eea0a6808d7444e1c10f98a59))
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+
+
+### Bug Fixes
+
+* start web terminals in the project folder with the configured login shell ([#56761](https://github.com/okou-ai/okou/issues/56761)) ([345fef7](https://github.com/okou-ai/okou/commit/345fef7ae7f662b0fdfb6d0cc9fd422c4475e7a0))
+
 ## [1.20.1](https://github.com/okou-ai/okou/compare/okou-node-v1.20.0...okou-node-v1.20.1) (2026-12-15)
 
 

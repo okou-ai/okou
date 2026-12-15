@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.44](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.43...guest-control-proto-v0.23.44) (2026-12-15)
+
+
+### Refactoring
+
+* **runner:** share the guest restore timezone mode across sandbox and guest control ([#56720](https://github.com/okou-ai/okou/issues/56720)) ([87f81de](https://github.com/okou-ai/okou/commit/87f81defc6773ff4082953cfaf95171af17a7554))
+
 ## [0.23.43](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.42...guest-control-proto-v0.23.43) (2026-12-15)
 
 ## [0.23.42](https://github.com/okou-ai/okou/compare/guest-control-proto-v0.23.41...guest-control-proto-v0.23.42) (2026-12-15)

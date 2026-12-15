@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.22](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.21...runner-lifecycle-v0.20.22) (2026-12-15)
+
+
+### Bug Fixes
+
+* prioritize home reuse during runner drain and dispatch handoff ([#56680](https://github.com/okou-ai/okou/issues/56680)) ([e92f707](https://github.com/okou-ai/okou/commit/e92f707b0f74fbdfc17982293b9d1f42ebf810f3))
+
 ## [0.20.21](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.20...runner-lifecycle-v0.20.21) (2026-12-15)
 
 ## [0.20.20](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.19...runner-lifecycle-v0.20.20) (2026-12-15)

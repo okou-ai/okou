@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.151.2](https://github.com/okou-ai/okou/compare/android-v0.151.1...android-v0.151.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **android:** move the caret across mentions ending in multi-unit characters ([#56714](https://github.com/okou-ai/okou/issues/56714)) ([3dee93d](https://github.com/okou-ai/okou/commit/3dee93d03776c6c7814ac4a51145af6423f979ba))
+* **android:** retire model usage reads when the feature is disabled ([#56700](https://github.com/okou-ai/okou/issues/56700)) ([c135b72](https://github.com/okou-ai/okou/commit/c135b7258a24da1bda460d15172aa303a0649488))
+* **android:** use the confirmed member time zone for model usage ([#56694](https://github.com/okou-ai/okou/issues/56694)) ([072b464](https://github.com/okou-ai/okou/commit/072b464eb6c13ceac4b782c7edcfefae975421dc))
+
+
+### CI
+
+* **android:** reuse verified gradle compilation outputs across validation runs ([#56703](https://github.com/okou-ai/okou/issues/56703)) ([d147978](https://github.com/okou-ai/okou/commit/d147978c74cbf3279b48e392fd2774a52468b2a1))
+
+
+### Documentation
+
+* **android:** specify the choice panel for partially enabled suggestions ([#56692](https://github.com/okou-ai/okou/issues/56692)) ([b1450c7](https://github.com/okou-ai/okou/commit/b1450c77324f1551ed03c6dc921d16ca34e00433))
+
+
+### Refactoring
+
+* **android:** migrate workspace and two-pane navigation to navigation 3 ([#56634](https://github.com/okou-ai/okou/issues/56634)) ([88cf885](https://github.com/okou-ai/okou/commit/88cf885d6b48f92f7115673fc8e8d95391d4a7cd))
+* **android:** retire the aggregate artifact catalog flow ([#56705](https://github.com/okou-ai/okou/issues/56705)) ([d26719d](https://github.com/okou-ai/okou/commit/d26719d5ee54625c782376db9120191883a7b8c8))
+
+
+### Performance Improvements
+
+* **android:** batch history cursor reads before chat catch-up ([#56696](https://github.com/okou-ai/okou/issues/56696)) ([a470d0a](https://github.com/okou-ai/okou/commit/a470d0a97c7d5d5b3a17de42471b89a5b4747cfc))
+* **android:** let media3 create the playback cache directory off main ([#56693](https://github.com/okou-ai/okou/issues/56693)) ([b052e6d](https://github.com/okou-ai/okou/commit/b052e6d559ad9a1ead31329e09f68fab3032b9c8))
+* **android:** read hosted presentation scroll only when creating the webview ([#56702](https://github.com/okou-ai/okou/issues/56702)) ([1991c44](https://github.com/okou-ai/okou/commit/1991c441eabe791d2ea4655977688c3489eb9f5e))
+* **android:** reuse settled conversation rows during streaming ([#56713](https://github.com/okou-ai/okou/issues/56713)) ([69f4762](https://github.com/okou-ai/okou/commit/69f476288e1ccbbc04e9ea487f1816aa5a644a3e))
+
 ## [0.151.1](https://github.com/okou-ai/okou/compare/android-v0.151.0...android-v0.151.1) (2026-12-15)
 
 

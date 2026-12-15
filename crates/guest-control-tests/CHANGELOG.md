@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.312](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.311...guest-control-tests-v0.12.312) (2026-12-15)
+
+
+### Refactoring
+
+* **guest:** require the memory root flag on instruction checks ([#56719](https://github.com/okou-ai/okou/issues/56719)) ([d547e9c](https://github.com/okou-ai/okou/commit/d547e9c578ffd75ae9d5bce1b9f89c1706f8357f))
+
 ## [0.12.311](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.310...guest-control-tests-v0.12.311) (2026-12-15)
 
 ## [0.12.310](https://github.com/okou-ai/okou/compare/guest-control-tests-v0.12.309...guest-control-tests-v0.12.310) (2026-12-15)

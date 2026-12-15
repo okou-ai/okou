@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.27.0](https://github.com/okou-ai/okou/compare/cli-v11.26.3...cli-v11.27.0) (2026-12-15)
+
+
+### Features
+
+* forward published loopback ports between active sandbox runs ([#56679](https://github.com/okou-ai/okou/issues/56679)) ([785cae6](https://github.com/okou-ai/okou/commit/785cae6a88dbb9dea4845dd3cce36f4509d1bd42))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.48.0
+    * @okouai/core bumped to 8.972.0
+    * @okouai/pi-agent-runtime bumped to 1.55.34
+
 ## [11.26.3](https://github.com/okou-ai/okou/compare/cli-v11.26.2...cli-v11.26.3) (2026-12-15)
 
 
