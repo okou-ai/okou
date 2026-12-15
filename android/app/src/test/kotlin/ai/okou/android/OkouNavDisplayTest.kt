@@ -5,6 +5,7 @@ import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -16,20 +17,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -65,6 +67,17 @@ internal class OkouNavDisplayTest {
     private var outerBacks = 0
     private val lifecycles = mutableMapOf<Int, Lifecycle.State>()
     private val interactiveByPage = mutableMapOf<Int, Boolean>()
+    private val firstCompositionResumed = mutableMapOf<Int, Boolean>()
+    private val firstCompositionLifecycle = mutableMapOf<Int, Lifecycle.State>()
+    private val clicksByPage = mutableMapOf<Int, Int>()
+
+    @Test
+    fun synchronousResumedStateOnInitialMount() {
+        render()
+        compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
+        assertEquals(true, firstCompositionResumed[0])
+        assertEquals(Lifecycle.State.RESUMED, firstCompositionLifecycle[0])
+    }
 
     @Test
     fun pushAndPopCapExitingEntryLifecycleToCreatedWhileForegroundIsResumed() {
@@ -75,7 +88,10 @@ internal class OkouNavDisplayTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            backStack = listOf(0, 1)
+            compose.runOnIdle {
+                backStack = listOf(0, 1)
+                Snapshot.sendApplyNotifications()
+            }
             compose.mainClock.advanceTimeBy(64)
             compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
             compose.onNodeWithTag("nav-page-0").assertDoesNotExist()
@@ -88,7 +104,10 @@ internal class OkouNavDisplayTest {
             compose.mainClock.advanceTimeBy(300)
             compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
 
-            backStack = listOf(0)
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
             compose.mainClock.advanceTimeBy(64)
             compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
             compose.onNodeWithTag("nav-page-1").assertDoesNotExist()
@@ -106,14 +125,61 @@ internal class OkouNavDisplayTest {
     }
 
     @Test
+    fun midPopAndPredictiveCommitClicksHitActiveDestinationWithoutTriggeringExitingControls() {
+        render()
+        backStack = listOf(0, 1)
+        compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+
+        // Normal Pop places the active destination above the exiting page.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("nav-page-0").performClick()
+            compose.mainClock.advanceTimeBy(300)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        assertEquals(1, clicksByPage[0])
+        assertEquals(null, clicksByPage[1])
+
+        // Predictive back commit keeps the exiting page on top, yet shares hits with the active
+        // destination beneath it even if the press starts before the exit finishes and lifts after.
+        backStack = listOf(0, 1)
+        compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+        drag(progress = 0.5f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { backInput.backCompleted() }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("nav-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("nav-page-0").performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(250)
+            compose.onNodeWithTag("nav-page-0").performTouchInput { up() }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        assertEquals(2, clicksByPage[0])
+        assertEquals(null, clicksByPage[1])
+        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun predictiveBackShrinksForegroundRevealsStartedUnderlayAndSupportsCancelAndCommit() {
         render()
         backStack = listOf(0, 1)
-        val page1 = compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
-        val original = page1.getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+        val original = pageBounds("nav-page-1")
 
         drag(progress = 0.8f)
-        val dragged = page1.getUnclippedBoundsInRoot()
+        val dragged = pageBounds("nav-page-1")
         assertTrue(
             "Expected page 1 to shrink from $original, saw $dragged",
             dragged.width < original.width,
@@ -125,12 +191,13 @@ internal class OkouNavDisplayTest {
         assertEquals(false, interactiveByPage[0])
 
         compose.runOnIdle { backInput.backCancelled() }
-        assertEquals(original, page1.getUnclippedBoundsInRoot())
+        compose.waitForIdle()
+        assertEquals(original, pageBounds("nav-page-1"))
         compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(listOf(0, 1), backStack)
 
         drag(progress = 0.8f)
-        assertTrue(page1.getUnclippedBoundsInRoot().width < original.width)
+        assertTrue(pageBounds("nav-page-1").width < original.width)
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle { backInput.backCompleted() }
@@ -163,6 +230,7 @@ internal class OkouNavDisplayTest {
         assertEquals(Lifecycle.State.STARTED, lifecycles[0])
 
         compose.runOnIdle { backInput.backCancelled() }
+        compose.waitForIdle()
         assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
         assertEquals(listOf(0, 1), backStack)
     }
@@ -171,7 +239,7 @@ internal class OkouNavDisplayTest {
     fun imeVisibilitySuppressesPredictiveDragWhileDeliveringBackOnCommit() {
         render()
         backStack = listOf(0, 1)
-        val page1 = compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+        compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
         compose.runOnIdle {
             val ime = WindowInsets.Type.ime()
             compose.activity.window.decorView.dispatchApplyWindowInsets(
@@ -181,10 +249,10 @@ internal class OkouNavDisplayTest {
                     .build(),
             )
         }
-        val original = page1.getUnclippedBoundsInRoot()
+        val original = pageBounds("nav-page-1")
 
         drag(progress = 0.8f)
-        assertEquals(original, page1.getUnclippedBoundsInRoot())
+        assertEquals(original, pageBounds("nav-page-1"))
         compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
 
         compose.runOnIdle { backInput.backCompleted() }
@@ -197,11 +265,11 @@ internal class OkouNavDisplayTest {
         scale.floatValue = 0f
         render()
         backStack = listOf(0, 1)
-        val page1 = compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
-        val original = page1.getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+        val original = pageBounds("nav-page-1")
 
         drag(progress = 0.8f)
-        assertEquals(original, page1.getUnclippedBoundsInRoot())
+        assertEquals(original, pageBounds("nav-page-1"))
         compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
 
         compose.runOnIdle { backInput.backCompleted() }
@@ -215,13 +283,14 @@ internal class OkouNavDisplayTest {
         render()
         backStack = listOf(0, 1)
         val page1 = compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
-        val original = page1.getUnclippedBoundsInRoot()
+        val original = pageBounds("nav-page-1")
 
         drag(progress = 0.8f)
-        assertEquals(original, page1.getUnclippedBoundsInRoot())
+        assertEquals(original, pageBounds("nav-page-1"))
         compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
 
         compose.runOnIdle { backInput.backCompleted() }
+        compose.waitForIdle()
         assertEquals(1, outerBacks)
         assertEquals(listOf(0, 1), backStack)
         page1.assertIsDisplayed()
@@ -237,6 +306,9 @@ internal class OkouNavDisplayTest {
         compose.onNodeWithText("Page 1: Updated").assertIsDisplayed()
         assertFalse(backStack.size != 2)
     }
+
+    private fun pageBounds(tag: String) =
+        compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
     private fun render() {
         compose.setContent {
@@ -263,6 +335,9 @@ internal class OkouNavDisplayTest {
                     ) { page ->
                         val owner = LocalLifecycleOwner.current
                         val interactive = LocalDestinationInteractive.current
+                        val destinationResumed = rememberDestinationResumed()
+                        firstCompositionResumed.putIfAbsent(page, destinationResumed)
+                        firstCompositionLifecycle.putIfAbsent(page, owner.lifecycle.currentState)
                         interactiveByPage[page] = interactive
                         DisposableEffect(owner, page) {
                             lifecycles[page] = owner.lifecycle.currentState
@@ -275,6 +350,7 @@ internal class OkouNavDisplayTest {
                         Box(
                             Modifier.fillMaxSize()
                                 .background(if (page == 0) Color.Red else Color.Blue)
+                                .clickable { clicksByPage[page] = (clicksByPage[page] ?: 0) + 1 }
                                 .testTag("nav-page-$page"),
                         ) {
                             Text("Page $page: $label")
@@ -291,5 +367,6 @@ internal class OkouNavDisplayTest {
             backInput.backStarted(NavigationEvent(swipeEdge = edge))
             backInput.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
         }
+        compose.waitForIdle()
     }
 }
