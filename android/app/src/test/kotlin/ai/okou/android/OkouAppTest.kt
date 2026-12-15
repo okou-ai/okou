@@ -74,6 +74,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -914,6 +915,11 @@ class OkouAppTest {
         compose.onNodeWithTag("workspace_new_chat").assertExists()
     }
 
+    private fun waitForSendBeforeResize() {
+        // The editor accepts input while the draft journal is still loading.
+        compose.waitUntilExactlyOneExists(hasContentDescription("Send") and isEnabled(), 5_000)
+    }
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortNewChatEditorKeepsTheDraftAndSelectionWhenResized() {
@@ -938,6 +944,7 @@ class OkouAppTest {
         input.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         input.performTextInputSelection(selection)
         input.assertHeightIsEqualTo(160.dp)
+        waitForSendBeforeResize()
 
         resize(479)
         input.assertHeightIsEqualTo(48.dp).assertIsFocused()
@@ -1013,6 +1020,7 @@ class OkouAppTest {
         input.performTextReplacement(draft)
         input.performClick().assertIsFocused()
         input.assertHeightIsEqualTo(156.dp)
+        waitForSendBeforeResize()
 
         // Model the space lost to the IME while the editor stays focused.
         for (height in listOf(300.dp, 270.dp, 240.dp, 210.dp)) {

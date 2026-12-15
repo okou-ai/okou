@@ -177,6 +177,16 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Verify the compact editor resize case in isolation
+        if: matrix.shard == 0
+        working-directory: android
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :app:testDebugUnitTest --no-daemon \
+            --tests ai.okou.android.OkouAppTest.shortNewChatEditorKeepsTheDraftAndSelectionWhenResized
+          grep -F 'name="shortNewChatEditorKeepsTheDraftAndSelectionWhenResized"' \
+            app/build/test-results/testDebugUnitTest/TEST-ai.okou.android.OkouAppTest.xml
 
   build:
     needs: detect
