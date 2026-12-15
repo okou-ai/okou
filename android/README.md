@@ -1027,9 +1027,19 @@ behavior; no server compare-and-swap or revision protocol is added.
 Format 3 stores canonical editable drafts, dirty intent and assistant recovery
 records. Existing formats 1/2 retain independent draft text and recovery identity.
 Compatible legacy text is adopted silently when its own editor and server draft
-are empty. Failed server reads leave the draft untouched. Rich documents,
-attachments or unknown content pause automatic synchronization rather than
-publishing a plain-text subset; the full server draft remains available on Web
+are empty. Failed server reads leave the draft untouched.
+
+The ordinary composer syncs text, uploaded files, inline Project mentions and
+inline Chat mentions without an attached run. Before saving the complete draft
+to the server, Android checks that every attachment has an upload reference
+and that the local journal has persisted the current draft.
+See [Draft persistence](design/features/composer.md#draft-persistence).
+
+Android applies an editable server draft only if the local draft has no
+unsynced edits and has not changed since the read began. If the server draft
+contains forwarded runs, annotations or other parts the ordinary composer
+cannot edit, Android pauses sync for that draft to avoid a partial overwrite.
+The full server draft remains available on Web,
 and local text stays on this device. Draft reads allow two retries for transient
 failures. PATCH retries apply only to confirmed connection failures and the same
 still-current durable draft.
