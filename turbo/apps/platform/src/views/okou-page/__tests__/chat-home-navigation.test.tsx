@@ -1,3 +1,4 @@
+import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { screen, waitFor, within } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { setupPage } from "../../../__tests__/page-helper.ts";
@@ -45,7 +46,7 @@ async function openDraft(titleSnapshot: string) {
   });
   context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
     saved = {
-      draftUserMessage: body.draftUserMessage,
+      draftUserMessage: readStoredDraftMessage(body.draftUserMessage),
       draftAttachments: body.draftAttachments ?? null,
     };
     return respond(204);

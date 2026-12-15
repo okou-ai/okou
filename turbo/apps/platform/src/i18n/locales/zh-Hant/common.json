@@ -67,9 +67,9 @@
         "collapseProject": "收合 Project",
         "expandProject": "展開 Project",
         "newChat": "新建聊天",
-        "nextThread": "下一個會話",
-        "openFirstThread": "開啟第一個會話",
-        "previousThread": "上一個會話",
+        "nextThread": "下一個對話",
+        "openFirstThread": "開啟第一個對話",
+        "previousThread": "上一個對話",
         "renameChat": "重新命名聊天",
         "scrollBottom": "滾動到底部",
         "scrollTop": "滾動到頂部",
@@ -691,7 +691,7 @@
       "allowed": "已允許",
       "cardDescription": "在此聊天中使用雲端瀏覽器。這將中斷 Computer Use。",
       "description": "{{assistantName}} 會在不同對話間共用網站登入狀態，每個對話使用獨立的瀏覽器視窗和分頁。啟用瀏覽器後，此對話的 Computer Use 會中斷。",
-      "enable": "為這個會話啟用",
+      "enable": "為這個對話啟用",
       "enabled": "雲端瀏覽器已啟用",
       "linkExpires": "連結將於{{date}}過期。",
       "title": "啟用雲端瀏覽器",
@@ -828,7 +828,7 @@
       "reviewTitle": "確認雲端電腦變更",
       "scheduleChange": "安排變更",
       "scheduledChange": "將於{{date}}變更為{{quantity}}",
-      "scheduledReviewDescription": "你當前的雲端電腦在本帳單週期內仍然有效。較少的數量從續訂時開始生效，不退款，也不返還帳戶餘額。",
+      "scheduledReviewDescription": "本帳單週期內，你仍可使用現有的所有雲端電腦。台數將於下次續訂時減少。差額不予退還，也不會轉為帳戶餘額。",
       "slot_one": "{{value}} 台雲端電腦",
       "slot_other": "{{value}} 台雲端電腦",
       "slots": "雲端電腦",
@@ -1627,6 +1627,7 @@
       "followupTabLabel": "Tab",
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "搜尋聊天、專案或產物…",
+      "mentionComputersHint": "搜尋聊天、專案或電腦…",
       "mentionHint": "搜尋聊天或專案…",
       "message": "訊息",
       "modelForThisChat": "本次對話使用的模型",
@@ -1895,36 +1896,36 @@
         "intro": {
           "checkin": {
             "amount": "+{{amount}} 積分",
-            "confirm": "回去幹活",
-            "description": "積分用來支付真正的工作：每一次執行、每一份成果、每一個按時間執行的工作流。",
+            "confirm": "知道了",
+            "description": "執行任務、產生內容和定時執行工作流都會消耗積分。",
             "pendingDescription": "簽到已記錄。符合獎勵條件的積分通常會在 10 分鐘內到帳。",
-            "title": "今天這一步完成了"
+            "title": "今日已簽到"
           },
           "connector": {
             "confirm": "瀏覽全部連接器",
             "connected": "已連線",
-            "description": "選一個，{{assistantName}} 就能在裡面開始工作。",
+            "description": "連接後，{{assistantName}} 就能在你授權的範圍內查詢資料、處理任務。",
             "notConnected": "未連線",
             "pickerFailed": "無法載入連接器。",
             "pickerLoading": "正在載入連接器…",
-            "title": "{{assistantName}} 直接在你已經在用的工具裡幹活"
+            "title": "連接你常用的工具"
           },
           "invite": {
             "confirm": "邀請同事",
-            "description": "把同事邀請到這個工作區。",
-            "note": "你搭好一次的東西，不再只屬於你自己。上午剛加入的同事，下午就能直接跑起來，不用再問你怎麼用。",
-            "title": "一個人會的，所有人都能跑"
+            "description": "邀請同事加入這個工作區。",
+            "note": "同事可以直接使用你分享的工作流，不必從頭設定。",
+            "title": "邀請同事，共用工作流"
           },
           "later": "以後再說",
           "slack": {
             "confirm": "新增到 Slack",
             "description": "把 {{assistantName}} 新增到團隊的 Slack 工作區。",
-            "note": "同事不用再先來找你。他們在頻道里提一句，結果就回到同一個會話裡，所有人都看得到。",
-            "title": "在團隊日常溝通的地方和 {{assistantName}} 協作"
+            "note": "同事可以直接在頻道裡用 @ 提問，不必先來找你。頻道成員都能在同一個討論串裡看到回覆。",
+            "title": "在 Slack 裡協作"
           },
           "workflow": {
-            "description": "把你反覆要做的事，變成團隊都能跑的工作流。",
-            "title": "一次跑通，就成了團隊長期能用的東西"
+            "description": "把常做的事儲存為工作流，團隊就能重複使用。例如，你可以設定每天早上自動整理郵件。",
+            "title": "讓重複的工作自動完成"
           }
         },
         "invite": {
@@ -2090,7 +2091,7 @@
       "unavailable": "這封郵件已不可用。"
     },
     "messageDocument": {
-      "chatThread": "[聊天會話：{{title}}]",
+      "chatThread": "[對話：{{title}}]",
       "file": "[檔案：{{filename}}]",
       "pauseVoice": "暫停語音訊息",
       "playVoice": "播放語音訊息",
@@ -2288,7 +2289,7 @@
     "sidebar": {
       "all": "全部",
       "archive": "歸檔",
-      "chatThreads": "聊天會話",
+      "chatThreads": "對話列表",
       "deleteDescription": "這將永久刪除該聊天。聊天中正在執行的任務會立即停止，關聯的自動化會被暫停。此操作無法撤銷。",
       "deleteTitle": "刪除聊天？",
       "draft": "草稿",
@@ -2307,7 +2308,7 @@
       "pin": "置頂",
       "pinned": "已置頂",
       "rename": "重新命名聊天",
-      "renameDescription": "為這個聊天會話輸入新名稱。",
+      "renameDescription": "為這個對話輸入新名稱。",
       "showAllChats": "顯示全部聊天",
       "titlePlaceholder": "聊天標題",
       "unarchive": "取消歸檔",
@@ -2510,7 +2511,7 @@
             "title": "隨時瞭解業務表現"
           },
           "morning": {
-            "description": "重要郵件、會議和優先事項，匯成一份早間簡報。",
+            "description": "重要郵件、會議和優先事項，匯成一份每日簡報。",
             "prompt": "幫我建立一份早間簡報，包含重要郵件、今天的會議、優先事項和待跟進的事。我希望在 Slack 收到一份簡短的當日計劃。開啟之前，幫我確定資料來源和早上的傳送時間。",
             "templateTitle": "晨間簡報",
             "title": "用清晰的計劃開始一天"
@@ -2521,8 +2522,8 @@
             "title": "把會議變成下一步行動"
           },
           "reply": {
-            "description": "盯住一個會話，回覆一到就告訴你要點和下一步。",
-            "prompt": "幫我盯住一個 Gmail 會話，等我在等的那個人回覆。每有一封新回覆就提醒我一次，總結要點和下一步，必要時準備一封跟進草稿。回覆由我自己傳送。幫我選擇要盯的會話，以及提醒的接收位置。",
+            "description": "盯住一個對話，回覆一到就告訴你要點和下一步。",
+            "prompt": "幫我盯住一個 Gmail 對話，等我在等的那個人回覆。每有一封新回覆就提醒我一次，總結要點和下一步，必要時準備一封跟進草稿。回覆由我自己傳送。幫我選擇要盯的對話，以及提醒的接收位置。",
             "title": "不錯過你在等的那封回覆"
           },
           "weekly": {
@@ -2548,7 +2549,7 @@
       "removeWorkflow": "移除工作流模板 {{title}}"
     },
     "thread": {
-      "ariaLabel": "聊天會話",
+      "ariaLabel": "對話",
       "changeIcon": "更換圖示",
       "emoji": {
         "done": "完成",
@@ -2564,9 +2565,9 @@
       "emojiCategories": "表情分類",
       "empty": "發條訊息開始對話",
       "frequentlyUsed": "常用",
-      "icon": "聊天會話圖示",
+      "icon": "對話圖示",
       "noEmojiFound": "沒有找到表情",
-      "notFound": "找不到該聊天會話",
+      "notFound": "找不到該對話",
       "openBrowser": "開啟瀏覽器",
       "openNamedChat": "開啟聊天 {{title}}",
       "pickEmoji": "選擇表情",
@@ -2819,8 +2820,8 @@
       "addAccount": "新增帳號",
       "connected": "已連線",
       "disconnectAccount": "斷開帳號連線",
-      "disconnectDescription": "這會把該帳號與 Okou 斷開。使用它的會話將回到預設繼承。對方平臺上的帳號不會被刪除。",
-      "disconnectDescriptionWithCount": "這會把該帳號與 Okou 斷開。{{value}} 個會話將回到預設繼承。對方平臺上的帳號不會被刪除。",
+      "disconnectDescription": "中斷連線後，原本使用此帳號的對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
+      "disconnectDescriptionWithCount": "中斷連線後，原本使用此帳號的 {{value}} 個對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
       "disconnectDescriptionWithCount_other": "",
       "disconnectTitle": "斷開{{account}}的連線？",
       "fallbackByMethod": {
@@ -4548,7 +4549,7 @@
           "marketing_google_analytics": {
             "outcome": "流量裡的三個機會",
             "question": "要用哪個媒體資源、哪個轉化目標？",
-            "text": "分析上週 Google Analytics 裡的流量，提出三個可以改進內容或落地頁的機會。"
+            "text": "分析上週 Google Analytics 裡的流量，提出三個可以改進內容或到達頁面的機會。"
           },
           "marketing_google_search_console": {
             "outcome": "五項可以著手的內容最佳化",
@@ -4822,7 +4823,7 @@
           "marketing": {
             "firstTaskPrompt": "對比三家競品的公開內容，為我的品牌提出三個切入角度。先問我關注哪個品牌和哪類受眾。",
             "firstTaskTitle": "調研我的競爭對手",
-            "short": "市場營銷"
+            "short": "市場行銷"
           },
           "operations": {
             "firstTaskPrompt": "幫我圍繞優先事項、截止時間和會議安排好這一週。先問我什麼最重要、哪些已經定下來了。",
@@ -4879,12 +4880,12 @@
     "create": "创建 Project",
     "createAction": "建立專案",
     "delete": "删除",
-    "deleteChoiceDescription": "可以只刪除 Project 並保留聊天，也可以同時刪除其中的聊天。",
-    "deleteProjectAndThreads_other": "刪除 Project 和 {{count}} 個聊天",
+    "deleteChoiceDescription": "可以只刪除 Project 並保留對話，也可以同時刪除其中的對話。",
+    "deleteProjectAndThreads_other": "刪除 Project 和 {{count}} 個對話",
     "deleteProjectOnly": "僅刪除 Project",
-    "deleteThreadsDescription_other": "永久刪除此 Project 和 {{count}} 個聊天，包括封存聊天及其歷史記錄。正在執行的任務會停止，關聯的自動化會暫停。此操作無法復原。",
-    "deleteThreadsError": "刪除已停止。部分聊天可能已被永久刪除，請檢查 Project 和剩餘聊天後再繼續。",
-    "deleteThreadsTitle": "刪除 Project 及其中的聊天？",
+    "deleteThreadsDescription_other": "永久刪除此 Project 和 {{count}} 個對話，包括封存對話及其歷史記錄。正在執行的任務會停止，關聯的自動化會暫停。此操作無法復原。",
+    "deleteThreadsError": "刪除已停止。部分對話可能已被永久刪除，請檢查 Project 和剩餘對話後再繼續。",
+    "deleteThreadsTitle": "刪除 Project 及其中的對話？",
     "deleteTitle": "删除 Project？",
     "deletingThreads": "正在刪除…",
     "description": "將相關的聊天集中在同一個專案。",
@@ -4893,7 +4894,7 @@
     "folderAlreadyLinked": "此資料夾已綁定到專案「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隱藏路徑",
-    "loadThreadsError": "無法載入全部聊天，請重試後再刪除。",
+    "loadThreadsError": "無法載入全部對話，請重試後再刪除。",
     "localFolder": "本機資料夾（選填）",
     "localFolderAccessActive": "已授權存取",
     "localFolderNeedsAccess": "需要授權",
@@ -4924,10 +4925,10 @@
     "selectNamedFolder": "選擇「{{name}}」",
     "selectProject": "選擇專案",
     "showPath": "顯示完整路徑",
-    "threadsChanged": "此 Project 中的聊天已發生變化，請檢查更新後的清單並再次確認。",
+    "threadsChanged": "此 Project 中的對話已發生變化，請檢查更新後的清單並再次確認。",
     "toggle": "Show or hide chats in {{name}}",
     "unavailable": "Project 不可用",
-    "untitledThread": "未命名聊天"
+    "untitledThread": "未命名對話"
   },
   "queue": {
     "concurrentRuns_one": "{{count}} 台雲端電腦",
@@ -5043,6 +5044,7 @@
     "deleteTitle": "刪除「{{device}}」？",
     "devicePermissions": "裝置權限",
     "empty": "目前沒有遠端裝置。",
+    "extendAccess": "延長授權",
     "fair": "普通",
     "fast": "順暢",
     "fileAccessWarning": "即使關閉檔案存取，執行指令仍可讀寫檔案。",
@@ -5069,6 +5071,7 @@
     "onlyMe": "僅自己",
     "policy": "{{device}} 的存取權限，{{status}}",
     "quickAccess": "Agent 存取權",
+    "removeReference": "移除引用",
     "rename": "重新命名",
     "renameDevice": "重新命名裝置",
     "retry": "重試",
@@ -5091,6 +5094,7 @@
     "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台電腦上執行命令、存取檔案及轉送這台電腦可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
     "slow": "延遲高",
     "specificMembers": "指定成員",
+    "taskHint": "想在這台電腦上做什麼？",
     "title": "遠端裝置",
     "unavailable": "此裝置無法使用。",
     "usage": {
@@ -5246,7 +5250,7 @@
           "balanceTitle": "積分餘額",
           "usageDashboardDescription": "你的訂閱 Token 用量與對話點數消耗記錄。",
           "usageDashboardTitle": "用量",
-          "usageDescription": "按會話統計的積分用量。",
+          "usageDescription": "按對話統計的積分用量。",
           "usageTitle": "積分用量"
         }
       },
@@ -5272,7 +5276,7 @@
       },
       "scope": {
         "chatMessages": "你的聊天訊息",
-        "chatThreads": "你的聊天會話",
+        "chatThreads": "你的對話",
         "filesExcluded": "不包含成果、附件和工作流的相關檔案。",
         "memoryFiles": "你當前的記憶檔案",
         "workflowInstructions": "你可訪問的工作流指令"
@@ -5556,12 +5560,12 @@
           "measuring": "正在測量…",
           "records": "條記錄",
           "schema": "結構版本",
-          "snapshotDescription": "一條記錄可能包含多個會話。體積按 UTF-8 JSON 估算，不含資料庫開銷；讀取時間不包含體積估算。",
-          "snapshotEmpty": "沒有快取的會話快照。",
+          "snapshotDescription": "一條記錄可能包含多個對話。大小按 UTF-8 JSON 估算，不含資料庫開銷；讀取時間不包含大小估算。",
+          "snapshotEmpty": "沒有快取的對話快照。",
           "snapshotPayload": "預估體積",
           "snapshotReadDuration": "IndexedDB 讀取時間",
-          "snapshotThreads": "快照中的會話數",
-          "snapshotTitle": "會話快照",
+          "snapshotThreads": "快照中的對話數",
+          "snapshotTitle": "對話快照",
           "stores": "個物件儲存",
           "title": "IndexedDB 儲存",
           "unavailable": "IndexedDB 儲存不可用。"
@@ -5574,11 +5578,11 @@
           "unavailable": "無法使用"
         },
         "welcomeThread": {
-          "create": "建立歡迎會話",
+          "create": "建立歡迎對話",
           "creating": "建立中…",
           "description": "建立一個包含介紹和示例的歡迎對話。",
-          "failed": "無法建立歡迎會話。",
-          "title": "歡迎會話"
+          "failed": "無法建立歡迎對話。",
+          "title": "歡迎對話"
         }
       },
       "emailSubscription": {
@@ -5914,7 +5918,7 @@
     "searchWorkspace": "搜尋工作區…",
     "sections": {
       "messages": "訊息",
-      "threads": "對話串"
+      "threads": "對話"
     }
   },
   "status": {
@@ -5975,19 +5979,19 @@
     "records": {
       "empty": {
         "billingPeriodTitle": "本帳單週期暫無用量",
-        "description": "你在會話中消耗的積分會顯示在這裡。",
+        "description": "你在對話中消耗的積分會顯示在這裡。",
         "noBillingPeriodDescription": "帳單週期開始後，團隊用量就會顯示在這裡。",
         "noBillingPeriodTitle": "當前沒有生效的帳單週期",
         "rangeTitle": "該時間範圍內暫無用量",
-        "teamDescription": "你的團隊在會話中消耗的積分會顯示在這裡。"
+        "teamDescription": "你的團隊在對話中消耗的積分會顯示在這裡。"
       },
       "loadError": "無法載入你的用量。",
       "loadMore": "載入更多",
       "myUsage": "我的用量",
       "teamLoadError": "無法載入團隊用量。",
       "teamUsage": "團隊用量",
-      "thread": "會話",
-      "unavailableThread": "會話不可用",
+      "thread": "對話",
+      "unavailableThread": "對話無法使用",
       "untitled": "（未命名）"
     },
     "subscriptionTokens": {
@@ -6006,8 +6010,8 @@
     "units": {
       "credit_one": "{{value}}積分",
       "credit_other": "{{value}}積分",
-      "thread_one": "{{value}} 個會話",
-      "thread_other": "{{value}} 個會話"
+      "thread_one": "{{value}} 個對話",
+      "thread_other": "{{value}} 個對話"
     }
   },
   "webTerminal": {
@@ -6059,25 +6063,25 @@
       "chat": {
         "addAction": "新增聊天自動化",
         "addAria": "新增聊天執行完成自動化",
-        "addDescription": "當所監聽的聊天會話中有執行結束時執行此工作流。",
+        "addDescription": "指定對話中的任務結束後，自動執行此工作流。",
         "addTitle": "新增聊天自動化",
         "anyOutput": "任意輸出",
         "anyStatus": "任意結束狀態",
         "patternHint": "可選，用*萬用字元匹配執行的最終回覆。留空則匹配任意輸出。",
         "patternLabel": "輸出匹配規則",
         "patternPlaceholder": "*deploy failed*",
-        "runFinishedDescription": "當你的某個聊天會話中有執行結束時執行。",
+        "runFinishedDescription": "指定對話中的任務結束後，自動執行此工作流。",
         "runFinishedTitle": "聊天執行已結束",
         "statusCancelled": "已取消",
         "statusCompleted": "已完成",
         "statusesHint": "失敗和已取消的執行沒有回覆內容，輸出匹配規則對它們始終不會命中。",
         "statusesLabel": "結束狀態",
         "statusFailed": "失敗",
-        "threadIdHint": "開啟聊天，從位址列 URL 中複製會話 ID。該會話必須是你自己的聊天。",
-        "threadIdLabel": "聊天會話 ID",
+        "threadIdHint": "開啟對話，從網址列 URL 中複製對話 ID。該對話必須是你自己的對話。",
+        "threadIdLabel": "對話 ID",
         "viewDescription": "此自動化的篩選條件在建立後不可更改。",
         "viewTitle": "聊天執行完成自動化",
-        "watchedThreadLabel": "監聽的聊天會話"
+        "watchedThreadLabel": "監聽的對話"
       },
       "common": {
         "addAutomation": "新增自動化",
@@ -6694,7 +6698,7 @@
       "newCode": "產生新驗證碼",
       "open": "開啟郵件",
       "options": "郵件選項",
-      "resumed": "{{email}} 已連線，原始請求將繼續在同一個郵件會話中回覆。",
+      "resumed": "{{email}} 已連線，原始請求將繼續在同一個郵件對話中回覆。",
       "sendTo": "傳送至 {{address}}",
       "signInEmail": "登入信箱",
       "source": "來源",

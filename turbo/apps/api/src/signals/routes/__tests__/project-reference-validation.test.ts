@@ -35,6 +35,7 @@ import { runsCancelRoutes } from "../runs-cancel";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { projectChatEventRows } from "./helpers/chat-event-test-reader";
@@ -431,6 +432,62 @@ describe("project reference admission through chat send", () => {
       );
     },
   );
+
+  it("resolves computer references at dispatch without substituting an inaccessible computer or binding a folder", async () => {
+    const actor = bdd.user();
+    prepareRunEnvironment();
+    const cleanup = registerRunCleanup(actor);
+    const desktops = createComputerUseBddApi(context);
+    const [runnerGroup] = await Promise.all([
+      runs.configureRunnerGroup(),
+      provisionWorkspace(actor),
+    ]);
+    cleanup.setRunnerGroup(runnerGroup);
+    const host = await desktops.startComputerUseHost(actor, {
+      hostName: "Build Mac",
+    });
+    const other = await desktops.startComputerUseHost(bdd.user(), {
+      hostName: "Private workstation",
+    });
+    await accept(
+      chatEventsClient.send({
+        headers: sessionHeaders(actor),
+        body: {
+          clientEventId: randomUUID(),
+          model: null,
+          prompt: "Check disk space",
+          hasTextContent: true,
+          userMessage: {
+            version: 1,
+            parts: [
+              {
+                type: "remote_device",
+                deviceId: host.hostId,
+                nameSnapshot: "Previous name",
+              },
+              {
+                type: "remote_device",
+                deviceId: other.hostId,
+                nameSnapshot: "Missing Mac",
+              },
+              { type: "text", text: " Check disk space" },
+            ],
+          },
+        },
+      }),
+      [201],
+    );
+    const execution = await runs.nextReceivedExecution(runnerGroup);
+    cleanup.track(execution.runId, execution.sandboxToken);
+    expect(execution.prompt).toContain(
+      `Computer: "Build Mac" (Desktop connection ${host.hostId}, device ${host.hostId})`,
+    );
+    expect(execution.prompt).toContain('"Missing Mac" is unavailable');
+    expect(execution.prompt).not.toContain("Private workstation");
+    expect(execution.appendSystemPrompt ?? "").not.toContain(
+      "# Thread workspace",
+    );
+  });
 
   it(
     "project-reference-validation-001 admits ordinary chat messages without Project references",

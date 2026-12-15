@@ -1,3 +1,4 @@
+import { createDeviceMentionPrompt } from "../device-mention.service";
 import { and, desc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { db$ } from "../../external/db";
@@ -171,12 +172,14 @@ export function createWebThreadPrompt(
       projectContext,
       artifactPrompt,
       forkHistory,
+      devicePrompt,
     ] = await Promise.all([
       get(framework$),
       get(featureSwitches$),
       get(projectContext$),
       get(artifactPrompt$),
       get(forkHistory$),
+      get(createDeviceMentionPrompt({ ...actor, document: message })),
     ]);
     const workspaceMentionPrompt = await get(workspaceMentionPrompt$);
     const triggerSource =
@@ -204,6 +207,7 @@ export function createWebThreadPrompt(
           projection.agentPrompt,
           artifactPrompt,
           workspaceMentionPrompt,
+          devicePrompt,
         ]
           .filter(Boolean)
           .join("\n\n"),

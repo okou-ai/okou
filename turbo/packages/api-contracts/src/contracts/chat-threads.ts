@@ -1484,6 +1484,9 @@ export type ChatThreadEvent = zInfer<typeof chatThreadEventSchema>;
 export type ChatThreadDetail = zInfer<typeof chatThreadDetailSchema>;
 export type ChatThreadMetadata = zInfer<typeof chatThreadMetadataSchema>;
 export type ChatThreadDraft = zInfer<typeof chatThreadDraftSchema>;
+export type ChatThreadDraftRequest = zInfer<
+  typeof chatThreadByIdContract.patch.body
+>;
 export type ChatEvent = zInfer<typeof chatEventSchema>;
 /** The event variants the client consumes. */
 export type ClientChatEvent = zInfer<

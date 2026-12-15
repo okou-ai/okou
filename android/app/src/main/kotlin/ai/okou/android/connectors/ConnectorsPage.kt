@@ -5,9 +5,8 @@ import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LivePageHost
-import ai.okou.android.LivePredictiveBackSpec
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
@@ -338,15 +337,20 @@ internal fun ConnectorDetailHost(
                     restorePermissionsFocus = false
                 }
             }
-            LivePageHost(
-                target = showPermissions,
-                viewport = viewport,
+            val backStack =
+                when {
+                    initialPermissions -> listOf(true)
+                    showPermissions -> listOf(false, true)
+                    else -> listOf(false)
+                }
+            OkouNavDisplay(
+                backStack = backStack,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                viewport = viewport,
                 enabled = !initialPermissions,
-                predictiveBack =
-                    if (showPermissions && !initialPermissions && !guardedBack) {
-                        LivePredictiveBackSpec(false, ::closePermissions)
-                    } else null,
+                onBack =
+                    if (showPermissions && !initialPermissions && !guardedBack) ::closePermissions
+                    else null,
                 transition = { _, opening ->
                     WorkspacePageTransition(
                         if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
