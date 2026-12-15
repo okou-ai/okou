@@ -1,21 +1,51 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ArtifactApiFixture
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ContentReadFeedbackDelayMillis
+import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.jsonResponse
+import ai.okou.android.markContentReadStart
+import ai.okou.android.state.ArtifactPageState
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
+import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -232,6 +262,274 @@ class PreviewArchitectureTest {
             assertFalse(focus.restorePending)
         } finally {
             appShadow.checkActivities(false)
+        }
+    }
+
+    @Test
+    fun resolveArtifactPreviewModeUsesDirectTargetKindBeforePreviewLoads() {
+        val pdfId =
+            ChatAttachmentReference("att-pdf", "spec.pdf", "application/pdf").attachmentPreviewId()
+        val imageId =
+            ChatAttachmentReference("att-img", "photo.png", "image/png").attachmentPreviewId()
+        val videoId =
+            ChatAttachmentReference("att-vid", "clip.mp4", "video/mp4").attachmentPreviewId()
+        val audioId =
+            ChatAttachmentReference("att-aud", "note.mp3", "audio/mpeg").attachmentPreviewId()
+        val externalPhotoId = externalMediaPreviewId("https://cdn.example.test/photo.jpg")
+        val externalVideoId = externalMediaPreviewId("https://cdn.example.test/demo.mp4")
+        val artifactId = "10000000-1000-4000-8000-000000000001"
+
+        assertEquals(
+            ArtifactPreviewMode.Pdf,
+            resolveArtifactPreviewMode(null, ArtifactPreviewMode.Standard, pdfId),
+        )
+        assertEquals(
+            ArtifactPreviewMode.Image,
+            resolveArtifactPreviewMode(null, ArtifactPreviewMode.Standard, imageId),
+        )
+        assertEquals(
+            ArtifactPreviewMode.Video,
+            resolveArtifactPreviewMode(null, ArtifactPreviewMode.Standard, videoId),
+        )
+        assertEquals(
+            ArtifactPreviewMode.Image,
+            resolveArtifactPreviewMode(null, ArtifactPreviewMode.Standard, externalPhotoId),
+        )
+        assertEquals(
+            ArtifactPreviewMode.Video,
+            resolveArtifactPreviewMode(null, ArtifactPreviewMode.Standard, externalVideoId),
+        )
+        assertEquals(
+            ArtifactPreviewMode.Standard,
+            resolveArtifactPreviewMode(null, ArtifactPreviewMode.Standard, audioId),
+        )
+        assertEquals(
+            ArtifactPreviewMode.Presentation,
+            resolveArtifactPreviewMode(null, ArtifactPreviewMode.Presentation, artifactId),
+        )
+        assertEquals(
+            ArtifactPreviewMode.Video,
+            resolveArtifactPreviewMode(null, ArtifactPreviewMode.Video),
+        )
+
+        val filePreview =
+            ArtifactPreviewState(
+                id = artifactId,
+                item = ArtifactItem(artifactId, "Notes", ArtifactKind.File, createdAt = null),
+            )
+        assertEquals(
+            ArtifactPreviewMode.Standard,
+            resolveArtifactPreviewMode(filePreview, ArtifactPreviewMode.Image, artifactId),
+        )
+        val presentationPreview =
+            ArtifactPreviewState(
+                id = artifactId,
+                item =
+                    ArtifactItem(artifactId, "Deck", ArtifactKind.Presentation, createdAt = null),
+            )
+        assertEquals(
+            ArtifactPreviewMode.Presentation,
+            resolveArtifactPreviewMode(
+                presentationPreview,
+                ArtifactPreviewMode.Standard,
+                artifactId,
+            ),
+        )
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun standaloneAudioPreviewPreservesOpenedAndPositionAcrossReloadRestore() {
+        val app = compose.activity.application as TestOkouApplication
+        val previousFactory = app.mediaPlayerFactory
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val owners = ViewModelStore()
+        val audioGate = CountDownLatch(1)
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
+                val audioUrl = api.server.url("/artifact-bytes/standalone.mp3").toString()
+                val gateDetail = AtomicBoolean(false)
+                val respond = api.commandResponse
+                api.commandResponse = { request ->
+                    if (
+                        request.requestUrl?.encodedPath ==
+                            "/api/artifacts/catalog/${fixture.video.id}"
+                    ) {
+                        if (gateDetail.get()) {
+                            audioGate.await(10, TimeUnit.SECONDS)
+                        }
+                        val response = respond(request)
+                        val body = JSONObject(checkNotNull(response?.getBody()).readUtf8())
+                        body
+                            .getJSONObject("file")
+                            .put("url", audioUrl)
+                            .put("filename", "walkthrough.mp3")
+                            .put("contentType", "audio/mpeg")
+                        jsonResponse(body.toString())
+                    } else respond(request)
+                }
+                fun newModel(key: String) =
+                    ArtifactCatalogModel(api.service.artifacts) {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                        .also { owners.put(key, it) }
+                val firstModel = newModel("first")
+                val restoredModel = newModel("restored")
+                firstModel.setActive(true, showCatalog = false)
+                firstModel.select(fixture.video.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                val page = ArtifactPageState()
+                var mounts = 0
+                val restoration = StateRestorationTester(compose)
+                restoration.setContent {
+                    val model = remember { if (mounts++ == 0) firstModel else restoredModel }
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides true,
+                        LocalLifecycleOwner provides lifecycle,
+                    ) {
+                        OkouTheme(dark = false) {
+                            val saveLauncher = rememberArtifactSaveLauncher(model, page)
+                            ArtifactSelectionPreview(
+                                model = model,
+                                page = page,
+                                selectedId = fixture.video.id,
+                                wide = false,
+                                saveLauncher = saveLauncher,
+                                onBack = {},
+                                backLabel = R.string.back,
+                                openingMode = ArtifactPreviewMode.Standard,
+                            )
+                        }
+                    }
+                }
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 10_000)
+                compose.onNodeWithContentDescription("Play").performClick()
+                compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+                val initial = checkNotNull(compose.runOnIdle { players.current })
+                compose.runOnIdle {
+                    initial.pause()
+                    initial.seekTo(4_500L)
+                }
+                compose.waitForIdle()
+                assertEquals(4_500L, compose.runOnIdle { initial.currentPosition })
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+                compose.waitForIdle()
+
+                gateDetail.set(true)
+                restoredModel.setActive(true, showCatalog = false)
+                restoredModel.select(fixture.video.id)
+                restoration.emulateSavedInstanceStateRestore()
+                compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+                compose.waitUntil(10_000) {
+                    compose.runOnIdle {
+                        restoredModel.observePreview(fixture.video.id).value?.let {
+                            it.content == null && it.readStartedAt != null
+                        } == true
+                    }
+                }
+                compose.onNodeWithTag("artifact_audio_player").assertDoesNotExist()
+                assertTrue(initial.released)
+
+                audioGate.countDown()
+                compose.waitUntilExactlyOneExists(hasTestTag("artifact_audio_player"), 10_000)
+                compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+                assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
+            }
+        } finally {
+            app.mediaPlayerFactory = previousFactory
+            audioGate.countDown()
+            owners.clear()
+        }
+    }
+
+    @Test
+    fun hybridArtifactImageFallsBackToReadStartSkeletonWhenLocalFileIsUnavailable() {
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val model =
+                    ArtifactCatalogModel(api.service.artifacts) {
+                        throw AssertionError("Unexpected session failure", it)
+                    }
+                owners.put("artifactCatalog", model)
+                val clock = TestTimeSource()
+                val elapsedStart = markContentReadStart(clock)
+                clock += ContentReadFeedbackDelayMillis.milliseconds
+                val freshStart = markContentReadStart(clock)
+                val missing = File(temporary.root, "missing-photo.png")
+                val preview =
+                    mutableStateOf(
+                        ArtifactPreviewState(id = "photo-1", item = null, readStartedAt = null),
+                    )
+                compose.setContent {
+                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                        OkouTheme(dark = false) {
+                            Surface(Modifier.size(320.dp, 300.dp)) {
+                                ImageViewerPage(
+                                    source =
+                                        ViewerMediaSource.Artifact(
+                                            preview = preview.value,
+                                            model = model,
+                                            localFile = missing,
+                                        ),
+                                    description = "Photo",
+                                    zoom = rememberZoomState(),
+                                    viewer = null,
+                                    modifier = Modifier,
+                                    animationScale = 0f,
+                                )
+                            }
+                        }
+                    }
+                }
+                val skeleton = compose.onNodeWithTag("artifact_image_loading_skeleton")
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodesWithTag("artifact_image_loading_skeleton")
+                        .fetchSemanticsNodes()
+                        .isEmpty()
+                }
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                skeleton.assertDoesNotExist()
+
+                compose.mainClock.autoAdvance = false
+                try {
+                    compose.runOnIdle {
+                        Snapshot.withMutableSnapshot {
+                            preview.value =
+                                ArtifactPreviewState(
+                                    id = "photo-1",
+                                    item = null,
+                                    readStartedAt = elapsedStart,
+                                )
+                        }
+                    }
+                    compose.mainClock.advanceTimeByFrame()
+                    skeleton.assertIsDisplayed()
+
+                    compose.runOnIdle {
+                        Snapshot.withMutableSnapshot {
+                            preview.value =
+                                ArtifactPreviewState(
+                                    id = "photo-1",
+                                    item = null,
+                                    readStartedAt = freshStart,
+                                )
+                        }
+                    }
+                    compose.mainClock.advanceTimeByFrame()
+                    skeleton.assertDoesNotExist()
+                    compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                    skeleton.assertIsDisplayed()
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+        } finally {
+            owners.clear()
         }
     }
 }

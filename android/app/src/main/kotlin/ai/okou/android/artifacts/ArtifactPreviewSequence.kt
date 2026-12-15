@@ -13,6 +13,8 @@ import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ArtifactPreviewPageHistory
+import ai.okou.android.state.rememberArtifactMediaOpened
+import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
@@ -333,7 +335,11 @@ private fun ArtifactPreviewSequenceContent(
     val currentMarkdown = (current?.content as? ArtifactContent.Text)?.markdown
     val revoked = if (isStandalone) null else model.previewStore.previewVisitProblem(selected)
     val mode =
-        resolveArtifactPreviewMode(current, standalone?.fallbackMode ?: selectedEntry.previewMode)
+        resolveArtifactPreviewMode(
+            current,
+            standalone?.fallbackMode ?: selectedEntry.previewMode,
+            selected,
+        )
     val image = mode == ArtifactPreviewMode.Image
     val pdf = mode == ArtifactPreviewMode.Pdf
     val presentation = mode == ArtifactPreviewMode.Presentation
@@ -550,6 +556,7 @@ private fun ArtifactPreviewSequenceContent(
                     resolveArtifactPreviewMode(
                         preview,
                         standalone?.fallbackMode ?: entry.previewMode,
+                        entry.source,
                     )
                 val pageChrome =
                     ViewerPageChrome(
@@ -711,9 +718,17 @@ private fun ArtifactPreviewSequenceContent(
                                     )
                                 } else Modifier
                             val audioMediaState =
-                                if (isStandalone) null
-                                else
-                                    remember(visit, entry.source) { visit.mediaState(entry.source) }
+                                if (isStandalone) {
+                                    val mediaOpened = rememberArtifactMediaOpened()
+                                    val mediaPosition = rememberArtifactMediaPosition()
+                                    remember(mediaOpened, mediaPosition) {
+                                        ArtifactPreviewMediaState(mediaOpened, mediaPosition)
+                                    }
+                                } else {
+                                    remember(visit, entry.source) {
+                                        visit.mediaState(entry.source)
+                                    }
+                                }
                             val position = rememberScrollState()
                             val previewState =
                                 if (isStandalone) preview

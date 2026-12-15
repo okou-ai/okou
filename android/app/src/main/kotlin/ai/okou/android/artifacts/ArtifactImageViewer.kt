@@ -308,7 +308,7 @@ internal fun ImageViewerPage(
     val loading =
         when {
             chrome.startupLoading != null -> waiting && chrome.startupLoading
-            model == null || localFileState != null ->
+            model == null || localFileState is LocalFileState.Loading || localReady != null ->
                 rememberPreparationSkeleton(preparing = waiting, preparationScope = localReady)
             else -> rememberContentReadSkeleton(preview?.readStartedAt.takeIf { waiting })
         }

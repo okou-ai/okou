@@ -307,16 +307,19 @@ internal fun ArtifactSelectionPreview(
 internal fun resolveArtifactPreviewMode(
     preview: ArtifactPreviewState?,
     fallbackMode: ArtifactPreviewMode,
-): ArtifactPreviewMode =
-    when {
-        preview == null -> fallbackMode
-        preview.isImage -> ArtifactPreviewMode.Image
-        preview.isVideo -> ArtifactPreviewMode.Video
-        preview.isPdf -> ArtifactPreviewMode.Pdf
-        preview.isHosted -> ArtifactPreviewMode.Presentation
-        preview.item == null -> fallbackMode
+    sourceId: String? = preview?.id,
+): ArtifactPreviewMode {
+    val kind =
+        preview?.item?.kind ?: (preview?.id ?: sourceId)?.let { parsePreviewTarget(it).directKind }
+    return when {
+        kind == ArtifactKind.Image -> ArtifactPreviewMode.Image
+        kind?.isVideoKind == true -> ArtifactPreviewMode.Video
+        kind == ArtifactKind.Pdf -> ArtifactPreviewMode.Pdf
+        preview?.isHosted == true -> ArtifactPreviewMode.Presentation
+        preview?.item == null -> fallbackMode
         else -> ArtifactPreviewMode.Standard
     }
+}
 
 @Composable
 internal fun artifactPreviewDescription(
