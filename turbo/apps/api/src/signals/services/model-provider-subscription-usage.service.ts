@@ -702,6 +702,43 @@ function logProviderRefreshSummary(args: {
   });
 }
 
+function logProviderRefreshSummaries(args: {
+  readonly due: ReadonlyMap<string, AccountRow>;
+  readonly codexMode: "ephemeral" | "direct" | undefined;
+  readonly antigravityMode: "ephemeral" | "direct" | undefined;
+  readonly codexMetrics: EphemeralUsageMetrics;
+  readonly antigravityMetrics: EphemeralUsageMetrics;
+  readonly forceRefresh: boolean;
+  readonly startedAtMs: number;
+}): void {
+  let codexDueCount = 0;
+  let antigravityDueCount = 0;
+  for (const account of args.due.values()) {
+    if (account.type === "codex-oauth-token") {
+      codexDueCount += 1;
+    } else if (account.type === "antigravity") {
+      antigravityDueCount += 1;
+    }
+  }
+  const listLatencyMs = Math.max(0, now() - args.startedAtMs);
+  logProviderRefreshSummary({
+    providerLabel: "codex",
+    mode: args.codexMode,
+    metrics: args.codexMetrics,
+    dueCount: codexDueCount,
+    forceRefresh: args.forceRefresh,
+    listLatencyMs,
+  });
+  logProviderRefreshSummary({
+    providerLabel: "antigravity",
+    mode: args.antigravityMode,
+    metrics: args.antigravityMetrics,
+    dueCount: antigravityDueCount,
+    forceRefresh: args.forceRefresh,
+    listLatencyMs,
+  });
+}
+
 const refreshDueSubscriptions$ = command(
   async (
     { get, set },
@@ -794,22 +831,14 @@ const refreshDueSubscriptions$ = command(
       }
     }
 
-    const listLatencyMs = Math.max(0, now() - startedAtMs);
-    logProviderRefreshSummary({
-      providerLabel: "codex",
-      mode: codexMode,
-      metrics: codexMetrics,
-      dueCount: due.size,
+    logProviderRefreshSummaries({
+      due,
+      codexMode,
+      antigravityMode,
+      codexMetrics,
+      antigravityMetrics,
       forceRefresh: request.forceRefresh,
-      listLatencyMs,
-    });
-    logProviderRefreshSummary({
-      providerLabel: "antigravity",
-      mode: antigravityMode,
-      metrics: antigravityMetrics,
-      dueCount: due.size,
-      forceRefresh: request.forceRefresh,
-      listLatencyMs,
+      startedAtMs,
     });
 
     if (detail) {

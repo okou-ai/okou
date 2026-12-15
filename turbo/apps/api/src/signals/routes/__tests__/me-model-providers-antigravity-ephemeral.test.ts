@@ -885,7 +885,7 @@ describe("Antigravity ephemeral subscription usage routes", () => {
       subscriptionUsage: { fiveHour: { usedPercent: 15 } },
     });
 
-    // Sign-in 403 arms cooldown without failing sign-in.
+    // Sign-in 403 arms 60m cooldown without failing sign-in, and expires after 60m.
     mode = "forbidden";
     mockGoogleOAuth({ googleId: "9999", email: "second@gmail.com" });
     const second = await member.completeSignIn({ mode: "add" });
@@ -893,7 +893,25 @@ describe("Antigravity ephemeral subscription usage routes", () => {
     expect(ephemeralCalls).toBe(4);
     await member.listProviders();
     expect(ephemeralCalls).toBe(4);
-    expect(AUTH_RETRY_AFTER_MS).toBe(3_600_000);
+
+    mode = "ok";
+    mockNow(start + 15 * 60_000 + AUTH_RETRY_AFTER_MS + 1000);
+    await registerRunner({
+      group: runner.group,
+      runnerId: runner.runnerId,
+      runnerHostname: runner.runnerHostname,
+      snapshotSequence: 13,
+    });
+    const afterCooldown = await member.listProviders();
+    expect(ephemeralCalls).toBe(6);
+    expect(
+      afterCooldown.find((row) => {
+        return row.id === second.id;
+      }),
+    ).toMatchObject({
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { usedPercent: 50 } },
+    });
   });
 
   it("retries pre-admission runner errors (503), coalesces overlapping refreshes, handles sign-in fallback cleanly, and rolls back instantaneously when disabled", async () => {
