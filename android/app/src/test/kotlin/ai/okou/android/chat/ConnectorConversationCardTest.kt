@@ -947,8 +947,8 @@ class ConnectorConversationCardTest {
             val cards = viewModel {
                 ConversationActionCards.forTesting(invalidations) { scope ->
                     ConversationActionCardStores(
-                        connectorConversation =
-                            ConnectorConversationModel(
+                        connectors =
+                            ConnectorCardStores(
                                 service,
                                 composer,
                                 ConversationConnectorAuthorization(auth),

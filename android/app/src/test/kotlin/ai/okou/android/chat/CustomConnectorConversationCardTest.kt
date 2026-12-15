@@ -514,8 +514,8 @@ class CustomConnectorConversationCardTest {
             val cards = viewModel {
                 ConversationActionCards.forTesting { scope ->
                     ConversationActionCardStores(
-                        connectorConversation =
-                            ConnectorConversationModel(
+                        connectors =
+                            ConnectorCardStores(
                                 service,
                                 composer,
                                 ConversationConnectorAuthorization(auth),
@@ -526,7 +526,7 @@ class CustomConnectorConversationCardTest {
                     )
                 }
             }
-            val model = checkNotNull(cards.connectorConversation)
+            val model = checkNotNull(cards.connectors?.authorization)
             CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 OkouTheme(dark = dark) {
                     content()

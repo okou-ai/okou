@@ -1,5 +1,19 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
+import java.util.UUID
+
+internal fun connectorConversationId(
+    block: ConversationActionBlock.Connector,
+    messageKey: String,
+): String =
+    (block.request.action as? MemberApproval)?.requestId
+        ?: UUID.nameUUIDFromBytes(
+                "connector-conversation\u0000${block.request.threadId}\u0000$messageKey\u0000${block.originalUrl}"
+                    .toByteArray(),
+            )
+            .toString()
+
 internal data class ConnectorConversationRequest(
     val threadId: String,
     val prompt: String?,
@@ -7,19 +21,23 @@ internal data class ConnectorConversationRequest(
 )
 
 internal sealed interface ConnectorConversationAction {
-    data class Authorize(val slug: String, val connectionId: String?) : ConnectorConversationAction
+    sealed interface Authorization : ConnectorConversationAction
 
-    data class CustomConnect(val slug: String) : ConnectorConversationAction
+    sealed interface Policy : ConnectorConversationAction
+
+    data class Authorize(val slug: String, val connectionId: String?) : Authorization
+
+    data class CustomConnect(val slug: String) : Authorization
 
     data class CustomReconnect(val customConnectorId: String, val connectionId: String) :
-        ConnectorConversationAction
+        Authorization
 
     data class MemberApproval(
         val connector: String,
         val custom: Boolean,
         val connectionId: String,
         val requestId: String,
-    ) : ConnectorConversationAction
+    ) : Policy
 
     data class Permissions(
         val items: List<Permission>,
@@ -29,7 +47,7 @@ internal sealed interface ConnectorConversationAction {
         val method: String? = null,
         val path: String? = null,
         val reason: String? = null,
-    ) : ConnectorConversationAction
+    ) : Policy
 }
 
 internal data class Permission(val slug: String, val name: String)
