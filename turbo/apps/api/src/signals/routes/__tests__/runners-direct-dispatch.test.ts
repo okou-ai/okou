@@ -1054,6 +1054,78 @@ describe("Direct Runner dispatch", () => {
     },
   );
 
+  it("keeps the fallback owner when a lost reply is followed by busy at expiry", async () => {
+    const setup = await setupDispatchWorkspace();
+    let attempts = 0;
+    const [first, owner] = await Promise.all([
+      setup.registry.registerRunner({
+        maxConcurrent: 3,
+        reply: rejectedResponse,
+      }),
+      setup.registry.registerRunner({
+        maxConcurrent: 2,
+        heartbeatGeneration: 3,
+        reply: (post) => {
+          if (++attempts === 1) {
+            return new HttpResponse(null, { status: 502 });
+          }
+          // Ingress can return busy before checking custody of the lost POST.
+          mockNow(post.envelope.notAfter);
+          return HttpResponse.json(
+            {
+              runnerId: post.runnerId,
+              heartbeatGeneration: post.heartbeatGeneration,
+              runId: post.envelope.executionContext.runId,
+              disposition: "busy",
+            },
+            { status: 429 },
+          );
+        },
+      }),
+      setup.registry.registerRunner({ maxConcurrent: 1 }),
+    ]);
+
+    const { threadId } = await setup.sendPrompt({
+      prompt: "Lose a fallback reply",
+    });
+    await flushWaitUntilForTest();
+
+    const [dispatch, retry] = owner.dispatches;
+    if (!dispatch) {
+      throw new Error("Expected a fallback dispatch");
+    }
+    const { runId, sandboxToken } = dispatch.envelope.executionContext;
+    setup.tracker.track(setup.actor, runId, sandboxToken);
+    const recipients = setup.registry.allDispatches.map((post) => {
+      return post.runnerId;
+    });
+    expect(recipients).toStrictEqual([
+      first.runnerId,
+      owner.runnerId,
+      owner.runnerId,
+    ]);
+    expect(first.dispatches[0]?.envelope.notAfter).toBe(
+      dispatch.envelope.notAfter,
+    );
+    expect(retry?.rawBytes.compare(dispatch.rawBytes)).toBe(0);
+    expect((await setup.readRunOutcome(threadId, runId)).status).toBe(
+      "running",
+    );
+    const check = await accept(
+      runnerCancellationApi.get({
+        headers: { authorization: `Bearer ${sandboxToken}` },
+        params: { runId },
+        query: {
+          runnerGroup: setup.group,
+          runnerId: owner.runnerId,
+          heartbeatGeneration: owner.heartbeatGeneration,
+        },
+      }),
+      [200],
+    );
+    expect(check.body.state).toBe("present");
+  });
+
   it(
     "runners-direct-dispatch-018 dispatches to advertised reclaimable capacity",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

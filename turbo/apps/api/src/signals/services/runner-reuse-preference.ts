@@ -1,4 +1,4 @@
-import { array, boolean, enum as zEnum, object, type output } from "zod";
+import { array, boolean, object, type output } from "zod";
 import {
   RUNNER_FINALIZING_PREDECESSOR_PROTECTION_MS,
   type RunnerPreference,
@@ -21,10 +21,8 @@ import {
   eq,
   gt,
   gte,
-  isNotNull,
   ne,
   notExists,
-  or,
   sql,
   type SQL,
   type SQLWrapper,
@@ -56,11 +54,6 @@ const RUNNER_REUSE_STATE_FRESH_MS = 180_000;
 
 const predecessorMeta = alias(lastThreadRunMeta, "reuse_predecessor_meta");
 const predecessorRunnerState = alias(runnerState, "predecessor_runner");
-const predecessorHomeEvidenceKindSchema = zEnum([
-  "advertised",
-  "expected",
-  "location",
-]);
 
 export function runnerReuseStateFreshAfter(currentDate: Date): Date {
   return new Date(currentDate.getTime() - RUNNER_REUSE_STATE_FRESH_MS);
@@ -119,107 +112,7 @@ function advertisedHomeCondition(args: {
     'reuseKey', cast(${args.reuseKey} as text),
     'homeCaches', jsonb_build_array(${homeCache})
   ))`;
-  return sql`(
-    ${arrayContains(runnerState.heldHomeStates, heldHomeStates)}
-    AND ${arrayContains(runnerState.admittableProfiles, sql`jsonb_build_array(cast(${args.profile} as text))`)}
-  )`;
-}
-
-function finalizingPredecessorCondition(args: {
-  readonly runnerId: SQLWrapper;
-  readonly heartbeatGeneration: SQLWrapper;
-  readonly runnerGroup: string;
-  readonly profile: SQLWrapper;
-  readonly completedAfter: Date;
-  readonly activeProducer: SQL;
-}): SQL | undefined {
-  // The recent-completion guard also covers a current Runner whose first
-  // producer-bearing heartbeat has not reached the API yet. The process
-  // generation and short completion deadline bound that advisory preference.
-  // admittableProfiles is remaining capacity, so it may be empty while this
-  // process is still finalizing. Direct dispatch checks profile eligibility
-  // before using this advisory preference.
-  return and(
-    or(
-      gt(predecessorMeta.completedAt, args.completedAfter),
-      args.activeProducer,
-    ),
-    eq(predecessorMeta.runnerGroup, args.runnerGroup),
-    isNotNull(predecessorMeta.runnerProfile),
-    eq(predecessorMeta.runnerProfile, args.profile),
-    isNotNull(predecessorMeta.runnerId),
-    isNotNull(predecessorMeta.runnerHeartbeatGeneration),
-    eq(args.runnerId, predecessorMeta.runnerId),
-    eq(args.heartbeatGeneration, predecessorMeta.runnerHeartbeatGeneration),
-  );
-}
-
-/** Predecessor placement survives the publishing process and is only advisory. */
-function predecessorHostCondition(args: {
-  readonly runnerGroup: string;
-  readonly profile: SQLWrapper;
-}): SQL {
-  return (
-    and(
-      eq(predecessorMeta.runnerGroup, args.runnerGroup),
-      eq(predecessorMeta.runnerProfile, args.profile),
-      isNotNull(predecessorMeta.runnerHostname),
-      ne(predecessorMeta.runnerHostname, ""),
-      eq(runnerState.runnerHostname, predecessorMeta.runnerHostname),
-      arrayContains(
-        runnerState.admittableProfiles,
-        sql`jsonb_build_array(cast(${args.profile} as text))`,
-      ),
-    ) ?? sql`false`
-  );
-}
-
-function predecessorHomeEvidenceConditions(args: {
-  readonly runnerGroup: string;
-  readonly reuseKey: SQLWrapper;
-  readonly profile: SQLWrapper;
-  readonly freshAfter: Date;
-  readonly completedAfter: Date;
-}) {
-  const hostLocation = predecessorHostCondition(args);
-  const currentPredecessorProcess = and(
-    eq(predecessorRunnerState.runnerId, predecessorMeta.runnerId),
-    eq(
-      predecessorRunnerState.heartbeatGeneration,
-      predecessorMeta.runnerHeartbeatGeneration,
-    ),
-    eq(predecessorRunnerState.runnerGroup, args.runnerGroup),
-    gt(predecessorRunnerState.lastSeenAt, args.freshAfter),
-    gt(predecessorRunnerState.heartbeatGeneration, 0),
-    eq(predecessorRunnerState.runnerHostname, predecessorMeta.runnerHostname),
-  );
-  const activeProducer =
-    and(
-      currentPredecessorProcess,
-      activeProducerCondition({
-        inventory: predecessorRunnerState.activeReuseProducers,
-        reuseKey: args.reuseKey,
-        profile: args.profile,
-        sourceRunId: predecessorMeta.lastRunId,
-      }),
-    ) ?? sql`false`;
-  return {
-    hostLocation,
-    activeProducer,
-    // Draining also reclaims parked sandboxes after their producers leave ActiveRuns.
-    draining: and(
-      currentPredecessorProcess,
-      eq(predecessorRunnerState.mode, "draining"),
-    ),
-    expectedPublication:
-      and(
-        hostLocation,
-        or(
-          gt(predecessorMeta.completedAt, args.completedAfter),
-          activeProducer,
-        ),
-      ) ?? sql`false`,
-  };
+  return arrayContains(runnerState.heldHomeStates, heldHomeStates);
 }
 
 type PositiveRunnerPreference = Extract<
@@ -227,22 +120,10 @@ type PositiveRunnerPreference = Extract<
   { kind: "preference" }
 >;
 
-interface RunnerReuseCandidate {
-  readonly runnerIdentity: PositiveRunnerPreference["runnerIdentity"];
-  readonly hasAdvertisedPredecessorSandbox: boolean;
-  readonly hasLocalFinalizingPredecessor: boolean;
-  readonly predecessorHomeEvidence: output<
-    typeof predecessorHomeEvidenceKindSchema
-  > | null;
-  readonly predecessorRunnerHasActiveProducer: boolean;
-  readonly predecessorRunnerDraining: boolean;
-  readonly candidateRunnerHasActiveProducer: boolean;
-  readonly hasReusableSandbox: boolean;
-  readonly hasHomeCache: boolean;
-  readonly hasPredecessorHostLocation: boolean;
-  readonly predecessorCompletedAt: Date | null;
-  readonly predecessorRunId: string | null;
-}
+type PredecessorHome = Extract<
+  PositiveRunnerPreference,
+  { tier: "predecessorHome" }
+>["home"];
 
 function advertisedReuseConditions(
   args: {
@@ -350,7 +231,6 @@ function runnerReuseCandidatePlan(args: {
   readonly freshAfter: Date;
   readonly shouldLookUpExactSandbox: boolean;
   readonly shouldLookUpGenericReuse: boolean;
-  readonly finalizingCompletedAfter: Date;
   readonly shouldLookUpFinalizingProducer: boolean;
   readonly predecessorRunId: SQLWrapper;
 }) {
@@ -369,47 +249,61 @@ function runnerReuseCandidatePlan(args: {
         sourceRunId: predecessorMeta.lastRunId,
       })
     : sql`false`;
-  const finalizingCondition =
-    (args.shouldLookUpFinalizingProducer
-      ? finalizingPredecessorCondition({
-          runnerId: runnerState.runnerId,
-          heartbeatGeneration: runnerState.heartbeatGeneration,
-          runnerGroup: args.runnerGroup,
-          profile: sql.param(args.profile),
-          completedAfter: args.finalizingCompletedAfter,
-          activeProducer: producerCondition,
-        })
-      : undefined) ?? sql`false`;
-  const predecessorHome = predecessorHomeEvidenceConditions({
-    runnerGroup: args.runnerGroup,
-    reuseKey: sql.param(args.reuseKey),
-    profile: sql.param(args.profile),
-    freshAfter: args.freshAfter,
-    completedAfter: args.finalizingCompletedAfter,
-  });
-  const expectedHome = args.shouldLookUpGenericReuse
-    ? predecessorHome.expectedPublication
-    : sql`false`;
-  const locationHome = args.shouldLookUpGenericReuse
-    ? predecessorHome.hostLocation
-    : sql`false`;
-  const homeEvidence = sql`CASE
-    WHEN ${advertisedPredecessorHomeCondition} THEN 'advertised'
-    WHEN ${expectedHome} THEN 'expected'
-    WHEN ${locationHome} AND NOT (${homeCondition} OR ${reusableCondition}) THEN 'location'
-    ELSE NULL
-  END`;
+  // The snapshot records identity and inventory. Only the selector decides
+  // whether a completion is recent enough to predict a pending publication.
+  const sameProfile = and(
+    eq(predecessorMeta.runnerGroup, args.runnerGroup),
+    eq(predecessorMeta.runnerProfile, args.profile),
+  );
+  const sameProcess = and(
+    sameProfile,
+    eq(runnerState.runnerId, predecessorMeta.runnerId),
+    eq(
+      runnerState.heartbeatGeneration,
+      predecessorMeta.runnerHeartbeatGeneration,
+    ),
+  );
+  const sameHost = and(
+    sameProfile,
+    ne(predecessorMeta.runnerHostname, ""),
+    eq(runnerState.runnerHostname, predecessorMeta.runnerHostname),
+  );
+  // A replacement can serve this host while the old process is draining.
+  // Only its original, fresh generation can attest to work in progress.
+  const predecessorOnHost = and(
+    eq(
+      predecessorRunnerState.heartbeatGeneration,
+      predecessorMeta.runnerHeartbeatGeneration,
+    ),
+    eq(predecessorRunnerState.runnerGroup, args.runnerGroup),
+    gt(predecessorRunnerState.lastSeenAt, args.freshAfter),
+    gt(predecessorRunnerState.heartbeatGeneration, 0),
+    eq(predecessorRunnerState.runnerHostname, predecessorMeta.runnerHostname),
+  );
+  const hostProducer = and(
+    predecessorOnHost,
+    activeProducerCondition({
+      inventory: predecessorRunnerState.activeReuseProducers,
+      reuseKey: sql.param(args.reuseKey),
+      profile: sql.param(args.profile),
+      sourceRunId: predecessorMeta.lastRunId,
+    }),
+  );
+  const draining = and(
+    predecessorOnHost,
+    eq(predecessorRunnerState.mode, "draining"),
+  );
   return {
     fields: {
       hasAdvertisedPredecessorSandbox: exactSandboxCondition,
-      hasLocalFinalizingPredecessor: sql`coalesce(${finalizingCondition}, false)`,
-      predecessorHomeEvidence: homeEvidence,
-      predecessorRunnerHasActiveProducer: sql`coalesce(${predecessorHome.activeProducer}, false)`,
-      predecessorRunnerDraining: sql`coalesce(${predecessorHome.draining}, false)`,
+      hasAdvertisedPredecessorHome: advertisedPredecessorHomeCondition,
+      isPredecessorProcess: sql`coalesce(${sameProcess}, false)`,
+      hasPredecessorHostLocation: sql`coalesce(${sameHost}, false)`,
+      predecessorRunnerHasActiveProducer: sql`coalesce(${hostProducer}, false)`,
+      predecessorRunnerDraining: sql`coalesce(${draining}, false)`,
       candidateRunnerHasActiveProducer: producerCondition,
       hasReusableSandbox: reusableCondition,
       hasHomeCache: homeCondition,
-      hasPredecessorHostLocation: sql`coalesce(${predecessorHome.hostLocation}, false)`,
     },
     joinCondition: and(
       eq(predecessorMeta.chatThreadId, sql`${args.chatThreadId}::uuid`),
@@ -419,47 +313,21 @@ function runnerReuseCandidatePlan(args: {
   };
 }
 
-function predecessorCompletionBridgeActive(
-  candidate: RunnerReuseCandidate,
-  currentDate: Date,
-): boolean {
-  return (
-    candidate.predecessorCompletedAt !== null &&
-    candidate.predecessorCompletedAt.getTime() +
-      RUNNER_FINALIZING_COMPLETION_BRIDGE_MS >
-      currentDate.getTime()
-  );
-}
-
-function runnerReuseLookupStages(
-  args: {
-    readonly admittedAt: Date | null;
-  },
-  currentDate: Date,
-) {
-  const currentTime = currentDate.getTime();
-  const startedAt = args.admittedAt?.getTime();
+// Compute the live deadlines once per selection, always from the original
+// admission time. Before admission all inventories are worth fetching.
+function runnerReuseWindows(admittedAt: Date | null, currentDate: Date) {
+  const now = currentDate.getTime();
+  const start = admittedAt?.getTime() ?? now;
+  function activeUntil(duration: number) {
+    const until = start + duration;
+    return until > now ? until : undefined;
+  }
   return {
-    shouldLookUpGenericReuse:
-      startedAt === undefined ||
-      startedAt + RUNNER_REUSE_ROUTING_WINDOW_MS > currentTime,
-    shouldLookUpFinalizingProducer:
-      startedAt === undefined ||
-      startedAt + RUNNER_FINALIZING_PREDECESSOR_PROTECTION_MS > currentTime,
-    shouldLookUpExactSandbox:
-      startedAt === undefined ||
-      startedAt + RUNNER_EXACT_SANDBOX_ROUTING_WINDOW_MS > currentTime,
+    now,
+    exact: activeUntil(RUNNER_EXACT_SANDBOX_ROUTING_WINDOW_MS),
+    generic: activeUntil(RUNNER_REUSE_ROUTING_WINDOW_MS),
+    finalizing: activeUntil(RUNNER_FINALIZING_PREDECESSOR_PROTECTION_MS),
   };
-}
-
-function runnerReuseLookupExpired(
-  stages: ReturnType<typeof runnerReuseLookupStages>,
-): boolean {
-  return (
-    !stages.shouldLookUpGenericReuse &&
-    !stages.shouldLookUpFinalizingProducer &&
-    !stages.shouldLookUpExactSandbox
-  );
 }
 
 export interface DirectRunCandidateSnapshotInput {
@@ -496,8 +364,8 @@ const directRunCandidateRowSchema = contextProjectionSchema(
   object({
     predecessorCompletedAt: pgTimestampWithoutTimezoneToDateSchema.nullable(),
     hasAdvertisedPredecessorSandbox: boolean(),
-    hasLocalFinalizingPredecessor: boolean(),
-    predecessorHomeEvidence: predecessorHomeEvidenceKindSchema.nullable(),
+    hasAdvertisedPredecessorHome: boolean(),
+    isPredecessorProcess: boolean(),
     predecessorRunnerHasActiveProducer: boolean(),
     predecessorRunnerDraining: boolean(),
     candidateRunnerHasActiveProducer: boolean(),
@@ -522,13 +390,13 @@ export function directRunCandidateRowsSql(
     throw new Error("Unsupported direct Run profile");
   }
   const currentDate = nowDate();
+  const windows = runnerReuseWindows(createdAt, currentDate);
   const plan = runnerReuseCandidatePlan({
     ...input,
-    ...runnerReuseLookupStages({ admittedAt: createdAt }, currentDate),
+    shouldLookUpGenericReuse: windows.generic !== undefined,
+    shouldLookUpFinalizingProducer: windows.finalizing !== undefined,
+    shouldLookUpExactSandbox: windows.exact !== undefined,
     freshAfter: runnerReuseStateFreshAfter(currentDate),
-    finalizingCompletedAfter: new Date(
-      currentDate.getTime() - RUNNER_FINALIZING_COMPLETION_BRIDGE_MS,
-    ),
   });
   const fields = Object.entries({
     ...directRunCandidateColumns,
@@ -626,6 +494,7 @@ export function selectDirectRunCandidate(
   evaluatedAt: Date,
   attempted?: ReadonlySet<string>,
 ): DirectRunCandidate | undefined {
+  const windows = runnerReuseWindows(input.createdAt, evaluatedAt);
   let best: DirectRunCandidate | undefined;
   let bestPriority = 0;
   let bestScore = -1;
@@ -644,15 +513,12 @@ export function selectDirectRunCandidate(
       runnerId: row.runnerId,
       heartbeatGeneration: row.heartbeatGeneration,
     };
-    const reuse = runnerReusePreferenceResult({
-      candidate: {
-        ...row,
-        runnerIdentity,
-        predecessorRunId: input.predecessorRunId,
-      },
-      admittedAt: input.createdAt,
-      currentDate: evaluatedAt,
-    });
+    const reuse = runnerReusePreferenceResult(
+      row,
+      runnerIdentity,
+      input.predecessorRunId,
+      windows,
+    );
     // SQL orders equal preferences by runner ID. Only cold candidates use
     // capacity and the snapshot's random tie-break.
     if (reuse.kind === "preference") {
@@ -692,172 +558,116 @@ export function selectDirectRunCandidate(
   return best;
 }
 
-function runnerReusePreferenceResult(args: {
-  readonly candidate: RunnerReuseCandidate;
-  readonly admittedAt: Date;
-  readonly currentDate: Date;
-}): RunnerPreference {
-  const { candidate, admittedAt, currentDate } = args;
-  const stages = runnerReuseLookupStages({ admittedAt }, currentDate);
-  if (runnerReuseLookupExpired(stages)) {
-    return { kind: "noPreference", reason: "expired" };
-  }
-  const reuseRoutingExpiresAt = new Date(
-    admittedAt.getTime() + RUNNER_REUSE_ROUTING_WINDOW_MS,
-  );
-  const predecessorWaitUntil = new Date(
-    admittedAt.getTime() + RUNNER_FINALIZING_PREDECESSOR_PROTECTION_MS,
-  );
-  const exactSandboxRoutingExpiresAt = new Date(
-    admittedAt.getTime() + RUNNER_EXACT_SANDBOX_ROUTING_WINDOW_MS,
-  );
-
+function runnerReusePreferenceResult(
+  candidate: DirectRunCandidateRows[number],
+  runnerIdentity: PositiveRunnerPreference["runnerIdentity"],
+  predecessorRunId: string | null,
+  windows: ReturnType<typeof runnerReuseWindows>,
+): RunnerPreference {
   if (
-    stages.shouldLookUpExactSandbox &&
+    windows.exact !== undefined &&
     candidate.hasAdvertisedPredecessorSandbox
   ) {
-    if (!candidate.predecessorRunId) {
+    if (!predecessorRunId) {
       throw new Error("Exact sandbox preference is missing its predecessor");
     }
     return {
       kind: "preference",
-      runnerIdentity: candidate.runnerIdentity,
+      runnerIdentity,
       tier: "exactSandbox",
-      predecessorRunId: candidate.predecessorRunId,
-      expiresAt: exactSandboxRoutingExpiresAt.toISOString(),
+      predecessorRunId,
+      expiresAt: new Date(windows.exact).toISOString(),
     };
   }
 
-  const completionBridgeActive = predecessorCompletionBridgeActive(
-    candidate,
-    currentDate,
-  );
-  if (
-    stages.shouldLookUpFinalizingProducer &&
-    candidate.hasLocalFinalizingPredecessor &&
-    (candidate.candidateRunnerHasActiveProducer || completionBridgeActive)
-  ) {
-    if (!candidate.predecessorCompletedAt || !candidate.predecessorRunId) {
+  const bridge = candidate.predecessorCompletedAt
+    ? candidate.predecessorCompletedAt.getTime() +
+      RUNNER_FINALIZING_COMPLETION_BRIDGE_MS
+    : undefined;
+  const bridgeUntil =
+    bridge !== undefined &&
+    bridge > windows.now &&
+    windows.finalizing !== undefined
+      ? Math.min(bridge, windows.finalizing)
+      : undefined;
+  const finalizingUntil = candidate.candidateRunnerHasActiveProducer
+    ? windows.finalizing
+    : bridgeUntil;
+  if (candidate.isPredecessorProcess && finalizingUntil !== undefined) {
+    if (!candidate.predecessorCompletedAt || !predecessorRunId) {
       throw new Error(
         "Finalizing predecessor is missing its identity or completion time",
       );
     }
     return {
       kind: "preference",
-      runnerIdentity: candidate.runnerIdentity,
+      runnerIdentity,
       tier: "finalizingPredecessor",
-      predecessorRunId: candidate.predecessorRunId,
-      expiresAt: (candidate.candidateRunnerHasActiveProducer
-        ? predecessorWaitUntil
-        : new Date(
-            Math.min(
-              candidate.predecessorCompletedAt.getTime() +
-                RUNNER_FINALIZING_COMPLETION_BRIDGE_MS,
-              predecessorWaitUntil.getTime(),
-            ),
-          )
-      ).toISOString(),
+      predecessorRunId,
+      expiresAt: new Date(finalizingUntil).toISOString(),
     };
   }
 
-  if (!stages.shouldLookUpGenericReuse) {
+  if (windows.generic === undefined) {
     return { kind: "noPreference", reason: "expired" };
   }
-  const homeEvidence = currentPredecessorHomeEvidence(
+  const home = predecessorHomePreference(
     candidate,
-    completionBridgeActive,
+    windows.generic,
+    candidate.predecessorRunnerHasActiveProducer
+      ? windows.finalizing
+      : bridgeUntil,
   );
-  if (homeEvidence !== null) {
-    return predecessorHomePreferenceResult(
-      { ...candidate, predecessorHomeEvidence: homeEvidence },
-      reuseRoutingExpiresAt,
-      predecessorWaitUntil,
-    );
+  if (home) {
+    if (!predecessorRunId) {
+      throw new Error("Predecessor Home preference is missing its identity");
+    }
+    return {
+      kind: "preference",
+      runnerIdentity,
+      tier: "predecessorHome",
+      predecessorRunId,
+      expiresAt: new Date(windows.generic).toISOString(),
+      home,
+    };
   }
-
   if (!candidate.hasReusableSandbox && !candidate.hasHomeCache) {
     return { kind: "noPreference", reason: "noViableHolder" };
   }
   return {
     kind: "preference",
-    runnerIdentity: candidate.runnerIdentity,
+    runnerIdentity,
     tier: candidate.hasReusableSandbox ? "reusableSandbox" : "homeCache",
-    expiresAt: reuseRoutingExpiresAt.toISOString(),
+    expiresAt: new Date(windows.generic).toISOString(),
   };
 }
 
-function currentPredecessorHomeEvidence(
-  candidate: RunnerReuseCandidate,
-  completionBridgeActive: boolean,
-): RunnerReuseCandidate["predecessorHomeEvidence"] {
-  if (
-    candidate.predecessorHomeEvidence !== "expected" ||
-    candidate.predecessorRunnerHasActiveProducer ||
-    completionBridgeActive
-  ) {
-    return candidate.predecessorHomeEvidence;
+function predecessorHomePreference(
+  candidate: DirectRunCandidateRows[number],
+  routingUntil: number,
+  publicationUntil: number | undefined,
+): PredecessorHome | undefined {
+  if (candidate.hasAdvertisedPredecessorHome) {
+    return { evidence: "advertised" };
   }
-  return candidate.hasPredecessorHostLocation &&
-    !candidate.hasReusableSandbox &&
-    !candidate.hasHomeCache
-    ? "location"
-    : null;
-}
-
-function predecessorHomePreferenceResult(
-  candidate: RunnerReuseCandidate,
-  routingExpiresAt: Date,
-  predecessorWaitUntil: Date,
-): RunnerPreference {
-  if (
-    !candidate.predecessorRunId ||
-    candidate.predecessorHomeEvidence === null
-  ) {
-    throw new Error(
-      "Predecessor Home preference is missing its identity or evidence",
-    );
+  if (!candidate.hasPredecessorHostLocation) {
+    return undefined;
   }
-  const evidence = candidate.predecessorHomeEvidence;
-  const home: Extract<
-    PositiveRunnerPreference,
-    { tier: "predecessorHome" }
-  >["home"] =
-    evidence === "expected"
-      ? {
-          evidence,
-          homeWaitUntil: predecessorHomeWaitUntil(
-            candidate,
-            predecessorWaitUntil,
-          ).toISOString(),
-        }
-      : evidence === "location" && candidate.predecessorRunnerDraining
-        ? { evidence, homeWaitUntil: routingExpiresAt.toISOString() }
-        : { evidence };
-  return {
-    kind: "preference",
-    runnerIdentity: candidate.runnerIdentity,
-    tier: "predecessorHome",
-    predecessorRunId: candidate.predecessorRunId,
-    expiresAt: routingExpiresAt.toISOString(),
-    home,
-  };
-}
-
-function predecessorHomeWaitUntil(
-  candidate: RunnerReuseCandidate,
-  predecessorWaitUntil: Date,
-): Date {
-  if (candidate.predecessorRunnerHasActiveProducer) {
-    return predecessorWaitUntil;
+  if (publicationUntil !== undefined) {
+    return {
+      evidence: "expected",
+      homeWaitUntil: new Date(publicationUntil).toISOString(),
+    };
   }
-  if (!candidate.predecessorCompletedAt) {
-    throw new Error("Expected Home is missing its completion bridge");
+  // Location alone ranks below an advertised generic Sandbox or Home.
+  if (candidate.hasReusableSandbox || candidate.hasHomeCache) {
+    return undefined;
   }
-  return new Date(
-    Math.min(
-      candidate.predecessorCompletedAt.getTime() +
-        RUNNER_FINALIZING_COMPLETION_BRIDGE_MS,
-      predecessorWaitUntil.getTime(),
-    ),
-  );
+  // Draining also reclaims parked Sandboxes after their producers leave ActiveRuns.
+  return candidate.predecessorRunnerDraining
+    ? {
+        evidence: "location",
+        homeWaitUntil: new Date(routingUntil).toISOString(),
+      }
+    : { evidence: "location" };
 }
