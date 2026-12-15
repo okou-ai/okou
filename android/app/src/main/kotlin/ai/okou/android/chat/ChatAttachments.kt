@@ -70,8 +70,26 @@ internal val String.isAttachmentAudio: Boolean
 internal val String.isAttachmentPdf: Boolean
     get() = substringBefore(';').trim().equals("application/pdf", ignoreCase = true)
 
-internal fun DraftChatAttachment.resolvedContentType(): String =
+private val ExportConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
+
+internal fun resolveAttachmentContentType(contentType: String, filename: String): String =
     artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+
+internal fun normalizeExportMediaType(contentType: String, filename: String): String {
+    val resolved = resolveAttachmentContentType(contentType, filename)
+    return resolved.takeIf { ExportConcreteMediaType.matches(it) } ?: FallbackAttachmentMimeType
+}
+
+internal fun sanitizeAttachmentFilename(filename: String): String =
+    filename
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .filterNot { it.isISOControl() }
+        .trim()
+        .takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "attachment"
+
+internal fun DraftChatAttachment.resolvedContentType(): String =
+    resolveAttachmentContentType(contentType, filename)
 
 internal val DraftChatAttachment.isAttachmentPdf: Boolean
     get() = resolvedContentType().isAttachmentPdf

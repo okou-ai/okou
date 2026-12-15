@@ -49,6 +49,7 @@ internal fun ImageViewerGroup(
     mixedTypes: Boolean = false,
     keepNeighbors: Boolean = false,
     lockPaging: Boolean = false,
+    activeKey: Any = pager.settledPage,
     expandedState: MutableState<Boolean> = rememberImageViewerExpanded(),
     toolbar: @Composable (Boolean, () -> Unit) -> Unit,
     content:
@@ -65,9 +66,9 @@ internal fun ImageViewerGroup(
     var expanded by expandedState
     val count = pager.pageCount
     val selected = pager.settledPage
-    val zoom = key(selected, activeUnavailable) { rememberZoomState() }
+    val zoom = key(activeKey, activeUnavailable) { rememberZoomState() }
     val viewer =
-        key(selected, activeUnavailable) {
+        key(activeKey, activeUnavailable) {
             rememberArtifactImageViewerState(zoom.zoomable::viewpoint)
         }
     val scope = rememberCoroutineScope()

@@ -638,6 +638,7 @@ internal fun ArtifactPreviewViewportBody(
     onLocalPdfFailed: () -> Unit = {},
     onPdfLockPagingChanged: (Boolean) -> Unit = {},
 ) {
+    val localState = localFile?.let(LocalFileState::Ready)
     when (mode) {
         ArtifactPreviewMode.Image -> {
             val resolvedZoom = if (active) zoom ?: rememberZoomState() else null
@@ -652,7 +653,7 @@ internal fun ArtifactPreviewViewportBody(
                 viewer = resolvedViewer,
                 modifier = modifier,
                 animationScale = animationScale,
-                localFile = localFile,
+                localFile = localState,
                 thumbnail = thumbnail,
                 pagingActions = pagingActions,
                 focusForPaging = focusForPaging,
@@ -676,7 +677,7 @@ internal fun ArtifactPreviewViewportBody(
                 paging = paging,
                 autoPlay = autoPlay,
                 animationScale = animationScale,
-                localFile = localFile,
+                localFile = localState,
                 thumbnail = thumbnail,
                 pagingActions = pagingActions,
                 focusForPaging = focusForPaging,
@@ -699,7 +700,7 @@ internal fun ArtifactPreviewViewportBody(
                 modifier = modifier,
                 active = active,
                 animationScale = animationScale,
-                localFile = localFile,
+                localFile = localState,
                 pagingActions = pagingActions,
                 focusForPaging = focusForPaging,
                 preserveEntryFocus = preserveEntryFocus,

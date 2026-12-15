@@ -250,32 +250,27 @@ internal class PdfEntrySurfacesTest {
                                 openUploaded = { openedUploaded.add(it) },
                                 remoteImages = null,
                                 threadId = "",
-                                openLocalImages = { _, _ -> error("Unexpected image viewer") },
-                                restoreImage = null,
-                                onImageFocusRestored = {},
-                                openLocalFile = { attachment, kind ->
-                                    model.showDraftFile(
-                                        ChatDraftFileVisit(
+                                openLocalPreview = { previewTarget ->
+                                    model.showDraftPreview(
+                                        ChatDraftPreviewVisit(
                                             target.key,
                                             ServerDraftTarget().key,
-                                            attachment.key,
-                                            kind,
-                                            attachment.filename,
-                                            attachment.resolvedContentType(),
-                                            attachment.size,
+                                            previewTarget,
                                             false,
                                         ),
                                     )
                                 },
+                                restoreImage = null,
+                                onImageFocusRestored = {},
                             )
-                            model.draftFileVisit?.let { visit ->
-                                ChatDraftFileViewer(
+                            model.draftPreviewVisit?.let { visit ->
+                                ChatDraftPreviewViewer(
                                     model = model,
                                     target = target,
                                     visit = visit,
                                     attachments = attachmentsState.value,
                                     listPaneWidth = null,
-                                    onBack = { model.showDraftFile(null) },
+                                    onBack = { model.showDraftPreview(null) },
                                 )
                             }
                         }
@@ -390,12 +385,11 @@ internal class PdfEntrySurfacesTest {
                                 openUploaded = { openedUploaded.add(it) },
                                 remoteImages = null,
                                 threadId = "",
-                                openLocalImages = { _, _ -> error("Unexpected image viewer") },
+                                openLocalPreview = { previewTarget ->
+                                    openedLocalPdf.add(previewTarget.returnKey)
+                                },
                                 restoreImage = null,
                                 onImageFocusRestored = {},
-                                openLocalFile = { attachment, _ ->
-                                    openedLocalPdf.add(attachment.key)
-                                },
                             )
                         }
                     }
@@ -682,12 +676,11 @@ internal class PdfEntrySurfacesTest {
                                 openUploaded = null,
                                 remoteImages = null,
                                 threadId = "",
-                                openLocalImages = { _, _ -> error("Unexpected image viewer") },
-                                restoreImage = null,
-                                onImageFocusRestored = {},
-                                openLocalFile = { _, _ ->
+                                openLocalPreview = {
                                     error("Unstaged PDF should not open viewer")
                                 },
+                                restoreImage = null,
+                                onImageFocusRestored = {},
                             )
                         }
                     }

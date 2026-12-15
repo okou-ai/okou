@@ -9,7 +9,6 @@ import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.VideoPlayBadge
-import ai.okou.android.artifacts.artifactFileType
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
@@ -58,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import java.io.File
-import java.util.Locale
 
 private const val AttachmentImageAspectRatio = 4f / 3
 
@@ -79,7 +77,7 @@ private fun ChatAttachmentReference.artifactKind(): ArtifactKind =
     fileArtifactKind(contentType, filename)
 
 private fun ChatAttachmentReference.resolvedType(): String =
-    artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+    resolveAttachmentContentType(contentType, filename)
 
 @Composable
 internal fun ChatMessageAttachments(

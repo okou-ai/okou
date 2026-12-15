@@ -77,20 +77,11 @@ class ChatComposerModel(
     private val owner = store.attach(identity, connection)
     val uiState = owner.uiState
     internal val firstSendFeedback = connection.firstSendFeedback
-    internal var draftImageVisit by mutableStateOf<ChatDraftImageVisit?>(null)
+    internal var draftPreviewVisit by mutableStateOf<ChatDraftPreviewVisit?>(null)
         private set
 
-    internal var draftFileVisit by mutableStateOf<ChatDraftFileVisit?>(null)
-        private set
-
-    internal fun showDraftImages(visit: ChatDraftImageVisit?) {
-        if (visit != null) draftFileVisit = null
-        draftImageVisit = visit
-    }
-
-    internal fun showDraftFile(visit: ChatDraftFileVisit?) {
-        if (visit != null) draftImageVisit = null
-        draftFileVisit = visit
+    internal fun showDraftPreview(visit: ChatDraftPreviewVisit?) {
+        draftPreviewVisit = visit
     }
 
     init {

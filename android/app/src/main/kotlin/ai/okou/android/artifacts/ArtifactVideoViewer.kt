@@ -67,7 +67,6 @@ import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
-import java.io.File
 import okhttp3.HttpUrl
 
 private val VideoControlsBarHeight = 72.dp
@@ -83,8 +82,7 @@ internal fun VideoViewerPage(
     paging: Boolean,
     autoPlay: Boolean,
     animationScale: Float = rememberSystemAnimationScale(),
-    localFile: File? = null,
-    unavailableLocal: Boolean = false,
+    localFile: LocalFileState? = null,
     thumbnail: Bitmap? = null,
     pagingActions: List<CustomAccessibilityAction> = emptyList(),
     focusForPaging: Boolean = pagingActions.isNotEmpty(),
@@ -98,9 +96,13 @@ internal fun VideoViewerPage(
     playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
     onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 ) {
-    val unavailable = unavailableLocal || preview?.problem.isImageUnavailable
+    val unavailable = localFile is LocalFileState.Unavailable || preview?.problem.isImageUnavailable
     val content = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video && !unavailable }
-    val readableLocal = localFile?.takeIf { !unavailable && it.isFile && it.canRead() }
+    val localReady = (localFile as? LocalFileState.Ready)?.file
+    val verifyLocal = preview != null || model != null
+    val readableLocal = localReady?.takeIf {
+        !unavailable && (!verifyLocal || (it.isFile && it.canRead()))
+    }
     val hasPlayableSource = !unavailable && (content != null || readableLocal != null)
 
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
@@ -168,8 +170,6 @@ internal fun VideoViewerPage(
             playbackFailed -> R.string.artifact_preview_unavailable
             preview?.content == ArtifactContent.Unsupported -> R.string.artifact_preview_unsupported
             !hasPlayableSource && preview?.problem != null -> preview.problem.videoProblemLabel()
-            !hasPlayableSource && localFile != null && preview == null && model == null ->
-                R.string.artifact_preview_unavailable
             else -> null
         }
 
