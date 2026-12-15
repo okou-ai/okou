@@ -157,10 +157,12 @@ internal constructor(
 
     internal fun refreshWallet() {
         for (request in cards.visibleKeys) {
-            val entry = mutable.value[request] ?: continue
+            val raw = mutable.value[request] ?: continue
             if (request !is ConversationHandoff.Consent && request !is ConversationHandoff.Spend) {
                 continue
             }
+            val entry = reconcile(request, raw, history?.value)
+            if (entry != raw && !raw.busy) put(request, entry)
             if (entry.isSettled) continue
             when (entry.result?.status) {
                 HandoffStatus.Expired,
@@ -178,12 +180,14 @@ internal constructor(
 
     private fun refresh(request: ConversationHandoff) {
         if (!scope.isActive || !cards.isVisible(request)) return
-        val entry = mutable.value[request] ?: Entry()
-        if (entry.isSettled) return
-        if (entry.busy) {
+        val raw = mutable.value[request]
+        if (raw?.busy == true) {
             cards.requestPending(request)
             return
         }
+        val entry = raw?.let { reconcile(request, it, history?.value) } ?: Entry()
+        if (raw != null && entry != raw) put(request, entry)
+        if (entry.isSettled) return
         put(request, entry.copy(busy = true, failed = false))
         scope.launch {
             try {
@@ -220,7 +224,9 @@ internal constructor(
     }
 
     internal fun continueConsent(request: ConversationHandoff.Consent, prompt: String) {
-        val entry = mutable.value[request] ?: return
+        val raw = mutable.value[request] ?: return
+        val entry = reconcile(request, raw, history?.value)
+        if (entry != raw && !raw.busy) put(request, entry)
         val authorized = entry.result ?: return
         val id = authorized.authorizationId ?: return
         if (
@@ -275,7 +281,11 @@ internal constructor(
     }
 
     private fun fail(request: ConversationHandoff, entry: Entry, failure: ApiFailure) {
-        if (failure is ApiFailure.Http && failure.status == 403) {
+        val settled = reconcile(request, entry, history?.value)
+        if (settled.isSettled) {
+            put(request, settled.copy(busy = false, failed = false))
+            if (failure.isWorkspaceSessionFailure()) onFailure(failure)
+        } else if (failure is ApiFailure.Http && failure.status == 403) {
             put(request, entry.withStatus(HandoffResult(HandoffStatus.Unavailable)))
         } else {
             put(request, entry.copy(busy = false, failed = true))

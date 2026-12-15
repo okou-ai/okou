@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -267,6 +268,73 @@ class ConversationHandoffTest {
 
             assertEquals(FollowupState.Sent, model.observe(request).first().followup)
             assertEquals(1, providerReads)
+            assertEquals(emptyList<String>(), accepted)
+            assertEquals(false, model.state.value[request]?.busy)
+        }
+    }
+
+    @Test
+    fun passivelyRecordedConsentSkipsWalletRefreshesAndSurvivesForbiddenInFlightRead() = runTest {
+        val request = ConversationHandoff.Consent(consent, thread, state)
+        val history = MutableStateFlow(ConversationUiState())
+        var reads = 0
+        var failReads = false
+        withModel(
+            read = {
+                reads++
+                if (failReads) throw ApiFailure.Http(403, null, null, null)
+                HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+            },
+            history = history,
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            assertEquals(1, reads)
+
+            history.value = historyWithInput(thread, authorization, FollowupDelivery.Sent)
+            failReads = true
+            model.refreshWallet()
+            advanceUntilIdle()
+            model.deactivate(request)
+            model.activate(request)
+            advanceUntilIdle()
+
+            val settled = model.observe(request).first()
+            assertEquals(1, reads)
+            assertEquals(false, settled.busy)
+            assertEquals(HandoffStatus.Authorized, settled.result?.status)
+            assertEquals(FollowupState.Sent, settled.followup)
+        }
+
+        val inFlightHistory = MutableStateFlow(ConversationUiState())
+        val holdSecondRead = CompletableDeferred<Unit>()
+        var inFlightReads = 0
+        withModel(
+            read = {
+                if (++inFlightReads == 1) {
+                    HandoffResult(HandoffStatus.Authorized, authorizationId = authorization)
+                } else {
+                    holdSecondRead.await()
+                    throw ApiFailure.Http(403, null, null, null)
+                }
+            },
+            history = inFlightHistory,
+        ) { model, _ ->
+            model.activate(request)
+            runCurrent()
+            model.refreshWallet()
+            runCurrent()
+            assertEquals(2, inFlightReads)
+
+            inFlightHistory.value = historyWithInput(thread, authorization, FollowupDelivery.Sent)
+            holdSecondRead.complete(Unit)
+            advanceUntilIdle()
+
+            val settled = model.observe(request).first()
+            assertEquals(false, settled.busy)
+            assertEquals(false, settled.failed)
+            assertEquals(HandoffStatus.Authorized, settled.result?.status)
+            assertEquals(FollowupState.Sent, settled.followup)
         }
     }
 

@@ -29,6 +29,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -261,18 +262,23 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             fixture.readDirectory = {
                 fixture.directory("Desktop", granted = true, expiry = expiry)
             }
+            val observed = mutableListOf<RemoteDeviceActionModel.CardState>()
+            val collector = launch { fixture.model.observe(request).collect { observed += it } }
             fixture.model.activate(request)
             runCurrent()
             assertEquals(Status.Allowed, fixture.status(request))
+            assertEquals(Status.Allowed, observed.last().status)
             advanceTimeBy(1_000)
             runCurrent()
             fixture.model.continueAccess(request)
             runCurrent()
 
+            assertEquals(Status.Ready, observed.last().status)
             assertEquals(Status.Ready, fixture.status(request))
             assertFalse(fixture.model.currentState(request, fixture.clock.now()).canContinue)
             assertTrue(fixture.grants.isEmpty())
             assertTrue(fixture.sends.isEmpty())
+            collector.cancel()
         }
     }
 

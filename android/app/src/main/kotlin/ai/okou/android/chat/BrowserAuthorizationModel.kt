@@ -140,7 +140,9 @@ internal constructor(
     }
 
     private fun read(request: BrowserRequest) {
-        val previous = mutable.value[request]
+        val raw = mutable.value[request]
+        val previous = raw?.let { reconcile(request, it, history?.value) }
+        if (previous != null && previous != raw) put(request, previous)
         val canRead =
             previous == null ||
                 previous.approval == ApprovalState.Ready ||
@@ -219,9 +221,13 @@ internal constructor(
         error: ApiFailure,
         fallback: ApprovalState,
     ) {
+        val settled = reconcile(request, entry, history?.value)
         val next =
-            if (error.targetUnavailable()) Entry(ApprovalState.Unavailable, entry.browserId)
-            else entry.copy(approval = fallback)
+            when {
+                settled.followup.isReceipt -> settled
+                error.targetUnavailable() -> Entry(ApprovalState.Unavailable, entry.browserId)
+                else -> entry.copy(approval = fallback)
+            }
         put(request, next)
         if (error.isWorkspaceSessionFailure()) onFailure(error)
     }

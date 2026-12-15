@@ -181,6 +181,7 @@ internal constructor(
         val firstVisibleCard = !hasVisibleRequest()
         if (!visible.enter(request)) return
         retention.markActive(request.key)
+        advanceClock()
         val snapshot = mutable.value
         if (snapshot.isPermanentlyUnavailable(request)) return
         if (firstVisibleCard || snapshot.directoryStatus == DirectoryStatus.Initial) {
@@ -274,13 +275,13 @@ internal constructor(
 
     internal fun continueAccess(request: RemoteDeviceRequest) {
         val prompt = request.callbackPrompt ?: return
-        if (currentState(request, clock.now()).canContinue) {
+        if (currentState(request, advanceClock()).canContinue) {
             startFollowup(request, prompt)
         }
     }
 
     internal fun allow(request: RemoteDeviceRequest) {
-        val current = currentState(request, clock.now())
+        val current = currentState(request, advanceClock())
         if (current.status == Status.Allowed || current.status == Status.FollowupFailed) {
             continueAccess(request)
             return
@@ -393,9 +394,17 @@ internal constructor(
     }
 
     internal fun cancel(request: RemoteDeviceRequest) {
-        if (currentState(request, clock.now()).canCancel) {
+        if (currentState(request, advanceClock()).canCancel) {
             updateEntry(request) { it.copy(approval = ApprovalState.Cancelled) }
         }
+    }
+
+    private fun advanceClock(): Instant {
+        val now = clock.now()
+        mutable.update { snapshot ->
+            if (now > snapshot.evaluatedAt) snapshot.copy(evaluatedAt = now) else snapshot
+        }
+        return maxOf(now, mutable.value.evaluatedAt)
     }
 
     private fun startFollowup(request: RemoteDeviceRequest, prompt: String) {

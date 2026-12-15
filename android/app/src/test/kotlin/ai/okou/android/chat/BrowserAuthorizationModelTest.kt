@@ -10,6 +10,7 @@ import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -316,6 +317,80 @@ internal class BrowserAuthorizationModelTest {
 
             assertEquals(1, emissions.size)
             job.cancel()
+        }
+    }
+
+    @Test
+    fun settledHistoryReceiptSkipsResyncReadsAndSurvivesExpiredToken() = runTest {
+        val settled = ConversationWorkspaceRequest.Browser("settled", thread, "Continue")
+        val inFlight = ConversationWorkspaceRequest.Browser("in-flight", thread, "Continue")
+        val inFlightId = "44444444-4444-4444-8444-444444444444"
+        val history = MutableStateFlow(ConversationUiState())
+        val invalidations = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+        var settledReads = 0
+        var failSettled = false
+        var inFlightReads = 0
+        val holdInFlightRead = CompletableDeferred<Unit>()
+        val service =
+            fakeService(
+                read = { token ->
+                    if (token == settled.token) {
+                        settledReads++
+                        if (failSettled) throw ApiFailure.Http(404, null, null, null)
+                        BrowserAuthorizationRequest(
+                            id = browserId,
+                            chatThreadId = thread,
+                            expiresAt = "2026-12-08T01:00:00Z",
+                            completedAt = "2026-12-08T00:00:00Z",
+                            cloudBrowserEnabled = true,
+                        )
+                    } else {
+                        if (++inFlightReads == 1) {
+                            BrowserAuthorizationRequest(
+                                id = inFlightId,
+                                chatThreadId = thread,
+                                expiresAt = "2026-12-08T01:00:00Z",
+                                completedAt = null,
+                                cloudBrowserEnabled = false,
+                            )
+                        } else {
+                            holdInFlightRead.await()
+                            throw ApiFailure.Http(404, null, null, null)
+                        }
+                    }
+                },
+            )
+        withModel(service = service, invalidations = invalidations, history = history) { model ->
+            model.activate(settled)
+            runCurrent()
+            assertEquals(1, settledReads)
+
+            history.value = historyWithInput(thread, browserId, FollowupDelivery.Sent)
+            failSettled = true
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            advanceUntilIdle()
+            model.deactivate(settled)
+            model.activate(settled)
+            advanceUntilIdle()
+            assertEquals(1, settledReads)
+            assertEquals(
+                Entry(ApprovalState.Authorized, browserId, FollowupState.Sent),
+                model.observe(settled).first(),
+            )
+
+            model.activate(inFlight)
+            runCurrent()
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            runCurrent()
+            assertEquals(2, inFlightReads)
+
+            history.value = historyWithInput(thread, inFlightId, FollowupDelivery.Sent)
+            holdInFlightRead.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(
+                Entry(ApprovalState.Authorized, inFlightId, FollowupState.Sent),
+                model.observe(inFlight).first(),
+            )
         }
     }
 
