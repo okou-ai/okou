@@ -86,20 +86,36 @@ internal class ComposerMentionRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun keyboardSelectsChatAndBackspaceDeletesItsWholeToken() {
+    fun keyboardSelectsCrossesAndDeletesAChatMentionEndingInEmoji() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         try {
+            val title = "Personal chat🚀"
+            val app = compose.activity.application as ComposerRootApplication
+            app.fixture.additionalCreatedChatListEvent = { _, since ->
+                if (since < 24)
+                    chatEventWire(HISTORY_LAST_EVENT, 24, kind = "renamed", title = title)
+                else null
+            }
             compose.activityRule.scenario.recreate()
-            val input = openComposer("Personal chat")
+            val input = openComposer(title)
             input.performClick().performTextInput("@pers")
-            compose.waitUntilExactlyOneExists(personal, 8_000)
+            compose.waitUntilExactlyOneExists(hasContentDescription("$title, chat"), 8_000)
             input.performKeyInput {
                 pressKey(Key.DirectionDown)
                 pressKey(Key.Enter)
             }
-            input.assertIsFocused().assertTextContains("@Personal chat ")
-            input.performTextInputSelection(TextRange("@Personal chat".length))
+            input.assertIsFocused().assertTextContains("@$title ")
+            fun pressAndCheckCaret(key: Key, offset: Int) {
+                input.performKeyInput { pressKey(key) }
+                assertEquals(
+                    TextRange(offset),
+                    input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+                )
+            }
+            pressAndCheckCaret(Key.DirectionLeft, "@$title".length)
+            pressAndCheckCaret(Key.DirectionLeft, 0)
+            pressAndCheckCaret(Key.DirectionRight, "@$title".length)
             input.performKeyInput { pressKey(Key.Backspace) }
             input.assertTextEquals(" ")
             compose.onNode(popup).assertDoesNotExist()
