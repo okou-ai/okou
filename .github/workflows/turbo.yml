@@ -1032,10 +1032,12 @@ jobs:
       - name: Build Discord Gateway relay for runtime tests
         working-directory: turbo
         run: pnpm --filter @okouai/discord-gateway-worker run build
-      # Miniflare runs a real workerd process and SQLite Durable Object per file.
-      # The 1,000-event recovery case needs exclusive CPU and storage bandwidth.
+      # Keep Miniflare's SQLite and alarm files on tmpfs. They survive workerd
+      # restarts without blocking the shared runtime on runner disk flushes.
       - name: Test Discord Gateway worker
         working-directory: turbo
+        env:
+          TMPDIR: /dev/shm
         run: pnpm vitest run --project=@okouai/discord-gateway-worker --no-file-parallelism --coverage.enabled --coverage.reporter=json
       - name: Upload coverage to Codecov
         if: success() || failure()
