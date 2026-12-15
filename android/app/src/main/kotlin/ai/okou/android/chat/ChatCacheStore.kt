@@ -52,6 +52,8 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 private const val HISTORY_RECORD_BATCH_SIZE = 128
+// Reserve one of 999 SQLite bind parameters for the workspace scope.
+private const val HISTORY_SCOPE_BATCH_SIZE = 998
 private const val MAX_READING_ANCHORS = 200
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
@@ -894,7 +896,17 @@ internal constructor(
                 val request = registerHistoryRead(threadIds, detailOnly = false)
                 val cursors =
                     readSnapshot(this@Lease) { dao ->
-                        threadIds.associateWith { warmCursor(dao.historyScope(key, it)) }
+                        if (threadIds.size == 1) {
+                            val id = threadIds.single()
+                            return@readSnapshot mapOf(id to warmCursor(dao.historyScope(key, id)))
+                        }
+                        buildMap {
+                            for (batch in threadIds.chunked(HISTORY_SCOPE_BATCH_SIZE)) {
+                                for (row in dao.historyScopes(key, batch)) {
+                                    put(row.threadId, warmCursor(row))
+                                }
+                            }
+                        }
                     }
                 threadIds.associateWith { HistoryWarmBaseline(it, cursors?.get(it), request) }
             }
