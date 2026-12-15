@@ -10,8 +10,8 @@ from unittest.mock import patch
 import pytest
 from mitmproxy.test import tflow
 
+import codex_subscription_usage
 import flow_metadata_keys as metadata_keys
-import subscription_usage_corroboration as corroboration
 
 RUN_ID = "11111111-1111-4111-8111-111111111111"
 ACCOUNT_ID = "22222222-2222-4222-8222-222222222222"
@@ -105,29 +105,29 @@ def _run_and_capture(
 ) -> list[dict[str, object]]:
     emitted: list[bytes] = []
     with patch.object(
-        corroboration.addon_process_logging,
+        codex_subscription_usage.addon_process_logging,
         "write_addon_pipe_record",
         side_effect=emitted.append,
     ):
-        corroboration.prepare_flow(
+        codex_subscription_usage.prepare_flow(
             flow, firewall_name, sandbox if sandbox is not None else _sandbox()
         )
         if confirm_auth:
-            corroboration.confirm_auth_injected(flow)
+            codex_subscription_usage.confirm_auth_injected(flow)
         if stream_chunks is not None:
-            observer = corroboration.response_stream_observer(flow)
+            observer = codex_subscription_usage.response_stream_observer(flow)
             if observer is not None:
                 for chunk in stream_chunks:
                     observer(chunk)
         if release_before_finalize:
-            corroboration.release_flow(flow)
-        corroboration.finalize_response(flow)
+            codex_subscription_usage.release_flow(flow)
+        codex_subscription_usage.finalize_response(flow)
 
     parsed: list[dict[str, object]] = []
     for raw in emitted:
-        assert raw.startswith(corroboration.PREFIX)
+        assert raw.startswith(codex_subscription_usage.PREFIX)
         assert raw.endswith(b"\n")
-        parsed.append(json.loads(raw.removeprefix(corroboration.PREFIX).decode("utf-8")))
+        parsed.append(json.loads(raw.removeprefix(codex_subscription_usage.PREFIX).decode("utf-8")))
     return parsed
 
 
@@ -184,9 +184,9 @@ def test_skips_observation_when_sandbox_is_not_opted_in() -> None:
         _sandbox(observe_subscription_usage=None),
     ):
         flow = _make_flow()
-        corroboration.prepare_flow(flow, FIREWALL, sandbox)
-        corroboration.confirm_auth_injected(flow)
-        assert corroboration.response_stream_observer(flow) is None
+        codex_subscription_usage.prepare_flow(flow, FIREWALL, sandbox)
+        codex_subscription_usage.confirm_auth_injected(flow)
+        assert codex_subscription_usage.response_stream_observer(flow) is None
         assert _run_and_capture(_make_flow(), sandbox=sandbox) == []
 
 
@@ -213,7 +213,7 @@ def test_streams_gzip_chunks_and_discards_overflow_and_unsupported_encoding() ->
     assert len(records) == 1
     assert records[0]["body"] == {"planType": "plus"}
 
-    oversized = b'{"plan_type":"' + b"a" * (corroboration.MAX_DECODED_BYTES + 64) + b'"}'
+    oversized = b'{"plan_type":"' + b"a" * (codex_subscription_usage.MAX_DECODED_BYTES + 64) + b'"}'
     flow_big = _make_flow(content=b"")
     assert (
         _run_and_capture(flow_big, stream_chunks=[oversized[:32768], oversized[32768:], b""]) == []
@@ -246,9 +246,11 @@ def test_decodes_streamed_and_buffered_zstd_and_rejects_truncated_or_bomb() -> N
     assert _run_and_capture(truncated, stream_chunks=[compressed[:-3], b""]) == []
 
     # Small compressed payload expanding beyond MAX_DECODED_BYTES must be rejected.
-    bomb_plain = b'{"plan_type":"' + b"a" * (corroboration.MAX_DECODED_BYTES + 256) + b'"}'
+    bomb_plain = (
+        b'{"plan_type":"' + b"a" * (codex_subscription_usage.MAX_DECODED_BYTES + 256) + b'"}'
+    )
     bomb = zstd.compress(bomb_plain)
-    assert len(bomb) < corroboration.MAX_DECODED_BYTES
+    assert len(bomb) < codex_subscription_usage.MAX_DECODED_BYTES
     flow_bomb = _make_flow(content=b"", headers={"content-encoding": "zstd"})
     assert _run_and_capture(flow_bomb, stream_chunks=[bomb, b""]) == []
 
@@ -355,14 +357,14 @@ def test_rejects_scoped_ipv6_and_post_auth_mutation_and_release() -> None:
     flow_mutated = _make_flow()
     emitted: list[bytes] = []
     with patch.object(
-        corroboration.addon_process_logging,
+        codex_subscription_usage.addon_process_logging,
         "write_addon_pipe_record",
         side_effect=emitted.append,
     ):
-        corroboration.prepare_flow(flow_mutated, FIREWALL, _sandbox())
-        corroboration.confirm_auth_injected(flow_mutated)
+        codex_subscription_usage.prepare_flow(flow_mutated, FIREWALL, _sandbox())
+        codex_subscription_usage.confirm_auth_injected(flow_mutated)
         flow_mutated.request.path = "/backend-api/wham/usage?mutated=1"
-        corroboration.finalize_response(flow_mutated)
+        codex_subscription_usage.finalize_response(flow_mutated)
     assert emitted == []
 
     # Release before finalize discards state without emitting.
@@ -415,8 +417,8 @@ def _make_ephemeral_rule(
         (b"authorization", b"Bearer secret-token"),
         (b"chatgpt-account-id", b"acct-123"),
     ),
-) -> corroboration.ephemeral_registry.Rule:
-    return corroboration.ephemeral_registry.Rule(
+) -> codex_subscription_usage.ephemeral_registry.Rule:
+    return codex_subscription_usage.ephemeral_registry.Rule(
         host=host,
         port=port,
         methods=frozenset({"GET"}),
@@ -459,13 +461,13 @@ def test_ephemeral_observes_usage_and_reset_credit_details_streamed_and_buffered
     compressed = gzip.compress(json.dumps(usage_payload).encode("utf-8"))
     flow = _make_ephemeral_flow(content=b"", headers={"content-encoding": "gzip"})
     rule = _make_ephemeral_rule(path="/backend-api/wham/usage")
-    corroboration.prepare_ephemeral_flow(flow, rule, "/backend-api/wham/usage")
-    observer = corroboration.ephemeral_response_stream_observer(flow)
+    codex_subscription_usage.prepare_ephemeral_flow(flow, rule, "/backend-api/wham/usage")
+    observer = codex_subscription_usage.ephemeral_response_stream_observer(flow)
     assert observer is not None
     observer(compressed[:12])
     observer(compressed[12:])
     observer(b"")
-    usage_body, details = corroboration.finalize_ephemeral_response(flow)
+    usage_body, details = codex_subscription_usage.finalize_ephemeral_response(flow)
     assert details is None
     assert usage_body == {
         "planType": "pro",
@@ -490,14 +492,14 @@ def test_ephemeral_observes_usage_and_reset_credit_details_streamed_and_buffered
         headers={"content-encoding": "zstd"},
     )
     details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
-    corroboration.prepare_ephemeral_flow(
+    codex_subscription_usage.prepare_ephemeral_flow(
         details_flow, details_rule, "/backend-api/wham/rate-limit-reset-credits"
     )
-    details_observer = corroboration.ephemeral_response_stream_observer(details_flow)
+    details_observer = codex_subscription_usage.ephemeral_response_stream_observer(details_flow)
     assert details_observer is not None
     details_observer(zstd_details)
     details_observer(b"")
-    usage_body2, details2 = corroboration.finalize_ephemeral_response(details_flow)
+    usage_body2, details2 = codex_subscription_usage.finalize_ephemeral_response(details_flow)
     assert usage_body2 is None
     assert details2 == {"nextExpiresAt": "2099-06-01T12:00:00Z"}
 
@@ -506,10 +508,10 @@ def test_ephemeral_observes_usage_and_reset_credit_details_streamed_and_buffered
         url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
         content=b'{"credits":[]}',
     )
-    corroboration.prepare_ephemeral_flow(
+    codex_subscription_usage.prepare_ephemeral_flow(
         empty_flow, details_rule, "/backend-api/wham/rate-limit-reset-credits"
     )
-    assert corroboration.finalize_ephemeral_response(empty_flow) == (
+    assert codex_subscription_usage.finalize_ephemeral_response(empty_flow) == (
         None,
         {"nextExpiresAt": None},
     )
@@ -519,16 +521,18 @@ def test_ephemeral_rejects_unauthenticated_query_malformed_and_released_flows() 
     # Missing required injected headers must not attach observation.
     missing_auth = _make_ephemeral_rule(inject_headers=((b"authorization", b"Bearer token"),))
     flow_unauth = _make_ephemeral_flow()
-    corroboration.prepare_ephemeral_flow(flow_unauth, missing_auth, "/backend-api/wham/usage")
-    assert corroboration.ephemeral_response_stream_observer(flow_unauth) is None
-    assert corroboration.finalize_ephemeral_response(flow_unauth) == (None, None)
+    codex_subscription_usage.prepare_ephemeral_flow(
+        flow_unauth, missing_auth, "/backend-api/wham/usage"
+    )
+    assert codex_subscription_usage.ephemeral_response_stream_observer(flow_unauth) is None
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_unauth) == (None, None)
 
     # Query string must not be observed.
     flow_query = _make_ephemeral_flow(url="https://chatgpt.com/backend-api/wham/usage?foo=1")
-    corroboration.prepare_ephemeral_flow(
+    codex_subscription_usage.prepare_ephemeral_flow(
         flow_query, _make_ephemeral_rule(), "/backend-api/wham/usage"
     )
-    assert corroboration.finalize_ephemeral_response(flow_query) == (None, None)
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_query) == (None, None)
 
     # Malformed reset-credit details body returns None (unavailable, not cached).
     details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
@@ -537,15 +541,15 @@ def test_ephemeral_rejects_unauthenticated_query_malformed_and_released_flows() 
             url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
             content=bad_body,
         )
-        corroboration.prepare_ephemeral_flow(
+        codex_subscription_usage.prepare_ephemeral_flow(
             flow_bad, details_rule, "/backend-api/wham/rate-limit-reset-credits"
         )
-        assert corroboration.finalize_ephemeral_response(flow_bad) == (None, None)
+        assert codex_subscription_usage.finalize_ephemeral_response(flow_bad) == (None, None)
 
     # Release discards buffered state before finalize.
     flow_released = _make_ephemeral_flow()
-    corroboration.prepare_ephemeral_flow(
+    codex_subscription_usage.prepare_ephemeral_flow(
         flow_released, _make_ephemeral_rule(), "/backend-api/wham/usage"
     )
-    corroboration.release_ephemeral_flow(flow_released)
-    assert corroboration.finalize_ephemeral_response(flow_released) == (None, None)
+    codex_subscription_usage.release_ephemeral_flow(flow_released)
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_released) == (None, None)

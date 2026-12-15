@@ -434,7 +434,7 @@ impl ObservationPublisher for SubscriptionUsageHandle {
         let account_id = request.account_id;
         let http_status = request.http_status;
         match SubscriptionUsageHandle::publish(self, run_id, &request).await {
-            Ok(_) => true,
+            Ok(()) => true,
             Err(error) => {
                 tracing::warn!(
                     run_id = %run_id,
@@ -1026,8 +1026,7 @@ mod tests {
                         }
                     }));
                 then.status(200).json_body(serde_json::json!({
-                    "status": "published",
-                    "nextCheckAtMs": 1_800_000_300_000_u64
+                    "status": "published"
                 }));
             })
             .await;

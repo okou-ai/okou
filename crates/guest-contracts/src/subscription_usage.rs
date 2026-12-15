@@ -1,12 +1,10 @@
-//! Shared contract for standalone guest subscription-usage probes.
+//! Shared contract for isolated guest subscription-usage probes.
 //!
-//! Ordinary Runs invoke the guest-agent library directly, while EphemeralTask
-//! runs invoke `/usr/local/bin/guest-agent subscription-usage <provider>` with
-//! literal arguments and no Run environment or payload scripts. Both paths
-//! act strictly as thin triggers that run the official provider CLI so the
-//! Runner host MITM proxy observes and extracts the upstream response.
-
-use serde::{Deserialize, Serialize};
+//! Running sandboxes invoke the guest-agent library directly, while
+//! EphemeralTasks invoke `/usr/local/bin/guest-agent subscription-usage <provider>`
+//! with literal arguments and no Run environment or payload scripts. Both
+//! paths run the official provider CLI so the Runner host MITM proxy observes
+//! and extracts the upstream response.
 
 /// Guest Agent helper subcommand name.
 pub const SUBSCRIPTION_USAGE_COMMAND: &str = "subscription-usage";
@@ -43,22 +41,13 @@ pub const SUBSCRIPTION_USAGE_PROXY_CA_ENV: [&str; 3] =
     ["SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE"];
 
 /// Supported subscription-usage provider adapters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubscriptionUsageProvider {
     /// OpenAI Codex / ChatGPT subscription via official `codex app-server`.
     Codex,
 }
 
 impl SubscriptionUsageProvider {
-    /// Stable CLI subcommand spelling for this provider.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Codex => SUBSCRIPTION_USAGE_CODEX_PROVIDER,
-        }
-    }
-
     /// Parse a CLI provider selector.
     #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
@@ -86,41 +75,6 @@ pub const fn is_valid_timeout_ms(timeout_ms: u64) -> bool {
         && timeout_ms <= SUBSCRIPTION_USAGE_MAX_TIMEOUT_MS
 }
 
-/// Typed CLI argument builder for invoking `guest-agent subscription-usage codex`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CodexSubscriptionUsageCliArgs {
-    /// Optional selected ChatGPT workspace/account ID.
-    pub account_id: Option<String>,
-    /// Skip the separate reset-credit detail lookup when true.
-    pub exclude_reset_credit_details: bool,
-    /// Optional wall-clock timeout in milliseconds within the shared bounds.
-    pub timeout_ms: Option<u64>,
-}
-
-impl CodexSubscriptionUsageCliArgs {
-    /// Construct literal `argv` entries starting at the guest-agent executable path.
-    #[must_use]
-    pub fn to_argv(&self, guest_agent_binary: &str) -> Vec<String> {
-        let mut argv = vec![
-            guest_agent_binary.to_string(),
-            SUBSCRIPTION_USAGE_COMMAND.to_string(),
-            SUBSCRIPTION_USAGE_CODEX_PROVIDER.to_string(),
-        ];
-        if let Some(account_id) = &self.account_id {
-            argv.push(SUBSCRIPTION_USAGE_FLAG_ACCOUNT_ID.to_string());
-            argv.push(account_id.clone());
-        }
-        if self.exclude_reset_credit_details {
-            argv.push(SUBSCRIPTION_USAGE_FLAG_EXCLUDE_RESET_CREDIT_DETAILS.to_string());
-        }
-        if let Some(timeout_ms) = self.timeout_ms {
-            argv.push(SUBSCRIPTION_USAGE_FLAG_TIMEOUT_MS.to_string());
-            argv.push(timeout_ms.to_string());
-        }
-        argv
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,27 +94,5 @@ mod tests {
         assert!(is_valid_timeout_ms(SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS));
         assert!(is_valid_timeout_ms(SUBSCRIPTION_USAGE_MAX_TIMEOUT_MS));
         assert!(!is_valid_timeout_ms(SUBSCRIPTION_USAGE_MAX_TIMEOUT_MS + 1));
-    }
-
-    #[test]
-    fn builds_exact_codex_cli_argv() {
-        let args = CodexSubscriptionUsageCliArgs {
-            account_id: Some("acct_workspace_1".to_string()),
-            exclude_reset_credit_details: true,
-            timeout_ms: Some(12_000),
-        };
-        assert_eq!(
-            args.to_argv("/usr/local/bin/guest-agent"),
-            vec![
-                "/usr/local/bin/guest-agent",
-                "subscription-usage",
-                "codex",
-                "--account-id",
-                "acct_workspace_1",
-                "--exclude-reset-credit-details",
-                "--timeout-ms",
-                "12000",
-            ]
-        );
     }
 }

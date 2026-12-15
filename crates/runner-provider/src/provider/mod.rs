@@ -18,8 +18,7 @@ pub use api::{ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths};
 pub use connector_runtime_sync::{ConnectorRuntimeSyncHandle, ConnectorRuntimeSyncRegistration};
 pub use local::LocalProvider;
 pub use subscription_usage::{
-    PublishSubscriptionUsageRequest, PublishSubscriptionUsageResponse, SubscriptionUsageHandle,
-    SubscriptionUsageStatusResponse,
+    PublishSubscriptionUsageRequest, SubscriptionUsageHandle, SubscriptionUsageStatusResponse,
 };
 
 use std::path::{Path, PathBuf};

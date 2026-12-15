@@ -6,9 +6,9 @@ import {
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import {
   runnersSubscriptionUsageContract,
-  type RunnerSubscriptionUsageBody,
   type RunnerSubscriptionUsagePublishRequest,
 } from "@okouai/api-contracts/contracts/runners";
+import type { SubscriptionUsageObservedBody } from "@okouai/api-contracts/contracts/subscription-usage-observation";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
@@ -127,7 +127,7 @@ function makeUsageBody(options: {
   readonly weeklyUsed?: number;
   readonly balance?: number;
   readonly availableCount?: number;
-}): RunnerSubscriptionUsageBody {
+}): SubscriptionUsageObservedBody {
   return {
     planType: options.planType ?? "pro",
     primaryWindow: {
@@ -409,7 +409,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           httpStatus: 200,
           body: makeUsageBody({ baseMs: now() }),
         }),
-      ).resolves.toMatchObject({ status: "ignored" });
+      ).resolves.toStrictEqual({ status: "ignored" });
 
       // Enable flag and switch active default to Account B.
       await setFeatureSwitches(actor, {
@@ -437,7 +437,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           httpStatus: 200,
           body: makeUsageBody({ baseMs: now(), fiveHourUsed: 99 }),
         }),
-      ).resolves.toMatchObject({ status: "ignored" });
+      ).resolves.toStrictEqual({ status: "ignored" });
 
       // Run bound to A collects and publishes strictly to A.
       await expect(getUsageStatus(runId)).resolves.toStrictEqual({
@@ -454,7 +454,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             fiveHourUsed: 33,
           }),
         }),
-      ).resolves.toMatchObject({ status: "published" });
+      ).resolves.toStrictEqual({ status: "published" });
 
       // After Run completion, status stops and post-end observations are ignored.
       await webhooks.requestAgentComplete(
@@ -475,7 +475,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           httpStatus: 200,
           body: makeUsageBody({ baseMs: now() }),
         }),
-      ).resolves.toMatchObject({ status: "ignored" });
+      ).resolves.toStrictEqual({ status: "ignored" });
     },
   );
 
@@ -558,10 +558,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           availableCount: 2,
         }),
       });
-      expect(published.status).toBe("published");
-      expect(published.nextCheckAtMs).toBeGreaterThanOrEqual(
-        start + FIVE_MINUTES_MS,
-      );
+      expect(published).toStrictEqual({ status: "published" });
 
       // List reads receive fresh snapshot with 0 EphemeralTask and 0 direct reads.
       const item = await listSubscription(actor, account.providerId);
@@ -694,7 +691,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           body: makeUsageBody({ baseMs: t }),
         },
       ]) {
-        await expect(publishUsage(runId, bad)).resolves.toMatchObject({
+        await expect(publishUsage(runId, bad)).resolves.toStrictEqual({
           status: "ignored",
         });
       }
@@ -712,7 +709,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             availableCount: 2,
           }),
         }),
-      ).resolves.toMatchObject({ status: "published" });
+      ).resolves.toStrictEqual({ status: "published" });
 
       // Out-of-order observation at or before subscriptionUsageCachedAt is ignored.
       await expect(
@@ -722,7 +719,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           httpStatus: 200,
           body: makeUsageBody({ baseMs: t, fiveHourUsed: 15 }),
         }),
-      ).resolves.toMatchObject({ status: "ignored" });
+      ).resolves.toStrictEqual({ status: "ignored" });
 
       await expect(
         listSubscription(actor, account.providerId),
@@ -747,7 +744,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             availableCount: 0,
           }),
         }),
-      ).resolves.toMatchObject({ status: "published" });
+      ).resolves.toStrictEqual({ status: "published" });
       await expect(
         listSubscription(actor, account.providerId),
       ).resolves.toMatchObject({
@@ -764,7 +761,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           observedAtMs: t,
           httpStatus: 401,
         }),
-      ).resolves.toMatchObject({ status: "auth_rejected" });
+      ).resolves.toStrictEqual({ status: "auth_rejected" });
       await expect(getUsageStatus(runId)).resolves.toMatchObject({
         action: "skip",
       });
@@ -774,7 +771,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           observedAtMs: t + 1000,
           httpStatus: 401,
         }),
-      ).resolves.toMatchObject({ status: "ignored" });
+      ).resolves.toStrictEqual({ status: "ignored" });
     },
   );
 
@@ -830,7 +827,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             resetCreditsAvailableCount: 1,
           },
         }),
-      ).resolves.toMatchObject({ status: "published" });
+      ).resolves.toStrictEqual({ status: "published" });
       await expect(
         listSubscription(actor, account.providerId),
       ).resolves.toMatchObject({
@@ -852,7 +849,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             resetCreditsAvailableCount: 9,
           },
         }),
-      ).resolves.toMatchObject({ status: "ignored" });
+      ).resolves.toStrictEqual({ status: "ignored" });
       await expect(
         listSubscription(actor, account.providerId),
       ).resolves.toMatchObject({
@@ -874,7 +871,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
             credits: { unlimited: false, balance: 15 },
           },
         }),
-      ).resolves.toMatchObject({ status: "published" });
+      ).resolves.toStrictEqual({ status: "published" });
       const afterAbsentReset = await listSubscription(
         actor,
         account.providerId,
@@ -911,7 +908,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           httpStatus: 200,
           body: makeUsageBody({ baseMs: beforeResetMs, fiveHourUsed: 95 }),
         }),
-      ).resolves.toMatchObject({ status: "ignored" });
+      ).resolves.toStrictEqual({ status: "ignored" });
 
       // Post-reset observation succeeds.
       await expect(
@@ -921,7 +918,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           httpStatus: 200,
           body: makeUsageBody({ baseMs: t, fiveHourUsed: 5 }),
         }),
-      ).resolves.toMatchObject({ status: "published" });
+      ).resolves.toStrictEqual({ status: "published" });
 
       // 4. Reconnecting credentials advances updatedAt; delayed pre-reconnect 401 is ignored.
       const beforeReconnectMs = t + 5000;
@@ -949,7 +946,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           observedAtMs: beforeReconnectMs,
           httpStatus: 401,
         }),
-      ).resolves.toMatchObject({ status: "ignored" });
+      ).resolves.toStrictEqual({ status: "ignored" });
       await expect(getUsageStatus(runId)).resolves.toStrictEqual({
         action: "collect",
       });

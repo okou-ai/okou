@@ -1,13 +1,12 @@
 //! Shared subscription-usage probe module and pre-init CLI helper.
 //!
-//! Ordinary Runs call [`collect_codex`] directly in-process with a
+//! Running sandboxes call [`collect_codex`] directly in-process with a
 //! [`CancellationToken`]. EphemeralTasks invoke the packaged rootfs entry point
 //! `/usr/local/bin/guest-agent subscription-usage codex`, dispatched before
 //! ordinary Guest Agent initialization via [`run_from_args`].
 //!
-//! Both entry points are thin triggers: they run the official provider CLI in
-//! an isolated workspace so the host MITM proxy observes and extracts the
-//! upstream response, and emit no snapshot JSON on stdout.
+//! Both entry points run the official provider CLI in an isolated workspace so
+//! the host MITM proxy observes and extracts the upstream response.
 
 mod codex;
 mod workspace;
@@ -49,39 +48,12 @@ impl ProxyCaEnv {
         Self { entries }
     }
 
-    /// Construct explicit proxy CA environment overrides (used by callers with
-    /// an already-captured runtime environment or tests).
-    #[must_use]
-    pub fn from_overrides(
-        ssl_cert_file: Option<OsString>,
-        node_extra_ca_certs: Option<OsString>,
-        requests_ca_bundle: Option<OsString>,
-    ) -> Self {
-        let overrides = [
-            ("SSL_CERT_FILE", ssl_cert_file),
-            ("NODE_EXTRA_CA_CERTS", node_extra_ca_certs),
-            ("REQUESTS_CA_BUNDLE", requests_ca_bundle),
-        ];
-        let mut entries = Vec::with_capacity(SUBSCRIPTION_USAGE_PROXY_CA_ENV.len());
-        for (name, default) in TRUSTED_ROOTFS_ENVIRONMENT {
-            if let Some((_, value)) = overrides.iter().find(|(key, _)| key == name) {
-                let resolved = value
-                    .as_ref()
-                    .filter(|v| !v.is_empty())
-                    .cloned()
-                    .unwrap_or_else(|| OsString::from(*default));
-                entries.push((*name, resolved));
-            }
-        }
-        Self { entries }
-    }
-
     pub(crate) fn entries(&self) -> &[(&'static str, OsString)] {
         &self.entries
     }
 }
 
-/// Request options for an isolated Codex subscription-usage trigger.
+/// Request options for an isolated Codex subscription-usage probe.
 #[derive(Debug, Clone)]
 pub struct CodexSubscriptionUsageRequest {
     /// Optional selected ChatGPT workspace/account ID.
@@ -92,17 +64,6 @@ pub struct CodexSubscriptionUsageRequest {
     pub timeout: Duration,
     /// Trusted proxy CA environment passed to the isolated Codex child.
     pub proxy_ca_env: ProxyCaEnv,
-}
-
-impl Default for CodexSubscriptionUsageRequest {
-    fn default() -> Self {
-        Self {
-            account_id: None,
-            exclude_reset_credit_details: false,
-            timeout: Duration::from_millis(SUBSCRIPTION_USAGE_DEFAULT_TIMEOUT_MS),
-            proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
-        }
-    }
 }
 
 /// Trigger an isolated, bounded Codex `account/rateLimits/read` in-process so

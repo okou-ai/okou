@@ -25,8 +25,8 @@ pub struct ObservedSubscriptionUsageWindow {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ObservedSubscriptionUsageCredits {
     pub unlimited: bool,
-    // Omitted by the MITM addon when invalid/absent, serialized as `null`
-    // for the API publish contract (`balance: number().nonnegative().nullable()`).
+    // Defaults to `None` when omitted and serializes as `null` to match
+    // the API contract (`balance: number().nonnegative().nullable()`).
     #[serde(default)]
     pub balance: Option<f64>,
 }

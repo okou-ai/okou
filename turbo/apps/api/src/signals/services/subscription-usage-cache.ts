@@ -440,7 +440,7 @@ function liveFutureExpiry(
   return Number.isFinite(parsedMs) && parsedMs > nowMs ? expiry : null;
 }
 
-// `expiry === null` clears expiry (direct read observed no live expiry);
+// `expiry === null` clears expiry (read observed no live expiry);
 // `expiry === undefined` means this read did not fetch expiry details, so a
 // live future prior expiry is preserved while reset credits remain available.
 function codexResetCreditExpiry(

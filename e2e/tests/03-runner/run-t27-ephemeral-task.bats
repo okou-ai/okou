@@ -245,7 +245,7 @@ SH
         .stdoutTruncated != false or .stderrTruncated != false then
         error("Unexpected ephemeral task envelope for guest-agent probe: status=\(.status), exitCode=\(.exitCode)")
       elif .stdout != "" or .stderr != "" then
-        error("Thin guest-agent subscription-usage trigger must produce empty stdout/stderr: stdout=\(.stdout | @json), stderr=\(.stderr | @json)")
+        error("guest-agent subscription-usage probe must produce empty stdout/stderr: stdout=\(.stdout | @json), stderr=\(.stderr | @json)")
       elif .egress == null or .egress.requests != [] or .egress.requestsTruncated != false or (.egress.deniedCount // 0) < 1 then
         error("Expected blocked outbound probe attempt with empty allowed egress summary: \(.egress)")
       else true end

@@ -40,7 +40,7 @@ PREFIX = b"VM0_SUBSCRIPTION_USAGE_OBSERVATION_V1 "
 MAX_DECODED_BYTES = 64 * 1024
 MAX_SAFE_INT = (1 << 53) - 1
 
-_FLOW_STATE = "_subscription_usage_corroboration_state"
+_FLOW_STATE = "_codex_subscription_usage_state"
 _EPHEMERAL_FLOW_STATE = "_ephemeral_subscription_usage_state"
 _CODEX_FIREWALL_NAME = "model-provider:codex-oauth-token"
 _CODEX_PROVIDER_TYPE = "codex-oauth-token"

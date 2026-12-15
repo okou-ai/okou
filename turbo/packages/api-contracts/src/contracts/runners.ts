@@ -39,10 +39,7 @@ import {
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
 } from "./runner-primitives";
-import {
-  subscriptionUsageObservedBodySchema,
-  type SubscriptionUsageObservedWindow,
-} from "./subscription-usage-observation";
+import { subscriptionUsageObservedBodySchema } from "./subscription-usage-observation";
 
 export {
   MIN_EPOCH_MS_TIMESTAMP,
@@ -1050,18 +1047,15 @@ const runnerSubscriptionUsageStatusResponseSchema = discriminatedUnion(
   ],
 );
 
-const runnerSubscriptionUsageBodySchema = subscriptionUsageObservedBodySchema;
-
 const runnerSubscriptionUsagePublishRequestSchema = object({
   accountId: uuid(),
   observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
   httpStatus: number().int().min(100).max(599),
-  body: runnerSubscriptionUsageBodySchema.optional(),
+  body: subscriptionUsageObservedBodySchema.optional(),
 }).strict();
 
 const runnerSubscriptionUsagePublishResponseSchema = object({
   status: zEnum(["published", "auth_rejected", "ignored"]),
-  nextCheckAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
 }).strict();
 
 export const runnersSubscriptionUsageContract = c.router({
@@ -1180,10 +1174,6 @@ export type RunnersConnectorRuntimeSyncContract =
   typeof runnersConnectorRuntimeSyncContract;
 export type RunnerSubscriptionUsageStatusResponse = zInfer<
   typeof runnerSubscriptionUsageStatusResponseSchema
->;
-export type RunnerSubscriptionUsageWindow = SubscriptionUsageObservedWindow;
-export type RunnerSubscriptionUsageBody = zInfer<
-  typeof runnerSubscriptionUsageBodySchema
 >;
 export type RunnerSubscriptionUsagePublishRequest = zInfer<
   typeof runnerSubscriptionUsagePublishRequestSchema

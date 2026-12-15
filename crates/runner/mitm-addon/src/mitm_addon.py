@@ -52,6 +52,7 @@ import aws_sigv4_hash_executor
 import builtin_connector_diagnostics
 import builtin_host_policy
 import codex_model_catalog_cache
+import codex_subscription_usage
 import connection_endpoints
 import connector_diagnostics
 import connector_intent
@@ -86,7 +87,6 @@ import run_usage
 import runner_control
 import runner_flush_lifecycle
 import subscription_usage
-import subscription_usage_corroboration
 import tcp_logging
 import terminal_usage
 import upstream_admission
@@ -799,7 +799,7 @@ def _handle_ephemeral_request(
         *rule.inject_headers,
     )
     if index is not None:
-        subscription_usage_corroboration.prepare_ephemeral_flow(flow, rule, classification.path)
+        codex_subscription_usage.prepare_ephemeral_flow(flow, rule, classification.path)
 
 
 _EPHEMERAL_RETRY_AFTER_STATUS_CODES = frozenset({429, 503})
@@ -818,11 +818,11 @@ def _finish_ephemeral_http(flow: http.HTTPFlow, *, completed: bool) -> None:
     _ephemeral_body_budget.release_from_flow(flow)
     observation = flow.metadata.pop(_EPHEMERAL_OBSERVATION, None)
     if completed:
-        usage_body, reset_credit_details = (
-            subscription_usage_corroboration.finalize_ephemeral_response(flow)
+        usage_body, reset_credit_details = codex_subscription_usage.finalize_ephemeral_response(
+            flow
         )
     else:
-        subscription_usage_corroboration.release_ephemeral_flow(flow)
+        codex_subscription_usage.release_ephemeral_flow(flow)
         usage_body, reset_credit_details = None, None
     if observation is not None and flow.response is not None:
         client_ip, registration, index = observation
@@ -2071,7 +2071,7 @@ async def request(flow: http.HTTPFlow) -> None:
         aws_sigv4_body_admission.release_from_flow(flow)
         public_destination_body_admission.release_from_flow(flow)
         managed_openrouter.release_from_flow(flow)
-        subscription_usage_corroboration.release_flow(flow)
+        codex_subscription_usage.release_flow(flow)
         terminal_usage.release_tracked_flow(flow)
         raise
     finally:
@@ -2088,10 +2088,10 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     if request_classification.EPHEMERAL_FLOW in flow.metadata:
         if flow.response is not None:
             if flow.response.status_code == _HTTP_SWITCHING_PROTOCOLS:
-                subscription_usage_corroboration.release_ephemeral_flow(flow)
+                codex_subscription_usage.release_ephemeral_flow(flow)
                 flow.kill()
             else:
-                observer = subscription_usage_corroboration.ephemeral_response_stream_observer(flow)
+                observer = codex_subscription_usage.ephemeral_response_stream_observer(flow)
                 if observer is not None:
 
                     def _observe_ephemeral_chunk(chunk: bytes) -> bytes:
@@ -2141,7 +2141,7 @@ def _release_terminal_flow_state(
     request_streaming.release_request_stream_state(flow)
     connector_diagnostics.release_flow_state(flow)
     codex_model_catalog_cache.release_flow_state(flow)
-    subscription_usage_corroboration.release_flow(flow)
+    codex_subscription_usage.release_flow(flow)
     response_streaming.release_response_stream_state(flow)
     auth_base_forwarder.release_forward_request_admission_from_flow(flow)
     public_destination_body_admission.release_from_flow(flow)
@@ -2356,7 +2356,7 @@ def _finish_response_handling(
     if not model_websocket_usage.is_enabled(flow):
         run_usage.observe_terminal_http(flow)
         subscription_usage.report_http(flow, latency_ms=latency_ms)
-    subscription_usage_corroboration.finalize_response(flow)
+    codex_subscription_usage.finalize_response(flow)
 
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 

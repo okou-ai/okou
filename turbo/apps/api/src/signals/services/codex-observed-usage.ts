@@ -9,25 +9,21 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
-  codexResetWindow,
   codexUsageFromWindows,
-  codexWindowPeriod,
   providerUsageWindow,
 } from "./subscription-usage-windows";
 
 const MAX_RFC3339_EPOCH_SECONDS = 253_402_300_799;
 
-export interface ObservedCodexUsage {
+interface ObservedCodexUsage {
   readonly planType: string | null;
   readonly usage: SubscriptionUsageMetadata | null;
   readonly credits: SubscriptionCreditsMetadata | null;
   readonly resetCredits: number | null;
-  readonly resetPeriod: string | null;
-  readonly nextResetAt: Date | null;
   readonly hasUsableData: boolean;
 }
 
-export function parseObservedCodexWindow(
+function parseObservedCodexWindow(
   raw: SubscriptionUsageObservedWindow | undefined,
   observedAtMs: number,
 ): SubscriptionUsageWindowMetadata | null {
@@ -67,10 +63,6 @@ export function buildObservedCodexUsage(
     observedAtMs,
   );
   const usage = codexUsageFromWindows(primary, secondary, nowMs);
-  const resetWindow = codexResetWindow(
-    usage?.fiveHour ?? null,
-    usage?.weekly ?? null,
-  );
   const trimmedPlan = hostBody.planType?.trim();
   const planType =
     trimmedPlan && trimmedPlan.toLowerCase() !== "unknown" ? trimmedPlan : null;
@@ -92,8 +84,6 @@ export function buildObservedCodexUsage(
     usage,
     credits,
     resetCredits,
-    resetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
-    nextResetAt: resetWindow?.resetAt ?? null,
     hasUsableData,
   };
 }

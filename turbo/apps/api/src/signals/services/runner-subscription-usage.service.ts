@@ -27,7 +27,6 @@ import {
 } from "./subscription-usage-cache";
 
 const CODEX_PROVIDER_TYPE = "codex-oauth-token";
-const RETRY_DELAY_MS = 60_000;
 const MIN_NEXT_CHECK_DELAY_MS = 1000;
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
@@ -40,23 +39,12 @@ interface EligibleRunScope {
   readonly accountId: string;
 }
 
-function clampNextCheckAtMs(
-  candidateMs: number,
-  nowMs: number,
-  minDelayMs = MIN_NEXT_CHECK_DELAY_MS,
-): number {
-  return Math.max(Math.trunc(candidateMs), nowMs + minDelayMs);
-}
-
-function nextCheckFromAccount(
-  account: AccountRow,
-  nowMs: number,
-  minDelayMs = MIN_NEXT_CHECK_DELAY_MS,
-): number {
-  return clampNextCheckAtMs(
-    nextSubscriptionUsageCheckAtMs(storedSubscription(account), nowMs),
-    nowMs,
-    minDelayMs,
+function nextCheckFromAccount(account: AccountRow, nowMs: number): number {
+  return Math.max(
+    Math.trunc(
+      nextSubscriptionUsageCheckAtMs(storedSubscription(account), nowMs),
+    ),
+    nowMs + MIN_NEXT_CHECK_DELAY_MS,
   );
 }
 
@@ -331,19 +319,8 @@ const commitObservedAccountUsage$ = command(
         { binding: account.id },
       );
     }
-    const advancedQuotaFreshness =
-      observed !== null &&
-      (cacheUpdate.subscriptionUsageCachedAt?.getTime() ?? null) !==
-        (account.subscriptionUsageCachedAt?.getTime() ?? null);
     return {
       status: isAuthRejected ? "auth_rejected" : "published",
-      nextCheckAtMs: nextCheckFromAccount(
-        updated,
-        nowMs,
-        isAuthRejected || advancedQuotaFreshness
-          ? MIN_NEXT_CHECK_DELAY_MS
-          : RETRY_DELAY_MS,
-      ),
     };
   },
 );
@@ -358,10 +335,9 @@ export const publishRunnerSubscriptionUsage$ = command(
     signal: AbortSignal,
   ): Promise<RunnerSubscriptionUsagePublishResponse> => {
     const nowMs = now();
-    const retryLaterMs = nowMs + RETRY_DELAY_MS;
     const parsed = parseObservationPayload(args.body, nowMs);
     if (!parsed) {
-      return { status: "ignored", nextCheckAtMs: retryLaterMs };
+      return { status: "ignored" };
     }
 
     const scope = await set(
@@ -373,7 +349,7 @@ export const publishRunnerSubscriptionUsage$ = command(
       signal,
     );
     if (!scope) {
-      return { status: "ignored", nextCheckAtMs: retryLaterMs };
+      return { status: "ignored" };
     }
 
     const featureSwitchContext = await get(
@@ -386,12 +362,12 @@ export const publishRunnerSubscriptionUsage$ = command(
         featureSwitchContext,
       )
     ) {
-      return { status: "ignored", nextCheckAtMs: retryLaterMs };
+      return { status: "ignored" };
     }
 
     const account = await set(loadConnectedCodexAccount$, scope, signal);
     if (!account || account.needsReconnect) {
-      return { status: "ignored", nextCheckAtMs: retryLaterMs };
+      return { status: "ignored" };
     }
     if (
       shouldIgnoreObservation(
@@ -401,10 +377,7 @@ export const publishRunnerSubscriptionUsage$ = command(
         nowMs,
       )
     ) {
-      return {
-        status: "ignored",
-        nextCheckAtMs: nextCheckFromAccount(account, nowMs),
-      };
+      return { status: "ignored" };
     }
 
     const result = await set(
@@ -417,6 +390,6 @@ export const publishRunnerSubscriptionUsage$ = command(
       },
       signal,
     );
-    return result ?? { status: "ignored", nextCheckAtMs: retryLaterMs };
+    return result ?? { status: "ignored" };
   },
 );

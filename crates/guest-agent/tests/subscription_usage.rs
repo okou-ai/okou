@@ -285,7 +285,7 @@ fn assert_empty_stdout(output: &Output) -> TestResult {
     let stdout = std::str::from_utf8(&output.stdout)?;
     assert!(
         stdout.is_empty(),
-        "expected empty stdout for thin trigger helper, got: {stdout}"
+        "expected empty stdout from subscription-usage probe, got: {stdout}"
     );
     Ok(())
 }
@@ -1444,7 +1444,7 @@ wait
         account_id: Some("acct_inproc".to_string()),
         exclude_reset_credit_details: true,
         timeout: Duration::from_secs(5),
-        proxy_ca_env: ProxyCaEnv::from_overrides(None, None, None),
+        proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
     };
     assert!(!collect_codex(&request, cancel).await);
 
@@ -1453,7 +1453,7 @@ wait
         account_id: Some("bad account id".to_string()),
         exclude_reset_credit_details: true,
         timeout: Duration::from_secs(5),
-        proxy_ca_env: ProxyCaEnv::from_overrides(None, None, None),
+        proxy_ca_env: ProxyCaEnv::from_process_or_rootfs_defaults(),
     };
     assert!(!collect_codex(&bad_request, CancellationToken::new()).await);
     Ok(())

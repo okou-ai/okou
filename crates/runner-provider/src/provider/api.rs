@@ -8,8 +8,7 @@ use super::builtin_firewall_catalog::{
 };
 use super::connector_runtime_sync::ConnectorRuntimeSyncHandle;
 use super::subscription_usage::{
-    PublishSubscriptionUsageRequest, PublishSubscriptionUsageResponse, SubscriptionUsageHandle,
-    SubscriptionUsageStatusResponse,
+    PublishSubscriptionUsageRequest, SubscriptionUsageHandle, SubscriptionUsageStatusResponse,
 };
 use super::{
     CompletionAuth, CompletionAuthError, CompletionReportTiming, ExecutionJob, JobProvider,
@@ -757,7 +756,7 @@ impl ApiClient {
         run_id: RunId,
         request: &PublishSubscriptionUsageRequest,
         timeout: Duration,
-    ) -> ProviderResult<PublishSubscriptionUsageResponse> {
+    ) -> ProviderResult<()> {
         const LABEL: &str = "subscription usage publish";
         let run_id = run_id.to_string();
         let resp = send_api(
@@ -776,8 +775,8 @@ impl ApiClient {
         )
         .await?;
 
-        let resp = check_api_status(resp, LABEL).await?;
-        decode_api_json(resp, LABEL).await
+        check_api_status(resp, LABEL).await?;
+        Ok(())
     }
 
     pub(super) async fn get_builtin_firewall_catalog(

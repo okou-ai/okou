@@ -77,12 +77,9 @@ export interface CodexEphemeralUsageMetrics {
   providerCalls: number;
 }
 
-export interface CodexEphemeralUsageMetadata {
+interface CodexEphemeralUsageMetadata {
   readonly accountEmail: string | null;
-  readonly workspaceName: null;
   readonly planType: string | null;
-  readonly subscriptionResetPeriod: string | null;
-  readonly subscriptionNextResetAt: Date | null;
   readonly subscriptionUsage: SubscriptionUsageMetadata | null;
   readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
   readonly subscriptionResetCredits: number | null;
@@ -505,10 +502,7 @@ function resolveHostObservedMetadata(args: {
 
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(idToken),
-    workspaceName: null,
     planType: observed.planType,
-    subscriptionResetPeriod: observed.resetPeriod,
-    subscriptionNextResetAt: observed.nextResetAt,
     subscriptionUsage: observed.usage,
     subscriptionCredits: observed.credits,
     subscriptionResetCredits: observed.resetCredits,

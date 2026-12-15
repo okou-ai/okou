@@ -149,11 +149,8 @@ function makeEphemeralResponse(
     readonly excludeDetails?: boolean;
     readonly nextExpiresAt?: string | null;
     readonly stdout?: string;
-    readonly stderr?: string;
     readonly status?: "completed" | "timed_out" | "failed";
     readonly exitCode?: number | null;
-    readonly stdoutTruncated?: boolean;
-    readonly stderrTruncated?: boolean;
     readonly egress?: {
       readonly requests: readonly {
         readonly host: string;
@@ -222,9 +219,9 @@ function makeEphemeralResponse(
     status: options.status ?? "completed",
     exitCode: options.exitCode === undefined ? 0 : options.exitCode,
     stdout: options.stdout ?? "",
-    stderr: options.stderr ?? "",
-    stdoutTruncated: options.stdoutTruncated ?? false,
-    stderrTruncated: options.stderrTruncated ?? false,
+    stderr: "",
+    stdoutTruncated: false,
+    stderrTruncated: false,
     files: [],
     egress: options.egress === undefined ? defaultEgress : options.egress,
   };
@@ -929,7 +926,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(direct.calls).toBe(0);
   });
 
-  it("rejects malformed, truncated, missing-body, or uncorroborated 200 OK task responses without caching or falling back", async () => {
+  it("rejects malformed, truncated, missing-body, or unobserved 200 OK task responses without caching or falling back", async () => {
     const runner = await setupOfficialRunner();
     const member = await setupMember(true);
     const direct = blockDirectChatgpt();
@@ -1040,14 +1037,10 @@ describe("Codex ephemeral subscription usage routes", () => {
         },
       },
       {
-        name: "ok status without corroborated usage 200 even with spoofed stdout",
+        name: "completed task without host-observed usage 200 even if guest writes stdout",
         build: (taskId) => {
           return makeEphemeralResponse(taskId, {
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "ok",
-              snapshot: { planType: "pro" },
-            }),
+            stdout: "unexpected guest stdout",
             egress: {
               requests: [],
               requestsTruncated: false,
@@ -1403,7 +1396,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(direct.calls).toBe(0);
   });
 
-  it("ignores uncorroborated guest 401 errors when host egress did not observe 401", async () => {
+  it("ignores guest exit failure when host egress did not observe 401", async () => {
     const start = Date.UTC(2030, 5, 4, 15, 0, 0);
     mockNow(start);
     const runner = await setupOfficialRunner();
@@ -1418,12 +1411,7 @@ describe("Codex ephemeral subscription usage routes", () => {
         return HttpResponse.json(
           makeEphemeralResponse(body.taskId, {
             exitCode: 1,
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "error",
-              snapshot: null,
-              failure: { code: "upstream_auth", upstreamStatus: 401 },
-            }),
+            stdout: "unexpected guest error output",
             egress: {
               requests: [
                 {
@@ -1457,7 +1445,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(created.body.provider.subscriptionUsage).toBeNull();
     expect(ephemeralCalls).toBe(1);
 
-    // Without host-corroborated 401, usageRetryAfterMs must NOT be armed:
+    // Without a host-observed 401, usageRetryAfterMs must NOT be armed:
     // the very next automatic list immediately retries and caches the real snapshot.
     server.use(
       http.post(runner.url, async ({ request }) => {

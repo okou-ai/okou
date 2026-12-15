@@ -79,18 +79,4 @@ export const rustDecodePathBindings = [
     rustConstName: "RESPONSE",
     rustDoc: ["Decode-path schema for the subscription usage status response."],
   },
-  {
-    schema: runnersSubscriptionUsageContract.publish.responses[200],
-    rustModulePath: [
-      "runners",
-      "runs",
-      "by_run_id",
-      "subscription_usage",
-      "publish",
-    ],
-    rustConstName: "RESPONSE",
-    rustDoc: [
-      "Decode-path schema for the subscription usage publish response.",
-    ],
-  },
 ] as const satisfies readonly RustDecodePathBinding[];

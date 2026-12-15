@@ -21,6 +21,7 @@ from typing import NamedTuple
 from mitmproxy import http
 
 import body_decoding
+import codex_subscription_usage
 import content_encoding
 import flow_metadata
 import flow_metadata_keys as metadata_keys
@@ -31,7 +32,6 @@ import openrouter_routing_log
 import response_inspection
 import run_usage
 import stream_capture
-import subscription_usage_corroboration
 import usage
 import websocket_handshake
 from body_limits import STREAM_BUFFER_LIMIT
@@ -629,7 +629,7 @@ def _discard_upstream_response_body(_chunk: bytes) -> bytes:
 
 def replace_with_empty_bad_gateway(flow: http.HTTPFlow) -> None:
     """Replace the response with an empty 502 and discard the upstream body."""
-    subscription_usage_corroboration.release_flow(flow)
+    codex_subscription_usage.release_flow(flow)
     flow.response = http.Response.make(
         _HTTP_STATUS_BAD_GATEWAY,
         b"",
@@ -670,7 +670,7 @@ def configure_response_stream(
         return
 
     response_parser = setup.parser
-    corroboration_observer = subscription_usage_corroboration.response_stream_observer(flow)
+    subscription_usage_observer = codex_subscription_usage.response_stream_observer(flow)
     needs_buffered_fallback = setup.needs_buffered_fallback
     retain_body = flow_metadata.should_capture_body(flow.metadata) or needs_buffered_fallback
     capture = stream_capture.StreamCapture() if retain_body else None
@@ -682,8 +682,8 @@ def configure_response_stream(
         if response_parser is not None:
             response_parser(chunk)
             run_usage.observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
-        if corroboration_observer is not None:
-            corroboration_observer(chunk)
+        if subscription_usage_observer is not None:
+            subscription_usage_observer(chunk)
         return chunk
 
     flow.response.stream = stream_and_observe

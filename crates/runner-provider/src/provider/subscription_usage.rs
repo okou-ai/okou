@@ -37,13 +37,6 @@ pub struct PublishSubscriptionUsageRequest {
     pub body: Option<ObservedSubscriptionUsageBody>,
 }
 
-/// Response body for `POST /api/runners/runs/:runId/subscription-usage`.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PublishSubscriptionUsageResponse {
-    pub next_check_at_ms: u64,
-}
-
 /// Runner-owned API client handle for running-sandbox subscription usage.
 #[derive(Clone)]
 pub struct SubscriptionUsageHandle {
@@ -65,7 +58,7 @@ impl SubscriptionUsageHandle {
         &self,
         run_id: RunId,
         request: &PublishSubscriptionUsageRequest,
-    ) -> ProviderResult<PublishSubscriptionUsageResponse> {
+    ) -> ProviderResult<()> {
         self.api
             .publish_subscription_usage(run_id, request, PUBLISH_TIMEOUT)
             .await
@@ -147,13 +140,12 @@ mod tests {
                         "httpStatus": 401
                     }));
                 then.status(200).json_body(serde_json::json!({
-                    "status": "auth_rejected",
-                    "nextCheckAtMs": 1_800_003_600_000_u64
+                    "status": "auth_rejected"
                 }));
             })
             .await;
 
-        let response = handle
+        handle
             .publish(
                 run_id,
                 &PublishSubscriptionUsageRequest {
@@ -165,12 +157,6 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(
-            response,
-            PublishSubscriptionUsageResponse {
-                next_check_at_ms: 1_800_003_600_000,
-            }
-        );
         mock.assert_calls_async(1).await;
     }
 }

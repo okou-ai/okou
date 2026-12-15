@@ -2,7 +2,7 @@ import { boolean, number, object, string, type infer as zInfer } from "zod";
 
 const RFC3339_UTC_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u;
 
-export const subscriptionUsageObservedWindowSchema = object({
+const subscriptionUsageObservedWindowSchema = object({
   usedPercent: number().min(0).max(100).optional(),
   limitWindowSeconds: number()
     .int()
@@ -21,7 +21,7 @@ export const subscriptionUsageObservedWindowSchema = object({
     .optional(),
 }).strict();
 
-export const subscriptionUsageObservedCreditsSchema = object({
+const subscriptionUsageObservedCreditsSchema = object({
   unlimited: boolean(),
   balance: number().nonnegative().nullable(),
 }).strict();
@@ -45,12 +45,6 @@ export const subscriptionUsageObservedResetCreditDetailsSchema = object({
 export type SubscriptionUsageObservedWindow = zInfer<
   typeof subscriptionUsageObservedWindowSchema
 >;
-export type SubscriptionUsageObservedCredits = zInfer<
-  typeof subscriptionUsageObservedCreditsSchema
->;
 export type SubscriptionUsageObservedBody = zInfer<
   typeof subscriptionUsageObservedBodySchema
->;
-export type SubscriptionUsageObservedResetCreditDetails = zInfer<
-  typeof subscriptionUsageObservedResetCreditDetailsSchema
 >;

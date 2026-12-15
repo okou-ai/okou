@@ -296,7 +296,7 @@ export function prepareCodexResetCreditExpiryRead(
   return readerForEntry(cache, key, entry);
 }
 
-export interface EphemeralResetCreditDetailsObservation {
+interface EphemeralResetCreditDetailsObservation {
   readonly status: number | null;
   readonly retryAfterSeconds?: number;
   readonly resetCreditDetails?: {
@@ -304,7 +304,7 @@ export interface EphemeralResetCreditDetailsObservation {
   };
 }
 
-export interface EphemeralResetCreditAfterDispatchInput {
+interface EphemeralResetCreditAfterDispatchInput {
   readonly excludeDetails: boolean;
   readonly availableCount?: number | null;
   readonly egressObservation?: EphemeralResetCreditDetailsObservation | null;

@@ -1,4 +1,4 @@
-//! Isolated Codex app-server subscription-usage trigger.
+//! Isolated Codex app-server subscription-usage probe.
 //!
 //! Spawns a fresh `/usr/bin/codex app-server --listen stdio://` child with its
 //! own pipes, isolated `HOME`/`CODEX_HOME`/`TMPDIR`/cwd, hardened config,
