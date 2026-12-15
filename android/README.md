@@ -1334,12 +1334,17 @@ the absent envelope metadata remains unknown.
 the control budget, stalled successful bodies, bounded progressing error bodies,
 and cancellation during streaming.
 
-HTTP 426 retains a read-only `updateRequired` state and blocks further calls
-from that client; a malformed envelope keeps the minimum version unknown.
-The authenticated root observes this state and presents its native blocking
-update destination. No self-clear/retry is provided for an installed
-version that needs an update. The backend Android floor starts unset; see
-[Android compatibility](../docs/deployment-compatibility.md#android-contract-gate).
+For requests with `X-Client-Type: Android`, the API returns HTTP 426 when a
+parseable `X-Client-Version` falls below the `minimumSupportedVersion` set in
+[`android-client-compatibility.json`](../turbo/apps/api/src/lib/android-client-compatibility.json).
+The public `GET /api/android/updates` endpoint bypasses this check so older
+clients can still discover updates. See the
+[Android Contract Gate](../docs/deployment-compatibility.md#android-contract-gate).
+
+After a 426, `ApiClient` retains a read-only `updateRequired` state and blocks
+further calls even if the response body is malformed and the minimum version
+is unknown. The authenticated root observes this state and shows the blocking
+update screen. That client instance cannot clear the state or retry the request.
 
 R2 is the release-information authority for the compatibility gate. CI reads
 `release.version` through the same public `/api/android/updates` endpoint used
