@@ -1906,13 +1906,6 @@ export const getHostedSiteDeployments$ = command(
       )
       .orderBy(desc(hostedDeployments.createdAt));
     signal.throwIfAborted();
-    if (
-      !site.activeDeploymentId &&
-      deployments.length === 0 &&
-      site.userId !== args.userId
-    ) {
-      return { status: "not_found", message: "Hosted site not found" };
-    }
 
     const activeDeployment = deployments.find((deployment) => {
       return deployment.id === site.activeDeploymentId;

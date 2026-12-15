@@ -148,10 +148,6 @@ import {
   canonicalChatEventError,
   canonicalChatInputModelSelection,
 } from "./canonical-chat-event-read.service";
-import {
-  pendingChatQueueEventFromRow,
-  pendingChatQueueEventReadPlan,
-} from "./chat-event-queue.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { reportChatEventSideEffect } from "./chat-event-write-side-effects.service";
 import {
@@ -3308,49 +3304,16 @@ export const appendRecallChatEvent$ = command(
     signal: AbortSignal,
   ): Promise<AppendEventResult> => {
     const db = set(writeDb$);
-    const pendingTargetArgs = {
-      chatThreadId: params.threadId,
-      eventId: params.revokesEventId,
-    };
-    const pendingTarget = await (async () => {
-      const plan = pendingChatQueueEventReadPlan(pendingTargetArgs);
-      const [event] = await db
-        .select(plan.columns)
-        .from(chatEvents)
-        .where(plan.condition)
-        .limit(1);
-      return pendingChatQueueEventFromRow(event);
-    })();
-    signal.throwIfAborted();
-    const wasPending =
-      pendingTarget?.eventType === "input.prompt" ||
-      pendingTarget?.eventType === "input.automation";
-    const [existingRevoker] = await db
-      .select({
-        eventType: chatEvents.eventType,
-        content: canonicalChatEventContent(),
-        createdAt: chatEvents.createdAt,
-      })
-      .from(chatEvents)
-      .where(
-        and(
-          eq(chatEvents.chatThreadId, params.threadId),
-          eq(chatEvents.revokesEventId, params.revokesEventId),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (existingRevoker) {
-      return existingRecallEventResult(existingRevoker);
-    }
-    const [target] = await db
+    const rows = await db
       .select({
         id: chatEvents.id,
         chatThreadId: chatEvents.chatThreadId,
         createdAt: chatEvents.createdAt,
         eventType: chatEvents.eventType,
+        runId: chatEvents.runId,
         contextType: chatEvents.contextType,
         contextId: chatEvents.contextId,
+        content: canonicalChatEventContent(),
         modelSelection: canonicalChatInputModelSelection(),
         error: canonicalChatEventError(),
         revokesEventId: chatEvents.revokesEventId,
@@ -3358,41 +3321,44 @@ export const appendRecallChatEvent$ = command(
       .from(chatEvents)
       .where(
         and(
-          eq(chatEvents.id, params.revokesEventId),
           eq(chatEvents.chatThreadId, params.threadId),
-          chatEventTypeIn([
-            "input.prompt",
-            "input.automation",
-            "input.rejected",
-          ]),
+          or(
+            eq(chatEvents.id, params.revokesEventId),
+            eq(chatEvents.revokesEventId, params.revokesEventId),
+          ),
         ),
-      )
-      .limit(1);
+      );
     signal.throwIfAborted();
+    const existingRevoker = rows.find((row) => {
+      return row.revokesEventId === params.revokesEventId;
+    });
+    if (existingRevoker) {
+      return existingRecallEventResult(existingRevoker);
+    }
+    const target = rows.find((row) => {
+      return row.id === params.revokesEventId;
+    });
+    if (!target) {
+      // Older queue-first recalls deleted the message row, so a repeated
+      // request can still find nothing during rollout.
+      return { ok: true, createdAt: nowDate() };
+    }
+    const isRecallableType =
+      target.eventType === "input.prompt" ||
+      target.eventType === "input.automation" ||
+      target.eventType === "input.rejected";
+    const wasPending =
+      (target.eventType === "input.prompt" ||
+        target.eventType === "input.automation") &&
+      target.runId === null;
     if (
-      !target ||
+      !isRecallableType ||
       (!wasPending && target.error !== INSUFFICIENT_CREDITS_MARKER) ||
       (target.revokesEventId !== null &&
         target.error !== INSUFFICIENT_CREDITS_MARKER)
     ) {
       if (wasPending) {
         throw new Error("Queued message is not recallable");
-      }
-      const [exists] = await db
-        .select({ id: chatEvents.id })
-        .from(chatEvents)
-        .where(
-          and(
-            eq(chatEvents.id, params.revokesEventId),
-            eq(chatEvents.chatThreadId, params.threadId),
-          ),
-        )
-        .limit(1);
-      signal.throwIfAborted();
-      if (!exists) {
-        // Older queue-first recalls deleted the message row, so a repeated
-        // request can still find nothing during rollout.
-        return { ok: true, createdAt: nowDate() };
       }
       return recallRejected;
     }

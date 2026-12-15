@@ -168,9 +168,6 @@ const recordSelectedMorningBriefPreRunFailure$ = command(
       throw settled.error;
     }
     const outcome = settled.ok ? settled.value : STALE_PRE_RUN_FAILURE;
-    if (outcome === undefined) {
-      return false;
-    }
     if (outcome.disabled) {
       log.warn(
         "Official Workflow paused after consecutive failures; recovery is scheduled",

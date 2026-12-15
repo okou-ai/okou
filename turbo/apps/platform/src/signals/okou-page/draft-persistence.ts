@@ -1,5 +1,4 @@
 import type {
-  GenerationTemplateRequest,
   ImageAnnotation,
   PersistedAttachment,
   UserMessageInputDocument,
@@ -25,7 +24,6 @@ interface DraftPersistenceSource {
   readonly input: string;
   readonly editorDocument: EditorDocumentSnapshot | null;
   readonly restoredUserMessage: UserMessageDocument | null;
-  readonly generationTemplate: GenerationTemplateRequest | undefined;
   readonly attachments: readonly DraftAttachmentSnapshot[];
   readonly voiceClipIds: readonly string[];
 }
@@ -47,15 +45,11 @@ export function buildDraftPersistencePayload(
         })
       : null;
   const hasFallbackUserMessageDraft =
-    content !== null ||
-    source.generationTemplate !== undefined ||
-    attachments !== null ||
-    source.voiceClipIds.length > 0;
+    content !== null || attachments !== null || source.voiceClipIds.length > 0;
 
   let userMessage: UserMessageInputDocument | null = null;
   if (source.editorDocument) {
     const serialized = source.editorDocument.toDraft({
-      selectedTemplate: source.generationTemplate,
       attachments: source.attachments,
       voiceClipIds: source.voiceClipIds,
     });

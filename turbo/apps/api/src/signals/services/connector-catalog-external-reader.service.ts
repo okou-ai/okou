@@ -49,8 +49,6 @@ import {
   type ExecutableCapabilityState,
 } from "./connector-catalog-compatibility.service";
 import type { ConnectorFeatureStates } from "./connector-catalog-feature-states";
-import type { ConnectorCatalogLoadTiming } from "./connector-catalog-load-timing.service";
-import type { ApiDispatchTimingActionType } from "./api-dispatch-timing.service";
 import { connectorAuthMethodFeatureSwitch } from "./connector-auth-method-feature-switches";
 import {
   CONNECTOR_DISCOVERY_PER_CATEGORY,
@@ -231,55 +229,33 @@ function identityKey(identity: ExternalCatalogIdentity): string {
   ].join("\0");
 }
 
-function measureCatalogLoadSync<T>(
-  timing: ConnectorCatalogLoadTiming | undefined,
-  actionType: ApiDispatchTimingActionType,
-  operation: () => T,
-): T {
-  return timing ? timing.measureSync(actionType, operation) : operation();
-}
-
 function materializeAcceptedConnectorCatalog<
   Connector extends CompatibleCatalogConnector,
 >(args: {
   readonly identity: ExternalCatalogIdentity;
   readonly capability: ExecutableCapabilityState;
-  readonly timing?: ConnectorCatalogLoadTiming;
   readonly connectors: readonly Connector[];
 }): AcceptedCatalogSnapshot<Connector> {
   const artifact = { connectors: [...args.connectors] };
-  args.timing?.recordValidationResult({ outcome: "not_run" });
-  const filteredAuthMethods = measureCatalogLoadSync(
-    args.timing,
-    "api_dispatch_connector_catalog_validate_compatibility",
-    () => {
-      return evaluateConnectorCatalogCompatibility({
-        artifact,
-        capability: args.capability,
-      });
-    },
-  );
+  const filteredAuthMethods = evaluateConnectorCatalogCompatibility({
+    artifact,
+    capability: args.capability,
+  });
 
-  return measureCatalogLoadSync(
-    args.timing,
-    "api_dispatch_connector_catalog_materialize_accepted_snapshot",
-    () => {
-      return {
-        identity: args.identity,
-        artifact,
-        connectorBySlug: new Map(
-          artifact.connectors.map((connector) => {
-            return [connector.slug, connector];
-          }),
-        ),
-        filteredMethodKeys: new Set(
-          filteredAuthMethods.map((filtered) => {
-            return authMethodKey(filtered.connectorSlug, filtered.authMethodId);
-          }),
-        ),
-      };
-    },
-  );
+  return {
+    identity: args.identity,
+    artifact,
+    connectorBySlug: new Map(
+      artifact.connectors.map((connector) => {
+        return [connector.slug, connector];
+      }),
+    ),
+    filteredMethodKeys: new Set(
+      filteredAuthMethods.map((filtered) => {
+        return authMethodKey(filtered.connectorSlug, filtered.authMethodId);
+      }),
+    ),
+  };
 }
 
 function readCachedConnectorCatalogSnapshot<
@@ -287,27 +263,12 @@ function readCachedConnectorCatalogSnapshot<
 >(args: {
   readonly cache: PreparedExternalCatalogCache<Catalog>;
   readonly identity: ExternalCatalogIdentity;
-  readonly timing: ConnectorCatalogLoadTiming | undefined;
 }): { readonly key: string; readonly catalog: Catalog | undefined } {
-  const { identity: currentIdentity, timing, cache } = args;
+  const { identity: currentIdentity, cache } = args;
   const currentKey = identityKey(currentIdentity);
   if (cache.completed?.key === currentKey) {
-    timing?.recordAcceptedCacheOutcome("hit");
-    timing?.recordValidationResult({ outcome: "not_run" });
     return { key: currentKey, catalog: cache.completed.catalog };
   }
-
-  const completedIdentity = cache.completed?.catalog.identity;
-  timing?.recordAcceptedCacheMissReason(
-    completedIdentity === undefined
-      ? "process_empty"
-      : completedIdentity.sourceId !== currentIdentity.sourceId ||
-          completedIdentity.schemaVersion !== currentIdentity.schemaVersion ||
-          completedIdentity.catalogDigest !== currentIdentity.catalogDigest
-        ? "catalog_identity_changed"
-        : "capability_identity_changed",
-  );
-  timing?.recordAcceptedCacheOutcome("miss");
   return { key: currentKey, catalog: undefined };
 }
 
@@ -340,7 +301,6 @@ export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
     const { key, catalog: cached } = readCachedConnectorCatalogSnapshot({
       cache,
       identity,
-      timing: undefined,
     });
     if (cached) {
       return cached;
@@ -378,7 +338,6 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
     const { catalog: displayCatalog } = readCachedConnectorCatalogSnapshot({
       cache: preparedDisplayCatalogCache(),
       identity,
-      timing: undefined,
     });
     if (displayCatalog) {
       return displayCatalog;
@@ -387,7 +346,6 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
     const { key, catalog: cached } = readCachedConnectorCatalogSnapshot({
       cache,
       identity,
-      timing: undefined,
     });
     if (cached) {
       return cached;
@@ -420,7 +378,6 @@ export const loadAcceptedConnectorCatalogSnapshot$ = command(
     const { key, catalog: cached } = readCachedConnectorCatalogSnapshot({
       cache,
       identity,
-      timing: undefined,
     });
     if (cached) {
       return cached;

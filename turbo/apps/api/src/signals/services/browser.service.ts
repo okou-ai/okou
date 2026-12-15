@@ -94,7 +94,14 @@ type Profile = typeof profiles.$inferSelect;
 type Window = BrowserChatWindow;
 type Metadata = Pick<
   typeof windows.$inferSelect,
-  "chatThreadId" | "orgId" | "userId" | "name" | "createdAt" | "updatedAt"
+  | "chatThreadId"
+  | "orgId"
+  | "userId"
+  | "name"
+  | "createdAt"
+  | "updatedAt"
+  | "screenshotObjectKey"
+  | "screenshotUrl"
 >;
 const unavailable = (): BrowserServiceError => {
   return {
@@ -156,6 +163,8 @@ const browserMetadataColumns = Object.freeze({
   name: windows.name,
   createdAt: windows.createdAt,
   updatedAt: windows.updatedAt,
+  screenshotObjectKey: windows.screenshotObjectKey,
+  screenshotUrl: windows.screenshotUrl,
 });
 
 function isLiveBrowserSession(
@@ -190,39 +199,6 @@ function liveBrowserWindow(
     authorityStillCurrent(owner),
   );
 }
-const loadBrowserScreenshotUrl$ = command(
-  async (
-    { get, set },
-    owner: Pick<BrowserPublicAuthority, "orgId" | "userId" | "chatThreadId">,
-    signal: AbortSignal,
-  ) => {
-    const [chat] = await get(db$)
-      .select({
-        screenshotObjectKey: windows.screenshotObjectKey,
-        screenshotUrl: windows.screenshotUrl,
-      })
-      .from(windows)
-      .where(
-        and(
-          eq(windows.chatThreadId, owner.chatThreadId),
-          eq(windows.orgId, owner.orgId),
-          eq(windows.userId, owner.userId),
-        ),
-      );
-    signal.throwIfAborted();
-    return chat?.screenshotObjectKey && chat.screenshotUrl
-      ? await set(
-          resolveBrowserScreenshotUrl$,
-          {
-            ...owner,
-            objectKey: chat.screenshotObjectKey,
-            url: chat.screenshotUrl,
-          },
-          signal,
-        )
-      : null;
-  },
-);
 function presentation(
   meta: Metadata,
   profile: Profile,
@@ -287,8 +263,20 @@ const presentBrowserWithScreenshot$ = command(
     },
     signal: AbortSignal,
   ): Promise<BrowserSession> => {
+    const screenshotUrl =
+      args.meta.screenshotObjectKey && args.meta.screenshotUrl
+        ? await set(
+            resolveBrowserScreenshotUrl$,
+            {
+              ...args.owner,
+              objectKey: args.meta.screenshotObjectKey,
+              url: args.meta.screenshotUrl,
+            },
+            signal,
+          )
+        : null;
     return presentation(args.meta, args.profile, args.window, args.session, {
-      screenshotUrl: await set(loadBrowserScreenshotUrl$, args.owner, signal),
+      screenshotUrl,
       includeLiveUrl: args.includeLiveUrl,
     });
   },
@@ -1145,7 +1133,11 @@ function browserResize(
           signal,
         );
         const [currentWindow] = await get(db$)
-          .select(browserChatWindowColumns(windows))
+          .select({
+            ...browserChatWindowColumns(windows),
+            screenshotObjectKey: windows.screenshotObjectKey,
+            screenshotUrl: windows.screenshotUrl,
+          })
           .from(windows)
           .where(
             and(
@@ -1164,7 +1156,11 @@ function browserResize(
             presentBrowserWithScreenshot$,
             {
               owner: ctx.owner,
-              meta: browser,
+              meta: {
+                ...browser,
+                screenshotObjectKey: currentWindow.screenshotObjectKey,
+                screenshotUrl: currentWindow.screenshotUrl,
+              },
               profile: view.profile,
               window: browserChatWindow(currentWindow),
               session,
