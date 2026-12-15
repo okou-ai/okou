@@ -565,6 +565,7 @@ internal fun rememberArtifactExportControls(
             onBrowserLaunchFailure = { reportFailure(R.string.browser_unavailable) },
             leavePreview = {
                 model.clearSaveConfirmation()
+                launchFailed = false
                 scope.coroutineContext.cancelChildren()
                 actionFailures.clear()
                 copyResult = null

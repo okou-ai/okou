@@ -19,7 +19,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -127,9 +129,14 @@ class PreviewArchitectureTest {
         assertEquals(1, localFailedCalls)
 
         val fileState = mutableStateOf<File?>(null)
+        val interactive = mutableStateOf(false)
+        val lifecycle = TestLifecycleOwner(Lifecycle.State.STARTED)
         var observed: LocalFileReadability? = null
         compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive.value,
+                LocalLifecycleOwner provides lifecycle,
+            ) {
                 OkouTheme(dark = false) {
                     observed = rememberLocalFileReadability(fileState.value)
                 }
@@ -138,13 +145,37 @@ class PreviewArchitectureTest {
         compose.waitForIdle()
         assertEquals(LocalFileReadability.Unreadable, observed)
 
+        // Neighbor pages and STARTED windows still resolve local readability off-main-thread.
         compose.runOnIdle { fileState.value = existing }
         compose.waitUntil(5_000) { compose.runOnIdle { observed == LocalFileReadability.Readable } }
 
-        compose.runOnIdle { fileState.value = missing }
+        compose.runOnIdle {
+            interactive.value = true
+            lifecycle.currentState = Lifecycle.State.RESUMED
+            fileState.value = missing
+        }
         compose.waitUntil(5_000) {
             compose.runOnIdle { observed == LocalFileReadability.Unreadable }
         }
+    }
+
+    @Test
+    fun copyLocalFileToOutputHandlesSuccessSecurityAndProviderExceptions() = runBlocking {
+        val payload = byteArrayOf(7, 8, 9)
+        val existing = temporary.newFile("export.bin").apply { writeBytes(payload) }
+        val output = ByteArrayOutputStream()
+        assertEquals(ArtifactSaveResult.Saved, copyLocalFileToOutput(existing) { output })
+        assertTrue(payload.contentEquals(output.toByteArray()))
+
+        assertEquals(
+            ArtifactSaveResult.Denied,
+            copyLocalFileToOutput(existing) { throw SecurityException("denied") },
+        )
+        assertEquals(
+            ArtifactSaveResult.Failed,
+            copyLocalFileToOutput(existing) { throw IllegalArgumentException("broken provider") },
+        )
+        assertEquals(ArtifactSaveResult.Failed, copyLocalFileToOutput(existing) { null })
     }
 
     @Test

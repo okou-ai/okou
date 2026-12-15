@@ -1,10 +1,10 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LaunchedWhenInteractive
 import android.graphics.Bitmap
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +89,7 @@ internal fun rememberLocalFileReadability(file: File?): LocalFileReadability {
             )
         }
     if (file != null) {
-        LaunchedWhenInteractive(file) {
+        LaunchedEffect(file) {
             state =
                 if (withContext(Dispatchers.IO) { file.isFile && file.canRead() }) {
                     LocalFileReadability.Readable

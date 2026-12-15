@@ -203,7 +203,7 @@ internal fun ImageViewerPage(
     val hybridReadability = rememberLocalFileReadability(hybridLocal)
     val currentOnLocalFileFailed by rememberUpdatedState(source.onLocalFileFailed)
     if (hybridLocal != null && hybridReadability == LocalFileReadability.Unreadable) {
-        LaunchedEffect(hybridLocal) { currentOnLocalFileFailed?.invoke() }
+        LaunchedWhenInteractive(hybridLocal) { currentOnLocalFileFailed?.invoke() }
     }
     var imageSize by remember { mutableStateOf(IntSize.Zero) }
     val adjacent = zoom == null

@@ -24,7 +24,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import java.io.File
-import java.io.IOException
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -84,10 +83,12 @@ internal suspend fun copyLocalFileToOutput(
                 }
             }
             ArtifactSaveResult.Saved
-        } catch (_: IOException) {
-            ArtifactSaveResult.Failed
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: SecurityException) {
             ArtifactSaveResult.Denied
+        } catch (_: Exception) {
+            ArtifactSaveResult.Failed
         }
     }
 
