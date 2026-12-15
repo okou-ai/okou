@@ -39,6 +39,7 @@
     "rate": "{{rate}} t/s",
     "secondsAgo": "30초 전",
     "speedHistory": "출력 속도",
+    "statsForNerds": "전문 통계",
     "title": "컨텍스트 사용률",
     "total": "총 토큰 수"
   },

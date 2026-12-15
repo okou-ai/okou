@@ -39,6 +39,7 @@
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
     "speedHistory": "输出速度",
+    "statsForNerds": "详细统计信息",
     "title": "上下文使用率",
     "total": "Token 总数"
   },

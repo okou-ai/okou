@@ -39,6 +39,7 @@
     "rate": "{{rate}} t/s",
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
+    "statsForNerds": "Statistiken für Interessierte",
     "title": "Genutzter Kontext",
     "total": "Token insgesamt"
   },
