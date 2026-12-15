@@ -34,7 +34,7 @@ export function LinuxInstall() {
       </div>
       <code
         dir="ltr"
-        className="block overflow-x-auto rounded-lg bg-muted px-3 py-2.5 font-mono text-xs whitespace-nowrap select-all"
+        className="block rounded-lg bg-muted px-3 py-2.5 font-mono text-xs wrap-anywhere select-all"
       >
         {installCommand}
       </code>
