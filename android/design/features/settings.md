@@ -58,9 +58,8 @@ and show one Settings group with the rows below in order. Include Suggestions
 when eligible. Keep any required time zone repair by the schedule controls.
 Use 20dp Material Symbols Outlined, standard dividers, and the shared
 row-owned Material 3 Switch for on and off states. Titles and supporting text
-wrap. Keep switches
-reachable by touch and keyboard and restore the originating row and scroll on
-Back.
+wrap. Keep controls reachable by touch and keyboard and restore the
+originating row and scroll on Back.
 
 | Row            | Icon            | Supporting text                                 |
 | -------------- | --------------- | ----------------------------------------------- |
@@ -69,6 +68,20 @@ Back.
 | What’s new     | `newspaper`     | Get updates about new Okou features in For You. |
 | Offers         | `sell`          | Receive offer cards in For You.                 |
 | System updates | `notifications` | Receive system announcements in For You.       |
+
+If the confirmed settings for periodic checks and card delivery differ
+and no change to Suggestions is pending, show a navigable Suggestions row
+with the value `Partially enabled` in place of the switch. The row opens
+the shared single-choice panel with neither option selected. Above the
+choices, explain which setting is on.
+
+- Checks only — `Currently only checks content and updates your profile.`
+- Card delivery only — `Currently only delivers suggestion cards.`
+
+Opening or dismissing the panel makes no change. Choosing `Turn both on`
+or `Turn both off` closes the panel and requests the same value for checks
+and card delivery in one update. Show the chosen switch state immediately
+and keep it when both values are confirmed.
 
 Read-only detail groups use 16dp inner padding, 8dp between fields and
 `bodyMedium` (14/20sp) labels and values in `OnSurface`. Align values at the end,
@@ -88,7 +101,7 @@ interactive controls; individual technical details do not repeat decorative icon
 | Time zone                           | Device zone, or server default if unusable. Prefill a new automation with it, while allowing override. Saved rules retain server scheduling. If the zone save succeeds but Morning Brief repair fails, keep the zone and show `Time zone saved. Couldn’t update the Morning Brief schedule.`.                                           |
 | Default model and advanced settings | `Okou`, the model's default effort, and standard mode. New chat uses saved default where there is no explicit draft choice. A current conversation and active run keep their own settings.                                                                                                                                              |
 | Built-in tools and image model      | Available tools without a saved off value are on. Use the directory default after the server confirms the image preference is unset. Save separately for this member's future tasks.                                                                                                                                                    |
-| Morning Brief and Suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Suggestions couples periodic checks, profile updates and new card delivery. Show `Partially enabled` when check and delivery differ and apply the next toggle to both. Existing content stays readable. |
+| Morning Brief and Suggestions       | Available features are off without a local record. Follow confirmed eligibility and schedule. Morning Brief needs a saved zone. Changing Suggestions turns periodic checks, profile updates and new card delivery on or off together. Existing content stays readable. |
 | For You card sources                | What’s new, Offers, and System updates are available to workspace members. Scope values to the signed-in member and workspace. Each defaults to on when the server confirms the preference is unset. Off stops later cards and unread alerts from that source. Already-delivered cards remain in For You. |
 
 Show workspace management, billing, invoices, wallet and detailed credit
@@ -737,11 +750,21 @@ installed catalog.
   rollback, and a normal read can reconcile an applied change. Turn off a
   source with visible cards and verify For You refreshes its unread state
   and keeps those cards.
-- Verify the Proactive card, workspace scope, switch labels and order in light and
+- Verify the Proactive card, workspace scope, row labels and order in light and
   dark native views and at 320dp and 200% font scale. Check wrapping,
-  scroll reachability, one accessible switch per row, keyboard activation,
-  and Back restoration. Verify all 12 locales have the labels, supporting
-  text, workspace scope and save feedback.
+  scroll reachability, one accessible switch per on/off row, keyboard
+  activation, and Back restoration. Verify all 12 locales have the labels,
+  supporting text, workspace scope and save feedback.
+- Test Suggestions with only checks on and again with only card delivery
+  on. Verify that Suggestions exposes one button with the value
+  `Partially enabled` and no switch. Open the panel and check the
+  explanation for each case. Verify that `Turn both on` receives initial
+  focus only in keyboard mode and neither option is selected. Dismiss with
+  Back. Verify that keyboard focus returns to Suggestions and that opening
+  and dismissing the panel made no write.
+- From each partial state, try each choice separately. Verify one linked
+  update for both values and one accessible Suggestions switch that shows
+  the chosen state while saving and after confirmation.
 - Open Built-in tools from Settings and return with Back. Verify that the
   Tools group has one row and restores the source scroll and focus. With image
   generation off, verify that the disabled model row retains its confirmed
