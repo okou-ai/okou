@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import org.junit.Assert.assertEquals
@@ -61,6 +62,7 @@ internal class OkouNavDisplayTest {
 
     private val backInput = DirectNavigationEventInput()
     private var backStack by mutableStateOf(listOf(0))
+    private var viewport by mutableStateOf(IntSize(300, 240))
     private var label by mutableStateOf("Initial")
     private var pauseOnDrag by mutableStateOf(false)
     private var allowBack by mutableStateOf(true)
@@ -307,6 +309,68 @@ internal class OkouNavDisplayTest {
         assertFalse(backStack.size != 2)
     }
 
+    @Test
+    fun viewportChangeSnapsRouteTransitionThenRestoresAnimatedTransitions() {
+        render()
+        compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                viewport = IntSize(600, 400)
+                backStack = listOf(0, 1)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(48)
+            compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
+
+            // Verify subsequent navigation animates once settledViewport has caught up.
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(64)
+            compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
+            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun cancelledPredictiveBackRewindsCleanlyAndAllowsSubsequentNavigation() {
+        render()
+        backStack = listOf(0, 1)
+        compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
+        val original = pageBounds("nav-page-1")
+
+        drag(progress = 0.6f)
+        assertTrue(pageBounds("nav-page-1").width < original.width)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { backInput.backCancelled() }
+            compose.mainClock.advanceTimeBy(32)
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(original, pageBounds("nav-page-1"))
+            compose.onNodeWithTag("nav-page-0", useUnmergedTree = true).assertDoesNotExist()
+
+            compose.runOnIdle {
+                backStack = listOf(0, 1, 2)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(64)
+            compose.onNodeWithTag("nav-page-2").assertIsDisplayed()
+            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun pageBounds(tag: String) =
         compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
@@ -318,7 +382,7 @@ internal class OkouNavDisplayTest {
                     OkouNavDisplay(
                         backStack = backStack,
                         modifier = Modifier.fillMaxSize(),
-                        viewport = IntSize(300, 240),
+                        viewport = viewport,
                         onBack =
                             if (allowBack && backStack.size > 1) {
                                 { backStack = backStack.dropLast(1) }
@@ -334,10 +398,11 @@ internal class OkouNavDisplayTest {
                         },
                     ) { page ->
                         val owner = LocalLifecycleOwner.current
+                        val lifecycleState by owner.lifecycle.currentStateAsState()
                         val interactive = LocalDestinationInteractive.current
                         val destinationResumed = rememberDestinationResumed()
                         firstCompositionResumed.putIfAbsent(page, destinationResumed)
-                        firstCompositionLifecycle.putIfAbsent(page, owner.lifecycle.currentState)
+                        firstCompositionLifecycle.putIfAbsent(page, lifecycleState)
                         interactiveByPage[page] = interactive
                         DisposableEffect(owner, page) {
                             lifecycles[page] = owner.lifecycle.currentState

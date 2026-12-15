@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -701,6 +702,56 @@ class ArtifactDocumentOverlayTest {
             } finally {
                 staged.delete()
             }
+        }
+    }
+
+    @Test
+    fun closingOverlayClearsOverlaySaveResultWithoutDisturbingRootPreview() {
+        withLoadedSummary { model, fixture ->
+            val checklistVisit = documentVisit(fixture.checklist.id)
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        checklistVisit,
+                    ),
+                )
+                model.selectForVisit(checklistVisit, fixture.checklist.id)
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
+            }
+            compose.runOnUiThread {
+                model.expectSaveConfirmation(fixture.checklist.id)
+                model.save(fixture.checklist.id) { ByteArrayOutputStream() }
+            }
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.saveResult.value == (fixture.checklist.id to ArtifactSaveResult.Saved)
+            }
+            compose.runOnUiThread { model.closeDocumentOverlay() }
+            assertNull(model.documentOverlay)
+            assertNull(model.saveResult.value)
+            assertNull(model.state.value.saveResult)
+            assertTrue(
+                model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
+            )
+
+            // Closing an overlay that viewed the same ID as the root keeps the root preview intact.
+            val sameIdVisit = documentVisit(fixture.summary.id)
+            compose.runOnUiThread {
+                assertTrue(
+                    model.openDocumentVisit(fixture.summary.id, "link:self", sameIdVisit),
+                )
+                model.selectForVisit(sameIdVisit, fixture.summary.id)
+                model.closeDocumentOverlay()
+            }
+            assertNull(model.documentOverlay)
+            assertTrue(
+                model.observePreview(fixture.summary.id).value?.content is ArtifactContent.Text,
+            )
         }
     }
 }

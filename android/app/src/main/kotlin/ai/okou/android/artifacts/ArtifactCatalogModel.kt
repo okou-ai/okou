@@ -468,6 +468,19 @@ internal constructor(
         overlayPreviewId = null
         overlayPreviewSourceChatId = null
         overlayAdjacentPreviewIds.clear()
+        if (saveConfirmationId?.let(::isSelectedPreview) == false) {
+            saveConfirmationId = null
+        }
+        val currentSave = mutableSaveResult.value
+        var clearedSave = false
+        if (
+            currentSave != null &&
+                currentSave.second != ArtifactSaveResult.Saving &&
+                !isSelectedPreview(currentSave.first)
+        ) {
+            mutableSaveResult.value = null
+            clearedSave = true
+        }
         val deactivatedIds = mutableListOf<String>()
         for (id in overlayIds) {
             if (!isRootPreview(id)) {
@@ -478,7 +491,7 @@ internal constructor(
                 }
             }
         }
-        if (deactivatedIds.isNotEmpty()) {
+        if (deactivatedIds.isNotEmpty() || clearedSave) {
             deactivatedIds.forEach(previewObservers::sync)
             syncLegacyState()
         }
@@ -1771,7 +1784,7 @@ internal constructor(
         val sourceChatId =
             preview.info?.sourceChatId
                 ?: activePreviews[preview.id]?.effectiveChatId
-                ?: activePreviewContextChatId()
+                ?: previewContextChatIdFor(preview.id)
         mountedPreviews.remove(preview.id)
         previews[preview.id] =
             when (val content = preview.content) {
@@ -2482,7 +2495,7 @@ internal constructor(
             overlayId != null &&
                 overlayId !in activePreviews &&
                 overlayId !in revokedPreviews &&
-                overlayPreviewContextChatId() == threadId
+                (evictActiveByCatalog || overlayPreviewContextChatId() == threadId)
         ) {
             evictedChatPreviews.getOrPut(threadId) { mutableSetOf() }.add(overlayId)
             invalidateDocuments(setOf(overlayId))
@@ -2533,6 +2546,14 @@ internal constructor(
                 activePreviews.remove(adjacentId)?.let { retainDeactivatedPreview(adjacentId, it) }
             }
             adjacentPreviewIds.clear()
+            for (adjacentId in overlayAdjacentPreviewIds.toList()) {
+                if (adjacentId != selectedPreviewId && adjacentId != overlayPreviewId) {
+                    activePreviews.remove(adjacentId)?.let {
+                        retainDeactivatedPreview(adjacentId, it)
+                    }
+                }
+            }
+            overlayAdjacentPreviewIds.clear()
         } else {
             evictedRecords.keys.forEach { previewJobs.remove(it)?.cancel() }
             if (visitMatchesThread) previewPageJob?.cancel()

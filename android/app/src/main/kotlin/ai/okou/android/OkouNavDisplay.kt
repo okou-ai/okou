@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavEntryDecorator
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
+import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneDecoratorStrategy
 import androidx.navigation3.scene.SceneDecoratorStrategyScope
@@ -68,6 +69,7 @@ import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import kotlin.math.roundToInt
 import kotlin.reflect.KClass
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val OkouNavRouteMetadataKey = "ai.okou.android.OkouNavRoute"
@@ -128,10 +130,10 @@ private class OkouDecoratedScene<T : Any>(
         val render = checkNotNull(LocalOkouNavRenderState.current)
         val sceneKey = OkouSceneKey(sceneType, key)
         val isCurrent = sceneKey == render.currentSceneKey
-        val isUnderlay = !isCurrent && sceneKey == render.predictiveUnderlayKey
         val isPredictiveForeground =
             (isCurrent && sceneKey == render.predictiveForegroundKey) ||
                 (!isCurrent && sceneKey == render.predictiveCommitExitKey)
+        val isUnderlay = !isPredictiveForeground && sceneKey == render.predictiveUnderlayKey
         val maxLifecycle =
             when {
                 // Media must pause immediately. Other pages must not restart foreground
@@ -171,6 +173,7 @@ private class OkouDecoratedScene<T : Any>(
                             )
                         }
                     }
+                !isCurrent -> Modifier.drawBehind { drawRect(background) }
                 else -> Modifier
             }
         CompositionLocalProvider(
@@ -200,7 +203,7 @@ private class OkouDecoratedScene<T : Any>(
 
 private class OkouNavSceneDecoratorStrategy<T : Any> : SceneDecoratorStrategy<T> {
     override fun SceneDecoratorStrategyScope<T>.decorateScene(scene: Scene<T>): Scene<T> =
-        OkouDecoratedScene(scene)
+        if (scene is OverlayScene<T>) scene else OkouDecoratedScene(scene)
 }
 
 private fun <T : Any> Scene<T>.sceneKey(): OkouSceneKey =
@@ -312,7 +315,6 @@ internal fun <T : Any> OkouNavDisplay(
 
     var settledViewport by remember { mutableStateOf(viewport) }
     val viewportChanged = settledViewport != viewport
-    if (viewportChanged) SideEffect { settledViewport = viewport }
 
     // rememberSceneState wraps entries with BackStackAwareLifecycleNavEntryDecorator, whose
     // rememberLifecycleOwner starts at INITIALIZED until a LaunchedEffect runs. Restore the
@@ -360,7 +362,13 @@ internal fun <T : Any> OkouNavDisplay(
     val previousSceneKey = previousScene?.sceneKey()
     val backEnabled = onBack != null && previousScene != null && destinationResumed
     val latestBackEnabled by rememberUpdatedState(backEnabled)
-    val allowPredictiveDrag = backEnabled && enabled && !reducedMotion && !imeVisible
+    val allowPredictiveDrag =
+        backEnabled &&
+            enabled &&
+            !reducedMotion &&
+            !imeVisible &&
+            !viewportChanged &&
+            previousSceneKey != currentSceneKey
 
     // Disabling a handler only affects new gestures. Replace its registration when the active
     // route or guard changes so a stale in-flight gesture cannot fire onBack on a covered route.
@@ -389,7 +397,8 @@ internal fun <T : Any> OkouNavDisplay(
     val gestureTransition = displayNavigationEventState.transitionState
     val inProgressEvent =
         (gestureTransition as? NavigationEventTransitionState.InProgress)?.latestEvent
-    val inPredictiveBack = inProgressEvent != null && previousSceneKey != null
+    val inPredictiveBack =
+        inProgressEvent != null && previousSceneKey != null && previousSceneKey != currentSceneKey
     val gestureProgress = inProgressEvent?.progress?.coerceIn(0f, 1f) ?: 0f
     val gestureSwipeEdge = inProgressEvent?.swipeEdge ?: NavigationEvent.EDGE_NONE
 
@@ -499,7 +508,7 @@ internal fun <T : Any> OkouNavDisplay(
             transitionState.seekTo(gestureProgress, previousSceneKey)
         }
     } else {
-        LaunchedEffect(currentSceneKey, animate) {
+        LaunchedEffect(currentSceneKey, animate, viewport) {
             if (transitionState.currentState != currentSceneKey) {
                 val continuePredictive =
                     effectivePredictiveSession != null &&
@@ -509,7 +518,7 @@ internal fun <T : Any> OkouNavDisplay(
                 if (effectivePredictiveSession != null && !continuePredictive) {
                     transitionState.snapTo(effectivePredictiveSession.fromKey)
                 }
-                val fromKey = transitionState.targetState
+                val fromKey = transitionState.currentState
                 val fromRoute = scenes[fromKey]?.routeKey()
                 val toRoute = scenes[currentSceneKey]?.routeKey()
                 val shouldAnimate =
@@ -532,18 +541,32 @@ internal fun <T : Any> OkouNavDisplay(
                     if (remainingMs <= 0) {
                         transitionState.snapTo(currentSceneKey)
                     } else {
-                        animate(
-                            initialValue = transitionState.fraction,
-                            targetValue = 0f,
-                            animationSpec = tween(durationMillis = remainingMs),
-                        ) { value, _ ->
-                            if (value > 0f) {
-                                launch { transitionState.seekTo(value) }
+                        var seekJob: Job? = null
+                        try {
+                            animate(
+                                initialValue = transitionState.fraction,
+                                targetValue = 0f,
+                                animationSpec =
+                                    tween(
+                                        durationMillis = remainingMs,
+                                        easing = OkouMotion.Standard,
+                                    ),
+                            ) { value, _ ->
+                                if (value > 0f) {
+                                    seekJob?.cancel()
+                                    seekJob = launch { transitionState.seekTo(value) }
+                                }
                             }
+                        } finally {
+                            seekJob?.cancel()
                         }
+                        seekJob?.join()
                         transitionState.snapTo(currentSceneKey)
                     }
                 }
+            }
+            if (settledViewport != viewport) {
+                settledViewport = viewport
             }
         }
     }
@@ -605,7 +628,7 @@ internal fun <T : Any> OkouNavDisplay(
             hostInteractive = hostInteractive,
             currentSceneKey = currentSceneKey,
             predictiveUnderlayKey =
-                if (isPredictiveDragOrRewind) {
+                if (isPredictiveDragOrRewind || isPredictiveCommit) {
                     effectivePredictiveSession?.toKey
                 } else {
                     null

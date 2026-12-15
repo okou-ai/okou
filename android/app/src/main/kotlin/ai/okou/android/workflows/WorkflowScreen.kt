@@ -354,7 +354,10 @@ internal fun WorkflowDetailHost(
     ) { page ->
         val editor =
             if (page.editorPageKey != null) {
-                retainLivePageContent(activeEditor != null, activeEditor)
+                retainLivePageContent(
+                    activeEditorKey == page.editorPageKey && route.id == page.workflowId,
+                    activeEditor,
+                )
             } else {
                 null
             }
