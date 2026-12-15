@@ -1,8 +1,20 @@
-import { Button, ToggleButton, cn } from "@okouai/ui";
+import { Collapsible } from "@base-ui/react/collapsible";
+import {
+  Button,
+  ToggleButton,
+  DropdownMenuCheckboxItem,
+  DropdownMenuCheckboxItemIndicator,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  cn,
+} from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
+  Activity,
+  ChevronRight,
   ExternalLink,
+  LogOut,
   Maximize,
   Monitor,
   MousePointer2,
@@ -17,7 +29,11 @@ import {
 } from "../../signals/remote-desktop.ts";
 import { remoteDeviceDirectory$ } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { DesktopStatistics } from "./remote-desktop-statistics.tsx";
+import {
+  DesktopStatistics,
+  DesktopMenuStats,
+} from "./remote-desktop-statistics.tsx";
+import { RemoteSessionBar } from "./remote-session-bar.tsx";
 
 function DesktopPrompt({ signals }: { readonly signals: DesktopSignals }) {
   const { t } = useTranslation();
@@ -84,6 +100,54 @@ function DesktopControl({
   );
 }
 
+function DesktopMenu({
+  signals,
+  active,
+  onClose,
+}: Pick<DesktopProps, "signals" | "onClose"> & { readonly active: boolean }) {
+  const { t } = useTranslation();
+  const toggle = useSet(signals.toggle$);
+  return (
+    <>
+      <DropdownMenuCheckboxItem
+        checked={active}
+        onCheckedChange={toggle}
+        closeOnClick
+      >
+        <MousePointer2 />
+        {t(($) => {
+          return $.remoteDesktop.input;
+        })}
+        <DropdownMenuCheckboxItemIndicator className="text-primary" />
+      </DropdownMenuCheckboxItem>
+      <Collapsible.Root>
+        <DropdownMenuItem
+          closeOnClick={false}
+          nativeButton
+          render={<Collapsible.Trigger />}
+          className="group w-full"
+        >
+          <Activity />
+          {t(($) => {
+            return $.remoteDesktop.stats;
+          })}
+          <ChevronRight className="ml-auto text-muted-foreground group-aria-expanded:rotate-90" />
+        </DropdownMenuItem>
+        <Collapsible.Panel>
+          <DesktopMenuStats signals={signals} />
+        </Collapsible.Panel>
+      </Collapsible.Root>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={onClose}>
+        <LogOut />
+        {t(($) => {
+          return $.remoteDesktop.disconnect;
+        })}
+      </DropdownMenuItem>
+    </>
+  );
+}
+
 interface DesktopProps {
   readonly connectionId: string;
   readonly name: string;
@@ -126,49 +190,43 @@ export function RemoteDesktop({
           >
             {name}
           </span>
-          {connected && (
-            <>
-              <DesktopStatistics signals={signals} />
-              <DesktopControl
-                signals={signals}
-                active={phase === "controlling"}
-              />
-              <span className="sr-only" role="status">
-                {t(($) => {
-                  return $.remoteDesktop[phase];
-                })}
-              </span>
-            </>
-          )}
           <RemotePanelActions
             href={popout ? desktopHref(connectionId) : undefined}
             onClose={onClose}
           />
         </header>
       )}
-      {embedded && connected && (
-        <header className="flex shrink-0 items-center gap-1 bg-background px-3 py-1.5 @lg:px-5">
-          <span
-            role="status"
-            className="mr-auto truncate text-xs text-muted-foreground"
-          >
-            {t(($) => {
-              return $.remoteDesktop[phase];
-            })}
-          </span>
-          <DesktopStatistics signals={signals} />
-          <DesktopControl signals={signals} active={phase === "controlling"} />
-          <Button size="sm" variant="quiet" onClick={onClose}>
-            {t(($) => {
-              return $.remoteDesktop.disconnect;
-            })}
-          </Button>
-        </header>
+      {connected && (
+        <RemoteSessionBar
+          session="desktop"
+          controlling={phase === "controlling"}
+          statistics={<DesktopStatistics signals={signals} />}
+          menu={
+            <DesktopMenu
+              signals={signals}
+              active={phase === "controlling"}
+              onClose={onClose}
+            />
+          }
+        >
+          <div className="flex items-center gap-2">
+            <DesktopControl
+              signals={signals}
+              active={phase === "controlling"}
+            />
+            {embedded && (
+              <Button size="sm" variant="outline" onClick={onClose}>
+                {t(($) => {
+                  return $.remoteDesktop.disconnect;
+                })}
+              </Button>
+            )}
+          </div>
+        </RemoteSessionBar>
       )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           key={generation}
-          data-embedded={embedded}
           data-connection-id={connectionId}
           ref={mount}
           className={cn(

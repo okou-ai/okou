@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.43.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.3...guest-contracts-v0.43.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
 ## [0.42.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.42.2...guest-contracts-v0.42.3) (2026-12-15)
 
 

@@ -5015,6 +5015,7 @@
     "latency": "往返延遲",
     "nativeUnavailable": "無法共享螢幕。請確認遠端電腦已登入圖形桌面並允許螢幕控制。",
     "offline": "裝置無法使用。請確認裝置在線上。",
+    "options": "桌面選項",
     "popout": "在新分頁開啟",
     "received": "已接收",
     "release": "停止控制",
@@ -5022,8 +5023,9 @@
     "sent": "已傳送",
     "stats": "連線統計",
     "title": "桌面",
-    "unsupported": "請更新 Okou Desktop 後再使用遠端桌面。",
+    "unsupported": "請更新這台電腦上的 Okou Node 或 Okou Desktop，才能使用遠端桌面。",
     "upload": "上傳速率",
+    "visibility": "任何有權存取這台電腦的人都能看到此桌面的內容。",
     "watching": "唯讀"
   },
   "remoteDevices": {
@@ -6045,6 +6047,7 @@
     "take": "接管",
     "title": "終端機",
     "unavailable": "無法開啟此終端機。請選擇其他終端機或結束閒置工作階段。",
+    "visibility": "任何有權存取這台電腦的人都能看到此終端機的內容。",
     "watching": "正在觀看"
   },
   "workflows": {

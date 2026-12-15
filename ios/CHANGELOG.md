@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.99.1](https://github.com/okou-ai/okou/compare/ios-v0.99.0...ios-v0.99.1) (2026-12-15)
+
+
+### Documentation
+
+* consolidate coding practices and retire repository agent skills ([#56676](https://github.com/okou-ai/okou/issues/56676)) ([1d311e8](https://github.com/okou-ai/okou/commit/1d311e8572ba2c70d3b0541fb181a3f3c3d7d615))
+
 ## [0.99.0](https://github.com/okou-ai/okou/compare/ios-v0.98.0...ios-v0.99.0) (2026-12-15)
 
 

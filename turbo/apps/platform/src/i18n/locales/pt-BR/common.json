@@ -5106,6 +5106,7 @@
     "latency": "Ida e volta",
     "nativeUnavailable": "Não foi possível compartilhar a tela. Confira a sessão da área de trabalho e as permissões de controle no computador.",
     "offline": "Confira se o dispositivo está online.",
+    "options": "Opções da área de trabalho",
     "popout": "Abrir em nova guia",
     "received": "Recebido",
     "release": "Liberar controle",
@@ -5113,8 +5114,9 @@
     "sent": "Enviado",
     "stats": "Estatísticas de conexão",
     "title": "Área de trabalho",
-    "unsupported": "Atualize o Okou Desktop para acessar a área de trabalho remota.",
+    "unsupported": "Atualize o Okou Node ou o Okou Desktop neste computador para acessar a área de trabalho remota.",
     "upload": "Upload",
+    "visibility": "Qualquer pessoa com acesso a este computador pode ver esta área de trabalho.",
     "watching": "Só visualizar"
   },
   "remoteDevices": {
@@ -6145,6 +6147,7 @@
     "take": "Assumir controle",
     "title": "Terminal",
     "unavailable": "Escolha outro terminal ou encerre uma sessão sem uso.",
+    "visibility": "Qualquer pessoa com acesso a este computador pode ver este terminal.",
     "watching": "Assistindo"
   },
   "workflows": {

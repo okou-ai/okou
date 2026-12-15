@@ -51,7 +51,10 @@ type DropdownMenuPositionerProps = Pick<
 >;
 
 type DropdownMenuContentProps = MenuPrimitive.Popup.Props &
-  DropdownMenuPositionerProps;
+  DropdownMenuPositionerProps & {
+    /** Keep the popup inside its fullscreen ancestor. */
+    localPortal?: boolean;
+  };
 
 // Concentric corners: an inner radius must equal the outer radius minus the gap
 // between them, or the two arcs cross instead of nesting. This surface is 12px
@@ -72,6 +75,7 @@ const DropdownMenuContent = React.forwardRef<
       collisionBoundary,
       collisionPadding,
       disableAnchorTracking,
+      localPortal,
       positionMethod = "fixed",
       side = "bottom",
       sideOffset = 4,
@@ -80,8 +84,9 @@ const DropdownMenuContent = React.forwardRef<
     },
     ref,
   ) => {
-    return (
-      <DropdownMenuPortal>
+    const host = React.useRef<HTMLDivElement>(null);
+    const portal = (
+      <DropdownMenuPortal container={localPortal ? host : undefined}>
         <SafeAreaCollisionPadding requested={collisionPadding}>
           {(padding) => {
             return (
@@ -116,6 +121,13 @@ const DropdownMenuContent = React.forwardRef<
           }}
         </SafeAreaCollisionPadding>
       </DropdownMenuPortal>
+    );
+    return localPortal ? (
+      <div ref={host} className="contents">
+        {portal}
+      </div>
+    ) : (
+      portal
     );
   },
 );

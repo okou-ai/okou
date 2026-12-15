@@ -87,6 +87,7 @@ const directoryDevice = device.extend({
   managed: literal(true).optional(),
   ownerAccess: boolean().optional(),
   supportsResources: boolean().optional(),
+  desktopUpdateRequired: literal(true).optional(),
   unifiedAccess: boolean().optional(),
   batchAccess: boolean().optional(),
   services: array(servicePolicy).optional(),

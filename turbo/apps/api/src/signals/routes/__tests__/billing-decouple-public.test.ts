@@ -472,6 +472,9 @@ test(
     chatCallbacks.disableVapid();
     runs.acceptStorageDownloads();
     runs.acceptTelemetryIngest();
+    const cron = (
+      await setupApp({ context, routes: cronProactiveRoutes, isolatePg: true })
+    )(cronProactiveContract);
     mockOptionalEnv("OPENROUTER_API_KEY", "bdd-proactive-openrouter-key");
     mockEnv(
       "OKOU_DATA_ROUTER_URL",
@@ -604,9 +607,7 @@ test(
     mockNow(Date.parse("2020-01-01T07:00:00Z"));
     await runs.registerDirectRunner(group);
     const cronRes = await accept(
-      setupApp({ context, routes: cronProactiveRoutes })(
-        cronProactiveContract,
-      ).dispatch({
+      cron.dispatch({
         headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
       }),
       [200],
@@ -623,6 +624,14 @@ test(
     await flushWaitUntilForTest();
 
     const claimed = await runs.nextReceivedExecution(group);
+
+    const queue = await runs.readRunQueue(actor);
+    expect(queue.body.runningTasks).toStrictEqual([]);
+    expect(queue.body.concurrency).toMatchObject({
+      active: 0,
+      available: queue.body.concurrency.limit,
+      memberUsage: [],
+    });
 
     // 1. Sandbox JWT carries @preset/okou-proactive
     const claims = sandboxBillingClaimsSchema.parse(

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.15...runner-executor-v0.33.0) (2026-12-15)
+
+
+### Features
+
+* collect codex quota and plan in the running sandbox ([#56281](https://github.com/okou-ai/okou/issues/56281)) ([0c7d3c7](https://github.com/okou-ai/okou/commit/0c7d3c78bb08cfa6ae9509993aa8cca7848d85d6))
+
 ## [0.32.15](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.14...runner-executor-v0.32.15) (2026-12-15)
 
 ## [0.32.14](https://github.com/okou-ai/okou/compare/runner-executor-v0.32.13...runner-executor-v0.32.14) (2026-12-15)

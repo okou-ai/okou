@@ -31,18 +31,6 @@ else
   echo "✓ Turbo workspace not found, skipping cache cleanup"
 fi
 
-# The pinned 20261203 image still ships desktop tools. Drop this block
-# once the development image is built from the updated toolchain.
-if [ -f /.dockerenv ] && [ -L /usr/local/bin/playwright-chromium ]; then
-  sudo npm uninstall -g --ignore-scripts agent-browser
-  sudo rm -f /usr/local/bin/playwright-chromium
-  sudo rm -rf /root/.cache/ms-playwright
-  if [ -d "$HOME/.local/share/agent-browser" ]; then
-    rmdir --ignore-fail-on-non-empty "$HOME/.local/share/agent-browser"
-  fi
-  sudo apt-get purge -y -qq x11vnc xvfb i3 i3-wm i3status novnc websockify python3-websockify x11-xserver-utils libnss3-tools
-fi
-
 # PostgreSQL and pgvector are provided by the vm0-dev image.
 echo "🐘 Configuring PostgreSQL..."
 sudo service postgresql start
@@ -76,14 +64,12 @@ fi
 # Setup directories - fix ownership for all mounted volumes
 sudo mkdir -p \
   /home/vscode/.local/bin \
-  /home/vscode/.local/lib \
-  /home/vscode/.zed_server
+  /home/vscode/.local/lib
 sudo chown -R vscode:vscode \
   /home/vscode/.config \
   /home/vscode/.cache \
   /home/vscode/.local \
-  /home/vscode/.cloudflared \
-  /home/vscode/.zed_server
+  /home/vscode/.cloudflared
 echo "✓ User-local mounted directories ready"
 
 # Install the exact uv version required by the mitm-addon project.

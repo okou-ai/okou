@@ -1,9 +1,9 @@
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { userCache } from "@okouai/db/schema/user-cache";
 import { eq } from "drizzle-orm";
 
-import { authContext$ } from "../auth/auth-context";
+import { authContext$, organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { clerk$ } from "../external/clerk";
 import { findClerkUser } from "../external/clerk-users";
@@ -116,7 +116,19 @@ const getAuthMeInner$ = command(
   },
 );
 
+const debugMcpIdentity$ = computed((get) => {
+  const { userId, orgId } = get(organizationAuthContext$);
+  return { status: 200 as const, body: { userId, orgId } };
+});
+
 export const authMeRoutes: readonly RouteEntry[] = [
+  {
+    route: authContract.debugMcp,
+    handler: authRoute(
+      { accept: ["oauth"], debugMcpOAuth: true, requireOrganization: true },
+      debugMcpIdentity$,
+    ),
+  },
   {
     route: authContract.me,
     handler: authRoute({ acceptAnySandboxCapability: true }, getAuthMeInner$),

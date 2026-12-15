@@ -5,7 +5,10 @@ import {
   chatThreadMetadataContract,
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { cronProactiveContract } from "@okouai/api-contracts/contracts/cron";
+import {
+  cronCleanupSandboxesContract,
+  cronProactiveContract,
+} from "@okouai/api-contracts/contracts/cron";
 import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
@@ -17,10 +20,11 @@ import { createStore } from "ccstate";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
+import { cronCleanupSandboxesRoutes } from "../cron-cleanup-sandboxes";
 import { cronProactiveRoutes } from "../cron-proactive";
 import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
@@ -302,93 +306,104 @@ describe("My Okou proactive settings", () => {
     });
   });
 
-  it(
-    "pf-346 keeps the hidden Morning Brief conversation out of chat search and the sidebar",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      mockNow(Date.parse("2020-01-01T06:00:00Z"));
-      const bdd = createBddApi(context);
-      const runs = createRunsApi(context);
-      const chats = createChatFilesBddApi(context);
-      const callbacks = createChatCallbacksApi(context);
-      bdd.acceptStorageWrites();
-      callbacks.acceptChatObjectStorage();
-      callbacks.disableVapid();
-      runs.acceptStorageDownloads();
-      runs.acceptTelemetryIngest();
-      mockOptionalEnv("OPENROUTER_API_KEY", "bdd-morning-brief-key");
+  async function startMorningBriefWorkspace() {
+    mockNow(Date.parse("2020-01-01T06:00:00Z"));
+    const bdd = createBddApi(context);
+    const runs = createRunsApi(context);
+    const chats = createChatFilesBddApi(context);
+    const callbacks = createChatCallbacksApi(context);
+    bdd.acceptStorageWrites();
+    callbacks.acceptChatObjectStorage();
+    callbacks.disableVapid();
+    runs.acceptStorageDownloads();
+    runs.acceptTelemetryIngest();
+    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-morning-brief-key");
 
-      const actor = bdd.user({ orgRole: "org:admin" });
-      if (!actor.orgId) {
-        throw new Error("Expected organization member");
-      }
-      const member: Member = { orgId: actor.orgId, userId: actor.userId };
-      await Promise.all([
-        runs.configureRunnerGroup(),
-        deliverOrganizationCreated(member),
-        createStore().set(
-          seedOrgMembership$,
-          { ...member, role: "admin" },
-          context.signal,
-        ),
-      ]);
-      createRouteMocks(context).clerk.session(
-        actor.userId,
-        actor.orgId,
-        "org:admin",
-      );
+    const actor = bdd.user({ orgRole: "org:admin" });
+    if (!actor.orgId) {
+      throw new Error("Expected organization member");
+    }
+    const member: Member = { orgId: actor.orgId, userId: actor.userId };
+    const [group] = await Promise.all([
+      runs.configureRunnerGroup({ registerRunner: false }),
+      deliverOrganizationCreated(member),
+      createStore().set(
+        seedOrgMembership$,
+        { ...member, role: "admin" },
+        context.signal,
+      ),
+    ]);
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      "org:admin",
+    );
 
-      await accept(
-        setupApp({ context, routes: onboardingCompleteRoutes })(
-          onboardingCompleteContract,
-        ).complete({
-          headers,
-          body: { timezone: "UTC" },
-        }),
-        [200],
-      );
-      const enabled = await accept(
-        morningBrief().update({ headers, body: { enabled: true } }),
-        [200],
-      );
-      expect(enabled.body).toMatchObject({
-        enabled: true,
-        unavailableReason: null,
-      });
+    await accept(
+      setupApp({ context, routes: onboardingCompleteRoutes })(
+        onboardingCompleteContract,
+      ).complete({
+        headers,
+        body: { timezone: "UTC" },
+      }),
+      [200],
+    );
+    const enabled = await accept(
+      morningBrief().update({ headers, body: { enabled: true } }),
+      [200],
+    );
+    expect(enabled.body).toMatchObject({
+      enabled: true,
+      unavailableReason: null,
+    });
 
-      const visibleSent = await accept(
+    async function sendPrompt(prompt: string) {
+      const sent = await accept(
         chats.requestSendEvent(
           actor,
-          {
-            prompt: "Morning status check for visible thread",
-            clientEventId: randomUUID(),
-            model: null,
-          },
+          { prompt, clientEventId: randomUUID(), model: null },
           [201],
         ),
         [201],
       );
       await flushWaitUntilForTest();
-      if (!("threadId" in visibleSent.body)) {
-        throw new Error("Expected visible thread ID");
+      if (!("threadId" in sent.body)) {
+        throw new Error("Expected thread ID");
       }
-      const visibleThreadId = visibleSent.body.threadId;
+      return sent.body.threadId;
+    }
+    mockNow(Date.parse("2020-01-01T06:59:58Z"));
+    await runs.registerDirectRunner(group, { maxConcurrent: 3 });
+    const visibleThreadId = await sendPrompt(
+      "Morning status check for visible thread",
+    );
+    return { actor, chats, runs, group, visibleThreadId, member, sendPrompt };
+  }
 
-      mockNow(Date.parse("2020-01-01T07:00:00Z"));
-      const cronRes = await accept(
-        setupApp({ context, routes: cronProactiveRoutes })(
-          cronProactiveContract,
-        ).dispatch({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-      expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
-      await flushWaitUntilForTest();
+  async function dispatchMorningBrief() {
+    mockNow(Date.parse("2020-01-01T07:00:00Z"));
+    const cronRes = await accept(
+      setupApp({ context, routes: cronProactiveRoutes })(
+        cronProactiveContract,
+      ).dispatch({
+        headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+      }),
+      [200],
+    );
+    expect(cronRes.body.enqueued).toBeGreaterThanOrEqual(1);
+    await flushWaitUntilForTest();
+  }
 
+  it(
+    "pf-346 keeps the hidden Morning Brief conversation out of chat search and the sidebar",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      await setupApp({ context, routes: cronProactiveRoutes, isolatePg: true });
+      const { member, visibleThreadId } = await startMorningBriefWorkspace();
+      await dispatchMorningBrief();
       createRouteMocks(context).clerk.session(
-        actor.userId,
-        actor.orgId,
+        member.userId,
+        member.orgId,
         "org:admin",
       );
       const threadsApi = setupApp({ context, routes: chatThreadRoutes })(
@@ -462,6 +477,50 @@ describe("My Okou proactive settings", () => {
           return result.chatThreadId === visibleThreadId;
         }),
       ).toBeTruthy();
+    },
+  );
+
+  it(
+    "launches Morning Brief past a queued user task when the workspace is full",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const cleanupApi = (
+        await setupApp({
+          context,
+          routes: cronCleanupSandboxesRoutes,
+          isolatePg: true,
+        })
+      )(cronCleanupSandboxesContract);
+      mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
+      const { actor, chats, runs, group, sendPrompt } =
+        await startMorningBriefWorkspace();
+      const visible = await runs.nextReceivedExecution(group);
+      // The blocked user input is ahead of Morning Brief in the org queue.
+      const waitingThreadId = await sendPrompt("Wait for workspace capacity");
+      await dispatchMorningBrief();
+      await accept(
+        cleanupApi.cleanup({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      const brief = await runs.nextReceivedExecution(group);
+      expect(brief.runId).not.toBe(visible.runId);
+      const blocked = await chats.listThreadEvents(actor, waitingThreadId);
+      expect(
+        blocked.events.some((event) => {
+          return event.runId !== undefined;
+        }),
+      ).toBeFalsy();
+      const queue = await runs.readRunQueue(actor);
+      expect(queue.body.runningTasks).toMatchObject([{ runId: visible.runId }]);
+      expect(queue.body.concurrency).toMatchObject({
+        limit: 1,
+        active: 1,
+        available: 0,
+      });
     },
   );
 });

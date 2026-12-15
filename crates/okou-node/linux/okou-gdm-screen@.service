@@ -1,0 +1,16 @@
+[Unit]
+Description=Okou X11 login screen session
+BindsTo=okou-gdm-screen.socket
+After=okou-gdm-screen.socket
+
+[Service]
+User=gdm
+Environment=DISPLAY=:0
+ExecStart=/usr/bin/python3 -I -u /usr/local/libexec/okou-gdm-screen.py --greeter
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_UNIX

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.20.1](https://github.com/okou-ai/okou/compare/okou-node-v1.20.0...okou-node-v1.20.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **okou-node:** bound inherited pipe draining after argv exit ([#56642](https://github.com/okou-ai/okou/issues/56642)) ([6cb902b](https://github.com/okou-ai/okou/commit/6cb902b0e50c1976adc0f3787febd4c1713f5473))
+* **okou-node:** enforce argv timeouts while output is blocked ([#56641](https://github.com/okou-ai/okou/issues/56641)) ([29d7d07](https://github.com/okou-ai/okou/commit/29d7d07168a64ff93cc7faf1dd4ed459c2c5ab1a))
+* **okou-node:** prevent late workspace scans from replacing newer search results ([#56640](https://github.com/okou-ai/okou/issues/56640)) ([91499e2](https://github.com/okou-ai/okou/commit/91499e2328a007cab62a814f0a69f2092653f011))
+* **okou-node:** retry the service update lock after contention ([#56639](https://github.com/okou-ai/okou/issues/56639)) ([7bb6642](https://github.com/okou-ai/okou/commit/7bb66423ab0e2c417d1654171c4d030d83c55433))
+* **okou-node:** run in the foreground in containers without user systemd ([#56665](https://github.com/okou-ai/okou/issues/56665)) ([e47d4a4](https://github.com/okou-ai/okou/commit/e47d4a45185c227bf86279aa86e34e0eb52b55a0))
+
 ## [1.20.0](https://github.com/okou-ai/okou/compare/okou-node-v1.19.2...okou-node-v1.20.0) (2026-12-15)
 
 

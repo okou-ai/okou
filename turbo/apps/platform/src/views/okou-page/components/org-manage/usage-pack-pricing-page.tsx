@@ -1,3 +1,4 @@
+import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { computersEnabled$ } from "../../../../signals/computers.ts";
@@ -9,6 +10,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  Skeleton,
   Select,
   SelectContent,
   SelectItem,
@@ -708,6 +710,41 @@ function memberUsageDowngrade(
     : null;
 }
 
+function MemberLedgerSkeleton({
+  plan,
+  rows = 1,
+}: {
+  readonly plan?: UsagePackPlan;
+  readonly rows?: number;
+}) {
+  return (
+    <div role="status" aria-busy="true">
+      {plan ? (
+        <LedgerPlanRow plan={plan} />
+      ) : (
+        <Skeleton className="my-3 h-10 w-full" />
+      )}
+      {Array.from({ length: Math.max(1, rows) }, (_, index) => {
+        return (
+          <div key={index} className={`${LEDGER_ROW} ${LEDGER_RULE}`}>
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-9 rounded-full" />
+              <Skeleton className="h-4 w-28" />
+            </div>
+            <Skeleton className="col-span-2 row-start-2 h-10 md:col-span-1 md:row-auto" />
+            <Skeleton className="h-5 w-16 justify-self-end" />
+          </div>
+        );
+      })}
+      <div className={`${LEDGER_ROW} border-t border-border`}>
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="col-span-2 row-start-2 h-4 w-32 md:col-span-1 md:row-auto" />
+        <Skeleton className="h-7 w-20 justify-self-end" />
+      </div>
+    </div>
+  );
+}
+
 function MemberUsageConfiguration({
   catalog,
   comparisonRows,
@@ -731,7 +768,9 @@ function MemberUsageConfiguration({
   const setSelection = useSet(setMemberUsageSelection$);
 
   if (!members) {
-    return <div className="h-36 animate-pulse rounded-xl bg-muted/40" />;
+    return (
+      <MemberLedgerSkeleton plan={plan} rows={management?.allocations.length} />
+    );
   }
   const allocationByMember = new Map(
     management?.allocations.map((allocation) => {
@@ -799,6 +838,10 @@ const ESTIMATED_CREDITS_PER_RESEARCH_TASK = 250;
 /* One price, expressed as a floor. A workspace pays the plan plus at least one
    paid package, and paid packages run from $20 to $200. The figure carries the
    credits the lowest package buys; the line under it shows the package range. */
+// Reserve two lines for the capacity summary in the shared desktop price row.
+const PLAN_PRICE_CLASS =
+  "-mx-6 mt-4 flex flex-col sm:min-h-[134px] border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4";
+
 function PlanPrice({
   tier,
   basePriceUsd,
@@ -825,7 +868,7 @@ function PlanPrice({
   const usdWholeFormat = useGet(usdWholeFormat$);
   const numberFormat = useGet(numberFormat$);
   return (
-    <div className="-mx-6 mt-4 flex flex-col border-y border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-4">
+    <div className={PLAN_PRICE_CLASS}>
       <p className="text-2xl font-medium leading-tight tabular-nums text-foreground">
         <span className="text-sm font-normal text-muted-foreground">
           {i18n.t(($) => {
@@ -1042,8 +1085,8 @@ function PlanSelectionCard({
   onAction,
   plan,
 }: {
-  readonly action: PlanSelectionAction;
-  readonly catalog: readonly MemberUsagePackOption[];
+  readonly action: PlanSelectionAction | "loading";
+  readonly catalog: readonly MemberUsagePackOption[] | null;
   readonly divided: boolean;
   readonly onAction: () => void;
   readonly plan: UsagePackPlan;
@@ -1105,25 +1148,37 @@ function PlanSelectionCard({
         {planDescription(plan.tier)}
       </p>
 
-      <PlanPrice
-        tier={plan.tier}
-        basePriceUsd={plan.basePriceUsd}
-        catalog={catalog}
-      />
+      {catalog ? (
+        <PlanPrice
+          tier={plan.tier}
+          basePriceUsd={plan.basePriceUsd}
+          catalog={catalog}
+        />
+      ) : (
+        <div className={PLAN_PRICE_CLASS}>
+          <Skeleton className="h-[30px] w-2/3" />
+          <Skeleton className="my-2 h-4 w-full" />
+          <Skeleton className="mt-auto h-5 w-3/4" />
+        </div>
+      )}
 
       <PlanHighlights tier={plan.tier} />
 
       {/* The action closes the column, under everything it buys. */}
       <div className="mt-auto pt-6">
-        <Button
-          type="button"
-          variant={plan.popular ? "default" : "outline"}
-          className="h-10 w-full text-sm font-medium"
-          disabled={action === "disabled" || action === "unavailable"}
-          onClick={onAction}
-        >
-          {actionLabel}
-        </Button>
+        {action === "loading" ? (
+          <Skeleton className="h-10 w-full" />
+        ) : (
+          <Button
+            type="button"
+            variant={plan.popular ? "default" : "outline"}
+            className="h-10 w-full text-sm font-medium"
+            disabled={action === "disabled" || action === "unavailable"}
+            onClick={onAction}
+          >
+            {actionLabel}
+          </Button>
+        )}
       </div>
     </article>
   );
@@ -1265,7 +1320,7 @@ export function PricingStepContent({
 } & (
   | {
       readonly step: PricingStep;
-      readonly total: PricingStepTotal;
+      readonly total: PricingStepTotal | null;
       readonly title?: string;
     }
   | {
@@ -1294,7 +1349,11 @@ export function PricingStepContent({
         </DialogTitle>
         {step !== undefined && (
           <div className={cn("min-w-0", !onBack && "col-span-2")}>
-            <PricingStepIndicator current={step} total={total} />
+            {total === null ? (
+              <Skeleton className="h-5 w-20" />
+            ) : (
+              <PricingStepIndicator current={step} total={total} />
+            )}
           </div>
         )}
         <DialogClose
@@ -1316,7 +1375,7 @@ export function PricingStepContent({
         className={cn(
           "flex flex-none flex-col",
           !flush && "px-5 pt-5",
-          step === 2 && "pt-0 md:pt-5",
+          step === 2 && "min-h-96 pt-0 md:pt-5",
         )}
       >
         {children}
@@ -1439,12 +1498,12 @@ function PlanSelectionStep({
   onAction,
   resolveAction,
 }: {
-  readonly catalog: readonly MemberUsagePackOption[];
-  readonly onAction: (
+  readonly catalog: readonly MemberUsagePackOption[] | null;
+  readonly onAction?: (
     plan: UsagePackPlanTier,
     action: PlanSelectionAction,
   ) => void;
-  readonly resolveAction: (
+  readonly resolveAction?: (
     targetTier: UsagePackPlanTier,
   ) => PlanSelectionAction;
 }) {
@@ -1454,10 +1513,13 @@ function PlanSelectionStep({
        plans is the hairline the second column carries, and it runs the full
        height of the body so the frame reads as two columns, not two cards.
        Shared rows align the price bands and benefits without placeholder copy. */
-    <div className="flex flex-col">
+    <div className="flex flex-col" aria-busy={!catalog || !resolveAction}>
       <div className="grid grid-cols-1 sm:grid-cols-2">
         {plans.map((plan, index) => {
-          const action = resolveAction(plan.tier);
+          const action =
+            catalog && resolveAction && onAction
+              ? resolveAction(plan.tier)
+              : "loading";
           return (
             <PlanSelectionCard
               key={plan.tier}
@@ -1466,7 +1528,9 @@ function PlanSelectionStep({
               divided={index > 0}
               plan={plan}
               onAction={() => {
-                onAction(plan.tier, action);
+                if (action !== "loading") {
+                  onAction?.(plan.tier, action);
+                }
               }}
             />
           );
@@ -2614,7 +2678,7 @@ function PackageConfigurationStep({
         plan={plan}
         totals={totals}
       />
-      {/* Desktop keeps step 1's height, with any slack above the action bar.
+      {/* Keep unused space above the action bar while the ledger fills in.
           Keep the wrapper sticky so short viewports retain the whole action. */}
       <div className="sticky bottom-0 mt-auto">
         {management && managementAnalysis ? (
@@ -2814,9 +2878,6 @@ function UsagePackMigrationPlanSelectionPage({
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
-  if (!catalog) {
-    return <div className="m-5 flex-1 animate-pulse rounded-xl bg-muted/40" />;
-  }
   const resolveAction = (
     targetTier: UsagePackPlanTier,
   ): PlanSelectionAction => {
@@ -3106,24 +3167,9 @@ export function UsagePackMigrationContent({
   );
 }
 
-export function UsagePackPricingContent({
-  checkoutAllowed,
-  currentTier,
-  grantedPlanCheckoutAllowed,
-  onReplaceCancellationWithPro,
-}: {
-  readonly checkoutAllowed: boolean;
-  readonly currentTier: BillingTier;
-  readonly grantedPlanCheckoutAllowed: boolean;
-  readonly onReplaceCancellationWithPro?: () => void;
-}) {
-  const selectedPlanTier = useGet(selectedUsagePackPlan$);
-  const setSelectedPlan = useSet(setSelectedUsagePackPlan$);
-  const setMemberUsageSelections = useSet(setMemberUsageSelections$);
-  const changePreview = useGet(usagePackSubscriptionChangePreview$);
-  const closePreview = useSet(closeUsagePackSubscriptionChangePreview$);
+function usePricingData(currentTier: BillingTier | undefined) {
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
-  const managementLoadable = useLastLoadable(usagePackManagementAsync$);
+  const managementLoadable = useLastLoadable(pricingManagement$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
   const management =
@@ -3131,7 +3177,38 @@ export function UsagePackPricingContent({
   const managementLoaded =
     (currentTier !== "pro" && currentTier !== "team") ||
     managementLoadable.state === "hasData";
+  return { catalog, management, managementLoaded };
+}
+
+export function UsagePackPricingContent({
+  eligibility,
+  onReplaceCancellationWithPro,
+}: {
+  readonly eligibility: {
+    readonly currentTier: BillingTier;
+    readonly checkoutAllowed: boolean;
+    readonly grantedPlanCheckoutAllowed: boolean;
+  } | null;
+  readonly onReplaceCancellationWithPro?: () => void;
+}) {
+  const selectedPlanTier = useGet(selectedUsagePackPlan$);
+  const setSelectedPlan = useSet(setSelectedUsagePackPlan$);
+  const setMemberUsageSelections = useSet(setMemberUsageSelections$);
+  const changePreview = useGet(usagePackSubscriptionChangePreview$);
+  const closePreview = useSet(closeUsagePackSubscriptionChangePreview$);
+  const { catalog, management, managementLoaded } = usePricingData(
+    eligibility?.currentTier,
+  );
   const plans = useUsagePackPlans();
+  if (!eligibility) {
+    return (
+      <PricingStepContent flush step={1} total={null}>
+        <PlanSelectionStep catalog={null} />
+      </PricingStepContent>
+    );
+  }
+  const { currentTier, checkoutAllowed, grantedPlanCheckoutAllowed } =
+    eligibility;
   const selectedPlan = plans.find((plan) => {
     return (
       plan.tier === selectedPlanTier &&
@@ -3152,7 +3229,7 @@ export function UsagePackPricingContent({
     <PricingStepContent
       flush={!selectedPlan}
       step={reviewing ? 3 : selectedPlan ? 2 : 1}
-      total={management === null ? 2 : 3}
+      total={!managementLoaded ? null : management === null ? 2 : 3}
       onBack={
         reviewing
           ? closePreview
@@ -3163,13 +3240,12 @@ export function UsagePackPricingContent({
             : undefined
       }
     >
-      {!catalog || !managementLoaded ? (
-        <div
-          className={`flex-1 animate-pulse rounded-xl bg-muted/40 ${
-            selectedPlan ? "mb-5" : "m-5"
-          }`}
+      {selectedPlan && (!catalog || !managementLoaded) ? (
+        <MemberLedgerSkeleton
+          plan={catalog ? selectedPlan : undefined}
+          rows={management?.allocations.length}
         />
-      ) : selectedPlan ? (
+      ) : selectedPlan && catalog ? (
         <PackageConfigurationStep
           catalog={catalog}
           configuresGrantedPlan={
@@ -3208,15 +3284,19 @@ export function UsagePackPricingContent({
             );
             setSelectedPlan(plan);
           }}
-          resolveAction={(targetTier) => {
-            return usagePackPlanAction(
-              checkoutAllowed,
-              grantedPlanCheckoutAllowed,
-              currentTier,
-              management?.tier ?? null,
-              targetTier,
-            );
-          }}
+          resolveAction={
+            !managementLoaded
+              ? undefined
+              : (targetTier) => {
+                  return usagePackPlanAction(
+                    checkoutAllowed,
+                    grantedPlanCheckoutAllowed,
+                    currentTier,
+                    management?.tier ?? null,
+                    targetTier,
+                  );
+                }
+          }
         />
       )}
     </PricingStepContent>
