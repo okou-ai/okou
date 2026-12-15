@@ -171,7 +171,7 @@ internal fun <T : Any> OkouNavDisplay(
     val target = OkouSceneTarget(currentSceneKey, currentScene, currentRoute)
 
     val back =
-        if (onBack != null && previousSceneKey != null) {
+        if (onBack != null && previousSceneKey != null && previousSceneKey != currentSceneKey) {
             WorkspacePredictiveBackSpec(
                 previousKey = previousSceneKey,
                 onBack = { latestOnBack?.invoke() },

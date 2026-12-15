@@ -392,6 +392,46 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         awaitText("Open chat", partial = true)
     }
 
+    @Test
+    fun hubDocumentChatDetourSurvivesActivityRecreation() = withHardwareKeyboard {
+        openDocument(markdown = "[Original chat](/chats/$CHAT_PERSONAL#event-output)")
+        awaitText("Original chat", partial = true)
+        compose.onNodeWithText("Original chat", substring = true).performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        awaitText("Native history", partial = true)
+
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        awaitText("Native history", partial = true)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        assertLinkFocused("Original chat")
+    }
+
+    @Test
+    fun inlineDocumentChatDetourSurvivesActivityRecreation() = withHardwareKeyboard {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        fixture.installInlineHistory()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/summary")
+                MockResponse().setBody("[Self chat](/chats/$CHAT_PERSONAL)")
+            else respond(request)
+        }
+        awaitSourceChat(fixture.sourceTitle)
+        compose.onNodeWithText(fixture.sourceTitle).performClick()
+        awaitText(fixture.summary.title)
+        compose.onNodeWithText(fixture.summary.title).performClick()
+        awaitText("Self chat", partial = true)
+        compose.onNodeWithText("Self chat", substring = true).performFirstLinkClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+
+        compose.activityRule.scenario.recreate()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation"), 10_000)
+        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+        assertLinkFocused("Self chat")
+    }
+
     private fun awaitUnavailableImage() {
         compose.waitUntilExactlyOneExists(
             hasContentDescription("Launch measurement") and

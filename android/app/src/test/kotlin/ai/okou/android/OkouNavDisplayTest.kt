@@ -559,6 +559,61 @@ internal class OkouNavDisplayTest {
         assertEquals(listOf(2, 1), poppedFrom)
     }
 
+    @Test
+    fun duplicateSceneKeyBackStackDisablesPredictiveBackAndDefersToOuterHandler() {
+        var duplicateStack by mutableStateOf(listOf(0, 1))
+        var navBacks = 0
+        var outerDuplicateBacks = 0
+        val duplicateLifecycles = mutableMapOf<Int, Lifecycle.State>()
+        compose.setContent {
+            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                BackHandler { outerDuplicateBacks++ }
+                Box(Modifier.size(300.dp, 240.dp)) {
+                    OkouNavDisplay(
+                        backStack = duplicateStack,
+                        modifier = Modifier.fillMaxSize(),
+                        viewport = viewport,
+                        contentKey = { "shared" },
+                        onBack = {
+                            navBacks++
+                            duplicateStack = duplicateStack.dropLast(1)
+                        },
+                        pauseOnDrag = true,
+                        transition = { _, _ -> null },
+                    ) { page ->
+                        val owner = LocalLifecycleOwner.current
+                        DisposableEffect(owner, page) {
+                            duplicateLifecycles[page] = owner.lifecycle.currentState
+                            val observer = LifecycleEventObserver { _, _ ->
+                                duplicateLifecycles[page] = owner.lifecycle.currentState
+                            }
+                            owner.lifecycle.addObserver(observer)
+                            onDispose { owner.lifecycle.removeObserver(observer) }
+                        }
+                        Box(Modifier.fillMaxSize().testTag("dup-page-$page")) {
+                            Text("Duplicate $page")
+                        }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(backInput) }
+        compose.onNodeWithTag("dup-page-1").assertIsDisplayed()
+        val original = pageBounds("dup-page-1")
+
+        drag(progress = 0.8f)
+        assertEquals(original, pageBounds("dup-page-1"))
+        assertEquals(Lifecycle.State.RESUMED, duplicateLifecycles[1])
+        compose.onNodeWithTag("dup-page-0", useUnmergedTree = true).assertDoesNotExist()
+
+        compose.runOnIdle { backInput.backCompleted() }
+        compose.waitForIdle()
+        assertEquals(0, navBacks)
+        assertEquals(1, outerDuplicateBacks)
+        assertEquals(listOf(0, 1), duplicateStack)
+        compose.onNodeWithTag("dup-page-1").assertIsDisplayed()
+    }
+
     private fun pageBounds(tag: String) =
         compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 

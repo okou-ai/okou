@@ -21,7 +21,6 @@ import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.chat.rowActions
 import ai.okou.android.state.ChatConnectorVisit
-import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowConnectorVisit
 import ai.okou.android.state.WorkflowsMode
@@ -43,7 +42,6 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
-import java.util.IdentityHashMap
 import okio.ByteString
 
 internal fun <T : Any> routeBackStack(
@@ -245,7 +243,7 @@ private fun isContextualDestination(
 internal class WorkspaceDocumentChatReturnState {
     private var hubDetour: ArtifactDocumentChatOrigin? = null
     private var suspendedHubDetour: ArtifactDocumentChatOrigin? = null
-    private val chatDetours = IdentityHashMap<ConversationLinkReturn, ArtifactDocumentChatOrigin>()
+    private val chatDetours = mutableMapOf<Int, ArtifactDocumentChatOrigin>()
 
     private class ChannelState : ArtifactChatReturnChannel {
         override var pending by mutableStateOf<ArtifactChatReturn?>(null)
@@ -369,33 +367,46 @@ internal class WorkspaceDocumentChatReturnState {
         }
     }
 
-    fun recordChatDetour(
-        linkReturn: ConversationLinkReturn,
-        origin: ArtifactDocumentChatOrigin,
-    ) {
-        chatDetours[linkReturn] = origin
+    fun recordChatDetour(stackIndex: Int, origin: ArtifactDocumentChatOrigin) {
+        chatDetours[stackIndex] = origin
         chatState.pending = null
     }
 
     fun completeChatDetour(
-        linkReturn: ConversationLinkReturn,
+        stackIndex: Int,
         chatUnavailable: Boolean = false,
+        fallbackArtifactId: String? = null,
     ): Boolean {
-        val origin = chatDetours.remove(linkReturn) ?: return false
-        chatState.pending =
-            ArtifactChatReturn(
-                artifactId = origin.artifactId,
-                revision = origin.revision,
-                openingFocus = origin.openingFocus,
-                chatUnavailable = chatUnavailable,
-            )
-        return true
+        val origin = chatDetours.remove(stackIndex)
+        if (origin != null) {
+            chatState.pending =
+                ArtifactChatReturn(
+                    artifactId = origin.artifactId,
+                    revision = origin.revision,
+                    openingFocus = origin.openingFocus,
+                    chatUnavailable = chatUnavailable,
+                )
+            return true
+        }
+        if (chatUnavailable && fallbackArtifactId != null) {
+            chatState.pending =
+                ArtifactChatReturn(
+                    artifactId = fallbackArtifactId,
+                    chatUnavailable = true,
+                )
+            return true
+        }
+        return false
     }
 
-    fun retireChatDetours(links: List<ConversationLinkReturn>) {
-        for (link in links) {
-            chatDetours.remove(link)
+    fun retireLeadingChatDetours(count: Int) {
+        if (count <= 0 || chatDetours.isEmpty()) return
+        val shifted = mutableMapOf<Int, ArtifactDocumentChatOrigin>()
+        for ((index, origin) in chatDetours) {
+            if (index >= count) shifted[index - count] = origin
         }
+        chatDetours.clear()
+        chatDetours.putAll(shifted)
     }
 
     fun clearChatPending() {
@@ -405,6 +416,13 @@ internal class WorkspaceDocumentChatReturnState {
     fun clearAllChatDetours() {
         chatDetours.clear()
         chatState.pending = null
+    }
+
+    fun clearAll() {
+        hubDetour = null
+        suspendedHubDetour = null
+        hubState.pending = null
+        clearAllChatDetours()
     }
 }
 

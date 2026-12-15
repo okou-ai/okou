@@ -2,13 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactChatReturn
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
-import ai.okou.android.chat.ConversationLinkSource
-import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
-import ai.okou.android.state.WorkspaceNavigation
-import ai.okou.android.state.WorkspaceTarget
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -275,46 +271,73 @@ internal class WorkspaceNavigationRoutesTest {
     }
 
     @Test
-    fun chatDetourTracksDistinctReturnRecordsByIdentityAndRetiresCleanly() {
+    fun chatDetourTracksByStackIndexShiftsOnOverflowAndSupportsUnavailableFallback() {
         val state = WorkspaceDocumentChatReturnState()
-        val nav = WorkspaceNavigation(target = WorkspaceTarget.Chat("chat-a"))
-        val firstLink =
-            ConversationLinkReturn(
-                navigation = nav,
-                threadId = "chat-b",
-                source = ConversationLinkSource("link:1", null),
-            )
-        // Structurally equal copy must still be tracked separately by object identity.
-        val secondLink = firstLink.copy()
         val firstOrigin = ArtifactDocumentChatOrigin("art-1", "rev-1".encodeUtf8(), "link:first")
         val secondOrigin = ArtifactDocumentChatOrigin("art-2", "rev-2".encodeUtf8(), "link:second")
+        val thirdOrigin = ArtifactDocumentChatOrigin("art-3", "rev-3".encodeUtf8(), "link:third")
 
-        state.recordChatDetour(firstLink, firstOrigin)
-        state.recordChatDetour(secondLink, secondOrigin)
+        state.recordChatDetour(stackIndex = 0, origin = firstOrigin)
+        state.recordChatDetour(stackIndex = 1, origin = secondOrigin)
 
         // Opening another preview clears only pending chat return, preserving outer detour entries.
         state.clearChatPending()
-        assertTrue(state.completeChatDetour(secondLink, chatUnavailable = true))
+        assertTrue(state.completeChatDetour(stackIndex = 1, chatUnavailable = true))
         assertEquals("art-2", state.chat.pending?.artifactId)
         assertEquals("link:second", state.chat.pending?.openingFocus)
         assertTrue(state.chat.pending?.chatUnavailable == true)
 
         state.clearChatPending()
         assertNull(state.chat.pending)
-        assertTrue(state.completeChatDetour(firstLink))
+        assertTrue(state.completeChatDetour(stackIndex = 0))
         assertEquals("art-1", state.chat.pending?.artifactId)
         assertEquals("link:first", state.chat.pending?.openingFocus)
         assertFalse(state.chat.pending?.chatUnavailable == true)
 
-        // Retiring link pages drops only those records; clearAllChatDetours drops everything.
-        val thirdLink = firstLink.copy(threadId = "chat-c")
-        val fourthLink = firstLink.copy(threadId = "chat-d")
-        state.recordChatDetour(thirdLink, firstOrigin)
-        state.recordChatDetour(fourthLink, secondOrigin)
-        state.retireChatDetours(listOf(thirdLink))
-        assertFalse(state.completeChatDetour(thirdLink))
-        state.clearAllChatDetours()
-        assertFalse(state.completeChatDetour(fourthLink))
+        // Retiring leading entries drops evicted indices and shifts remaining detours down.
+        state.recordChatDetour(stackIndex = 0, origin = firstOrigin)
+        state.recordChatDetour(stackIndex = 2, origin = secondOrigin)
+        state.recordChatDetour(stackIndex = 15, origin = thirdOrigin)
+        state.retireLeadingChatDetours(count = 2)
+        assertTrue(state.completeChatDetour(stackIndex = 0))
+        assertEquals("art-2", state.chat.pending?.artifactId)
+        assertTrue(state.completeChatDetour(stackIndex = 13))
+        assertEquals("art-3", state.chat.pending?.artifactId)
+        assertFalse(state.completeChatDetour(stackIndex = 15))
+
+        // Process-death fallback reports unavailable when the recorded origin is absent.
+        state.clearChatPending()
+        assertFalse(
+            state.completeChatDetour(
+                stackIndex = 0,
+                chatUnavailable = false,
+                fallbackArtifactId = "art-fallback",
+            ),
+        )
+        assertNull(state.chat.pending)
+        assertTrue(
+            state.completeChatDetour(
+                stackIndex = 0,
+                chatUnavailable = true,
+                fallbackArtifactId = "art-fallback",
+            ),
+        )
+        assertEquals(
+            ArtifactChatReturn(artifactId = "art-fallback", chatUnavailable = true),
+            state.chat.pending,
+        )
+
+        // clearAll drops hub, suspended hub, and chat detour state together.
+        state.beginHubDetour(firstOrigin)
+        state.suspendHubDetour()
+        state.beginHubDetour(secondOrigin)
+        state.recordChatDetour(stackIndex = 0, origin = thirdOrigin)
+        state.clearAll()
+        assertFalse(state.completeHubDetour())
+        state.finishSuspendedHubDetour(restore = true)
+        assertFalse(state.completeHubDetour())
+        assertFalse(state.completeChatDetour(stackIndex = 0))
+        assertNull(state.hub.pending)
         assertNull(state.chat.pending)
     }
 

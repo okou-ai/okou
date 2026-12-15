@@ -246,6 +246,7 @@ internal fun OkouApp(
     recovery: AssistantRecoveryModel? = null,
     artifacts: ArtifactCatalogModel? = null,
     chatArtifacts: ArtifactCatalogModel? = null,
+    documentChatReturnState: WorkspaceDocumentChatReturnState? = null,
     workspaceAvatar: @Composable (() -> Unit)? = null,
     workspaceSearch: WorkspaceSearchModel? = null,
     updateToolbarAction: UpdateToolbarAction? = null,
@@ -401,7 +402,8 @@ internal fun OkouApp(
     val resourcesFocus = remember { FocusRequester() }
     var restoreConversationActionsFocus by remember { mutableStateOf(false) }
     val documentChatReturns =
-        remember(chats, artifacts, chatArtifacts) { WorkspaceDocumentChatReturnState() }
+        documentChatReturnState
+            ?: remember(chats, artifacts, chatArtifacts) { WorkspaceDocumentChatReturnState() }
     val artifactSource = navigation.artifacts?.sourceId
     val composerInput = composer?.uiState?.collectAsStateWithLifecycle()
     val settings = navigation.settings
@@ -874,7 +876,6 @@ internal fun OkouApp(
     val mailAppUnavailable = stringResource(R.string.mail_app_unavailable)
 
     fun retireLinkPages(links: List<ConversationLinkReturn>) {
-        documentChatReturns.retireChatDetours(links)
         if (
             navigation.artifacts?.sourceId == null &&
                 links.any { it.navigation.artifacts?.sourceId != null } &&
@@ -1607,7 +1608,8 @@ internal fun OkouApp(
     }
 
     fun returnFromLink(chatUnavailable: Boolean = false): Boolean {
-        val source = linkReturns.last()
+        val sourceIndex = linkReturns.lastIndex
+        val source = linkReturns[sourceIndex]
         linkReturns = linkReturns.dropLast(1)
         linkDepth = if (linkReturns.isEmpty()) 0 else (linkDepth - 1).coerceAtLeast(0)
         closeFind()
@@ -1617,8 +1619,16 @@ internal fun OkouApp(
         linkFocusKey = source.source.key.takeUnless { source.fromPreview }
         val returnedToDocument =
             if (source.fromPreview) {
-                if (source.preview != null) chatArtifacts?.showArtifactVisit(source.preview)
-                documentChatReturns.completeChatDetour(source, chatUnavailable)
+                val preview = source.preview
+                if (preview != null) chatArtifacts?.showArtifactVisit(preview)
+                val fallbackArtifactId =
+                    preview?.let { it.entries.getOrNull(it.selectedIndex)?.source }
+                        ?: source.navigation.chatArtifactLink
+                documentChatReturns.completeChatDetour(
+                    stackIndex = sourceIndex,
+                    chatUnavailable = chatUnavailable,
+                    fallbackArtifactId = fallbackArtifactId,
+                )
             } else false
         val search =
             if (navigation.search == SearchRoute.OpenBeforeLink) source.navigation.search
@@ -1740,13 +1750,18 @@ internal fun OkouApp(
                         fromArtifact,
                         preview,
                     )
-                if (fromArtifact && documentOrigin != null) {
-                    documentChatReturns.recordChatDetour(entry, documentOrigin)
-                }
                 val next = linkReturns + entry
-                linkReturns = next.takeLast(16)
+                val retired = next.dropLast(16)
+                val kept = next.takeLast(16)
+                linkReturns = kept
                 linkDepth++
-                retireLinkPages(next.dropLast(16))
+                if (retired.isNotEmpty()) {
+                    documentChatReturns.retireLeadingChatDetours(retired.size)
+                }
+                if (fromArtifact && documentOrigin != null) {
+                    documentChatReturns.recordChatDetour(kept.lastIndex, documentOrigin)
+                }
+                retireLinkPages(retired)
                 linkPosition =
                     ConversationLinkPosition(
                         destination =

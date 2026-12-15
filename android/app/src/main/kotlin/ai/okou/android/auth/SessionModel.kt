@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.WorkspaceDocumentChatReturnState
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
@@ -127,6 +128,8 @@ internal constructor(
     val connectors: ConnectorModel?,
     val settings: WorkspaceSettingsModel,
     val instructions: PersonalInstructionsModel,
+    internal val documentChatReturns: WorkspaceDocumentChatReturnState =
+        WorkspaceDocumentChatReturnState(),
 ) {
     internal val workflowDirectoryReadAnnouncements = workflows?.let { PaneReadAnnouncements() }
     internal val workflowDetailReadAnnouncements = workflows?.let { PaneReadAnnouncements() }
@@ -1496,6 +1499,7 @@ class SessionModel(
     ): WorkspaceEntryModels {
         lateinit var evictCatalogs: () -> Unit
         val onCatalogDenied = { evictCatalogs() }
+        val documentChatReturns = WorkspaceDocumentChatReturnState()
         val search = workspaceModel {
             WorkspaceSearchModel(
                 owner,
@@ -1533,6 +1537,7 @@ class SessionModel(
             search.evictDeniedArtifacts()
             artifacts.evictDeniedCatalogs()
             chatArtifacts.evictDeniedCatalogs()
+            documentChatReturns.clearAll()
         }
         val instructions = workspaceModel {
             PersonalInstructionsModel(
@@ -1597,6 +1602,7 @@ class SessionModel(
             connectors,
             settings,
             instructions,
+            documentChatReturns,
         )
     }
 

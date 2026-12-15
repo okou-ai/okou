@@ -331,6 +331,7 @@ internal fun SessionRoot(
                         recovery = ready?.recovery,
                         artifacts = entries?.artifacts,
                         chatArtifacts = entries?.chatArtifacts,
+                        documentChatReturnState = entries?.documentChatReturns,
                         connectors = entries?.connectors,
                         workspaceSearch = entries?.search,
                         forYou = ready?.forYou ?: opened?.forYou ?: cached?.forYou,
