@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.45.3](https://github.com/okou-ai/okou/compare/api-v3.45.2...api-v3.45.3) (2026-12-15)
+
+
+### Refactoring
+
+* **api:** deduplicate multi-channel integration runtime logic ([#56413](https://github.com/okou-ai/okou/issues/56413)) ([d40d4b5](https://github.com/okou-ai/okou/commit/d40d4b55c46b1432c6ab7d253f05b24eb4dc97d1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.966.0
+    * @okouai/db bumped to 3.22.4
+    * @okouai/pi-agent-runtime bumped to 1.55.28
+
 ## [3.45.2](https://github.com/okou-ai/okou/compare/api-v3.45.1...api-v3.45.2) (2026-12-15)
 
 

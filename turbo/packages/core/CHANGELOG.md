@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.966.0](https://github.com/okou-ai/okou/compare/core-v8.965.2...core-v8.966.0) (2026-12-15)
+
+
+### Features
+
+* **website:** add twelve wave-1 industry website templates to the picker ([#56357](https://github.com/okou-ai/okou/issues/56357)) ([45a78fd](https://github.com/okou-ai/okou/commit/45a78fdc6d2b2c0227879d5316c016acd957a77b))
+
 ## [8.965.2](https://github.com/okou-ai/okou/compare/core-v8.965.1...core-v8.965.2) (2026-12-15)
 
 
