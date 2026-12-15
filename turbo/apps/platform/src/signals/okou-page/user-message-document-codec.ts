@@ -52,7 +52,6 @@ export type MessageDocumentAttachment = PersistedAttachment & {
 };
 
 export interface EditorDocumentContext {
-  readonly selectedTemplate?: GenerationTemplateRequest;
   readonly attachments?: readonly MessageDocumentAttachment[];
   readonly voiceClipIds?: readonly string[];
 }
@@ -215,26 +214,6 @@ function chatThreadPart(
     type: "chat_thread",
     threadId,
     titleSnapshot: title,
-  };
-}
-
-function selectedTemplatePart(
-  node: ProseMirrorNode,
-  selectedTemplate: GenerationTemplateRequest | undefined,
-): UserMessagePart | null {
-  const templateType: unknown = node.attrs.templateType;
-  const title: unknown = node.attrs.title;
-  if (
-    selectedTemplate === undefined ||
-    templateType !== templateAttachmentType(selectedTemplate) ||
-    typeof title !== "string"
-  ) {
-    return null;
-  }
-  return {
-    type: "template",
-    titleSnapshot: title,
-    template: selectedTemplate,
   };
 }
 
@@ -596,21 +575,6 @@ function feedbackPart(node: ProseMirrorNode): UserMessagePart | null {
   };
 }
 
-function selectedTemplateNodeCount(document: ProseMirrorNode): number | null {
-  let count = 0;
-  for (let index = 0; index < document.childCount; index++) {
-    const nodeName = document.child(index).type.name;
-    if (nodeName === "paragraph" || nodeName === FEEDBACK_ITEM_NODE_NAME) {
-      continue;
-    }
-    if (nodeName !== TEMPLATE_ATTACHMENT_NODE_NAME) {
-      return null;
-    }
-    count += 1;
-  }
-  return count <= 1 ? count : null;
-}
-
 function appendFeedbackGroup(
   document: ProseMirrorNode,
   startIndex: number,
@@ -664,22 +628,10 @@ function editorDocToDraftDocument(
   const attachments = context.attachments ?? [];
   appendVoicePart(parts, context.voiceClipIds ?? []);
   let filesAppended = false;
-  const documentTemplateCount = selectedTemplateNodeCount(document);
-  if (documentTemplateCount === null) {
-    return null;
-  }
 
   let previousPromptSection: "paragraph" | "feedback" | null = null;
   for (let index = 0; index < document.childCount; index++) {
     const node = document.child(index);
-    if (node.type.name === TEMPLATE_ATTACHMENT_NODE_NAME) {
-      const part = selectedTemplatePart(node, context.selectedTemplate);
-      if (!part) {
-        return null;
-      }
-      parts.push(part);
-      continue;
-    }
     if (!filesAppended) {
       appendFileParts(parts, attachments);
       filesAppended = true;
@@ -695,6 +647,9 @@ function editorDocToDraftDocument(
       }
       continue;
     }
+    if (node.type.name !== "paragraph") {
+      return null;
+    }
     if (previousPromptSection === "paragraph") {
       appendTextPart(parts, "\n");
     }
@@ -705,9 +660,6 @@ function editorDocToDraftDocument(
   }
   if (!filesAppended) {
     appendFileParts(parts, attachments);
-  }
-  if (documentTemplateCount === 0 && context.selectedTemplate !== undefined) {
-    return null;
   }
 
   return completedEditorDraft(parts);

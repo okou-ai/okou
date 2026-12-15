@@ -52,7 +52,6 @@ export const openDeviceChat$ = command(
             { type: "text", text: " " },
           ],
         },
-        generationTemplate: undefined,
         attachments: [],
       },
       signal,

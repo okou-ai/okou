@@ -3151,10 +3151,7 @@ function createWorkflowComposerRuntime(
 }
 
 /** Keeps attachment blocks from drafts created before inline templates interactive. */
-function createLegacyTemplateAttachmentControls(
-  editor: Editor,
-  draft: DraftSignals,
-) {
+function createLegacyTemplateAttachmentControls(editor: Editor) {
   const activeState$ = state(false);
   const sync$ = command(({ set }) => {
     set(activeState$, locateTemplateAttachment(editor.state.doc) !== null);
@@ -3163,7 +3160,6 @@ function createLegacyTemplateAttachmentControls(
     if (locateTemplateAttachment(editor.state.doc) === null) {
       return;
     }
-    set(draft.setGenerationTemplate$, undefined);
     removeTemplateAttachmentNode(editor);
     set(activeState$, false);
   });
@@ -3177,11 +3173,7 @@ function createLegacyTemplateAttachmentControls(
 }
 
 /** Track template nodes without publishing a new document on each keystroke. */
-function createTemplateSelectionSignals(
-  editor: Editor,
-  draft: DraftSignals,
-  legacyActive$: Computed<boolean>,
-) {
+function createTemplateSelectionSignals(editor: Editor) {
   const nodes$ = state<readonly ProseMirrorNode[]>([]);
   const sync$ = command(({ get, set }) => {
     const nodes: ProseMirrorNode[] = [];
@@ -3201,16 +3193,12 @@ function createTemplateSelectionSignals(
     }
   });
   const requests$ = computed((get) => {
-    const requests = get(nodes$).flatMap((node) => {
+    return get(nodes$).flatMap((node) => {
       const parsed = generationTemplateRequestSchema.safeParse(
         node.attrs.template,
       );
       return parsed.success ? [parsed.data] : [];
     });
-    const legacy = get(legacyActive$)
-      ? get(draft.generationTemplate$)
-      : undefined;
-    return legacy ? [...requests, legacy] : requests;
   });
   return { requests$, sync$ };
 }
@@ -3281,14 +3269,10 @@ function createActiveSlashRange(
   });
 }
 
-function createTemplateSignals(editor: Editor, draft: DraftSignals) {
+function createTemplateSignals(editor: Editor) {
   const commands = { insertTemplate$: createInsertTemplateCommand(editor) };
-  const legacy = createLegacyTemplateAttachmentControls(editor, draft);
-  const selection = createTemplateSelectionSignals(
-    editor,
-    draft,
-    legacy.active$,
-  );
+  const legacy = createLegacyTemplateAttachmentControls(editor);
+  const selection = createTemplateSelectionSignals(editor);
   return { commands, legacy, selection };
 }
 
@@ -3477,7 +3461,7 @@ export function createWorkflowComposerSignals(
     editor,
     draft.hasInput$,
   );
-  const templates = createTemplateSignals(editor, draft);
+  const templates = createTemplateSignals(editor);
   const activeSlashRange$ = createActiveSlashRange(
     editor,
     caretIndex$,
