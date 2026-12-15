@@ -3,16 +3,19 @@ import { isDeepStrictEqual } from "node:util";
 import type { BackgroundJobData } from "@okouai/db/jsonb-contracts/background-job";
 import { backgroundJobs } from "@okouai/db/schema/background-job";
 import { command } from "ccstate";
-import { and, asc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { writeDb$ } from "../external/db";
 import {
-  BACKGROUND_JOB_LEASE_MS,
+  backgroundJobActiveLease,
+  backgroundJobClaimSet,
+  backgroundJobClaimableWhere,
+  backgroundJobDatabaseNow,
+  requireClaimedBackgroundJob,
   type BackgroundJob,
+  type ClaimBackgroundJobArgs,
   type ClaimedBackgroundJob,
 } from "./background-job.service";
-
-const databaseNow = sql`timezone('UTC', clock_timestamp())`;
 
 interface EnqueueBackgroundJobArgs {
   readonly id: string;
@@ -40,9 +43,9 @@ export const enqueueBackgroundJob$ = command(
       .insert(backgroundJobs)
       .values({
         ...args,
-        availableAt: databaseNow,
-        createdAt: databaseNow,
-        updatedAt: databaseNow,
+        availableAt: backgroundJobDatabaseNow,
+        createdAt: backgroundJobDatabaseNow,
+        updatedAt: backgroundJobDatabaseNow,
       })
       .onConflictDoNothing({ target: backgroundJobs.id })
       .returning();
@@ -72,12 +75,6 @@ export const enqueueBackgroundJob$ = command(
   },
 );
 
-interface ClaimBackgroundJobArgs {
-  readonly jobId?: string;
-  readonly kind: string;
-  readonly handlerVersion: number;
-}
-
 /**
  * Claim exactly one compatible job with one conditional UPDATE.
  *
@@ -94,19 +91,7 @@ export const claimBackgroundJob$ = command(
   ): Promise<ClaimedBackgroundJob | null> => {
     const db = set(writeDb$);
     signal.throwIfAborted();
-    const claimable = and(
-      eq(backgroundJobs.kind, args.kind),
-      eq(backgroundJobs.handlerVersion, args.handlerVersion),
-      args.jobId === undefined ? undefined : eq(backgroundJobs.id, args.jobId),
-      lte(backgroundJobs.availableAt, databaseNow),
-      or(
-        eq(backgroundJobs.status, "pending"),
-        and(
-          eq(backgroundJobs.status, "running"),
-          lte(backgroundJobs.leaseExpiresAt, databaseNow),
-        ),
-      ),
-    );
+    const claimable = backgroundJobClaimableWhere(args);
     const candidate = db
       .select({ id: backgroundJobs.id })
       .from(backgroundJobs)
@@ -116,35 +101,13 @@ export const claimBackgroundJob$ = command(
     const leaseId = randomUUID();
     const [claimed] = await db
       .update(backgroundJobs)
-      .set({
-        status: "running",
-        leaseId,
-        leaseExpiresAt: sql`${databaseNow} + ${BACKGROUND_JOB_LEASE_MS} * interval '1 millisecond'`,
-        updatedAt: databaseNow,
-      })
+      .set(backgroundJobClaimSet(leaseId))
       .where(and(inArray(backgroundJobs.id, candidate), claimable))
       .returning();
     signal.throwIfAborted();
-    if (!claimed) {
-      return null;
-    }
-    if (!claimed.leaseExpiresAt) {
-      throw new Error("Background job claim did not retain its lease");
-    }
-    return { ...claimed, leaseId, leaseExpiresAt: claimed.leaseExpiresAt };
+    return requireClaimedBackgroundJob(claimed, leaseId);
   },
 );
-
-function activeLease(job: ClaimedBackgroundJob) {
-  return and(
-    eq(backgroundJobs.id, job.id),
-    eq(backgroundJobs.kind, job.kind),
-    eq(backgroundJobs.handlerVersion, job.handlerVersion),
-    eq(backgroundJobs.status, "running"),
-    eq(backgroundJobs.leaseId, job.leaseId),
-    gt(backgroundJobs.leaseExpiresAt, databaseNow),
-  );
-}
 
 type BackgroundJobTransition =
   | { readonly kind: "checkpoint"; readonly checkpoint: BackgroundJobData }
@@ -183,7 +146,7 @@ function transitionValues(
         leaseId: null,
         leaseExpiresAt: null,
         lastError: null,
-        completedAt: databaseNow,
+        completedAt: backgroundJobDatabaseNow,
       };
     }
     case "retry": {
@@ -203,7 +166,7 @@ function transitionValues(
         lastError: transition.error.slice(0, 4096),
         leaseId: null,
         leaseExpiresAt: null,
-        completedAt: databaseNow,
+        completedAt: backgroundJobDatabaseNow,
       };
     }
   }
@@ -228,8 +191,8 @@ export const transitionBackgroundJob$ = command(
     signal.throwIfAborted();
     const [updated] = await db
       .update(backgroundJobs)
-      .set({ ...values, updatedAt: databaseNow })
-      .where(activeLease(job))
+      .set({ ...values, updatedAt: backgroundJobDatabaseNow })
+      .where(backgroundJobActiveLease(job))
       .returning({ id: backgroundJobs.id });
     signal.throwIfAborted();
     return updated !== undefined;

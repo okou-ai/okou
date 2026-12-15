@@ -3,25 +3,19 @@ import { command } from "ccstate";
 import type { RouteEntry } from "../route-entry";
 import { cleanupDurableUserExports$ } from "../services/user-export-cleanup.service";
 import { executeDurableUserExportWork$ } from "../services/user-export-durable.service";
-import { cronUnauthorized, hasValidCronSecret$ } from "./cron-auth";
+import { cronBoundedRoute } from "./cron-auth";
 
-const process$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!get(hasValidCronSecret$)) {
-    return cronUnauthorized();
-  }
-  const workSignal = AbortSignal.any([signal, AbortSignal.timeout(50_000)]);
-  const cleanedExports = await set(cleanupDurableUserExports$, workSignal);
-  signal.throwIfAborted();
-  const exports = await set(executeDurableUserExportWork$, {}, workSignal);
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: {
+const process$ = cronBoundedRoute(
+  command(async ({ set }, workSignal: AbortSignal) => {
+    const cleanedExports = await set(cleanupDurableUserExports$, workSignal);
+    workSignal.throwIfAborted();
+    const exports = await set(executeDurableUserExportWork$, {}, workSignal);
+    return {
       processed: exports.processed,
       cleaned: cleanedExports.processed,
-    },
-  };
-});
+    };
+  }),
+);
 
 export const cronProcessUserExportsRoutes: readonly RouteEntry[] = [
   { route: cronProcessUserExportsContract.process, handler: process$ },

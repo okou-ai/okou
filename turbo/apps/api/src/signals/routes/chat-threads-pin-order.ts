@@ -6,11 +6,10 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { publishThreadListChanged } from "../external/realtime";
 import { isChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
-import { badRequestMessage, notFound } from "../../lib/error";
-import { updateOwnedChatThreadWithEvent$ } from "../services/chat-thread-owned-update.service";
+import { badRequestMessage } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
+import { applyOwnedChatThreadPinUpdate$ } from "./chat-threads-pin";
 
 const reorderBody$ = bodyResultOf(chatThreadPinOrderContract.reorder);
 
@@ -27,8 +26,8 @@ const reorderInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return badRequestMessage("Invalid pin order");
   }
 
-  const written = await set(
-    updateOwnedChatThreadWithEvent$,
+  return await set(
+    applyOwnedChatThreadPinUpdate$,
     {
       userId: auth.userId,
       orgId: auth.orgId,
@@ -43,15 +42,6 @@ const reorderInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
-  signal.throwIfAborted();
-  if (!written) {
-    return notFound("Chat thread not found");
-  }
-
-  await publishThreadListChanged({ userId: auth.userId, orgId: auth.orgId });
-  signal.throwIfAborted();
-
-  return { status: 204 as const, body: undefined };
 });
 
 export const chatThreadPinOrderRoutes: readonly RouteEntry[] = [

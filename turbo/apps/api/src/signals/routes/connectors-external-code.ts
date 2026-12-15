@@ -1,7 +1,11 @@
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { builtinConnectorExternalCodeSessionContract } from "@okouai/api-contracts/contracts/connectors";
-import { command } from "ccstate";
+import type {
+  AppRoute,
+  SchemaOutput,
+} from "@okouai/api-contracts/contracts/trpc-contract";
+import { command, type Command } from "ccstate";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -13,89 +17,87 @@ import {
 } from "../services/builtin-connector-external-code.service";
 
 const connectorWriteAuth = {
-  reverify: true,
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;
 
-const startBuiltinConnectorExternalCodeSessionInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const params = get(
-      pathParamsOf(builtinConnectorExternalCodeSessionContract.create),
-    );
-    const body = await get(
-      bodyResultOf(builtinConnectorExternalCodeSessionContract.create),
-    );
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-
-    return await set(
-      startBuiltinConnectorExternalCodeSession$,
-      {
-        orgId: auth.orgId,
-        userId: auth.userId,
-        connectorSlug: params.connectorSlug,
-        authMethod: body.data.authMethod,
-        account: body.data.account,
-      },
-      signal,
-    );
+export function builtinConnectorSessionRoute<
+  TRoute extends AppRoute & {
+    readonly pathParams: unknown;
+    readonly body: unknown;
   },
-);
-
-const completeBuiltinConnectorExternalCodeSessionInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  TArgs,
+  TResult extends object,
+>(
+  route: TRoute,
+  target$: Command<Promise<TResult>, [TArgs, AbortSignal]>,
+  mapInput: (input: {
+    readonly orgId: string;
+    readonly userId: string;
+    readonly params: SchemaOutput<TRoute["pathParams"]>;
+    readonly body: SchemaOutput<TRoute["body"]>;
+  }) => TArgs,
+  reverify = true,
+): RouteEntry {
+  const handler$ = command(async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const params = get(
-      pathParamsOf(builtinConnectorExternalCodeSessionContract.complete),
-    );
-    const body = await get(
-      bodyResultOf(builtinConnectorExternalCodeSessionContract.complete),
-    );
+    const params = get(pathParamsOf(route));
+    const body = await get(bodyResultOf(route));
     signal.throwIfAborted();
     if (!body.ok) {
       return body.response;
     }
-
     const result = await set(
-      completeBuiltinConnectorExternalCodeSession$,
-      {
+      target$,
+      mapInput({
         orgId: auth.orgId,
         userId: auth.userId,
-        connectorSlug: params.connectorSlug,
-        sessionId: params.sessionId,
-        sessionToken: body.data.sessionToken,
-        code: body.data.code,
-      },
+        params,
+        body: body.data,
+      }),
       signal,
     );
     if ("getStartedTaskEventId" in result) {
       const { getStartedTaskEventId, ...response } = result;
-      if (getStartedTaskEventId) {
+      if (typeof getStartedTaskEventId === "string" && getStartedTaskEventId) {
         waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
       }
       return response;
     }
     return result;
-  },
-);
+  });
+  return {
+    route,
+    handler: authRoute({ ...connectorWriteAuth, reverify }, handler$),
+  };
+}
 
 export const builtinConnectorsExternalCodeRoutes: readonly RouteEntry[] = [
-  {
-    route: builtinConnectorExternalCodeSessionContract.create,
-    handler: authRoute(
-      connectorWriteAuth,
-      startBuiltinConnectorExternalCodeSessionInner$,
-    ),
-  },
-  {
-    route: builtinConnectorExternalCodeSessionContract.complete,
-    handler: authRoute(
-      connectorWriteAuth,
-      completeBuiltinConnectorExternalCodeSessionInner$,
-    ),
-  },
+  builtinConnectorSessionRoute(
+    builtinConnectorExternalCodeSessionContract.create,
+    startBuiltinConnectorExternalCodeSession$,
+    (input) => {
+      return {
+        orgId: input.orgId,
+        userId: input.userId,
+        connectorSlug: input.params.connectorSlug,
+        authMethod: input.body.authMethod,
+        account: input.body.account,
+      };
+    },
+  ),
+  builtinConnectorSessionRoute(
+    builtinConnectorExternalCodeSessionContract.complete,
+    completeBuiltinConnectorExternalCodeSession$,
+    (input) => {
+      return {
+        orgId: input.orgId,
+        userId: input.userId,
+        connectorSlug: input.params.connectorSlug,
+        sessionId: input.params.sessionId,
+        sessionToken: input.body.sessionToken,
+        code: input.body.code,
+      };
+    },
+  ),
 ];

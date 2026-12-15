@@ -52,14 +52,8 @@ function featureSwitchResponseBody(params: {
   };
 }
 
-const enabledFeatureSwitchesResponse$ = command(
-  async (
-    { get, set },
-    signal: AbortSignal,
-  ): Promise<{
-    readonly status: 200;
-    readonly body: EnabledFeatureSwitchesResponse;
-  }> => {
+const loadEffectiveFeatureSwitches$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
     set(setResHeader$, "Cache-Control", "private, no-store");
     const auth = get(organizationAuthContext$);
     const { overrides } = await set(
@@ -69,11 +63,27 @@ const enabledFeatureSwitchesResponse$ = command(
       signal,
     );
     signal.throwIfAborted();
-    const effective = getAllFeatureStates({
-      orgId: auth.orgId,
-      userId: auth.userId,
+    return {
+      auth,
       overrides,
-    });
+      effective: getAllFeatureStates({
+        orgId: auth.orgId,
+        userId: auth.userId,
+        overrides,
+      }),
+    };
+  },
+);
+
+const enabledFeatureSwitchesResponse$ = command(
+  async (
+    { get, set },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly status: 200;
+    readonly body: EnabledFeatureSwitchesResponse;
+  }> => {
+    const { effective } = await set(loadEffectiveFeatureSwitches$, signal);
     const enabled = Object.values(FeatureSwitchKey).filter((key) => {
       return effective[key];
     });
@@ -96,26 +106,13 @@ const enabledFeatureSwitchesResponse$ = command(
 
 const labFeatureSwitchesResponse$ = command(
   async (
-    { get, set },
+    { set },
     signal: AbortSignal,
   ): Promise<{
     readonly status: 200;
     readonly body: LabFeatureSwitchesResponse;
   }> => {
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const auth = get(organizationAuthContext$);
-    const { overrides } = await set(
-      loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    const effective = getAllFeatureStates({
-      orgId: auth.orgId,
-      userId: auth.userId,
-      overrides,
-    });
+    const { effective } = await set(loadEffectiveFeatureSwitches$, signal);
     const metadata = getFeatureSwitchMetadata();
     const items = Object.values(FeatureSwitchKey)
       .sort((a, b) => {
@@ -140,21 +137,16 @@ const labFeatureSwitchesResponse$ = command(
 
 const featureSwitchesResponse$ = command(
   async (
-    { get, set },
+    { set },
     signal: AbortSignal,
   ): Promise<{
     readonly status: 200;
     readonly body: FeatureSwitchesResponse;
   }> => {
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const auth = get(organizationAuthContext$);
-    const { overrides: switches } = await set(
-      loadUserFeatureSwitchContext$,
-      auth.orgId,
-      auth.userId,
+    const { auth, overrides: switches } = await set(
+      loadEffectiveFeatureSwitches$,
       signal,
     );
-    signal.throwIfAborted();
     return {
       status: 200 as const,
       body: featureSwitchResponseBody({
