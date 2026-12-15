@@ -78,6 +78,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
     private val cards = session.cards
     private val mutable = MutableStateFlow<Map<String, E>>(emptyMap())
     val entries = mutable.asStateFlow()
+    private val activeReads = mutableSetOf<String>()
     private val followups = mutableSetOf<String>()
 
     protected abstract fun initial(request: ConnectorConversationRequest): E
@@ -173,7 +174,7 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
             Phase.Applied,
             Phase.Unavailable -> if (request.action !is Permissions) return
         }
-        put(id, entry.withStatus(phase = Phase.Reading))
+        startRead(id, entry)
         scope.launch {
             try {
                 val loaded =
@@ -224,9 +225,21 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
                 )
                 report(error)
             } finally {
-                drainRefresh(id, request)
+                finishRead(id, request)
             }
         }
+    }
+
+    // History can settle the visible card before a read returns its final disposition.
+    // Keep the ID with this store until the read has published and drained its refresh.
+    protected fun startRead(id: String, entry: E) {
+        activeReads.add(id)
+        put(id, entry.withStatus(phase = Phase.Reading))
+    }
+
+    protected fun finishRead(id: String, request: ConnectorConversationRequest) {
+        activeReads.remove(id)
+        drainRefresh(id, request)
     }
 
     protected fun drainRefresh(id: String, request: ConnectorConversationRequest) {
@@ -338,14 +351,20 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
 
     protected fun pruneInactive(id: String) {
         val entry = entries.value[id] ?: return
-        if (isVisible(id) || hasOpenPanel(id) || id in followups || cards.hasPending(id)) return
+        if (
+            isVisible(id) ||
+                hasOpenPanel(id) ||
+                id in activeReads ||
+                id in followups ||
+                cards.hasPending(id)
+        )
+            return
         val review = session.overlays.active.value
         val retain =
             when {
                 entry.followup.isPending -> return
                 entry.followup.isSettled -> true
-                entry.phase in
-                    setOf(Phase.Reading, Phase.CheckingPolicy, Phase.Applying, Phase.ApplyFailed) ->
+                entry.phase in setOf(Phase.CheckingPolicy, Phase.Applying, Phase.ApplyFailed) ->
                     return
                 entry.phase == Phase.Applied || entry.phase == Phase.Unavailable -> true
                 review is ConversationCardOverlay.Permissions && review.id == id -> true

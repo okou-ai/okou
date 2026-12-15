@@ -426,7 +426,7 @@ internal class ConnectorAuthorizationCardStore(
             return
         }
         val navigationEpoch = authorizationNavigationEpoch
-        put(id, entry.copy(phase = Phase.Reading))
+        startRead(id, entry)
         val actionId = id.takeIf { entry.request.prompt != null }
         continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
             try {
@@ -448,7 +448,7 @@ internal class ConnectorAuthorizationCardStore(
                 )
                 report(error)
             } finally {
-                drainRefresh(id, entry.request)
+                finishRead(id, entry.request)
             }
         }
     }

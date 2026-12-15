@@ -1200,7 +1200,11 @@ class ConnectorConversationModelTest {
                             InputObservation(
                                 threadId,
                                 eventId,
-                                if (waitForStatus) status.await() else null,
+                                when {
+                                    eventId != id -> TextDisposition.Rejected
+                                    waitForStatus -> status.await()
+                                    else -> null
+                                },
                             )
 
                         override suspend fun sendInput(request: SendRequestVariant1): Nothing {
@@ -1238,10 +1242,26 @@ class ConnectorConversationModelTest {
                     if (!alreadyQueued) history.value = withHistory(chat, queued)
                     runCurrent()
                     assertEquals(FollowupState.Sent, model.entries.value[id]?.followup)
+                    if (alreadyQueued) {
+                        // Scroll past a full cache of settled cards while the original status
+                        // read is still in flight. Its final disposition must survive offscreen.
+                        model.deactivate(id)
+                        repeat(ConversationCardTracker.DEFAULT_MAX_RETAINED) { index ->
+                            val otherId = "other-$index"
+                            model.activate(otherId, request)
+                            runCurrent()
+                            model.deactivate(otherId)
+                        }
+                    }
                     status.complete(TextDisposition.Revoked)
                     runCurrent()
                     assertEquals(FollowupState.Revoked, model.entries.value[id]?.followup)
-                    model.deactivate(id)
+                    if (alreadyQueued) {
+                        assertEquals(
+                            ConversationCardTracker.DEFAULT_MAX_RETAINED,
+                            model.entries.value.size,
+                        )
+                    } else model.deactivate(id)
                     model.activate(id, request)
                     runCurrent()
                     assertEquals(FollowupState.Revoked, model.entries.value[id]?.followup)
