@@ -388,6 +388,9 @@ jobs:
         timeout-minutes: 20
         env:
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
+          GRADLE_OPTS: >-
+            ${{ env.GRADLE_OPTS }}
+            -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
         run: exec bash android/scripts/test-release.sh --install-emulator
       - name: Verify the Release artifact pair exists
         id: release-artifacts
@@ -558,50 +561,3 @@ jobs:
         with:
           path: ~/.gradle/android-build
           key: android-gradle-build-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-  r8-comparison:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        order: [ABBA, BAAB]
-    steps:
-      - *android-checkout
-      - *android-complete-history
-      - *android-java
-      - *android-gradle
-      - *android-sdk
-      - name: Compare default (A) and disabled (B) R8 reports
-        working-directory: android
-        env:
-          ORDER: ${{ matrix.order }}
-          SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
-        shell: python
-        run: |
-          import hashlib, html, json, os, pathlib, re, subprocess, time, zipfile
-          root = pathlib.Path("app/build/outputs")
-          mapping = root / "mapping/release"
-          digest = lambda b: hashlib.sha256(b).hexdigest()
-          for index, case in enumerate("W" + os.environ["ORDER"]):
-              env = os.environ.copy()
-              if case == "B":
-                  env["GRADLE_OPTS"] += " -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false"
-              print("Trial", index, case, flush=True)
-              start = time.monotonic()
-              subprocess.run(["./gradlew", "clean", ":app:assembleRelease", "--no-daemon", "--profile"], env=env, check=True)
-              wall = round(time.monotonic() - start, 2)
-              profile = max(pathlib.Path(".").glob("**/reports/profile/profile-*.html"), key=lambda p: p.stat().st_mtime)
-              rows = re.findall(r"<tr[^>]*>(.*?)</tr>", profile.read_text(), re.S)
-              times = [" ".join(html.unescape(re.sub("<[^>]+>", " ", row)).split()) for row in rows
-                       if any(task in row for task in ("Total Build Time", ":app:minifyReleaseWithR8", ":app:lintVitalAnalyzeRelease", ":app:packageRelease", ":app:compileReleaseKotlin"))]
-              apk = root / "apk/release/app-release.apk"
-              with zipfile.ZipFile(apk) as z:
-                  dex = digest(b"".join(z.read(n) for n in sorted(z.namelist()) if n.endswith(".dex")))
-                  resources = digest(z.read("resources.arsc"))
-              reports = {p.name: p.stat().st_size for p in mapping.glob("configanalyzer.*")}
-              print("R8_RESULT", json.dumps(dict(index=index, mode=case, profile=times, seconds=wall, report=reports,
-                    dex=dex, resources=resources, apk_bytes=apk.stat().st_size, mapping=digest((mapping / "mapping.txt").read_bytes()))), flush=True)
-              print("Report state matches:", set(reports) == (set() if case == "B" else {"configanalyzer.html", "configanalyzer.pb"}), flush=True)
-              subprocess.run(["python3", "scripts/check-release-api.py", str(apk), str(mapping / "mapping.txt")], check=True)
