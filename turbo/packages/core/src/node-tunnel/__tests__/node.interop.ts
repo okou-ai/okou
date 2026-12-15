@@ -787,6 +787,7 @@ describe("Rust node ↔ TypeScript client", () => {
     });
     return {
       session,
+      pairingKey,
       pair: (key = pairingKey) => {
         return secureDesktopStream(stream, key, "okou-screen-v2");
       },
@@ -819,8 +820,15 @@ describe("Rust node ↔ TypeScript client", () => {
     try {
       const secure = await screen.pair();
       expect(new TextDecoder().decode(await secure.receive())).toBe("OKS2");
+      // While video negotiation is pending the clipboard is queued, with
+      // no access to the OS. Revocation must also close this second open.
+      const clipboard = await screen.session.openStream("svc:screen");
+      const closed = expect(
+        secureDesktopStream(clipboard, screen.pairingKey, "okou-clipboard-v1"),
+      ).rejects.toThrow();
       configureScreen(false);
       await expect(secure.receive()).rejects.toThrow();
+      await closed;
     } finally {
       screen.close();
       configureScreen(false);

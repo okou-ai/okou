@@ -5021,6 +5021,11 @@
   "remoteDesktop": {
     "automatic": "自动",
     "buffer": "抖动缓冲",
+    "clipCopy": "从远端复制",
+    "clipFailed": "剪贴板传输失败",
+    "clipPaste": "粘贴到远端",
+    "clipTooLarge": "剪贴板内容过大",
+    "clipTransfer": "传输中",
     "connecting": "正在连接远程桌面…",
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",

@@ -5052,6 +5052,11 @@
   "remoteDesktop": {
     "automatic": "Automatisch",
     "buffer": "Jitterpuffer",
+    "clipCopy": "Vom Remote-Gerät kopieren",
+    "clipFailed": "Übertragung der Zwischenablage fehlgeschlagen",
+    "clipPaste": "Auf dem Remote-Gerät einfügen",
+    "clipTooLarge": "Inhalt der Zwischenablage zu groß",
+    "clipTransfer": "Übertragung",
     "connecting": "Verbindung zum Desktop wird hergestellt…",
     "connectionFailed": "Die Verbindung zum Desktop konnte nicht hergestellt werden. Versuche es erneut.",
     "control": "Übernehmen",

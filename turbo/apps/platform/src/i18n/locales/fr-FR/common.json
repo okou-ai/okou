@@ -5112,6 +5112,11 @@
   "remoteDesktop": {
     "automatic": "Automatique",
     "buffer": "Tampon de gigue",
+    "clipCopy": "Copier depuis le poste distant",
+    "clipFailed": "Échec du transfert du presse-papiers",
+    "clipPaste": "Coller sur le poste distant",
+    "clipTooLarge": "Contenu du presse-papiers trop volumineux",
+    "clipTransfer": "Transfert",
     "connecting": "Connexion au bureau…",
     "connectionFailed": "Impossible de se connecter au bureau. Réessayez.",
     "control": "Prendre la main",

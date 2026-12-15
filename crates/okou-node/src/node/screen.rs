@@ -26,6 +26,8 @@ pub(super) fn features() -> Vec<String> {
         "rtpFeedback".into(),
         #[cfg(target_os = "macos")]
         "pixelScroll".into(),
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        "clipboard".into(),
     ]
 }
 
@@ -74,7 +76,41 @@ fn helper() -> io::Result<Command> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-pub(super) async fn serve(mut stream: DuplexStream) -> io::Result<()> {
+pub(super) fn clipboard_helper() -> io::Result<Command> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = helper()?;
+        cmd.arg("--clipboard");
+        Ok(cmd)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut cmd = Command::new("/usr/bin/python3");
+        cmd.args([
+            "-I",
+            "-u",
+            "-c",
+            concat!(
+                include_str!("screen.py"),
+                "\n",
+                include_str!("screen/clipboard.py")
+            ),
+            "--clipboard",
+        ]);
+        if greeter_socket().is_some() {
+            cmd.arg("--seat");
+        }
+        Ok(cmd)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+pub(super) async fn serve(
+    mut stream: DuplexStream,
+    streams: mpsc::Receiver<super::session::TunnelStream>,
+    secret: [u8; 32],
+) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
     let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
     // Bits 3–4 select the capture ceiling. Older viewers leave both unset.
@@ -132,6 +168,7 @@ pub(super) async fn serve(mut stream: DuplexStream) -> io::Result<()> {
     let direct_rate = video.as_ref().map(|_| DirectRate::new(size));
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
+        _ = super::desktop::clipboard(streams, secret) => Ok(()),
         result = events(reader, input, size, pending, requests, direct_rate) => result,
         result = frames(output, writer, video, sent) => result,
         result = video::feedback(feedback, refresh) => result,

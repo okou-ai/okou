@@ -1,3 +1,4 @@
+import { ClipboardSizeError } from "../../lib/desktop/clipboard.ts";
 import { captureHeights } from "../../signals/remote-desktop-client.ts";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
@@ -19,7 +20,7 @@ import {
   cn,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
 import {
   Activity,
   ChevronRight,
@@ -258,6 +259,93 @@ interface DesktopProps {
   readonly onClose: () => void;
 }
 
+function ClipboardBar({ signals }: { readonly signals: DesktopSignals }) {
+  const { t } = useTranslation();
+  const operation = useLoadable(signals.clipboardOperation$);
+  const percent = useGet(signals.clipboardProgress$);
+  const confirm = useSet(signals.confirmClipboard$);
+  const cancel = useSet(signals.cancelTransfer$);
+  const dismiss = useSet(signals.dismissNotice$);
+  const notice = operation.state === "hasData" ? operation.data : null;
+  if (operation.state === "hasData" && !notice) {
+    return null;
+  }
+  return (
+    <div className="absolute inset-x-2 bottom-2 flex justify-center pointer-events-none">
+      <div
+        role="status"
+        className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-sm shadow-sm"
+      >
+        {operation.state === "loading" && (
+          <>
+            <span>
+              {t(($) => {
+                return $.remoteDesktop.clipTransfer;
+              })}{" "}
+              {percent}%
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                cancel();
+              }}
+            >
+              {t(($) => {
+                return $.chat.actions.cancel;
+              })}
+            </Button>
+          </>
+        )}
+        {operation.state === "hasError" &&
+          t(($) => {
+            return operation.error instanceof ClipboardSizeError
+              ? $.remoteDesktop.clipTooLarge
+              : $.remoteDesktop.clipFailed;
+          })}
+        {notice?.kind === "download" && (
+          <bdi className="truncate">{notice.name}</bdi>
+        )}
+        {notice && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              detach(confirm(notice), Reason.DomCallback);
+            }}
+          >
+            {notice.kind === "download"
+              ? t(($) => {
+                  return $.remoteDesktop.download;
+                })
+              : notice.kind === "paste"
+                ? t(($) => {
+                    return $.remoteDesktop.clipPaste;
+                  })
+                : t(($) => {
+                    return $.remoteDesktop.clipCopy;
+                  })}
+          </Button>
+        )}
+        {operation.state !== "loading" && (
+          <Button
+            aria-label={t(($) => {
+              return $.actions.close;
+            })}
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              dismiss();
+            }}
+          >
+            <X size={14} />
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function RemoteDesktop({
   connectionId,
   name,
@@ -327,17 +415,18 @@ export function RemoteDesktop({
           </div>
         </RemoteSessionBar>
       )}
-      <div className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="ph-no-capture relative min-h-0 flex-1 overflow-hidden">
         <div
           key={generation}
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "ph-no-capture absolute inset-0 flex justify-center [container-type:size]",
+            "absolute inset-0 flex justify-center [container-type:size]",
             embedded ? "items-start" : "items-center bg-black",
             !connected && "invisible",
           )}
         />
+        {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">
             <DesktopPrompt signals={signals} />

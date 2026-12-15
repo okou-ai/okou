@@ -105,6 +105,63 @@ class ScreenTest(unittest.TestCase):
         self.addCleanup(proc.kill)
         return proc
 
+    def clipboard(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        script = SCREEN.read_text() + "\n" + (SCREEN.parent / "screen/clipboard.py").read_text()
+        env = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
+                   NO_AT_BRIDGE="1")
+        proc = subprocess.Popen(["/usr/bin/python3", "-I", "-u", "-c", script, "--clipboard", tmp.name],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, bufsize=0)
+        self.addCleanup(proc.communicate)
+        self.addCleanup(proc.kill)
+        return proc
+
+    def clip_read(self, proc, expected):
+        self.assertTrue(select.select([proc.stdout], [], [], 4)[0], f"waiting for kind {expected}")
+        kind, size = struct.unpack(">BI", proc.stdout.read(5))
+        self.assertEqual(kind, expected)
+        return proc.stdout.read(size)
+
+    def test_greeter_does_not_share_a_clipboard(self):
+        self.clip_read(self.clipboard(), 12)
+
+    def test_clipboard_transfers_text_and_downloads_only_the_current_offer(self):
+        self.session.properties.update(Class="user", LockedHint=False)
+        proc = self.clipboard()
+        self.clip_read(proc, 11)
+        clip = ["xclip", "-selection", "clipboard"]
+        text = "Hello 你好".encode()
+        proc.stdin.write(struct.pack(">BI", 1, len(text)) + text)
+        stamp = self.clip_read(proc, 6)
+        reuse = struct.pack(">BI", 13, 4) + stamp
+        proc.stdin.write(reuse)
+        self.assertEqual(self.clip_read(proc, 6), stamp)
+        self.assertEqual(subprocess.check_output([*clip, "-o"], timeout=3), text)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "test.txt"
+            path.write_bytes(text)
+            subprocess.run([*clip, "-t", "text/uri-list"], input=path.as_uri().encode(), check=True)
+            self.clip_read(proc, 8)
+            offer = self.clip_read(proc, 3)
+            proc.stdin.write(reuse)
+            self.clip_read(proc, 7)
+            self.assertEqual(offer[4:], struct.pack(">I", len(text)) + b"test.txt")
+            want = struct.pack(">BI", 4, 4) + offer[:4]
+            proc.stdin.write(want)
+            self.assertEqual(self.clip_read(proc, 5), text)
+            path.write_text("changed")
+            proc.stdin.write(want)
+            self.clip_read(proc, 7)
+        subprocess.run(clip, input=b"from X11", check=True)
+        self.clip_read(proc, 8)
+        self.assertEqual(self.clip_read(proc, 1), b"from X11")
+        self.session.properties["LockedHint"] = True
+        self.session.PropertiesChanged("org.freedesktop.login1.Session", {"LockedHint": True}, [])
+        self.clip_read(proc, 10)
+        proc.stdin.write(struct.pack(">BI", 1, len(text)) + text)
+        self.clip_read(proc, 7)
+
     def test_capture_limits_keep_the_source_aspect_ratio(self):
         for flags, source, expected in [
             (0, "3840x2160", (1920, 1080)),

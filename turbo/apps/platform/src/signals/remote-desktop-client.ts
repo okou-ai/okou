@@ -1,3 +1,7 @@
+import {
+  startClipboard,
+  type ClipboardEvents,
+} from "../lib/desktop/clipboard.ts";
 import type { PreparedRtc } from "@okouai/core/node-tunnel/webrtc";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
 import { desktopCapabilities, desktopVideo } from "./remote-desktop-video.ts";
@@ -30,6 +34,7 @@ export type CaptureHeight = (typeof captureHeights)[number];
 
 export interface DesktopClient {
   readonly resolution: CaptureHeight | undefined;
+  clipboard(signal: AbortSignal, events: ClipboardEvents): void;
   control(enabled: boolean): void;
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
@@ -182,15 +187,38 @@ function desktopTraffic(
   };
 }
 
+function listenWorker(
+  worker: Worker,
+  element: HTMLElement,
+  send: ReturnType<typeof sender>,
+  stop: () => void,
+  direct: boolean,
+) {
+  worker.addEventListener("error", stop);
+  worker.addEventListener("messageerror", stop);
+  worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+    if (data === "paint") {
+      element.dispatchEvent(new Event("desktop-frame"));
+    } else if (data === "ack" && !direct) {
+      send(Uint8Array.of(0));
+    } else {
+      stop();
+    }
+  });
+}
+
+interface DesktopOptions {
+  readonly authorization: NodeTunnelTicket;
+  readonly rtc?: PreparedRtc;
+  readonly grant: NodeTunnelPipeGrant;
+  readonly pairingKey: string;
+  readonly resolution: CaptureHeight;
+  readonly watching: boolean;
+  readonly clipboardEnabled: boolean;
+}
+
 export async function runDesktopClient(
-  options: {
-    readonly authorization: NodeTunnelTicket;
-    readonly rtc?: PreparedRtc;
-    readonly grant: NodeTunnelPipeGrant;
-    readonly pairingKey: string;
-    readonly resolution: CaptureHeight;
-    readonly watching: boolean;
-  },
+  options: DesktopOptions,
   version: string,
   element: HTMLElement,
   { lifetime, stop }: { lifetime: AbortSignal; stop: () => void },
@@ -252,6 +280,21 @@ export async function runDesktopClient(
     });
     const client: DesktopClient = {
       resolution,
+      clipboard(owner, events) {
+        if (!options.clipboardEnabled || !features.includes("clipboard")) {
+          return;
+        }
+        startClipboard(
+          {
+            session,
+            pairingKey: options.pairingKey,
+            canvas,
+            input,
+            ...events,
+          },
+          AbortSignal.any([lifetime, owner]),
+        );
+      },
       monitor(owner, publish) {
         monitorDesktop(
           element,
@@ -271,17 +314,7 @@ export async function runDesktopClient(
         update(enabled ? "controlling" : "watching", client);
       },
     };
-    worker.addEventListener("error", stop);
-    worker.addEventListener("messageerror", stop);
-    worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-      if (data === "paint") {
-        element.dispatchEvent(new Event("desktop-frame"));
-      } else if (data === "ack" && !video) {
-        send(Uint8Array.of(0));
-      } else {
-        stop();
-      }
-    });
+    listenWorker(worker, element, send, stop, Boolean(video));
     element.append(canvas);
     const surface = canvas.transferControlToOffscreen();
     worker.postMessage(

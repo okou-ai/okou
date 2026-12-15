@@ -42,6 +42,11 @@ enum ScreenHelper {
       return
     }
     guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else { return }
+    if operation == "--clipboard" {
+      guard CommandLine.arguments.count == 3 else { return }
+      try DesktopClipboard(staging: URL(fileURLWithPath: CommandLine.arguments[2])).run()
+      return
+    }
     let content = try await SCShareableContent.excludingDesktopWindows(
       false, onScreenWindowsOnly: true)
     guard let display = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) else {

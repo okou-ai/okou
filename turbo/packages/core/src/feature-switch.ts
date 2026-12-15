@@ -88,6 +88,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Use realtime signaling and Trickle ICE for browser connections to compatible computers.",
     enabled: true,
   },
+  [FeatureSwitchKey.DesktopClipboard]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Share clipboard text, images and individual files while controlling a compatible remote desktop.",
+    enabled: true,
+  },
   [FeatureSwitchKey.WebTerminal]: {
     maintainer: "ethan@okou.ai",
     description:

@@ -5021,6 +5021,11 @@
   "remoteDesktop": {
     "automatic": "自動",
     "buffer": "ジッターバッファ",
+    "clipCopy": "リモートからコピー",
+    "clipFailed": "クリップボードの転送に失敗しました",
+    "clipPaste": "リモートに貼り付け",
+    "clipTooLarge": "クリップボードの内容が大きすぎます",
+    "clipTransfer": "転送中",
     "connecting": "デスクトップに接続しています…",
     "connectionFailed": "デスクトップに接続できませんでした。もう一度お試しください。",
     "control": "操作する",

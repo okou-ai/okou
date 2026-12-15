@@ -37,7 +37,12 @@ sudo apt install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base \
   gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly libxtst6
 ```
 
-X11 uses ximagesrc and XTest. On GNOME Wayland, install
+X11 uses ximagesrc and XTest. For optional clipboard sharing, install
+`gir1.2-gtk-3.0`. Sharing requires an active, unlocked X11 user session
+on seat0 with a matching display and a logind lock state. It is disabled
+on the login screen and on Wayland.
+
+On GNOME Wayland, install
 `gstreamer1.0-pipewire`, `xdg-desktop-portal` and `xdg-desktop-portal-gnome`.
 Approve the system prompt on the host and select one monitor with keyboard
 and pointer access. A compositor without a RemoteDesktop portal cannot
@@ -90,8 +95,9 @@ To revoke login screen access, run
 service. Removing the user service alone leaves system-level access in
 place. Disable lingering only if no other services need it.
 
-Run the login screen tests on Ubuntu with the capture dependencies,
-`python3-dbus`, `dbus-daemon`, `xvfb` and `xauth` installed.
+Run the login screen and clipboard tests on Ubuntu with the capture
+dependencies, `python3-dbus`, `dbus-daemon`, `xvfb`, `xauth`, `xclip`
+and `gir1.2-gtk-3.0` installed.
 
 ```sh
 dbus-run-session -- xvfb-run -a /usr/bin/python3 -I linux/test_screen.py

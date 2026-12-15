@@ -408,6 +408,46 @@ The Pipe relay sees routing metadata, sizes and timing. View-only mode
 governs browser input and grants no authorization. Closing the stream
 closes the helper pipes. Loss of Mac screen permissions ends active capture.
 
+### Paired clipboard
+
+A host advertising `clipboard` accepts a second `svc:screen` stream on
+the same browser tunnel after screen pairing. The browser opens it only
+while controlling the desktop. Repeat the pairing proof with the same
+secret, fresh ephemeral keys and HKDF label `okou-clipboard-v1`. Keep
+the encrypted records and yamux flow control unchanged. At most one
+clipboard helper runs per capture. Closing the primary stream or revoking
+screen access also terminates that helper and its private staging directory.
+
+Each message has a u8 kind, a big-endian u32 body length and the body.
+All integers below are big-endian. The browser sends one request at a
+time. A new host copy invalidates earlier offers and cached generations.
+
+| Kind   | Direction       | Body                                                                      |
+| ------ | --------------- | ------------------------------------------------------------------------- |
+| 1      | Either          | Nonempty UTF-8 text, up to 1 MiB                                          |
+| 2      | Either          | PNG, up to 16 MiB                                                         |
+| 3      | Host to browser | Single file offer with u32 ID, u32 size and UTF-8 basename (1–255 bytes)  |
+| 4      | Browser to host | u32 offer ID requested by the user                                        |
+| 5      | Browser to host | u8 basename length, UTF-8 basename and up to 64 MiB of file data          |
+| 5      | Host to browser | Requested file bytes matching the offered size, up to 64 MiB              |
+| 6      | Host to browser | Four-byte generation confirming a successful write or validation          |
+| 7      | Host to browser | Empty, request failed                                                     |
+| 8      | Host to browser | Empty, clipboard changed                                                  |
+| 9, 11  | Host to browser | Empty, ready for Command-V or Control-V respectively                      |
+| 10, 12 | Host to browser | Empty, suspended or unavailable respectively                              |
+| 13     | Browser to host | Four-byte generation to validate before pasting an already committed item |
+
+Only inject the paste shortcut after kind 6, while the control surface
+still owns focus. A drop stages a file and waits for a separate paste
+action. A file offer transfers no file bytes until requested. Cancellation
+closes only the clipboard stream. Never log clipboard contents or paths.
+
+Do not export the initial clipboard at connect or unlock. Skip sensitive
+platform markers. Only share new copies on an unlocked macOS console or
+an active unlocked X11 user session. The login screen has no clipboard.
+Browser focus synchronization requires previously granted read permission
+and excludes file transfers.
+
 ## L5 HTTP Services
 
 Every request needs `Authorization: Bearer <ticket>` whose scope covers the
