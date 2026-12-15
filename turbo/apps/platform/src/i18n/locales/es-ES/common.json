@@ -2707,6 +2707,10 @@
       "categoryLabel": "Finalidad del sitio",
       "empty": "No hay ejemplos que coincidan",
       "items": {
+        "beauty-riot": {
+          "prompt": "Crea un sitio para una marca de moda independiente donde los visitantes descubran las colecciones de temporada, conozcan la historia de la marca y compren piezas de edición limitada.",
+          "title": "Marca de moda independiente"
+        },
         "black-slabs": {
           "prompt": "Crea un sitio de software de operaciones con historias de clientes, precios y un enlace para reservar una demostración.",
           "title": "Demo de software"
@@ -2719,6 +2723,18 @@
           "prompt": "Crea una página de producto que explique las funciones, compare los planes e invite a iniciar una prueba gratuita.",
           "title": "Planes y prueba gratis"
         },
+        "consumer-ember": {
+          "prompt": "Crea un sitio para una marca de bebidas con gas donde los clientes descubran tres sabores, elijan el tamaño de la caja y se suscriban a entregas periódicas.",
+          "title": "Tienda de bebidas"
+        },
+        "creative-orbit": {
+          "prompt": "Crea un portafolio para un estudio creativo con un globo interactivo de proyectos, casos de estudio detallados y una forma clara de que los clientes inicien un proyecto.",
+          "title": "Portafolio de estudio"
+        },
+        "creator-signature": {
+          "prompt": "Crea un sitio para un coach de liderazgo donde los visitantes descubran su filosofía, exploren los programas individuales y reserven una llamada de presentación.",
+          "title": "Coaching de liderazgo"
+        },
         "culture-stickerbomb": {
           "prompt": "Crea un sitio para un museo de ciencia interactivo donde los visitantes descubran las exposiciones y reserven entradas con hora.",
           "title": "Entradas de museo"
@@ -2726,6 +2742,10 @@
         "dot-matrix": {
           "prompt": "Crea un sitio para un estudio de marca que presente sus servicios y permita solicitar una consulta.",
           "title": "Consultoría de marca"
+        },
+        "events-cobalt": {
+          "prompt": "Crea un sitio para un congreso de negocios donde los asistentes descubran a los ponentes, planifiquen su agenda, comparen pases y se inscriban en línea.",
+          "title": "Inscripción a congreso"
         },
         "frame-stack": {
           "prompt": "Crea un sitio que muestre paso a paso las funciones principales del producto e invite a probarlo gratis.",
@@ -2742,6 +2762,34 @@
         "glass-bloom": {
           "prompt": "Crea una página de producto con funciones destacadas, precios y respuestas a las preguntas frecuentes.",
           "title": "Producto y FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Crea un sitio para una clínica dental boutique que cuente su filosofía, presente sus tratamientos y profesionales y reciba solicitudes de cita.",
+          "title": "Clínica dental"
+        },
+        "hotel-cumulus": {
+          "prompt": "Crea un sitio para una casa de vacaciones familiar junto a un lago, donde los huéspedes vean las habitaciones, conozcan a los anfitriones y reserven su estancia directamente.",
+          "title": "Casa de vacaciones"
+        },
+        "hotel-daylight": {
+          "prompt": "Crea un sitio para seis apartamentos de diseño gestionados por su anfitrión en Gante, donde los huéspedes vean las habitaciones, conozcan al anfitrión y soliciten una reserva directa.",
+          "title": "Apartamentos de diseño"
+        },
+        "professional-halftone": {
+          "prompt": "Crea un sitio para una consultora de estrategia donde los visitantes lean un ensayo interactivo, conozcan a los socios y reserven una primera consulta.",
+          "title": "Consultora de estrategia"
+        },
+        "realestate-axon": {
+          "prompt": "Crea un sitio para una promoción de viviendas frente al agua donde los compradores recorran el edificio planta por planta, comparen las viviendas disponibles y soliciten una visita.",
+          "title": "Viviendas frente al agua"
+        },
+        "restaurant-roundel": {
+          "prompt": "Crea un sitio para un restaurante familiar de barrio donde los clientes consulten los platos del día, reserven mesa y pidan comida para llevar.",
+          "title": "Reservas de restaurante"
+        },
+        "saas-glassline": {
+          "prompt": "Crea un sitio para un asistente de reuniones con IA para equipos pequeños que muestre cómo graba, transcribe y resume reuniones, e invite a empezar una prueba o reservar una demo.",
+          "title": "Notas de reuniones con IA"
         },
         "serif-stack": {
           "prompt": "Crea una página de producto que presente proyectos seleccionados como casos prácticos e incluya un enlace a los precios.",

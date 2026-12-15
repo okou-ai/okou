@@ -2707,6 +2707,10 @@
       "categoryLabel": "Finalidade do site",
       "empty": "Nenhum exemplo encontrado",
       "items": {
+        "beauty-riot": {
+          "prompt": "Crie um site para uma marca de moda independente onde os visitantes explorem as coleções da estação, conheçam a história da marca e comprem peças de edição limitada.",
+          "title": "Marca de moda independente"
+        },
         "black-slabs": {
           "prompt": "Crie um site de software de operações com histórias de clientes, preços e um link para agendar uma demonstração.",
           "title": "Demo de software"
@@ -2719,6 +2723,18 @@
           "prompt": "Crie uma página de produto que explique os recursos, compare os planos e convide a iniciar um teste grátis.",
           "title": "Planos e teste grátis"
         },
+        "consumer-ember": {
+          "prompt": "Crie um site para uma marca de bebidas com gás onde os clientes conheçam três sabores, escolham o tamanho da caixa e assinem entregas recorrentes.",
+          "title": "Loja de bebidas"
+        },
+        "creative-orbit": {
+          "prompt": "Crie um portfólio para um estúdio criativo com um globo interativo de projetos, estudos de caso detalhados e um caminho claro para os clientes iniciarem um projeto.",
+          "title": "Portfólio de estúdio"
+        },
+        "creator-signature": {
+          "prompt": "Crie um site para um coach de liderança onde os visitantes conheçam sua filosofia, explorem os programas individuais e agendem uma conversa inicial.",
+          "title": "Coaching de liderança"
+        },
         "culture-stickerbomb": {
           "prompt": "Crie um site para um museu de ciências interativo que apresente as exposições e permita aos visitantes reservar ingressos com horário marcado.",
           "title": "Ingressos de museu"
@@ -2726,6 +2742,10 @@
         "dot-matrix": {
           "prompt": "Crie um site de estúdio de marcas que apresente nossos serviços e convide potenciais clientes a agendar uma conversa.",
           "title": "Consultoria de marca"
+        },
+        "events-cobalt": {
+          "prompt": "Crie um site para uma conferência de negócios onde os participantes conheçam os palestrantes, montem sua agenda, comparem ingressos e se inscrevam online.",
+          "title": "Inscrição em conferência"
         },
         "frame-stack": {
           "prompt": "Crie um site que apresente os principais recursos do produto passo a passo e convide a testá-lo grátis.",
@@ -2742,6 +2762,34 @@
         "glass-bloom": {
           "prompt": "Crie uma página de produto com os principais recursos, preços e respostas às perguntas frequentes.",
           "title": "Visão geral e FAQ"
+        },
+        "health-monochrome": {
+          "prompt": "Crie um site para uma clínica odontológica boutique que conte sua abordagem, apresente tratamentos e profissionais e receba pedidos de consulta.",
+          "title": "Clínica odontológica"
+        },
+        "hotel-cumulus": {
+          "prompt": "Crie um site para uma casa de férias familiar à beira de um lago, onde os hóspedes conheçam os quartos e os anfitriões e reservem a estadia diretamente.",
+          "title": "Casa de férias"
+        },
+        "hotel-daylight": {
+          "prompt": "Crie um site para seis apartamentos de design administrados pelo anfitrião em Gante, onde os hóspedes conheçam os quartos e o anfitrião e solicitem uma reserva direta.",
+          "title": "Apartamentos de design"
+        },
+        "professional-halftone": {
+          "prompt": "Crie um site para uma consultoria de estratégia onde os visitantes leiam um ensaio interativo, conheçam os sócios e agendem uma primeira conversa.",
+          "title": "Consultoria de estratégia"
+        },
+        "realestate-axon": {
+          "prompt": "Crie um site para um empreendimento residencial à beira-mar onde os compradores explorem o prédio andar por andar, comparem as unidades disponíveis e agendem uma visita.",
+          "title": "Residencial à beira-mar"
+        },
+        "restaurant-roundel": {
+          "prompt": "Crie um site para um restaurante familiar de bairro onde os clientes vejam os pratos do dia, reservem uma mesa e peçam para viagem.",
+          "title": "Reservas de restaurante"
+        },
+        "saas-glassline": {
+          "prompt": "Crie um site para um assistente de reuniões com IA para equipes pequenas que mostre como ele grava, transcreve e resume reuniões e convide a começar um teste ou agendar uma demo.",
+          "title": "Notas de reunião com IA"
         },
         "serif-stack": {
           "prompt": "Crie uma página de produto que apresente projetos selecionados como estudos de caso e inclua um link para os preços.",

@@ -61,6 +61,30 @@ const CURRENT_WEBSITE_TEMPLATE_ARCHIVE_VERSION_IDS = {
     "1ca8a11a520ed6225a32634fe3f2b0f443d10c28f64098f0f1bd0a795a62f16c",
   "template:culture-stickerbomb":
     "0912958b6a4cbd049a1c12fa214b07744125986716aecbe079d845004c1bdbd2",
+  "template:hotel-daylight":
+    "9d9d9bf83bebb6d45609e244fc83d4751fb786ecffdb6191b749d0364aa08501",
+  "template:hotel-cumulus":
+    "c11458a2f32a7a3e34a801336bb406b7e8385cb8598476e2dc4d2752da1f4670",
+  "template:restaurant-roundel":
+    "166a07cdebc92fce8080dbe8afc9047007f40f4166d977688f69b3a4ca97b62a",
+  "template:beauty-riot":
+    "da8554c8d7f2253d53dd0229f0bb5a43b8911204c7bf5b9f0ee58efa3b25272d",
+  "template:health-monochrome":
+    "e6040d6c5fc3983038635d82cc5348e8cd5c7032b35d2bfc5500bbea8715e9a4",
+  "template:professional-halftone":
+    "6c13d4ae2d832de945802e6c9aff41e6e4d802433cb275b16a8263381cd7c728",
+  "template:realestate-axon":
+    "c6c57ed69ca7f19270c0710a361c4873babb601d64deb6f3995828a2dc8914ff",
+  "template:creative-orbit":
+    "ab142edc33d3968ca577a9ee626cb889934ae446229cd863aa29fda5e25f8c0c",
+  "template:creator-signature":
+    "61135fbeff24ab59f9cd61aef4f7d8cf08dc4c1c5290078195961b9b3d73a9a2",
+  "template:consumer-ember":
+    "3d3d849dd521178ad547c10c92103a1d928b1e2e00024b41606e2368288280ce",
+  "template:events-cobalt":
+    "4416d354cb79ce3f444a2e8f9e22ba381b9da6f3e45e80ba8666ca68bca4b9a5",
+  "template:saas-glassline":
+    "73f627409b81e036becb72f0a6ceaab70c6fd9d397dc2f1e437d6816d24d06f1",
   "template:warm-cards-v2":
     "f587c890c6db593a4cd102cb863f2484868277200d5630b40712ee8b2ded3153",
 } as const satisfies Record<string, string>;
