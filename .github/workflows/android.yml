@@ -161,26 +161,6 @@ jobs:
             fi
           fi
           GRADLE_CACHE_HELPER_FETCH_MS="$helper_ms" python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
-      - &probe-reader
-        name: Fetch isolated compilation sample
-        id: probe
-        if: &probe-condition github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/perf/issue-56668-gradle-build-cache'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: &probe-config
-          path: ~/.gradle/isolated-56668
-          key: isolated-56668-${{ github.sha }}-${{ github.job == 'release-smoke' && 'release' || 'debug' }}
-      - &probe-restore
-        name: Verify and unpack the isolated compilation sample
-        if: steps.probe.outputs.cache-hit == 'true'
-        shell: python
-        run: |
-          import os, runpy
-          client = runpy.run_path("android/scripts/gradle-cache.py")
-          sample = client["HOME"] / "isolated-56668"
-          archive = sample / "cache.tar.zst"
-          assert client["digest"](archive) == (sample / "checksum").read_text()
-          count = client["unpack"](archive, sample, client["BUILD_JOBS"][os.environ["GITHUB_JOB"]])
-          print("Isolated cache restored", archive.stat().st_size, "bytes", count, "entries")
       - &android-complete-history
         name: Fetch complete history for versioned builds
         # versionCode counts the ancestors of this checkout.
@@ -225,13 +205,6 @@ jobs:
       - *android-cache-checksum
       - *android-build-checksums
       - *restore-android-r2
-      - &probe-producer
-        name: Fetch isolated compilation sample
-        id: probe
-        if: *probe-condition
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with: *probe-config
-      - *probe-restore
       - name: Verify dependency discovery with shallow history
         if: needs.detect.outputs.shallow-discovery == 'true'
         run: |
@@ -270,24 +243,6 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: python3 -I android/scripts/gradle-cache.py publish-build
-      - &probe-seed
-        name: Measure an isolated compilation snapshot
-        if: steps.probe.outcome == 'success' && steps.probe.outputs.cache-hit != 'true'
-        shell: python
-        run: |
-          import os, runpy, subprocess
-          client = runpy.run_path("android/scripts/gradle-cache.py")
-          home = client["HOME"]
-          sample = home / "isolated-56668"
-          sample.mkdir()
-          archive = sample / "cache.tar.zst"
-          entries = [p.relative_to(home) for p in (home / client["BUILD_CACHE"]).iterdir()
-                     if client["BUILD_ENTRY"].fullmatch(p.name)]
-          subprocess.run(["tar", "--zstd", "--hard-dereference", "-cf", archive, *entries], cwd=home, check=True)
-          print("Isolated cache size", archive.stat().st_size, "bytes", len(entries), "entries", flush=True)
-          assert archive.stat().st_size <= client["MAX_BUILD_ARCHIVE"]
-          client["read_archive"](archive, variant=client["BUILD_JOBS"][os.environ["GITHUB_JOB"]])
-          (sample / "checksum").write_text(client["digest"](archive))
 
   instrumentation:
     needs: detect
@@ -317,8 +272,6 @@ jobs:
       - *android-cache-checksum
       - *android-build-checksums
       - *restore-android-r2
-      - *probe-reader
-      - *probe-restore
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
       - name: Enable emulator hardware acceleration
@@ -423,8 +376,6 @@ jobs:
       - *android-cache-checksum
       - *android-build-checksums
       - *restore-android-r2
-      - *probe-producer
-      - *probe-restore
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
       - name: Enable emulator hardware acceleration
@@ -472,7 +423,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
       - *publish-build-cache
-      - *probe-seed
 
   retrace-failure:
     needs: release-smoke
