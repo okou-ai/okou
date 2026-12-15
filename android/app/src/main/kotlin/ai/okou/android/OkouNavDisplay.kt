@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -58,6 +59,7 @@ import androidx.navigation3.scene.rememberSceneState
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlin.math.roundToInt
@@ -128,10 +130,13 @@ private class OkouNavLayerState<T : Any>(
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
     var dragging by mutableStateOf(false)
     var dragProgress by mutableFloatStateOf(0f)
+    var dragReleaseProgress: Float = 0f
+    var dragSeeked: Boolean = false
     var hadDragProgress by mutableStateOf(false)
     var dragOriginSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var dragTargetSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var swipeEdge by mutableIntStateOf(NavigationEvent.EDGE_NONE)
+    var allowPreviewDrag: Boolean = false
     var pauseOnDrag by mutableStateOf(false)
     var background by mutableStateOf(initialBackground)
     var layoutDirection by mutableStateOf(initialLayoutDirection)
@@ -171,6 +176,8 @@ private class OkouDecoratedScene<T : Any>(
             SideEffect {
                 layerState.settledSceneKey = sceneKey
                 layerState.hadDragProgress = false
+                layerState.dragSeeked = false
+                layerState.dragReleaseProgress = 0f
                 layerState.dragOriginSceneKey = null
                 layerState.dragTargetSceneKey = null
                 layerState.routesBySceneKey.keys.retainAll(
@@ -358,18 +365,19 @@ private fun <T : Any> resolvePredictivePopContentTransform(
     spec: WorkspacePageTransition?,
     swipeEdge: Int,
     layerState: OkouNavLayerState<T>,
+    durationMillis: Int = OkouMotion.Medium1,
 ): ContentTransform {
     if (spec?.motion == WorkspacePageMotion.FadeThrough) {
         return EnterTransition.None togetherWith
-            fadeOut(animationSpec = tween(OkouMotion.Medium1, easing = LinearEasing))
+            fadeOut(animationSpec = tween(durationMillis, easing = LinearEasing))
     }
     return EnterTransition.None togetherWith
         (scaleOut(
-            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+            animationSpec = tween(durationMillis, easing = OkouMotion.Standard),
             targetScale = PredictivePopScale,
         ) +
             slideOutHorizontally(
-                animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+                animationSpec = tween(durationMillis, easing = OkouMotion.Standard),
             ) { fullWidth ->
                 val activeEdge = if (layerState.dragging) layerState.swipeEdge else swipeEdge
                 val sign =
@@ -505,16 +513,44 @@ internal fun <T : Any> OkouNavDisplay(
         }
     val idleNavigationEventState =
         rememberNavigationEventState(currentInfo = SceneInfo(currentScene))
+    val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
+    val previousTransition =
+        remember(rawNavigationEventState, dispatcher) {
+            if (!backEnabled) null else dispatcher?.transitionState?.value
+        }
+    val allowPreviewDrag = backEnabled && enabled && !imeVisible && !reducedMotion
+    layerState.allowPreviewDrag = allowPreviewDrag
 
     key(backRegistration) {
         NavigationBackHandler(
             state = rawNavigationEventState,
             isBackEnabled = backEnabled,
-            onBackCompleted = { latestOnBack?.invoke() },
+            onBackCompleted = {
+                // NavigationEventHandler publishes Idle to Compose state before invoking us,
+                // while the dispatcher still holds the release event for gestures that started
+                // and completed between rendered frames.
+                val releaseEvent =
+                    if (layerState.allowPreviewDrag) {
+                        dispatcher
+                            ?.transitionState
+                            ?.value
+                            ?.takeUnless { it === previousTransition }
+                            ?.workspaceBackEvent()
+                    } else {
+                        null
+                    }
+                if (releaseEvent != null && releaseEvent.progress > 0f) {
+                    layerState.dragOriginSceneKey = layerState.currentSceneKey
+                    layerState.dragTargetSceneKey = layerState.previousSceneKey
+                    layerState.swipeEdge = releaseEvent.swipeEdge
+                    layerState.dragReleaseProgress = releaseEvent.progress.coerceIn(0f, 1f)
+                    layerState.hadDragProgress = true
+                }
+                latestOnBack?.invoke()
+            },
         )
     }
 
-    val allowPreviewDrag = backEnabled && enabled && !imeVisible && !reducedMotion
     val backEvent =
         if (allowPreviewDrag) rawNavigationEventState.transitionState.workspaceBackEvent() else null
     val animate = enabled && hostInteractive && !reducedMotion
@@ -548,10 +584,14 @@ internal fun <T : Any> OkouNavDisplay(
     val resetNavDisplay =
         instantSceneChange || visitChangedDuringRewind || dragInterruptedTransition
     val displayEpoch = if (resetNavDisplay) tracker.displayEpoch + 1 else tracker.displayEpoch
+    var primedDisplayEpoch by remember { mutableIntStateOf(0) }
+    val navDisplayPrimed = primedDisplayEpoch == displayEpoch
 
     if (resetNavDisplay) {
         layerState.settledSceneKey = currentSceneKey
         layerState.hadDragProgress = false
+        layerState.dragSeeked = false
+        layerState.dragReleaseProgress = 0f
         layerState.dragOriginSceneKey = null
         layerState.dragTargetSceneKey = null
     }
@@ -562,7 +602,11 @@ internal fun <T : Any> OkouNavDisplay(
         layerState.dragTargetSceneKey = previousSceneKey
         layerState.swipeEdge = backEvent.swipeEdge
         if (layerState.dragProgress > 0f) {
+            layerState.dragReleaseProgress = layerState.dragProgress
             layerState.hadDragProgress = true
+            if (navDisplayPrimed) {
+                layerState.dragSeeked = true
+            }
         }
     }
     SideEffect {
@@ -574,7 +618,7 @@ internal fun <T : Any> OkouNavDisplay(
     }
 
     val resolveTransition: AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform = {
-        if (!animate) {
+        if (!animate || initialState.rawSceneKey() == targetState.rawSceneKey()) {
             EnterTransition.None togetherWith ExitTransition.None
         } else {
             val fromRoute = layerState.routeFor(initialState)
@@ -590,7 +634,20 @@ internal fun <T : Any> OkouNavDisplay(
                     layerState.dragOriginSceneKey == initialState.rawSceneKey() &&
                     layerState.dragTargetSceneKey == targetState.rawSceneKey()
             if (commitFromDrag) {
-                resolvePredictivePopContentTransform(spec, layerState.swipeEdge, layerState)
+                val durationMillis =
+                    if (layerState.dragSeeked) {
+                        OkouMotion.Medium1
+                    } else {
+                        (OkouMotion.Medium1 * (1f - layerState.dragReleaseProgress))
+                            .roundToInt()
+                            .coerceAtLeast(1)
+                    }
+                resolvePredictivePopContentTransform(
+                    spec = spec,
+                    swipeEdge = layerState.swipeEdge,
+                    layerState = layerState,
+                    durationMillis = durationMillis,
+                )
             } else {
                 resolveStandardContentTransform(spec, layerState.layoutDirection)
             }
@@ -601,13 +658,17 @@ internal fun <T : Any> OkouNavDisplay(
         NavDisplay(
             sceneState = sceneState,
             navigationEventState =
-                if (allowPreviewDrag) rawNavigationEventState else idleNavigationEventState,
+                if (allowPreviewDrag && navDisplayPrimed) {
+                    rawNavigationEventState
+                } else {
+                    idleNavigationEventState
+                },
             modifier = modifier,
             contentAlignment = Alignment.Center,
             transitionSpec = resolveTransition,
             popTransitionSpec = resolveTransition,
             predictivePopTransitionSpec = { swipeEdge ->
-                if (!animate) {
+                if (!animate || initialState.rawSceneKey() == targetState.rawSceneKey()) {
                     EnterTransition.None togetherWith ExitTransition.None
                 } else {
                     val fromRoute = layerState.routeFor(initialState)
@@ -622,5 +683,8 @@ internal fun <T : Any> OkouNavDisplay(
                 }
             },
         )
+        // Wait until NavDisplay's own LaunchedEffect(transition) collects its initial settled
+        // state before passing an active drag into a newly remounted NavDisplay.
+        LaunchedEffect(displayEpoch) { primedDisplayEpoch = displayEpoch }
     }
 }
