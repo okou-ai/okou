@@ -131,12 +131,6 @@ const mailDraftBatchMemberSchema = object({
   mailDraftId: uuid(),
   provider: mailProviderSchema.nullable(),
   status: mailDraftStatusSchema.nullable(),
-  subject: string().optional(),
-  recipientPreview: object({
-    first: string(),
-    field: zEnum(["to", "cc", "bcc"]),
-    count: number().int().nonnegative(),
-  }).optional(),
   bounced: boolean().optional(),
 });
 

@@ -1437,11 +1437,6 @@ describe("mail draft batches", () => {
     );
   }
 
-  const storedPreview = {
-    subject: "Attachment review",
-    recipientPreview: { field: "to", first: "recipient@example.com", count: 1 },
-  };
-
   async function review(user: ApiTestUser, mailDraftIds: string[]) {
     const response = await rawRequest("/api/mail/drafts/review", {
       method: "POST",
@@ -1499,7 +1494,7 @@ describe("mail draft batches", () => {
     expect(requests[0]).not.toContain("body");
   });
 
-  it("mail-089 reviews only owned headers, isolates failures and refreshes stored previews", async () => {
+  it("mail-089 reviews only owned headers and isolates failures", async () => {
     const { actor, gmail, thread } = await gmailMember();
     mockGmail(gmail.token, {
       "r-ok": gmailJson("r-ok"),
@@ -1508,11 +1503,6 @@ describe("mail draft batches", () => {
     const first = await linked(actor, thread.id, "r-ok");
     const second = await linked(actor, thread.id, "r-error");
     const ids = [first.mailDraftId, second.mailDraftId];
-    const { batchId } = await storedBatch(actor, {
-      threadId: thread.id,
-      mailDraftIds: ids,
-      title: "Review",
-    });
     const formats: string[] = [];
     server.use(
       http.get(`${GMAIL}/drafts/:draftId`, ({ request, params }) => {
@@ -1563,21 +1553,6 @@ describe("mail draft batches", () => {
       },
     });
     expect(formats).toStrictEqual(["metadata", "metadata"]);
-    await expect(readBatch(actor, batchId)).resolves.toMatchObject({
-      body: {
-        drafts: [
-          {
-            subject: "Edited",
-            recipientPreview: {
-              first: "one@example.com",
-              field: "cc",
-              count: 2,
-            },
-          },
-          storedPreview,
-        ],
-      },
-    });
   });
 
   it("mail-076 stores an ordered, normalized batch behind a short review link", async () => {
@@ -1608,18 +1583,8 @@ describe("mail draft batches", () => {
     expect(read.body).toStrictEqual({
       title: "Partner review",
       drafts: [
-        {
-          mailDraftId: second.mailDraftId,
-          provider: "gmail",
-          status: "draft",
-          ...storedPreview,
-        },
-        {
-          mailDraftId: first.mailDraftId,
-          provider: "gmail",
-          status: "draft",
-          ...storedPreview,
-        },
+        { mailDraftId: second.mailDraftId, provider: "gmail", status: "draft" },
+        { mailDraftId: first.mailDraftId, provider: "gmail", status: "draft" },
       ],
     });
   });
@@ -1753,19 +1718,16 @@ describe("mail draft batches", () => {
             {
               mailDraftId: sent.mailDraftId,
               provider: "gmail",
-              ...storedPreview,
               status: "sent",
             },
             {
               mailDraftId: unsent.mailDraftId,
               provider: "gmail",
-              ...storedPreview,
               status: "draft",
             },
             {
               mailDraftId: discarded.mailDraftId,
               provider: "gmail",
-              ...storedPreview,
               status: "deleted",
             },
             { mailDraftId: removed.mailDraftId, provider: null, status: null },
@@ -3669,18 +3631,7 @@ describe("mail bounce checks", () => {
       [200],
     );
     expect(read.body.drafts).toStrictEqual([
-      {
-        mailDraftId,
-        provider: "gmail",
-        status: "sent",
-        bounced: true,
-        subject: "Attachment review",
-        recipientPreview: {
-          first: "recipient@example.com",
-          field: "to",
-          count: 1,
-        },
-      },
+      { mailDraftId, provider: "gmail", status: "sent", bounced: true },
     ]);
     const listed = await listThread(actor, thread.id);
     expect(listed.status).toBe(200);

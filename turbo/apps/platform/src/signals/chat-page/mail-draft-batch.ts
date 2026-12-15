@@ -203,19 +203,14 @@ interface BatchRegistration extends MailDraftBatchDescriptor {
   readonly storedBatch$: State<StoredMailDraftBatch | null | undefined>;
 }
 
-function createMailDraftBatchRow(
-  signals: MailDraftSignals,
-  reviewHeaders: boolean,
-) {
+function createMailDraftBatchRow(signals: MailDraftSignals) {
   let snapshot: MailReviewDraft | null = null;
   return computed(async (get): Promise<MailDraftBatchRow | null> => {
     if (!(await get(featureSwitches$))[FeatureSwitchKey.MailBatchSend]) {
       return null;
     }
     const attempt = get(signals.attempt$);
-    const [draftResult] = await Promise.allSettled([
-      get(reviewHeaders ? signals.review$ : signals.draft$),
-    ]);
+    const [draftResult] = await Promise.allSettled([get(signals.review$)]);
     const draft = draftResult.status === "fulfilled" ? draftResult.value : null;
     if (draft) {
       snapshot = draft;
@@ -392,19 +387,12 @@ function createBatchRowsRef() {
   );
 }
 
-function createMailDraftBatchList({ drafts, members }: BatchRegistration) {
-  // Older APIs return status-only members and do not serve the review endpoint.
-  const reviewHeaders = members.some((member) => {
-    return member.subject !== undefined;
-  });
+function createMailDraftBatchList(drafts: readonly MailDraftSignals[]) {
   const filter$ = state<ThreadMailFilter>("all");
   const visibleLimit$ = state(MAIL_DRAFT_BATCH_PAGE_SIZE);
   const rowById = new Map(
     drafts.map((signals) => {
-      return [
-        signals.mailDraftId,
-        createMailDraftBatchRow(signals, reviewHeaders),
-      ] as const;
+      return [signals.mailDraftId, createMailDraftBatchRow(signals)] as const;
     }),
   );
   const rows$ = computed(async (get) => {
@@ -493,7 +481,7 @@ function createMailDraftBatchSignals(
   registry: MailDraftCardSignalsRegistry,
 ): MailDraftBatchSignals {
   const { drafts } = descriptor;
-  const list = createMailDraftBatchList(descriptor);
+  const list = createMailDraftBatchList(drafts);
   const initialSelection = new Set<string>();
   const pending$ = state<MailConfirmation<MailDraftBatchRow> | null>(null);
   const result$ = state<MailResult | null>(null);

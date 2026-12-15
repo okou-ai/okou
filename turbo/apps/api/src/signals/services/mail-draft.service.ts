@@ -16,7 +16,6 @@ import {
   type StoredMailDraftBatch,
   type ThreadMailSummary,
 } from "@okouai/api-contracts/contracts/mail";
-import type { MailRecipientPreview } from "@okouai/db/jsonb-contracts/mail-draft";
 import {
   mailReviewDraftSchema,
   type MailReviewDraft,
@@ -773,7 +772,6 @@ export const getMailDraftBatch$ = command(
     const memberThreads = alias(chatThreads, "member_threads");
     const rows = await db
       .select({
-        recipientPreview: mailDrafts.recipientPreview,
         batchTitle: mailDraftBatches.title,
         batchMailDraftIds: mailDraftBatches.mailDraftIds,
         ...storedMailDraftColumns(mailDrafts.chatThreadId),
@@ -813,14 +811,7 @@ export const getMailDraftBatch$ = command(
     const members = new Map(
       rows.flatMap((stored) => {
         const row = mailDraftRow(stored);
-        return row
-          ? [
-              [
-                row.id,
-                { ...row, recipientPreview: stored.recipientPreview },
-              ] as const,
-            ]
-          : [];
+        return row ? [[row.id, row] as const] : [];
       }),
     );
     return {
@@ -831,12 +822,6 @@ export const getMailDraftBatch$ = command(
           mailDraftId,
           provider: member?.provider ?? null,
           status: member?.status ?? null,
-          ...(member
-            ? {
-                subject: member.subject,
-                recipientPreview: member.recipientPreview ?? undefined,
-              }
-            : {}),
           ...(member?.bounces?.length ? { bounced: true } : {}),
         };
       }),
@@ -892,14 +877,6 @@ function mailDraftRow(
     status: status.data,
     senderAddress: row.senderAddress,
     subject: row.subject,
-  };
-}
-
-function recipientPreview({ to, cc, bcc }: MailDetails): MailRecipientPreview {
-  return {
-    field: to.length ? "to" : cc.length ? "cc" : "bcc",
-    first: to[0] ?? cc[0] ?? bcc[0] ?? "",
-    count: to.length + cc.length + bcc.length,
   };
 }
 
@@ -1830,7 +1807,6 @@ const persistLinkedDraft$ = command(
         status: "draft",
         senderName: args.mail.details.fromName ?? null,
         senderAddress: args.mail.details.from,
-        recipientPreview: recipientPreview(args.mail.details),
         subject: args.mail.details.subject,
         createdAt,
         updatedAt: createdAt,
@@ -1930,7 +1906,6 @@ const updateRowFromDraft$ = command(
         ...mailIdentityValues(args.row.provider, args.mail),
         senderName: args.mail.details.fromName ?? null,
         senderAddress: args.mail.details.from,
-        recipientPreview: recipientPreview(args.mail.details),
         subject: args.mail.details.subject,
         updatedAt,
       })
@@ -2025,7 +2000,6 @@ const publishOutlookMessage$ = command(
         ...mailIdentityValues("outlook", args.mail),
         senderName: args.mail.details.fromName ?? null,
         senderAddress: args.mail.details.from,
-        recipientPreview: recipientPreview(args.mail.details),
         subject: args.mail.details.subject,
         ...(status === "sent" || status === "sending"
           ? {
@@ -2988,7 +2962,6 @@ const markGmailSent$ = command(
         sentGmailMessageId: args.sent.messageId,
         senderName: args.current.details.fromName ?? null,
         senderAddress: args.current.details.from,
-        recipientPreview: recipientPreview(args.current.details),
         subject: args.current.details.subject,
         sentAt,
         updatedAt: sentAt,

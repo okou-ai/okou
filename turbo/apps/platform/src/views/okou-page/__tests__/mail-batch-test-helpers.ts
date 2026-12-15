@@ -2,6 +2,7 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
+import { mailReviewDraftSchema } from "@okouai/api-contracts/validators/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mailDraftBatchSchema,
@@ -105,7 +106,6 @@ export function batchMailRefUrl(batchId: string): string {
 function mockBatchReads(
   context: TestContext,
   drafts: ReadonlyMap<string, MailDraft>,
-  withPreviews = false,
 ): string[] {
   const reads: string[] = [];
   context.mocks.api(mailContract.getBatch, ({ params, respond }) => {
@@ -122,7 +122,6 @@ function mockBatchReads(
         const draft = drafts.get(mailDraftId);
         return {
           mailDraftId,
-          subject: withPreviews ? draft?.subject : undefined,
           provider: draft?.provider ?? null,
           status: draft?.status ?? null,
           ...(draft?.bounces?.length ? { bounced: true } : {}),
@@ -210,11 +209,41 @@ export function mailResponse(id: string, draft: MailDraft) {
   };
 }
 
+type ReviewRead = (
+  id: string,
+) => MailDraft | undefined | Promise<MailDraft | undefined>;
+
+export function mailReviewStream(ids: readonly string[], read: ReviewRead) {
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const encoder = new TextEncoder();
+      await Promise.all(
+        ids.map(async (mailDraftId) => {
+          const value = await read(mailDraftId);
+          const draft = value ? mailReviewDraftSchema.parse(value) : null;
+          controller.enqueue(
+            encoder.encode(JSON.stringify({ mailDraftId, draft }) + "\n"),
+          );
+        }),
+      );
+      controller.close();
+    },
+  });
+}
+
+export function mockMailReviews(context: TestContext, read: ReviewRead) {
+  const requests: string[][] = [];
+  context.mocks.api(mailContract.reviewDrafts, ({ body, respond }) => {
+    requests.push(body.mailDraftIds);
+    return respond(200, mailReviewStream(body.mailDraftIds, read));
+  });
+  return requests;
+}
+
 /** API-owned mail state; every write recorded here is an actual HTTP action. */
 export function installBatchMailApi(
   context: TestContext,
   initial: Iterable<readonly [string, MailDraft]>,
-  { withPreviews = false } = {},
 ) {
   const drafts = new Map(initial);
   const reads: string[] = [];
@@ -276,9 +305,12 @@ export function installBatchMailApi(
     return respond(204);
   });
 
-  const batchReads = mockBatchReads(context, drafts, withPreviews);
+  const reviews = mockMailReviews(context, (id) => {
+    return drafts.get(id);
+  });
+  const batchReads = mockBatchReads(context, drafts);
 
-  return { drafts, reads, sends, discards, batchReads };
+  return { drafts, reads, reviews, sends, discards, batchReads };
 }
 
 export function mailButton(
