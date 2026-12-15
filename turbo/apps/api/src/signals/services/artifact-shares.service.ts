@@ -1,6 +1,7 @@
 import {
   liveArtifactFile$,
   findActiveArtifactForFile$,
+  signArtifactFileUrls$,
 } from "./artifact-file-share-access.service";
 import { command } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
@@ -24,16 +25,8 @@ import type { HostedSiteManifest } from "@okouai/db/jsonb-contracts/hosted-site"
 import { env } from "../../lib/env";
 import { hostedLinkOrigin } from "../../lib/link-layout";
 import { legacyPrivateHostedDeploymentVersion } from "../../lib/hosted-publication";
-import { nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
-import {
-  clerk$,
-  isClerkResourceNotFound,
-  type ClerkOrganizationMembership,
-} from "../external/clerk";
-import { settle } from "../utils";
 import { hostedSiteDeliveryManifest } from "./hosted-site-dependencies.service";
-import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
 import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
 import {
   resolvePrivateArtifactUrl$,
@@ -41,7 +34,10 @@ import {
 } from "./private-artifact-storage.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
 import { signHostedSiteFiles$ } from "./hosted-site-files.service";
-import { checkHostedSiteAccess$ } from "./hosted-site-access.service";
+import {
+  checkHostedSiteAccess$,
+  isClerkOrgMember$,
+} from "./hosted-site-access.service";
 import { artifactDeliveryRecord } from "./artifact-delivery.service";
 import { resolveSharedThreadHostedDownload$ } from "./shared-thread-artifacts.service";
 import { uploadedArtifactPreviewImageUrl$ } from "./uploaded-artifact.service";
@@ -184,31 +180,61 @@ function publicSharePreview(policy: ArtifactSharePolicy) {
   };
 }
 
-export const currentShareMember$ = command(
+function fileShareResponse(
+  signed: {
+    readonly url: string;
+    readonly expiresAt: string;
+    readonly downloadUrl: string;
+  },
+  file: Pick<PrivateArtifactRecord, "filename" | "contentType">,
+  targetId: string,
+  previewImageUrl: string | null | undefined,
+) {
+  return {
+    ...signed,
+    filename: file.filename,
+    contentType: file.contentType,
+    ...(previewImageUrl ? { previewImageUrl } : {}),
+    target: { kind: "file" as const, id: targetId },
+  };
+}
+
+const signLegacyHostedShare$ = command(
   async (
-    { get },
-    orgId: string,
-    userId: string,
+    { set },
+    args: {
+      readonly policy: ArtifactSharePolicy & {
+        readonly target: Extract<
+          ArtifactSharePolicy["target"],
+          { kind: "html" }
+        >;
+      };
+      readonly candidate: ShareCandidate;
+      readonly viewerId?: string;
+    },
     signal: AbortSignal,
-  ): Promise<ClerkOrganizationMembership | null> => {
-    const memberships = await settle(
-      get(clerk$).organizations.getOrganizationMembershipList(
-        { organizationId: orgId, userId: [userId], limit: 1 },
-        undefined,
-        signal,
-      ),
+  ) => {
+    const { policy, candidate, viewerId } = args;
+    const target = policy.target;
+    return await set(
+      signHostedSiteFiles$,
+      {
+        metadata: {
+          siteId: target.siteId,
+          deploymentId: target.id,
+          deploymentVersion: target.deploymentVersion,
+          publicSlug: target.manifest.publicSlug,
+          url: candidate.ownerUrl,
+          artifactUrl: candidate.ownerUrl,
+          ...(policy.audience === "public"
+            ? { aliasUrl: publicShareUrl(policy) }
+            : {}),
+        },
+        manifest: target.manifest,
+        viewerId,
+        prefix: `shared-artifacts/${policy.publicBrand}/${target.snapshotId}/${target.id}`,
+      },
       signal,
-    );
-    if (!memberships.ok) {
-      if (isClerkResourceNotFound(memberships.error)) {
-        return null;
-      }
-      throw memberships.error;
-    }
-    return (
-      memberships.value.data.find((member) => {
-        return member.publicUserData?.userId === userId;
-      }) ?? null
     );
   },
 );
@@ -254,7 +280,11 @@ const authorizedLegacySharePolicy$ = command(
     if (
       !(args.allowPublic && policy.audience === "public") &&
       (!args.userId ||
-        !(await set(currentShareMember$, policy.orgId, args.userId, signal)))
+        !(await set(
+          isClerkOrgMember$,
+          { orgId: policy.orgId, userId: args.userId },
+          signal,
+        )))
     ) {
       return null;
     }
@@ -307,22 +337,9 @@ export const resolveArtifactShare$ = command(
       return null;
     }
     const key = artifact?.currentFileId ? file.key : policy.target.key;
-    const preview = await set(
-      resolveArtifactPreviewUrl$,
-      {
-        bucket: file.bucket,
-        key,
-        signingDate: nowDate(),
-      },
-      signal,
-    );
-    const downloadUrl = await set(
-      resolveArtifactDownloadUrl$,
-      {
-        bucket: file.bucket,
-        key,
-        filename: policy.target.filename,
-      },
+    const signed = await set(
+      signArtifactFileUrls$,
+      { bucket: file.bucket, key, filename: policy.target.filename },
       signal,
     );
     const previewImageUrl =
@@ -333,14 +350,7 @@ export const resolveArtifactShare$ = command(
         signal,
       ));
     signal.throwIfAborted();
-    return {
-      ...preview,
-      downloadUrl,
-      filename: file.filename,
-      contentType: file.contentType,
-      ...(previewImageUrl ? { previewImageUrl } : {}),
-      target: { kind: "file" as const, id: policy.target.id },
-    };
+    return fileShareResponse(signed, file, policy.target.id, previewImageUrl);
   },
 );
 
@@ -372,26 +382,16 @@ export const resolveArtifactTargetShare$ = command(
     }
     if (
       artifact.visibility === "organization" &&
-      !(await set(currentShareMember$, file.orgId, args.userId, signal))
+      !(await set(
+        isClerkOrgMember$,
+        { orgId: file.orgId, userId: args.userId },
+        signal,
+      ))
     ) {
       return null;
     }
-    const preview = await set(
-      resolveArtifactPreviewUrl$,
-      { bucket: file.bucket, key: file.key, signingDate: nowDate() },
-      signal,
-    );
-    const downloadUrl = await set(resolveArtifactDownloadUrl$, file, signal);
-    signal.throwIfAborted();
-    const previewImageUrl = artifact.thumbnail?.url ?? null;
-    return {
-      ...preview,
-      downloadUrl,
-      filename: file.filename,
-      contentType: file.contentType,
-      ...(previewImageUrl ? { previewImageUrl } : {}),
-      target: { kind: "file" as const, id: file.id },
-    };
+    const signed = await set(signArtifactFileUrls$, file, signal);
+    return fileShareResponse(signed, file, file.id, artifact.thumbnail?.url);
   },
 );
 
@@ -449,23 +449,8 @@ const signLegacySharePolicyDownload$ = command(
       return null;
     }
     const site = await set(
-      signHostedSiteFiles$,
-      {
-        metadata: {
-          siteId: target.siteId,
-          deploymentId: target.id,
-          deploymentVersion: target.deploymentVersion,
-          publicSlug: target.manifest.publicSlug,
-          url: candidate.ownerUrl,
-          artifactUrl: candidate.ownerUrl,
-          ...(policy.audience === "public"
-            ? { aliasUrl: publicShareUrl(policy) }
-            : {}),
-        },
-        manifest: target.manifest,
-        viewerId: userId,
-        prefix: `shared-artifacts/${policy.publicBrand}/${target.snapshotId}/${target.id}`,
-      },
+      signLegacyHostedShare$,
+      { policy: { ...policy, target }, candidate, viewerId: userId },
       signal,
     );
     return { kind: "html", site };
@@ -785,24 +770,9 @@ export const lookupPublicArtifactUrl$ = command(
       return { unavailable: source } as const;
     }
     if (source.kind === "live-file") {
-      const preview = await set(
-        resolveArtifactPreviewUrl$,
-        {
-          bucket: source.file.bucket,
-          key: source.file.key,
-          signingDate: nowDate(),
-        },
-        signal,
-      );
-      const downloadUrl = await set(
-        resolveArtifactDownloadUrl$,
-        source.file,
-        signal,
-      );
+      const signed = await set(signArtifactFileUrls$, source.file, signal);
       return {
-        url: preview.url,
-        expiresAt: preview.expiresAt,
-        downloadUrl,
+        ...signed,
         preview: source.preview,
         ...(source.editorArtifactId
           ? { editorArtifactId: source.editorArtifactId }
@@ -811,22 +781,9 @@ export const lookupPublicArtifactUrl$ = command(
     }
     const { policy, candidate } = source;
     if (policy.target.kind === "html") {
-      const target = policy.target;
       const site = await set(
-        signHostedSiteFiles$,
-        {
-          metadata: {
-            siteId: target.siteId,
-            deploymentId: target.id,
-            deploymentVersion: target.deploymentVersion,
-            publicSlug: target.manifest.publicSlug,
-            url: candidate.ownerUrl,
-            artifactUrl: candidate.ownerUrl,
-            aliasUrl: publicShareUrl(policy),
-          },
-          manifest: target.manifest,
-          prefix: `shared-artifacts/${policy.publicBrand}/${target.snapshotId}/${target.id}`,
-        },
+        signLegacyHostedShare$,
+        { policy: { ...policy, target: policy.target }, candidate },
         signal,
       );
       const downloadUrl = site.files.find((file) => {
@@ -840,28 +797,28 @@ export const lookupPublicArtifactUrl$ = command(
     if (candidate.target.kind !== "file") {
       throw new Error("Artifact share target does not match its publication");
     }
-    const downloadUrl = await set(
-      resolveArtifactDownloadUrl$,
+    if (!source.revised) {
+      const downloadUrl = await set(
+        resolveArtifactDownloadUrl$,
+        {
+          bucket: candidate.target.bucket,
+          key: policy.target.key,
+          filename: policy.target.filename,
+        },
+        signal,
+      );
+      return { url: source.url, preview: source.preview, downloadUrl };
+    }
+    const signed = await set(
+      signArtifactFileUrls$,
       {
         bucket: candidate.target.bucket,
-        key: source.revised ? candidate.target.key : policy.target.key,
+        key: candidate.target.key,
         filename: policy.target.filename,
       },
       signal,
     );
-    if (!source.revised) {
-      return { url: source.url, preview: source.preview, downloadUrl };
-    }
-    const preview = await set(
-      resolveArtifactPreviewUrl$,
-      {
-        bucket: candidate.target.bucket,
-        key: candidate.target.key,
-        signingDate: nowDate(),
-      },
-      signal,
-    );
-    return { ...preview, preview: source.preview, downloadUrl };
+    return { ...signed, preview: source.preview };
   },
 );
 

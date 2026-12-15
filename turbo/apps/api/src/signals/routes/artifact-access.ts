@@ -83,25 +83,31 @@ const sharingAdmission$ = command(
   },
 );
 
-const getVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
+const setNoStore$ = command(({ set }, noReferrer?: boolean) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
-  set(setResHeader$, "Referrer-Policy", "no-referrer");
-  const auth = get(organizationAuthContext$);
+  if (noReferrer) {
+    set(setResHeader$, "Referrer-Policy", "no-referrer");
+  }
+});
+
+function okOrNotFound<T>(body: T | null, message = "Artifact not found") {
+  return body ? { status: 200 as const, body } : notFound(message);
+}
+
+const getVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setNoStore$, true);
+  const { userId, orgId } = get(organizationAuthContext$);
   const { artifactId } = get(
     pathParamsOf(artifactAccessContract.getVisibility),
   );
-  const body = await set(
-    getArtifactVisibility$,
-    { artifactId, userId: auth.userId, orgId: auth.orgId },
-    signal,
+  return okOrNotFound(
+    await set(getArtifactVisibility$, { artifactId, userId, orgId }, signal),
   );
-  return body ? { status: 200 as const, body } : notFound("Artifact not found");
 });
 
 const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  set(setResHeader$, "Referrer-Policy", "no-referrer");
-  const auth = get(organizationAuthContext$);
+  set(setNoStore$, true);
+  const { userId, orgId } = get(organizationAuthContext$);
   const { artifactId } = get(
     pathParamsOf(artifactAccessContract.updateVisibility),
   );
@@ -114,12 +120,7 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const result = await set(
     updateArtifactVisibility$,
-    {
-      artifactId,
-      userId: auth.userId,
-      orgId: auth.orgId,
-      ...parsed.data,
-    },
+    { artifactId, userId, orgId, ...parsed.data },
     signal,
   );
   if (result.status === "not_found") {
@@ -135,29 +136,24 @@ const updateVisibility$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const listShares$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const auth = get(organizationAuthContext$);
+  set(setNoStore$);
+  const { userId, orgId } = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactAccessContract.listShares));
-  const shares = await set(
-    listArtifactShares$,
-    { artifactId, userId: auth.userId, orgId: auth.orgId },
-    signal,
+  return okOrNotFound(
+    await set(listArtifactShares$, { artifactId, userId, orgId }, signal),
   );
-  return shares
-    ? { status: 200 as const, body: shares }
-    : notFound("Artifact not found");
 });
 
 const searchShareAccounts$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const auth = get(organizationAuthContext$);
+    set(setNoStore$);
+    const { userId, orgId } = get(organizationAuthContext$);
     const { artifactId } = get(
       pathParamsOf(artifactAccessContract.searchShareAccounts),
     );
     const target = await set(
       resolveOwnedArtifactAccessTarget$,
-      { artifactId, userId: auth.userId, orgId: auth.orgId },
+      { artifactId, userId, orgId },
       signal,
     );
     if (
@@ -169,7 +165,7 @@ const searchShareAccounts$ = command(
     }
     const limited = await set(
       sharingAdmission$,
-      { userId: auth.userId, orgId: auth.orgId, kind: "search" },
+      { userId, orgId, kind: "search" },
       signal,
     );
     if (limited) {
@@ -181,7 +177,7 @@ const searchShareAccounts$ = command(
       status: 200 as const,
       body: {
         accounts: accounts.filter((account) => {
-          return account.userId !== auth.userId;
+          return account.userId !== userId;
         }),
       },
     };
@@ -189,8 +185,8 @@ const searchShareAccounts$ = command(
 );
 
 const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const auth = get(organizationAuthContext$);
+  set(setNoStore$);
+  const { userId, orgId } = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactAccessContract.addShare));
   const input = await get(bodyResultOf(artifactAccessContract.addShare));
   signal.throwIfAborted();
@@ -199,13 +195,13 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const target = await set(
     resolveOwnedArtifactAccessTarget$,
-    { artifactId, userId: auth.userId, orgId: auth.orgId },
+    { artifactId, userId, orgId },
     signal,
   );
   if (!target || target.targetKind === "legacy-html-deployment") {
     return notFound("Artifact not found");
   }
-  if ("userId" in input.data && input.data.userId === auth.userId) {
+  if ("userId" in input.data && input.data.userId === userId) {
     return badRequestMessage("You already own this artifact");
   }
   const recipientKey =
@@ -214,12 +210,7 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
       : `email:${input.data.email}`;
   const limited = await set(
     sharingAdmission$,
-    {
-      userId: auth.userId,
-      orgId: auth.orgId,
-      kind: "user-share",
-      recipientKey,
-    },
+    { userId, orgId, kind: "user-share", recipientKey },
     signal,
   );
   if (limited) {
@@ -237,8 +228,8 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
       addArtifactEmailInvitation$,
       {
         artifactId,
-        userId: auth.userId,
-        orgId: auth.orgId,
+        userId,
+        orgId,
         email: input.data.email,
         role: input.data.role,
       },
@@ -252,18 +243,12 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     return { status: 202 as const, body: { invitation: pending.invitation } };
   }
-  if (recipient.userId === auth.userId) {
+  if (recipient.userId === userId) {
     return badRequestMessage("You already own this artifact");
   }
   const result = await set(
     addArtifactShare$,
-    {
-      artifactId,
-      userId: auth.userId,
-      orgId: auth.orgId,
-      recipient,
-      role: input.data.role,
-    },
+    { artifactId, userId, orgId, recipient, role: input.data.role },
     signal,
   );
   if (result.status === "self") {
@@ -279,24 +264,19 @@ const addShare$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const removeShare$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(setResHeader$, "Cache-Control", "private, no-store");
-  const auth = get(organizationAuthContext$);
-  const { artifactId, userId } = get(
+  set(setNoStore$);
+  const { userId, orgId } = get(organizationAuthContext$);
+  const { artifactId, userId: targetUserId } = get(
     pathParamsOf(artifactAccessContract.removeShare),
   );
-  const removed = await set(
-    removeArtifactShare$,
-    {
-      artifactId,
-      userId: auth.userId,
-      orgId: auth.orgId,
-      targetUserId: userId,
-    },
-    signal,
+  return okOrNotFound(
+    await set(
+      removeArtifactShare$,
+      { artifactId, userId, orgId, targetUserId },
+      signal,
+    ),
+    "Artifact share not found",
   );
-  return removed
-    ? { status: 200 as const, body: removed }
-    : notFound("Artifact share not found");
 });
 
 const readAuth = {
@@ -336,8 +316,8 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       writeAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
-        const auth = get(organizationAuthContext$);
-        const { artifactId, userId } = get(
+        const { userId, orgId } = get(organizationAuthContext$);
+        const { artifactId, userId: targetUserId } = get(
           pathParamsOf(artifactAccessContract.updateShareRole),
         );
         const parsed = await get(
@@ -347,20 +327,14 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
         if (!parsed.ok) {
           return parsed.response;
         }
-        const share = await set(
-          changeArtifactShareRole$,
-          {
-            artifactId,
-            userId: auth.userId,
-            orgId: auth.orgId,
-            targetUserId: userId,
-            role: parsed.data.role,
-          },
-          signal,
+        return okOrNotFound(
+          await set(
+            changeArtifactShareRole$,
+            { artifactId, userId, orgId, targetUserId, role: parsed.data.role },
+            signal,
+          ),
+          "Share not found",
         );
-        return share
-          ? { status: 200 as const, body: share }
-          : notFound("Share not found");
       }),
     ),
   },
@@ -369,8 +343,8 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       writeAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
-        set(setResHeader$, "Cache-Control", "private, no-store");
-        const auth = get(organizationAuthContext$);
+        set(setNoStore$);
+        const { userId, orgId } = get(organizationAuthContext$);
         const params = get(
           pathParamsOf(artifactAccessContract.updateInvitationRole),
         );
@@ -381,19 +355,14 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
         if (!input.ok) {
           return input.response;
         }
-        const changed = await set(
-          changeArtifactEmailInvitation$,
-          {
-            ...params,
-            userId: auth.userId,
-            orgId: auth.orgId,
-            role: input.data.role,
-          },
-          signal,
+        return okOrNotFound(
+          await set(
+            changeArtifactEmailInvitation$,
+            { ...params, userId, orgId, role: input.data.role },
+            signal,
+          ),
+          "Invitation changed; reload before editing",
         );
-        return changed
-          ? { status: 200 as const, body: changed }
-          : notFound("Invitation changed; reload before editing");
       }),
     ),
   },
@@ -402,23 +371,20 @@ export const artifactAccessRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       writeAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
-        set(setResHeader$, "Cache-Control", "private, no-store");
-        const auth = get(organizationAuthContext$);
+        set(setNoStore$);
+        const { userId, orgId } = get(organizationAuthContext$);
         const params = get(
           pathParamsOf(artifactAccessContract.removeInvitation),
         );
         const removed = await set(
           changeArtifactEmailInvitation$,
-          {
-            ...params,
-            userId: auth.userId,
-            orgId: auth.orgId,
-          },
+          { ...params, userId, orgId },
           signal,
         );
-        return removed
-          ? { status: 200 as const, body: { removed: params.invitationId } }
-          : notFound("Invitation changed; reload before revoking");
+        return okOrNotFound(
+          removed ? { removed: params.invitationId } : null,
+          "Invitation changed; reload before revoking",
+        );
       }),
     ),
   },

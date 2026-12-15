@@ -31,6 +31,28 @@ const statusInput$ = computed((get) => {
 });
 const status$ = artifactFavoriteStatus(statusInput$);
 
+const readableFavoriteArtifactId$ = command(
+  async (
+    { set },
+    auth: { readonly orgId: string; readonly userId: string },
+    target: { readonly artifactId: string } | { readonly url: string },
+    signal: AbortSignal,
+  ) => {
+    const artifactId =
+      "artifactId" in target
+        ? target.artifactId
+        : await set(favoriteArtifactIdFromUrl$, target.url, signal);
+    signal.throwIfAborted();
+    if (
+      !artifactId ||
+      !(await set(readFavoriteArtifact$, { ...auth, artifactId }, signal))
+    ) {
+      return null;
+    }
+    return artifactId;
+  },
+);
+
 const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
@@ -39,36 +61,37 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!parsed.ok) {
     return parsed.response;
   }
-  const body = parsed.data;
-  const artifactId =
-    "artifactId" in body
-      ? body.artifactId
-      : await set(favoriteArtifactIdFromUrl$, body.url, signal);
-  signal.throwIfAborted();
-  if (
-    !artifactId ||
-    !(await set(readFavoriteArtifact$, { ...auth, artifactId }, signal))
-  ) {
-    return notFound("Artifact not found");
-  }
-  const result = await set(
-    createArtifactFavorite$,
-    { orgId: auth.orgId, userId: auth.userId, artifactId },
+  const artifactId = await set(
+    readableFavoriteArtifactId$,
+    auth,
+    parsed.data,
     signal,
   );
-  return { status: 200 as const, body: result };
+  if (!artifactId) {
+    return notFound("Artifact not found");
+  }
+  return {
+    status: 200 as const,
+    body: await set(
+      createArtifactFavorite$,
+      { orgId: auth.orgId, userId: auth.userId, artifactId },
+      signal,
+    ),
+  };
 });
 
 const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
   const { artifactId } = get(pathParamsOf(artifactFavoritesContract.remove));
-  const result = await set(
-    removeArtifactFavorite$,
-    { orgId: auth.orgId, userId: auth.userId, artifactId },
-    signal,
-  );
-  return { status: 200 as const, body: result };
+  return {
+    status: 200 as const,
+    body: await set(
+      removeArtifactFavorite$,
+      { orgId: auth.orgId, userId: auth.userId, artifactId },
+      signal,
+    ),
+  };
 });
 
 const list$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -107,13 +130,13 @@ const readStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
 const resolve$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const auth = get(organizationAuthContext$);
-  const { url } = get(queryOf(artifactFavoritesContract.resolve));
-  const artifactId = await set(favoriteArtifactIdFromUrl$, url, signal);
-  signal.throwIfAborted();
-  if (
-    !artifactId ||
-    !(await set(readFavoriteArtifact$, { ...auth, artifactId }, signal))
-  ) {
+  const artifactId = await set(
+    readableFavoriteArtifactId$,
+    auth,
+    get(queryOf(artifactFavoritesContract.resolve)),
+    signal,
+  );
+  if (!artifactId) {
     return notFound("Artifact not found");
   }
   const [favorite] = await get(db$)
@@ -149,71 +172,39 @@ const get$ = command(async ({ get, set }, signal: AbortSignal) => {
     : notFound("Artifact not found");
 });
 
+const favoritesAuth = (
+  requiredCapability: "artifact:write" | "artifact:read",
+) => {
+  return {
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+    requiredCapability,
+  };
+};
+
 export const artifactFavoritesRoutes: readonly RouteEntry[] = [
   {
     route: artifactFavoritesContract.create,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:write",
-      },
-      create$,
-    ),
+    handler: authRoute(favoritesAuth("artifact:write"), create$),
   },
   {
     route: artifactFavoritesContract.remove,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:write",
-      },
-      remove$,
-    ),
+    handler: authRoute(favoritesAuth("artifact:write"), remove$),
   },
   {
     route: artifactFavoritesContract.list,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:read",
-      },
-      list$,
-    ),
+    handler: authRoute(favoritesAuth("artifact:read"), list$),
   },
   {
     route: artifactFavoritesContract.status,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:read",
-      },
-      readStatus$,
-    ),
+    handler: authRoute(favoritesAuth("artifact:read"), readStatus$),
   },
   {
     route: artifactFavoritesContract.resolve,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:read",
-      },
-      resolve$,
-    ),
+    handler: authRoute(favoritesAuth("artifact:read"), resolve$),
   },
   {
     route: artifactFavoritesContract.get,
-    handler: authRoute(
-      {
-        requireOrganization: true,
-        missingOrganizationStatus: 401,
-        requiredCapability: "artifact:read",
-      },
-      get$,
-    ),
+    handler: authRoute(favoritesAuth("artifact:read"), get$),
   },
 ];

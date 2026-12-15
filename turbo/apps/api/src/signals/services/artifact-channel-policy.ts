@@ -49,14 +49,32 @@ export function alreadySharedNotice(
   }
 }
 
+export function channelSharingNotice(
+  text: string,
+  refresh = false,
+): ChannelSharingResult {
+  return { text, invitations: [], refresh };
+}
+
+export async function runChannelSharingWithRetry(
+  attempt: (
+    quota: ChannelSharingQuota,
+  ) => Promise<ChannelSharingResult | "conflict">,
+): Promise<ChannelSharingResult> {
+  const quota: ChannelSharingQuota = new Map();
+  const result = await attempt(quota);
+  if (result !== "conflict") {
+    return result;
+  }
+  return sharingResultAfterRetry(await attempt(quota));
+}
+
 export function sharingResultAfterRetry(
   result: ChannelSharingResult | "conflict",
 ): ChannelSharingResult {
   return result === "conflict"
-    ? {
-        text: "Sharing settings changed again while this action was being applied. Share the link again to retry.",
-        invitations: [],
-        refresh: false,
-      }
+    ? channelSharingNotice(
+        "Sharing settings changed again while this action was being applied. Share the link again to retry.",
+      )
     : result;
 }

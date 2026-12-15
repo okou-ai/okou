@@ -1,10 +1,6 @@
 import { command } from "ccstate";
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
-import {
-  artifacts,
-  imageArtifacts,
-  presentationArtifacts,
-} from "@okouai/db/schema/artifact";
+import { artifacts } from "@okouai/db/schema/artifact";
 import {
   artifactContentEdits,
   artifactEditorVisits,
@@ -22,7 +18,11 @@ import {
   canEditArtifact$,
   type ArtifactEditorIdentity,
 } from "./artifact-editor-access";
-import { findActiveArtifactByFileId$ } from "./artifact-file-share-access.service";
+import {
+  findActiveArtifactByFileId$,
+  resolveCatalogFileId$,
+  resolveCatalogSiteId$,
+} from "./artifact-file-share-access.service";
 import {
   allocatePrivateArtifact$,
   privateArtifactRecord$,
@@ -102,7 +102,7 @@ export const recordArtifactEditorVisit$ = command(
 
 const resolveEditableSite$ = command(
   async (
-    { get },
+    { get, set },
     args: {
       readonly kind: "hosted-site" | "presentation";
       readonly entityId: string;
@@ -111,22 +111,16 @@ const resolveEditableSite$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const db = get(db$);
-    let siteId: string | undefined;
-    if (args.kind === "hosted-site") {
-      siteId = args.entityId;
-    } else {
-      const [presentation] = await db
-        .select({ hostedSiteId: presentationArtifacts.hostedSiteId })
-        .from(presentationArtifacts)
-        .where(eq(presentationArtifacts.id, args.entityId))
-        .limit(1);
-      signal.throwIfAborted();
-      siteId = presentation?.hostedSiteId;
-    }
+    const siteId = await set(
+      resolveCatalogSiteId$,
+      args.kind,
+      args.entityId,
+      signal,
+    );
     if (!siteId) {
       return null;
     }
+    const db = get(db$);
     const [hostedSite] = await db
       .select({
         id: hostedSites.id,
@@ -207,16 +201,7 @@ const editableTarget$ = command(
     }
     const editable = await set(
       canEditArtifact$,
-      {
-        id: a.id,
-        orgId: a.orgId,
-        authorUserId: a.userId,
-        logicalKey: a.logicalKey,
-        visibility: a.visibility,
-        organizationRole: a.organizationRole,
-        publicRole: a.publicRole,
-        deletedAt: a.deletedAt,
-      },
+      { ...a, authorUserId: a.userId },
       identity,
       signal,
     );
@@ -224,18 +209,12 @@ const editableTarget$ = command(
       return null;
     }
     if (a.kind === "file" || a.kind === "image") {
-      let originalId: string | undefined;
-      if (a.kind === "file") {
-        originalId = a.entityId;
-      } else {
-        const [image] = await db
-          .select({ fileId: imageArtifacts.fileId })
-          .from(imageArtifacts)
-          .where(eq(imageArtifacts.id, a.entityId))
-          .limit(1);
-        signal.throwIfAborted();
-        originalId = image?.fileId;
-      }
+      const originalId = await set(
+        resolveCatalogFileId$,
+        a.kind,
+        a.entityId,
+        signal,
+      );
       if (!originalId) {
         return null;
       }
@@ -255,12 +234,7 @@ const editableTarget$ = command(
     }
     const site = await set(
       resolveEditableSite$,
-      {
-        kind: a.kind,
-        entityId: a.entityId,
-        orgId: a.orgId,
-        userId: a.userId,
-      },
+      { ...a, kind: a.kind },
       signal,
     );
     return site
