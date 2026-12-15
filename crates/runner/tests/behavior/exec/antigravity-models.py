@@ -546,15 +546,24 @@ async def check_tool_policy(server, endpoint):
                 },
             )
             assert_answer(server, result, updates, "Policy checked.")
-            declared = {
-                decl["name"]
-                for group in server.agent_requests[0].get("tools", [])
-                for decl in group.get("functionDeclarations", [])
-            }
-            assert ("search_web" in declared) == enable_web_search, (
-                enable_web_search,
-                sorted(declared),
-            )
+            assert server.agent_requests, "missing Okou model request"
+            expected = set(base_tools)
+            if enable_web_search:
+                expected.add("search_web")
+            for request in server.agent_requests:
+                instruction = "\n".join(
+                    part.get("text", "") for part in request["systemInstruction"]["parts"]
+                )
+                assert "You are Okou." in instruction, "missing custom agent identity"
+                declared = {
+                    decl["name"]
+                    for group in request["tools"]
+                    for decl in group.get("functionDeclarations", [])
+                }
+                assert declared == expected, {
+                    "missing": sorted(expected - declared),
+                    "unexpected": sorted(declared - expected),
+                }
 
     # PreToolUse hooks must also deny disallowed tools invoked by runtime subagents.
     with tempfile.TemporaryDirectory(prefix="agy-subagent-policy-") as root:
