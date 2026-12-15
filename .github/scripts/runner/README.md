@@ -310,13 +310,13 @@ siblings can proceed. Failed GitHub reads block the batch. Other batches
 continue after errors. Failed or unknown cleanup and lock outcomes fail the job.
 Owner discovery fails closed when a status search reports or returns 1,000
 results, including repeated entries. Below that cap, counts can drift even
-within one page. The controller combines associations across pages, statuses
-and sweeps by PR and run ID. Selected owner IDs and their confirmation status
-must agree across consecutive sweeps (at most four).
-Within the batch, a later observation can confirm a possible owner, but a
-changed PR list cannot erase an active owner. Missing owners are rechecked by
-exact run ID regardless of count equality. Only confirmed completion releases
-them. GitHub reads do not provide an atomic snapshot. Lookup, identity,
+within one page. The controller combines associations by PR and run ID across
+pages, statuses, sweeps and batches in one invocation. A later observation can
+confirm a possible owner, but a changed PR list cannot erase an active owner.
+Each batch rechecks missing owners by exact run ID under its own locks. Only
+confirmed completion releases them. Owner IDs and their confirmation status
+must agree across consecutive fresh sweeps (at most four) for the locked PRs.
+GitHub reads do not provide an atomic snapshot. Lookup, identity,
 association or stabilization failures remain unverified and retain resources.
 An unverified or failed result exits 1 because cleanup was not established;
 proven live-owner deferrals and reopened PR skips exit 0.

@@ -1294,6 +1294,54 @@ class CleanupTests(unittest.TestCase):
         self.assertFalse(unrelated.exists())
         self.assertIn("owner association unresolved for run 10, PR #42", result.stdout)
 
+    def test_scheduled_sweep_rechecks_owners_seen_before_their_batch(self):
+        for host in ("metal-a", "metal-b"):
+            (self.root / host / "var/lock").mkdir(parents=True)
+        owner = {**self.owner(associated=False), "created_at": "2026-10-01T12:00:00Z"}
+        first = [{"total_count": 1, "workflow_runs": [owner]}]
+        changed = {**owner, "pull_requests": [{"number": 99}]}
+        for status, outcome in (
+            ("in_progress", "deferred_owner"),
+            ("queued", "deferred_owner"),
+            ("completed", "cleaned"),
+            ("unknown", "unverified"),
+        ):
+            with self.subTest(status=status):
+                later = [changed] if status == "in_progress" else []
+                self.github(
+                    pulls={n: {"headRefName": f"other-{n}"} for n in range(41, 49)},
+                    head_pages=[[self.closed_head(49)]],
+                    run_pages={
+                        "in_progress": [
+                            first,
+                            first,
+                            [{"total_count": len(later), "workflow_runs": later}],
+                        ]
+                    },
+                    run_details={"10": {**changed, "status": status}},
+                )
+                configs = {
+                    n: self.resource(f"var/lib/vm0-runner/stripe/pr-{n}/config")
+                    for n in range(41, 50)
+                }
+                result = self.controller("--maintain-hosts")
+                self.assertEqual(
+                    result.returncode,
+                    int(outcome == "unverified"),
+                    result.stdout + result.stderr,
+                )
+                decisions = {
+                    record["pr"]: record["outcome"]
+                    for line in result.stdout.splitlines()
+                    if line.startswith('{"pr":')
+                    and (record := json.loads(line)).get("pr")
+                }
+                self.assertEqual(decisions[49], outcome)
+                self.assertEqual(
+                    [n for n, path in configs.items() if path.exists()],
+                    [] if status == "completed" else [49],
+                )
+
     def test_head_lookup_error_cannot_authorize_cleanup(self):
         config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
         self.github(

@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -86,6 +86,7 @@ class GitHub:
         self.repository = repository
         self.requests = 0
         self.associations = {}
+        self.observed = defaultdict(dict)
 
     def query(self, *args):
         response = gh(*args)
@@ -145,40 +146,45 @@ class GitHub:
         # owners() reconciles known run IDs and stabilizes selected PR owners.
         return records
 
-    def owners(self, pulls, previous=None):
+    def owners(self, pulls, pending):
+        # Record evidence for later batches too, but only recheck and
+        # stabilize the PRs whose locks we hold and whose state we refreshed.
+        candidates = pending | pulls
+
+        def selected():
+            return {number: self.observed[number].copy() for number in pulls}
+
+        previous = selected()
         for sweep in range(4):
-            runs = []
+            active = set()
             for status in ACTIVE_STATUSES:
                 for record in self.status_runs(status):
                     if record["path"] in OWNER_PATHS and record["event"] in {
                         "pull_request",
                         "merge_group",
                     }:
-                        runs.append(record)
-            if previous is not None:
-                active = {record["id"] for record in runs}
-                missing = {
-                    run_id for ids in previous.values() for run_id in ids
-                } - active
-                for run_id in sorted(missing):
-                    record = self.query(
-                        "--method",
-                        "GET",
-                        f"repos/{self.repository}/actions/runs/{run_id}",
+                        active.add(record["id"])
+                        self.observe_run(candidates, record)
+            missing = {run_id for ids in previous.values() for run_id in ids} - active
+            for run_id in sorted(missing):
+                record = self.query(
+                    "--method",
+                    "GET",
+                    f"repos/{self.repository}/actions/runs/{run_id}",
+                )
+                if record["id"] != run_id:
+                    raise RuntimeError(
+                        "owner recheck returned a different run identity"
                     )
-                    if record["id"] != run_id:
-                        raise RuntimeError(
-                            "owner recheck returned a different run identity"
-                        )
-                    if record["status"] in ACTIVE_STATUSES:
-                        runs.append(record)
-                    elif record["status"] != "completed":
-                        raise RuntimeError(
-                            f"owner recheck has unknown status for {run_id}"
-                        )
-            owners = self.resolve_owners(pulls, runs, previous)
-            # Stabilize both confirmed and possible owners. Both need exact-ID
-            # rechecks if a status search loses them, including after a restart.
+                if record["status"] in ACTIVE_STATUSES:
+                    self.observe_run(candidates, record)
+                elif record["status"] == "completed":
+                    for number in pulls:
+                        self.observed[number].pop(run_id, None)
+                else:
+                    raise RuntimeError(f"owner recheck has unknown status for {run_id}")
+            owners = selected()
+            # Always require two fresh sweeps, including after a lock restart.
             if sweep and previous == owners:
                 return owners
             previous = owners
@@ -242,46 +248,36 @@ class GitHub:
             self.associations[key] = associated, matched_head
         return associated, matched_head
 
-    def resolve_owners(self, pulls, runs, previous=None):
-        # Only confirmed completion releases an observed owner. Missing IDs
-        # have already been rechecked before this sweep.
-        owners = {number: {} for number in pulls}
-        if previous is not None:
-            active = {record["id"] for record in runs}
-            for number, known in previous.items():
-                owners[number] = {rid: known[rid] for rid in known.keys() & active}
+    def observe_run(self, pulls, record):
         # Merge observations by PR and run ID. A later page or status may
         # confirm an association but must not erase earlier evidence.
-        for record in runs:
-            if record["event"] == "merge_group":
-                match = re.search(r"(?:^|/)pr-([1-9][0-9]*)-", record["head_branch"])
-                if match is None:
-                    raise RuntimeError("merge-group owner has no exact PR identity")
-                associated = {int(match[1])}
-            elif record["pull_requests"]:
-                associated = {pull["number"] for pull in record["pull_requests"]}
-            else:
-                associated, matched_head = self.recover_run_pulls(record)
-                source = (record.get("head_repository") or {}).get("full_name")
-                for number in pulls.keys() - associated:
-                    pull = pulls[number]
-                    repo = (pull["headRepository"] or {}).get("nameWithOwner")
-                    if source and repo and source != repo:
-                        continue
-                    same_branch = record["head_branch"] == pull["headRefName"]
-                    # A matching head excludes other branches. Commit membership
-                    # alone cannot exclude a renamed historical owner.
-                    if matched_head and not same_branch:
-                        continue
-                    during_lifetime = pull["createdAt"] <= record["created_at"] and (
-                        pull["closedAt"] is None
-                        or record["created_at"] <= pull["closedAt"]
-                    )
-                    if during_lifetime or (same_branch and not associated):
-                        owners[number].setdefault(record["id"], False)
-            for number in associated & owners.keys():
-                owners[number][record["id"]] = True
-        return owners
+        if record["event"] == "merge_group":
+            match = re.search(r"(?:^|/)pr-([1-9][0-9]*)-", record["head_branch"])
+            if match is None:
+                raise RuntimeError("merge-group owner has no exact PR identity")
+            associated = {int(match[1])}
+        elif record["pull_requests"]:
+            associated = {pull["number"] for pull in record["pull_requests"]}
+        else:
+            associated, matched_head = self.recover_run_pulls(record)
+            source = (record.get("head_repository") or {}).get("full_name")
+            for number in pulls.keys() - associated:
+                pull = pulls[number]
+                repo = (pull["headRepository"] or {}).get("nameWithOwner")
+                if source and repo and source != repo:
+                    continue
+                same_branch = record["head_branch"] == pull["headRefName"]
+                # A matching head excludes other branches. Commit membership
+                # alone cannot exclude a renamed historical owner.
+                if matched_head and not same_branch:
+                    continue
+                during_lifetime = pull["createdAt"] <= record["created_at"] and (
+                    pull["closedAt"] is None or record["created_at"] <= pull["closedAt"]
+                )
+                if during_lifetime or (same_branch and not associated):
+                    self.observed[number].setdefault(record["id"], False)
+        for number in associated & pulls.keys():
+            self.observed[number][record["id"]] = True
 
 
 class WorkerChannelClosed(RuntimeError):
@@ -582,7 +578,7 @@ def maintain_hosts(hosts, user):
     return locks_ok, staging_ok
 
 
-def reconcile_batch(github, hosts, user, numbers):
+def reconcile_batch(github, hosts, user, numbers, pending):
     sessions = {}
     decisions = {}
     errors = []
@@ -591,7 +587,6 @@ def reconcile_batch(github, hosts, user, numbers):
     try:
         recovery_deadline = None
         attempt_started = started
-        owners = None
         while True:
             # All hosts must hold the locks before reading fresh authority.
             for host in hosts:
@@ -601,7 +596,7 @@ def reconcile_batch(github, hosts, user, numbers):
             locked = time.monotonic()
             pulls = github.pulls(numbers)
             state_finished = time.monotonic()
-            owners = github.owners(pulls, previous=owners)
+            owners = github.owners(pulls, pending)
             owners_finished = time.monotonic()
             # A scheduled sweep is not cancelled by a reopen event. Refresh
             # PR state after owner discovery, at the mutation boundary.
@@ -876,12 +871,15 @@ def main():
         )
         return 1
     decisions = {}
+    pending = {number: pulls[number] for number in numbers}
     for offset in range(0, len(numbers), BATCH_SIZE):
         batch = numbers[offset : offset + BATCH_SIZE]
+        for number in batch:
+            del pending[number]
         # Includes all-host readiness/authorization and the 480s host operation.
         signal.alarm(720)
         try:
-            decisions.update(reconcile_batch(github, hosts, user, batch))
+            decisions.update(reconcile_batch(github, hosts, user, batch, pending))
         finally:
             signal.alarm(0)
     return int(summarize(decisions) or not staging_ok)
