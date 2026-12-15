@@ -49,6 +49,16 @@ describe("Debug MCP Staff identity", () => {
     expect(response.body).toStrictEqual(identity);
     expect(response.headers.get("cache-control")).toBe("no-store");
 
+    const token = request.headers.authorization.slice("Bearer ".length);
+    await accept(
+      client.debugMcp({ headers: { authorization: `bearer   ${token}` } }),
+      [200],
+    );
+    await accept(
+      client.debugMcp({ headers: { authorization: `Basic ${token}` } }),
+      [401],
+    );
+
     await store.set(deleteOrgMembership$, identity, context.signal);
     await accept(client.debugMcp(request), [401]);
   });

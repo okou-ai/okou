@@ -304,7 +304,7 @@ const debugMcpAuth$ = command(
     signal: AbortSignal,
   ): Promise<AuthContext | AuthErrorResponse | null> => {
     set(setResHeader$, "Cache-Control", "no-store");
-    const bearer = get(authorization$)?.match(/^Bearer (\S+)$/)?.[1];
+    const bearer = get(authorization$)?.match(/^Bearer +([^\s,]+)$/iu)?.[1];
     if (!bearer || !isClerkOAuthAccessToken(bearer)) {
       return null;
     }
