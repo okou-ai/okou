@@ -482,6 +482,7 @@ test("offers the events of each resource type and filters by the chosen one", as
     "Computer added",
     "Computer removed",
     "Computer shared",
+    "Connection accessed",
     "Device access approved",
     "Connection access allowed",
   ]);
@@ -504,6 +505,7 @@ test("offers the events of each resource type and filters by the chosen one", as
     "Computer added",
     "Computer removed",
     "Computer shared",
+    "Connection accessed",
     "Device access approved",
     "Connection access allowed",
   ]);
