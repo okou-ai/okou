@@ -150,30 +150,10 @@ interface CatalogSearchSnapshotArgs {
   readonly keyword: string | undefined;
 }
 
-interface CatalogStatusSnapshotArgs extends ExternalCatalogSnapshotArgs {
-  readonly referenceConnectorSlugs: readonly string[];
-}
-
-interface CatalogDiscoverySnapshotArgs extends CatalogStatusSnapshotArgs {
+interface CatalogDiscoverySnapshotArgs extends ExternalCatalogSnapshotArgs {
   readonly savedConnectorSlugs: readonly string[];
   readonly keyword: string | undefined;
   readonly category: string | undefined;
-}
-
-interface ConnectorCatalogReferenceMetadata {
-  readonly connectorSlug: string;
-  readonly label: string;
-  readonly icon: PublicConnectorCatalogIcon;
-}
-
-interface ConnectorCatalogStatusRead {
-  readonly status: PublicConnectorCatalogStatusResponse;
-  readonly referenceMetadata: readonly ConnectorCatalogReferenceMetadata[];
-}
-
-interface ConnectorCatalogDiscoveryRead {
-  readonly status: PublicConnectorCatalogDiscoveryResponse;
-  readonly referenceMetadata: readonly ConnectorCatalogReferenceMetadata[];
 }
 
 type ExternalConnectorCatalogUnavailableReason =
@@ -477,24 +457,6 @@ export function iconForCatalog(
       ? {}
       : { scale: connector.icon.scale }),
   };
-}
-
-function referenceMetadataForCatalog(
-  catalog: AcceptedDisplayCatalogSnapshot,
-  connectorSlugs: readonly string[],
-): readonly ConnectorCatalogReferenceMetadata[] {
-  const requestedSlugs = new Set(connectorSlugs);
-  return catalog.artifact.connectors.flatMap((connector) => {
-    return requestedSlugs.has(connector.slug)
-      ? [
-          {
-            connectorSlug: connector.slug,
-            label: connector.label,
-            icon: iconForCatalog(connector),
-          },
-        ]
-      : [];
-  });
 }
 
 function authMethodSummaryForCatalog(
@@ -902,62 +864,42 @@ export function connectorBriefsFromSource(
 }
 
 export function connectorCatalogStatusFromSnapshot(
-  args: CatalogStatusSnapshotArgs,
-): ConnectorCatalogStatusRead {
-  const catalog = args.catalog;
+  args: ExternalCatalogSnapshotArgs,
+): PublicConnectorCatalogStatusResponse {
   const effective = effectiveConnectors({
-    catalog: catalogSource(catalog),
+    catalog: catalogSource(args.catalog),
     featureStates: args.featureStates,
   });
-  return connectorCatalogStatusRead({
-    catalog,
-    effective,
-    referenceConnectorSlugs: args.referenceConnectorSlugs,
-  });
+  return connectorCatalogStatusResponse(effective);
 }
 
 export function connectorCatalogDiscoveryFromSnapshot(
   args: CatalogDiscoverySnapshotArgs,
-): ConnectorCatalogDiscoveryRead {
-  const catalog = args.catalog;
+): PublicConnectorCatalogDiscoveryResponse {
   const effective = effectiveConnectors({
-    catalog: catalogSource(catalog),
+    catalog: catalogSource(args.catalog),
     featureStates: args.featureStates,
   });
-  const read = connectorCatalogStatusRead({
-    catalog,
-    effective: discoveryEffectiveConnectors(effective, args),
-    referenceConnectorSlugs: args.referenceConnectorSlugs,
-  });
   return {
-    ...read,
-    status: {
-      ...read.status,
-      totalConnectorCount: effective.length,
-      categoryConnectorCounts: categoryConnectorCounts(effective),
-    },
+    ...connectorCatalogStatusResponse(
+      discoveryEffectiveConnectors(effective, args),
+    ),
+    totalConnectorCount: effective.length,
+    categoryConnectorCounts: categoryConnectorCounts(effective),
   };
 }
 
-function connectorCatalogStatusRead(args: {
-  readonly catalog: AcceptedDisplayCatalogSnapshot;
-  readonly effective: readonly EffectiveConnector[];
-  readonly referenceConnectorSlugs: readonly string[];
-}): ConnectorCatalogStatusRead {
+function connectorCatalogStatusResponse(
+  effective: readonly EffectiveConnector[],
+): PublicConnectorCatalogStatusResponse {
   const popularityIndex = createConnectorPopularityIndex();
-  const connectors = args.effective.map((entry) => {
+  const connectors = effective.map((entry) => {
     return connectorCatalogStatusItem({
       effective: entry,
       popularityIndex,
     });
   });
-  return {
-    status: { connectors },
-    referenceMetadata: referenceMetadataForCatalog(
-      args.catalog,
-      args.referenceConnectorSlugs,
-    ),
-  };
+  return { connectors };
 }
 
 export function publicConnectorCatalogPermissionDetailFromSource(

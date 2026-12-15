@@ -69,14 +69,12 @@ export function chatQueueEventScanReadPlan(
     readonly cursor?: ChatQueueEventScanCursor;
     readonly limit: number;
     readonly eventIds?: readonly string[];
-    readonly chatThreadIds?: readonly string[];
     readonly contextTypes?: readonly ChatQueueEventContextType[];
   },
 ) {
   if (
     args.limit <= 0 ||
     args.eventIds?.length === 0 ||
-    args.chatThreadIds?.length === 0 ||
     args.contextTypes?.length === 0
   ) {
     return null;
@@ -108,9 +106,6 @@ export function chatQueueEventScanReadPlan(
       args.eventIds === undefined
         ? undefined
         : inArray(chatEvents.id, [...args.eventIds]),
-      args.chatThreadIds === undefined
-        ? undefined
-        : inArray(chatEvents.chatThreadId, [...args.chatThreadIds]),
       args.contextTypes === undefined
         ? undefined
         : inArray(chatEvents.contextType, [...args.contextTypes]),

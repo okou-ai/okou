@@ -88,7 +88,7 @@ const showRecoveryIndicator$ = command(
         signal.throwIfAborted();
         const botToken = getOfficialTelegramBotConfig().botToken;
         if (target && botToken) {
-          await sendChatAction(botToken, target.chatId, "typing");
+          await sendChatAction(botToken, target.chatId);
           signal.throwIfAborted();
         }
         break;

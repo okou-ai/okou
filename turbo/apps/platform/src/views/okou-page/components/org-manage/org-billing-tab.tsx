@@ -741,7 +741,6 @@ function ConcurrencyQuantityControl({
   autoFocus = false,
   disabled,
   label,
-  maximum = CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX,
   minimum = CONCURRENCY_SUBSCRIPTION_QUANTITY_MIN,
   onQuantityChange,
   quantity,
@@ -749,7 +748,6 @@ function ConcurrencyQuantityControl({
   autoFocus?: boolean;
   disabled: boolean;
   label: string;
-  maximum?: number;
   minimum?: number;
   onQuantityChange: (quantity: number | null) => void;
   quantity: number | null;
@@ -798,7 +796,7 @@ function ConcurrencyQuantityControl({
             if (
               Number.isInteger(nextQuantity) &&
               nextQuantity >= minimum &&
-              nextQuantity <= maximum
+              nextQuantity <= CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX
             ) {
               onQuantityChange(nextQuantity);
             }
@@ -810,7 +808,11 @@ function ConcurrencyQuantityControl({
           aria-label={i18n.t(($) => {
             return $.billing.concurrency.increaseAria;
           })}
-          disabled={(quantity !== null && quantity >= maximum) || disabled}
+          disabled={
+            (quantity !== null &&
+              quantity >= CONCURRENCY_SUBSCRIPTION_QUANTITY_MAX) ||
+            disabled
+          }
           variant="quiet"
           size="icon-sm"
           className="rounded-r-lg disabled:opacity-40"

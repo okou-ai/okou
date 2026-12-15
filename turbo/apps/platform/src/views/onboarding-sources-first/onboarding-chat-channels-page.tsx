@@ -149,7 +149,7 @@ function ChannelButtonContent({
       {channel === "discord" ? (
         <DiscordMark size={16} />
       ) : (
-        <ProductMark name={channel} alt="" size="mark" />
+        <ProductMark name={channel} size="mark" />
       )}
       {label}
       {connected && (
@@ -314,7 +314,7 @@ function InlineImessageConnection() {
       }
     >
       <div className={cn("flex items-center gap-3", mobile ? "mb-4" : "mb-2")}>
-        <ProductMark name="imessage" alt="" />
+        <ProductMark name="imessage" />
         <h2
           className={cn(
             "font-semibold tracking-tight",

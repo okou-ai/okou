@@ -148,9 +148,7 @@ const slackArtifactOgTarget$ = command(
     if (!alias || (url.pathname !== "/" && url.pathname !== "/index.html")) {
       return null;
     }
-    const record = await get(
-      artifactDeliveryRecord("current", "html", alias, signal),
-    );
+    const record = await get(artifactDeliveryRecord("current", alias, signal));
     signal.throwIfAborted();
     if (record?.kind === "publication" && record.targetKind === "html") {
       return await set(slackPublicationTarget$, record, url.hostname, signal);

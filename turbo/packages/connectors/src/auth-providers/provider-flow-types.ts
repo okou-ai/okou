@@ -1,7 +1,6 @@
 import type {
   ConnectorAuthCodeGrantConfig,
   ConnectorExternalCodeGrantConfig,
-  ConnectorOpenIdAuthGrantConfig,
   ConnectorDeviceAuthStartOptions,
 } from "@okouai/connectors/connector-config";
 import type {
@@ -204,13 +203,9 @@ export type ConnectorAuthCodeExchangeArgs<
     readonly authCodeGrant: ConnectorAuthCodeGrantConfig;
   };
 
-export type ConnectorOpenIdAuthorizeArgs = OpenIdAuthorizeFlowArgs & {
-  readonly openIdAuthGrant: ConnectorOpenIdAuthGrantConfig;
-};
+export type ConnectorOpenIdAuthorizeArgs = OpenIdAuthorizeFlowArgs;
 
-export type ConnectorOpenIdVerifyArgs = OpenIdVerifyFlowArgs & {
-  readonly openIdAuthGrant: ConnectorOpenIdAuthGrantConfig;
-};
+export type ConnectorOpenIdVerifyArgs = OpenIdVerifyFlowArgs;
 
 export type ConnectorExternalCodeAuthorizationStartArgs<
   ConnectorSlug extends

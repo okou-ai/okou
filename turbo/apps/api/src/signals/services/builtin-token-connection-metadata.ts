@@ -107,7 +107,7 @@ export function tokenPublicationDefaultFirstAccountClauses(args: {
   readonly errorMessage: string;
 }): SQL[] {
   const { prefix, write, admitted, requireAccountId, errorMessage } = args;
-  const sibling = connectorConnectionMetadataWriteResult(write, undefined);
+  const sibling = connectorConnectionMetadataWriteResult(write);
   if (
     !write.conflict ||
     sibling.kind !== "write" ||
@@ -275,7 +275,7 @@ export function tokenConnectionMetadataClauses(
     if (write.phase === "sibling") {
       break;
     }
-    const next = connectorConnectionMetadataWriteResult(write, undefined);
+    const next = connectorConnectionMetadataWriteResult(write);
     if (next.kind === "resolved") {
       break;
     }

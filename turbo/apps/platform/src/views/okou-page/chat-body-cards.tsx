@@ -80,11 +80,8 @@ import { billingStatusAsync$ } from "../../signals/okou-page/billing.ts";
 type ChatImagePreviewLinkProps = {
   alt: string;
   ariaLabel: string;
-  imageClassName: string;
-  linkClassName: string;
   load: ImageLoadSignals;
   onPreview: () => void;
-  placeholderClassName: string;
   resourceUrl$: ArtifactSignals["resourceUrl$"];
   thumbnailSource$: ArtifactSignals["thumbnailSource$"];
   url: string;
@@ -119,11 +116,8 @@ const CHAT_INLINE_VIDEO_BODY_PREVIEW_CLASS = cn(
 function ChatImagePreviewLink({
   alt,
   ariaLabel,
-  imageClassName,
-  linkClassName,
   load,
   onPreview,
-  placeholderClassName,
   resourceUrl$,
   thumbnailSource$,
   url,
@@ -161,17 +155,14 @@ function ChatImagePreviewLink({
       onClick={openPreview}
       className={cn(
         "group/image-preview inline-grid self-start grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] align-top overflow-hidden",
-        linkClassName,
+        CHAT_INLINE_IMAGE_PREVIEW_CLASS,
       )}
       aria-label={ariaLabel}
     >
       {showPlaceholder && (
         <span
           data-testid="chat-image-preview-loading"
-          className={cn(
-            "col-start-1 row-start-1 z-10 flex min-h-0 min-w-0 items-center justify-center bg-muted/70 text-muted-foreground",
-            placeholderClassName,
-          )}
+          className="col-start-1 row-start-1 z-10 flex h-full w-full min-h-0 min-w-0 items-center justify-center bg-muted/70 text-muted-foreground"
         >
           {imageStatus === "loading" ? (
             <Loader2 size={18} className="animate-spin" />
@@ -189,8 +180,7 @@ function ChatImagePreviewLink({
           onLoad={markLoaded}
           onError={markFailed}
           className={cn(
-            "col-start-1 row-start-1 min-h-0 min-w-0",
-            imageClassName,
+            "col-start-1 row-start-1 block h-full w-full min-h-0 min-w-0 object-contain",
             showPlaceholder && "opacity-0",
           )}
         />
@@ -412,11 +402,8 @@ export function MessageMediaPreview({
       <ChatImagePreviewLink
         alt={filename}
         ariaLabel={ariaLabel}
-        imageClassName="block h-full w-full object-contain"
-        linkClassName={CHAT_INLINE_IMAGE_PREVIEW_CLASS}
         onPreview={onPreview}
         load={signals.previewImageLoad}
-        placeholderClassName="h-full w-full"
         resourceUrl$={signals.linkUrl$}
         thumbnailSource$={signals.thumbnailSource$}
         url={signals.url}

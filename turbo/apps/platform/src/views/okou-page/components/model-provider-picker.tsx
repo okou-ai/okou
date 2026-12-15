@@ -58,15 +58,6 @@ interface ModelProviderPickerProps {
   placeholder?: string;
   /** Classes applied to the picker trigger. Defaults to `h-9 w-full`. */
   triggerClassName?: string;
-  /** Controlled open state for programmatic toggle (e.g. keyboard shortcut). */
-  open?: boolean;
-  /** Callback when the open state changes. */
-  onOpenChange?: (
-    open: boolean,
-    eventDetails: { readonly event: Event; readonly cancel: () => void },
-  ) => void;
-  /** Whether the open picker blocks interaction with surrounding controls. */
-  modal?: boolean;
   // When true, picker is read-only for the current caller state.
   disabled?: boolean;
 }
@@ -346,9 +337,6 @@ function EnabledExplicitModelFirstModelPicker({
   onChange,
   placeholder,
   triggerClassName,
-  open,
-  onOpenChange,
-  modal,
 }: ModelProviderPickerProps & { placeholder: string }) {
   const { t } = useTranslation();
   const handleSelectionChange = useExplicitModelSelectionChange({
@@ -397,13 +385,7 @@ function EnabledExplicitModelFirstModelPicker({
   };
   const loading = modelsLoadable.state === "loading";
   return (
-    <Select
-      value={selectValue}
-      onValueChange={handleRawValueChange}
-      open={open}
-      onOpenChange={onOpenChange}
-      modal={modal}
-    >
+    <Select value={selectValue} onValueChange={handleRawValueChange}>
       <SelectTrigger
         aria-label={label}
         className={cn("h-9 w-full", triggerClassName)}
@@ -468,9 +450,6 @@ export function ModelProviderPicker({
   onChange,
   placeholder,
   triggerClassName,
-  open,
-  onOpenChange,
-  modal,
   disabled = false,
 }: ModelProviderPickerProps) {
   const { t } = useTranslation();
@@ -494,9 +473,6 @@ export function ModelProviderPicker({
       onChange={onChange}
       placeholder={resolvedPlaceholder}
       triggerClassName={triggerClassName}
-      open={open}
-      onOpenChange={onOpenChange}
-      modal={modal}
     />
   );
 }

@@ -252,14 +252,12 @@ export function TemplateDetailAccess({
   level,
   consequence,
   triggerLabel,
-  disabled = false,
   children,
 }: {
   readonly icon: LucideIcon;
   readonly level: ReactNode;
   readonly consequence?: ReactNode;
   readonly triggerLabel?: string;
-  readonly disabled?: boolean;
   readonly children?: ReactNode;
 }) {
   const body = (
@@ -280,10 +278,7 @@ export function TemplateDetailAccess({
   }
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={disabled}
-        className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50 data-[popup-open]:bg-state-hover"
-      >
+      <DropdownMenuTrigger className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-2 rounded-lg px-2 py-1.5 text-left text-muted-foreground transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-50 data-[popup-open]:bg-state-hover">
         {body}
         {/* Named by what it shows, so the level a screen reader announces
             and the one a voice command says are the visible "Private". */}

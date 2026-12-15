@@ -737,14 +737,13 @@ function validateImageSize(
 
 function readOptionalSafeInteger(
   body: Record<string, unknown>,
-  key: string,
 ): number | ErrorResponse | undefined {
-  const value = readOptionalInteger(body, key);
+  const value = readOptionalInteger(body, "seed");
   if (typeof value === "object") {
     return value;
   }
   if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
-    return badRequest(`${key} must be a non-negative safe integer`);
+    return badRequest("seed must be a non-negative safe integer");
   }
   return value;
 }
@@ -902,7 +901,7 @@ function parseImageSeed(
   body: Record<string, unknown>,
   modelConfig: ImageModelConfig,
 ): number | ErrorResponse | undefined {
-  const seed = readOptionalSafeInteger(body, "seed");
+  const seed = readOptionalSafeInteger(body);
   if (typeof seed === "object") {
     return seed;
   }

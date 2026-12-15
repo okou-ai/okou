@@ -204,12 +204,11 @@ export type ConnectorRuntimeDiagnosticResult =
 
 function customAbsentResult(
   target: Extract<ConnectorRuntimeTarget, { readonly kind: "custom" }>,
-  reason: ConnectorRuntimeCustomAbsentReason,
 ): ConnectorRuntimeCustomSyncResult {
   return {
     target,
     state: "absent",
-    reason,
+    reason: "connector-unavailable",
   };
 }
 
@@ -407,7 +406,7 @@ async function resolveCustomTarget(args: {
   );
   const custom = args.snapshot.customTargets.get(target.customConnectorId);
   if (!custom || accountResolution?.kind !== "resolved") {
-    return customAbsentResult(target, "connector-unavailable");
+    return customAbsentResult(target);
   }
   if (custom.credentialAccess.kind === "incompatible") {
     L.debug("Custom connector credential storage is incompatible", {
@@ -421,10 +420,10 @@ async function resolveCustomTarget(args: {
       definitionStorageVersion:
         custom.credentialAccess.definitionStorageVersion,
     });
-    return customAbsentResult(target, "connector-unavailable");
+    return customAbsentResult(target);
   }
   if (custom.credentialAccess.kind === "absent") {
-    return customAbsentResult(target, "connector-unavailable");
+    return customAbsentResult(target);
   }
   const permissionBundle = await loadEffectiveCustomConnectorPermissionBundle({
     row: custom,
@@ -833,13 +832,10 @@ const resolveConnectorRuntimeTargetStates$ = command(
               }
             : {
                 kind: "custom",
-                result: customAbsentResult(
-                  {
-                    kind: "custom",
-                    customConnectorId: registration.customConnectorId,
-                  },
-                  "connector-unavailable",
-                ),
+                result: customAbsentResult({
+                  kind: "custom",
+                  customConnectorId: registration.customConnectorId,
+                }),
                 customSnapshot: undefined,
               },
         );

@@ -101,62 +101,29 @@ SelectScrollDownButton.displayName = "SelectScrollDownButton";
 
 type SelectPositionerProps = Pick<
   SelectPrimitive.Positioner.Props,
-  | "align"
-  | "alignItemWithTrigger"
-  | "alignOffset"
-  | "anchor"
-  | "collisionAvoidance"
-  | "collisionBoundary"
-  | "collisionPadding"
-  | "positionMethod"
-  | "side"
-  | "sideOffset"
-  | "sticky"
+  "align" | "side"
 >;
 
-type SelectContentProps = SelectPrimitive.Popup.Props &
-  SelectPositionerProps & {
-    viewportClassName?: string;
-  };
+type SelectContentProps = SelectPrimitive.Popup.Props & SelectPositionerProps;
 
 const SelectContent = React.forwardRef<HTMLDivElement, SelectContentProps>(
   (
-    {
-      align = "center",
-      alignItemWithTrigger = false,
-      alignOffset = 0,
-      anchor,
-      children,
-      className,
-      collisionAvoidance,
-      collisionBoundary,
-      collisionPadding,
-      positionMethod = "fixed",
-      side = "bottom",
-      sideOffset = 4,
-      sticky,
-      viewportClassName,
-      ...props
-    },
+    { align = "center", children, className, side = "bottom", ...props },
     ref,
   ) => {
     return (
       <SelectPrimitive.Portal>
-        <SafeAreaCollisionPadding requested={collisionPadding}>
+        <SafeAreaCollisionPadding requested={undefined}>
           {(padding) => {
             return (
               <SelectPrimitive.Positioner
                 align={align}
-                alignItemWithTrigger={alignItemWithTrigger}
-                alignOffset={alignOffset}
-                anchor={anchor}
-                collisionAvoidance={collisionAvoidance}
-                collisionBoundary={collisionBoundary}
+                alignItemWithTrigger={false}
+                alignOffset={0}
                 collisionPadding={padding}
-                positionMethod={positionMethod}
+                positionMethod="fixed"
                 side={side}
-                sideOffset={sideOffset}
-                sticky={sticky}
+                sideOffset={4}
               >
                 <SelectPrimitive.Popup
                   ref={ref}
@@ -171,7 +138,7 @@ const SelectContent = React.forwardRef<HTMLDivElement, SelectContentProps>(
                   <SelectScrollUpButton />
                   <SelectPrimitive.List
                     data-slot="select-list"
-                    className={cn("flex flex-col gap-1 p-1", viewportClassName)}
+                    className="flex flex-col gap-1 p-1"
                   >
                     {children}
                   </SelectPrimitive.List>

@@ -289,7 +289,6 @@ export const saveIntegrationModelChoice$ = command(
         threadId: recovery.threadId,
         patch: { model: args.model },
         codexServiceTier: { kind: "set", value: null },
-        emitServiceTierEvent: true,
         expectedModelState: args.expectedModelState,
       },
       signal,

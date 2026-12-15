@@ -135,7 +135,7 @@ function checkCatalogRunRoute(
     return badRequestMessage(RETIRED_RUN_MODEL_MESSAGE);
   }
   return isBuiltInModelProviderType(params.modelProviderType) &&
-    !catalogHasProviderRoute(catalog, model, "built-in")
+    !catalogHasProviderRoute(catalog, model)
     ? badRequestMessage(RETIRED_RUN_MODEL_MESSAGE)
     : undefined;
 }

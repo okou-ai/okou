@@ -458,11 +458,9 @@ function SpotlightSearchResults({
 }
 
 export function ThreeColumnSearchDialog({
-  open,
   onOpenChange,
   onSelectChatThread,
 }: {
-  readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSelectChatThread: (threadId: string) => void;
 }) {
@@ -501,7 +499,7 @@ export function ThreeColumnSearchDialog({
 
   return (
     <CommandDialog
-      open={open}
+      open
       onOpenChange={onOpenChange}
       closeLabel={t(($) => {
         return $.actions.close;

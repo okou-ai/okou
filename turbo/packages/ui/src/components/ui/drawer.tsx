@@ -21,16 +21,13 @@ interface DrawerContentProps extends Omit<
 > {
   /** The translated accessible name for the close control. */
   readonly closeLabel: string;
-  /** Keep overlays inside a native fullscreen host when one owns the viewer. */
-  readonly portalContainer?: DrawerPrimitive.Portal.Props["container"];
 }
 
 const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps>(
-  ({ children, closeLabel, portalContainer, ...props }, ref) => {
+  ({ children, closeLabel, ...props }, ref) => {
     return (
       // Keep the backdrop, drawer, and descendant popups in one modal context.
       <DrawerPrimitive.Portal
-        container={portalContainer}
         data-slot="drawer-portal"
         className="relative z-50"
       >

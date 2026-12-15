@@ -11,14 +11,12 @@ interface WorkflowAutomationCardProps {
   readonly rows: readonly WorkflowAutomationCardRow[];
   readonly actions?: ReactNode;
   readonly dimmed?: boolean;
-  readonly className?: string;
 }
 
 export function WorkflowAutomationCard({
   rows,
   actions,
   dimmed,
-  className,
 }: WorkflowAutomationCardProps) {
   return (
     <article
@@ -26,7 +24,6 @@ export function WorkflowAutomationCard({
         surfaceVariants(),
         "overflow-hidden",
         dimmed && "opacity-75",
-        className,
       )}
     >
       <dl className="px-5 py-1">

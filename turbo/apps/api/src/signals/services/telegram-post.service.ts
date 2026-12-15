@@ -624,7 +624,7 @@ async function sendTypingActionSafely(
   botToken: string,
   chatId: string,
 ): Promise<void> {
-  await tapError(sendChatAction(botToken, chatId, "typing"), (error) => {
+  await tapError(sendChatAction(botToken, chatId), (error) => {
     log.debug("Failed to send Telegram typing action", {
       chatId,
       error,

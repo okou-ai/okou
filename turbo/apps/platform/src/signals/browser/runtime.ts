@@ -1616,10 +1616,9 @@ function createPresentation(context: RuntimeState, graph: RuntimeGraph) {
   });
   const display$ = computed((get) => {
     const lease = get(installed$);
-    const display = lease
+    return lease
       ? get(lease.controller.display$)
-      : { ready: false, pending: false, pointerBlocked: true };
-    return get(authority$) ? display : { ...display, pointerBlocked: true };
+      : { ready: false, pending: false };
   });
   const controls$ = computed((get) => {
     const controls = get(model.controls$);

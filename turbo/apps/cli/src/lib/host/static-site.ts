@@ -183,14 +183,14 @@ async function hashFile(path: string): Promise<string> {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function textFile(path: string, content: string): StaticSiteFile {
-  const bytes = new TextEncoder().encode(content);
+function defaultRobotsFile(): StaticSiteFile {
+  const bytes = new TextEncoder().encode(DEFAULT_HOSTED_SITE_ROBOTS_TXT);
   return {
     content: bytes,
-    path,
+    path: "/robots.txt",
     size: bytes.byteLength,
     sha256: createHash("sha256").update(bytes).digest("hex"),
-    contentType: inferContentType(path),
+    contentType: inferContentType("/robots.txt"),
   };
 }
 
@@ -207,7 +207,7 @@ function ensureDefaultRobots(
     return files;
   }
 
-  return [...files, textFile("/robots.txt", DEFAULT_HOSTED_SITE_ROBOTS_TXT)];
+  return [...files, defaultRobotsFile()];
 }
 
 async function walk(

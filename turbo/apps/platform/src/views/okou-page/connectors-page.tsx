@@ -388,7 +388,6 @@ function DirectoryControls() {
       )}
       <div className="flex min-w-0 items-center gap-2 [&>button]:max-w-1/2">
         <ConnectorDirectorySearch
-          id="connector-directory-search"
           label={t(($) => {
             return scope === "connected"
               ? $.connectors.catalog.scope.searchConnected
@@ -617,8 +616,6 @@ function categoryFilterSections(
 }
 
 interface ConnectorsBrowseModel {
-  /** Whether the catalog response has arrived; an empty list is not an answer. */
-  readonly ready: boolean;
   readonly showShelves: boolean;
   /**
    * The chosen category's connectors, or null when no category is open. The
@@ -644,7 +641,6 @@ function buildConnectorsBrowseModel({
   headLabel,
   search,
   categoryFilter,
-  ready,
 }: {
   readonly catalogItems: readonly DirectoryCatalogItem[];
   readonly categoryMetadata: ConnectorCategoryLabels;
@@ -653,7 +649,6 @@ function buildConnectorsBrowseModel({
   readonly headLabel: string;
   readonly search: string;
   readonly categoryFilter: string | null;
-  readonly ready: boolean;
 }): ConnectorsBrowseModel {
   const filtered = search.trim().length > 0 || categoryFilter !== null;
   const sectionsOf = (
@@ -671,28 +666,24 @@ function buildConnectorsBrowseModel({
   // result away. Inside a category that discarded pass groups and shelves the
   // whole category -- the largest holds over a thousand connectors -- on every
   // render of the page.
-  const layout =
-    !ready || filtered
-      ? emptyConnectorShelfLayout<DirectoryCatalogItem>()
-      : buildConnectorShelves({
-          // Shelves cover the whole catalog, connected included: a connector this
-          // workspace already has is still the answer to "what talks to Slack",
-          // and its card says so by showing the account instead of an add button.
-          sections: sectionsOf(catalogItems),
-          categoryCounts,
-          headLabel,
-          // The page's card grid is three wide, so six is two whole rows.
-          previewSize: 6,
-        });
+  const layout = filtered
+    ? emptyConnectorShelfLayout<DirectoryCatalogItem>()
+    : buildConnectorShelves({
+        // Shelves cover the whole catalog, connected included: a connector this
+        // workspace already has is still the answer to "what talks to Slack",
+        // and its card says so by showing the account instead of an add button.
+        sections: sectionsOf(catalogItems),
+        categoryCounts,
+        headLabel,
+        // The page's card grid is three wide, so six is two whole rows.
+        previewSize: 6,
+      });
   return {
-    ready,
     // Shelves need something to shelve: a catalog too small for any category to
     // fill one falls through to the plain list.
-    showShelves: ready && !filtered && layout.shelves.length > 0,
+    showShelves: !filtered && layout.shelves.length > 0,
     categoryConnectors:
-      ready && categoryFilter !== null && catalogItems.length > 0
-        ? catalogItems
-        : null,
+      categoryFilter !== null && catalogItems.length > 0 ? catalogItems : null,
     layout,
   };
 }
@@ -862,7 +853,6 @@ function BuiltinDirectoryPanel() {
     }),
     search,
     categoryFilter,
-    ready: true,
   });
 
   if (browse.showShelves) {

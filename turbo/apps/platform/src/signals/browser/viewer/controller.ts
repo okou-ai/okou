@@ -1479,9 +1479,7 @@ function createDisplayGraph(
   });
   const display$ = computed((get): DisplayState => {
     const display = get(displayGraph$);
-    return display
-      ? get(display.state$)
-      : { ready: false, pending: false, pointerBlocked: false };
+    return display ? get(display.state$) : { ready: false, pending: false };
   });
   const input$ = computed((get) => {
     const selected = get(get(links$).selectedSession$);

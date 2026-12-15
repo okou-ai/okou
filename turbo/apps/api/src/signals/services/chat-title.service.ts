@@ -573,7 +573,6 @@ interface ChatThreadFollowupContext {
 
 function formatFollowupInput(
   context: ChatThreadFollowupContext,
-  maxInputBytes = FOLLOWUP_MAX_INPUT_BYTES,
 ): string | null {
   const hasTurnSignals = Object.keys(context.turnSignals).length > 0;
   const buildPayload = (
@@ -606,16 +605,16 @@ function formatFollowupInput(
   );
 
   let payload = buildPayload(clippedEarlier, clippedUser, clippedAssistant);
-  if (Buffer.byteLength(payload, "utf8") > maxInputBytes) {
+  if (Buffer.byteLength(payload, "utf8") > FOLLOWUP_MAX_INPUT_BYTES) {
     payload = buildPayload(
       [],
       clipHeadTail(clippedUser, 250, 250),
       clipHeadTail(clippedAssistant, 300, 900),
     );
   }
-  if (Buffer.byteLength(payload, "utf8") > maxInputBytes) {
+  if (Buffer.byteLength(payload, "utf8") > FOLLOWUP_MAX_INPUT_BYTES) {
     const overhead = Buffer.byteLength(buildPayload([], "", ""), "utf8") + 64;
-    const remaining = Math.max(64, maxInputBytes - overhead);
+    const remaining = Math.max(64, FOLLOWUP_MAX_INPUT_BYTES - overhead);
     const userBudget = Math.floor(remaining * 0.3);
     const replyBudget = remaining - userBudget;
     payload = buildPayload(
@@ -624,7 +623,9 @@ function formatFollowupInput(
       clampUtf8Tail(clippedAssistant, replyBudget),
     );
   }
-  return Buffer.byteLength(payload, "utf8") <= maxInputBytes ? payload : null;
+  return Buffer.byteLength(payload, "utf8") <= FOLLOWUP_MAX_INPUT_BYTES
+    ? payload
+    : null;
 }
 
 function cleanUserMessageForFollowup(

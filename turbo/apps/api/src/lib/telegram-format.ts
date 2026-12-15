@@ -107,11 +107,8 @@ export function buildTelegramResponse(
 /**
  * Split a message into chunks that fit within Telegram's message length limit.
  */
-export function splitMessage(
-  text: string,
-  maxLength: number = MAX_MESSAGE_LENGTH,
-): string[] {
-  if (text.length <= maxLength) {
+export function splitMessage(text: string): string[] {
+  if (text.length <= MAX_MESSAGE_LENGTH) {
     return [text];
   }
 
@@ -119,12 +116,12 @@ export function splitMessage(
   let remaining = text;
 
   while (remaining.length > 0) {
-    if (remaining.length <= maxLength) {
+    if (remaining.length <= MAX_MESSAGE_LENGTH) {
       chunks.push(remaining);
       break;
     }
 
-    const window = remaining.slice(0, maxLength);
+    const window = remaining.slice(0, MAX_MESSAGE_LENGTH);
     const codeBlockOpens = (window.match(/```/g) ?? []).length;
     if (codeBlockOpens % 2 !== 0) {
       const lastOpenIndex = window.lastIndexOf("```");
@@ -143,21 +140,21 @@ export function splitMessage(
     }
 
     const lastParagraph = window.lastIndexOf("\n\n");
-    if (lastParagraph > maxLength / 4) {
+    if (lastParagraph > MAX_MESSAGE_LENGTH / 4) {
       chunks.push(remaining.slice(0, lastParagraph).trimEnd());
       remaining = remaining.slice(lastParagraph + 2);
       continue;
     }
 
     const lastNewline = window.lastIndexOf("\n");
-    if (lastNewline > maxLength / 4) {
+    if (lastNewline > MAX_MESSAGE_LENGTH / 4) {
       chunks.push(remaining.slice(0, lastNewline).trimEnd());
       remaining = remaining.slice(lastNewline + 1);
       continue;
     }
 
-    chunks.push(remaining.slice(0, maxLength));
-    remaining = remaining.slice(maxLength);
+    chunks.push(remaining.slice(0, MAX_MESSAGE_LENGTH));
+    remaining = remaining.slice(MAX_MESSAGE_LENGTH);
   }
 
   return chunks;

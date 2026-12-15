@@ -417,14 +417,13 @@ export class ApiDispatchTimingCollector {
 export async function measureApiDispatchTiming<T>(
   collector: ApiDispatchTimingCollector | undefined,
   actionType: ApiDispatchTimingActionType,
-  spanKind: ApiDispatchTimingSpanKind,
   operation: () => T | Promise<T>,
   dimensions?: ApiDispatchTimingDimensionsInput,
 ): Promise<T> {
   if (!collector) {
     return await operation();
   }
-  return await collector.measure(actionType, spanKind, operation, dimensions);
+  return await collector.measure(actionType, "nested", operation, dimensions);
 }
 
 function resolveApiDispatchTimingDimensions(

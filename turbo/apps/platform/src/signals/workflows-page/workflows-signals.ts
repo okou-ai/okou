@@ -711,15 +711,13 @@ export const allWorkflowAutomationEntries$ = computed(
 async function readWorkflowDetail(
   createClient: ApiClientFactory,
   workflowId: string,
-  signal?: AbortSignal,
 ): Promise<WorkflowDetailResponse | null> {
   const result = await accept(
     createClient(workflowsDetailContract).get({
       params: { workflowId },
-      ...(signal ? { fetchOptions: { signal } } : {}),
     }),
     [200, 403, 404],
-    signal,
+    undefined,
     { showErrorToast: false },
   );
   return result.status === 200 ? result.body : null;

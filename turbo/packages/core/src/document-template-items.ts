@@ -19,7 +19,6 @@ export interface DocumentTemplateItem {
     readonly ref: string;
     readonly path: string;
     readonly supportingPaths?: readonly string[];
-    readonly licensePath: string;
   };
   readonly previewImageUrl: string;
   readonly previewPages: readonly string[];
@@ -33,7 +32,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "alirezarezvani/claude-skills",
       ref: "19392f7a08264ed00486a251f5b2098321771f94",
       path: "marketing-skill/skills/content-production/templates/content-brief-template.md",
-      licensePath: "LICENSE",
     },
     title: "Content brief",
     description:
@@ -52,7 +50,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "rampstackco/claude-skills",
       ref: "482c9bf74697fc1e311bd4dca5ce301f046c4b76",
       path: "skills/creative-brief/references/creative-brief-template.md",
-      licensePath: "LICENSE",
     },
     title: "Creative brief",
     description:
@@ -71,7 +68,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "rampstackco/claude-skills",
       ref: "482c9bf74697fc1e311bd4dca5ce301f046c4b76",
       path: "skills/art-direction/references/creative-brief-template.md",
-      licensePath: "LICENSE",
     },
     title: "Visual production brief",
     description: "Translate a creative idea into a visual production plan.",
@@ -89,7 +85,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "rampstackco/claude-skills",
       ref: "482c9bf74697fc1e311bd4dca5ce301f046c4b76",
       path: "skills/art-direction/references/photo-shoot-brief.md",
-      licensePath: "LICENSE",
     },
     title: "Photography brief",
     description:
@@ -108,7 +103,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "rampstackco/claude-skills",
       ref: "482c9bf74697fc1e311bd4dca5ce301f046c4b76",
       path: "skills/art-direction/references/illustration-brief.md",
-      licensePath: "LICENSE",
     },
     title: "Illustration brief",
     description:
@@ -127,7 +121,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "rampstackco/claude-skills",
       ref: "482c9bf74697fc1e311bd4dca5ce301f046c4b76",
       path: "skills/creative-direction/references/brief-template.md",
-      licensePath: "LICENSE",
     },
     title: "Creative direction brief",
     description:
@@ -147,7 +140,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "TheMattBerman/scrollclaw",
       ref: "ea175d4b62fda3c14f45684bfad519070bd4e7af",
       path: "assets/campaign-brief-template.md",
-      licensePath: "LICENSE",
     },
     title: "UGC video brief",
     description:
@@ -166,7 +158,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "OnedocLabs/react-print-pdf",
       ref: "f1023fe7b335f228c85ec3a7c0a151fd3d69e22f",
       path: "src/ui/templates/nda-markdown.mdx",
-      licensePath: "LICENSE.md",
     },
     title: "Mutual NDA",
     description:
@@ -186,7 +177,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "github/balanced-employee-ip-agreement",
       ref: "47a1eaf847379cb99006ce34cd92c71dd93ec35c",
       path: "Balanced_Employee_IP_Agreement.md",
-      licensePath: "LICENSE.md",
     },
     title: "Employee IP agreement",
     description:
@@ -206,7 +196,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "Oak-Harbor-Kits/Contract-Templates",
       ref: "4e49c669fa1e856d583723f0a60175533645b680",
       path: "Lump Sum Contract Template.docx",
-      licensePath: "LICENSE",
     },
     title: "Fixed-price contract",
     description:
@@ -226,7 +215,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "Automattic/legalmattic",
       ref: "99aa482bf6b602645bcb50c47a68db48a76dbce0",
       path: "Offer Letters/United States.md",
-      licensePath: "LICENSE.txt",
     },
     title: "US employment offer",
     description:
@@ -246,7 +234,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "ashedryden/freelance-contract",
       ref: "5721d1cc52ee37da25438d1dada05b8fc36c1e83",
       path: "README.md",
-      licensePath: "LICENSE",
     },
     title: "Freelance hourly contract",
     description:
@@ -266,7 +253,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "papertrail/legal-docs",
       ref: "ee04a2300c4a2c80a6ec17e46bdc745685e249de",
       path: "employee-nda.md",
-      licensePath: "README.md",
     },
     title: "Employee NDA",
     description:
@@ -286,7 +272,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "jackmorgan/the-plain-contract",
       ref: "140b70240e177fa8390304982cad2a35fd5bf890",
       path: "The Plain Contract 1.0.docx",
-      licensePath: "README.md",
     },
     title: "Plain-language contract",
     description:
@@ -306,7 +291,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "Oak-Harbor-Kits/Contract-Templates",
       ref: "4e49c669fa1e856d583723f0a60175533645b680",
       path: "Monthly Subscription Contract Template.docx",
-      licensePath: "LICENSE",
     },
     title: "Monthly services",
     description:
@@ -326,7 +310,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "nonsalant/contract",
       ref: "dc13c23ee2915e3d2175370f0ea4ba8f37b58f0d",
       path: "generator/data/contract-content.html",
-      licensePath: "LICENSE",
     },
     title: "Website services",
     description:
@@ -346,7 +329,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "mds/sa",
       ref: "8d899bde0b724fb7e3b0eb5da605c3ed8453b311",
       path: "service-agreement.md",
-      licensePath: "LICENSE",
     },
     title: "Studio services",
     description:
@@ -366,7 +348,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "shimon/consulting-contract-template",
       ref: "632aabc5536e2c1a8292157fd83f815829160785",
       path: "contract.latex",
-      licensePath: "README.md",
     },
     title: "Software consulting",
     description:
@@ -386,7 +367,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "studionaeo/design-services-standard-agreement",
       ref: "df71218eb1d5c5a59efb1ceb80de56a9935d6420",
       path: "协议/设计服务标准协议书.md",
-      licensePath: "LICENSE",
     },
     title: "Design services",
     description:
@@ -406,7 +386,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "CommonPaper/CSA",
       ref: "3efceb01e3c8bfb7b302a5f34975aa2b084026a3",
       path: "CSA.md",
-      licensePath: "README.md",
     },
     title: "Cloud services",
     description: "Structure a cloud-services order and its contractual terms.",
@@ -425,7 +404,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "zackthoutt/ai-consulting",
       ref: "a951502e4e09f128ba9232ba6c2b82a7c193596d",
       path: "contract.md",
-      licensePath: "LICENSE",
     },
     title: "AI consulting",
     description:
@@ -445,7 +423,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "ad-si/invoice-maker",
       ref: "5c6fc1ffaa0a149624808b2f221c07c9fa6c94de",
       path: "invoice-maker.typ",
-      licensePath: "license.txt",
     },
     title: "Itemized invoice",
     description:
@@ -464,7 +441,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "erictapen/typst-invoice",
       ref: "478a76b8d95ad2a954eebd8bf596ccb061985166",
       path: "template/main.typ",
-      licensePath: "LICENSE",
     },
     title: "Signed invoice",
     description:
@@ -483,7 +459,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "OnedocLabs/react-print-pdf",
       ref: "f1023fe7b335f228c85ec3a7c0a151fd3d69e22f",
       path: "src/ui/templates/invoice-advanced.mdx",
-      licensePath: "LICENSE.md",
     },
     title: "Detailed invoice",
     description:
@@ -502,7 +477,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "sparksuite/simple-html-invoice-template",
       ref: "7d74fe34c862b7712f1a23a3f12147a4a8bd53e1",
       path: "invoice.html",
-      licensePath: "LICENSE",
     },
     title: "Simple invoice",
     description:
@@ -521,7 +495,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "htmldocs-js/htmldocs",
       ref: "26f8b27ab2a03ac62f3d22971bb23bfbc43c8971",
       path: "apps/examples/documents/templates/Invoice.tsx",
-      licensePath: "LICENSE",
     },
     title: "Three-column invoice",
     description:
@@ -540,7 +513,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "usgraphics/usgc-invoice",
       ref: "f93cddcf53f80a842bf0437f5ea6232ecbd095ab",
       path: "usgc-invoice.typ",
-      licensePath: "LICENSE",
     },
     title: "Monospace invoice",
     description:
@@ -559,7 +531,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "OnedocLabs/react-print-pdf",
       ref: "f1023fe7b335f228c85ec3a7c0a151fd3d69e22f",
       path: "src/ui/templates/invoice.mdx",
-      licensePath: "LICENSE.md",
     },
     title: "Basic invoice",
     description:
@@ -578,7 +549,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "Wandmalfarbe/pandoc-latex-template",
       ref: "93cc5b8e08c658da012d7609491ae72b1aff72fc",
       path: "examples/columns/document.md",
-      licensePath: "LICENSE",
     },
     title: "Two-column report",
     description:
@@ -597,7 +567,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "OnedocLabs/react-print-pdf",
       ref: "f1023fe7b335f228c85ec3a7c0a151fd3d69e22f",
       path: "src/ui/templates/report-charts.mdx",
-      licensePath: "LICENSE.md",
     },
     title: "Charts report",
     description:
@@ -620,7 +589,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
         "examples/report/report.scss",
         "examples/report/report.pdf",
       ],
-      licensePath: "LICENCE.txt",
     },
     title: "Sidebar report",
     description:
@@ -640,7 +608,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "kourgeorge/arxiv-style",
       ref: "920514696f6e7270cab0558fd97c44515c63b4c4",
       path: "template.tex",
-      licensePath: "License.txt",
     },
     title: "Research paper",
     description:
@@ -659,7 +626,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "ElegantLaTeX/ElegantPaper",
       ref: "40275032d6e3073e658038de30a98e1b4785f052",
       path: "elegantpaper.cls",
-      licensePath: "License",
     },
     title: "Elegant paper",
     description:
@@ -682,7 +648,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
         "dashing-dept-news/lib.typ",
         "dashing-dept-news/typst.toml",
       ],
-      licensePath: "dashing-dept-news/LICENSE",
     },
     title: "Department newsletter",
     description:
@@ -702,7 +667,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "ElegantLaTeX/ElegantBook",
       ref: "8b90c11e4a5ffd9d1e07174011303c133093d09c",
       path: "elegantbook.cls",
-      licensePath: "License",
     },
     title: "Elegant handbook",
     description:
@@ -722,7 +686,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "Tufte-LaTeX/tufte-latex",
       ref: "efb8c8e836890bad71fb5834acdd316ebde6db12",
       path: "sample-handout.tex",
-      licensePath: "README.md",
     },
     title: "Margin-note handout",
     description:
@@ -746,7 +709,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
         "kao.sty",
         "examples/documentation/main.pdf",
       ],
-      licensePath: "LICENSE",
     },
     title: "Knowledge handbook",
     description:
@@ -767,7 +729,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "ElegantLaTeX/ElegantNote",
       ref: "e45cde75e4d265f72042097cd10be03a961440c3",
       path: "elegantnote.cls",
-      licensePath: "License",
     },
     title: "Elegant notes",
     description:
@@ -786,7 +747,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "SiriusFzh/NovaForge",
       ref: "bb68c0e644b8909cbfee5416cf20cf19e85d207c",
       path: "latex/template.tex",
-      licensePath: "LICENSE",
     },
     title: "Technical guide",
     description:
@@ -806,7 +766,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "flavio20002/typst-orange-template",
       ref: "92eeccb8199f0e68fbf4726486bc6cd7ccd0e1a3",
       path: "tests/heading-style/test.typ",
-      licensePath: "LICENSE",
     },
     title: "Orange chapter book",
     description:
@@ -826,7 +785,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "cmichi/latex-template-collection",
       ref: "a6a9082eadec9553fc36c8a18a360461ac569162",
       path: "letter/letter.tex",
-      licensePath: "README.md",
     },
     title: "Business letter",
     description:
@@ -845,7 +803,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "typst/templates",
       ref: "71b01c6b0a828649c7a0a38e8167cd82aab76efc",
       path: "appreciated-letter/template/main.typ",
-      licensePath: "LICENSE",
     },
     title: "Appreciation letter",
     description:
@@ -864,7 +821,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "Sematre/typst-letter-pro",
       ref: "3a7109f78dbd277ac476e02ed2fe7624bc004b4b",
       path: "template/src/main.typ",
-      licensePath: "LICENSE",
     },
     title: "Professional letter",
     description:
@@ -883,7 +839,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "nexu-io/open-design",
       ref: "3fb620af423534643677c7c6fae76be088fa770a",
       path: "design-templates/meeting-notes/example.html",
-      licensePath: "LICENSE",
     },
     title: "Meeting notes",
     description:
@@ -902,7 +857,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "OnedocLabs/react-print-pdf",
       ref: "f1023fe7b335f228c85ec3a7c0a151fd3d69e22f",
       path: "src/ui/templates/receipt.mdx",
-      licensePath: "LICENSE.md",
     },
     title: "Receipt",
     description:
@@ -921,7 +875,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "cmichi/latex-template-collection",
       ref: "a6a9082eadec9553fc36c8a18a360461ac569162",
       path: "invoice-multiple-pages/angebot.tex",
-      licensePath: "README.md",
     },
     title: "Multi-page quotation",
     description:
@@ -941,7 +894,6 @@ export const DOCUMENT_TEMPLATE_ITEMS: readonly DocumentTemplateItem[] = [
       repo: "cmichi/latex-template-collection",
       ref: "a6a9082eadec9553fc36c8a18a360461ac569162",
       path: "timesheet/timesheet.tex",
-      licensePath: "README.md",
     },
     title: "Timesheet",
     description:

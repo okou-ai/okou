@@ -19,8 +19,5 @@ export function googlePubSubResponse(result: GooglePubSubResult): Response {
     case "config_error": {
       return Response.json({ error: result.message }, { status: 503 });
     }
-    case "run_error": {
-      return Response.json({ error: result.message }, { status: 429 });
-    }
   }
 }

@@ -293,19 +293,15 @@ function actionMatches(
 async function readBrowserUserAction(
   client: ApiClientFactory,
   descriptor: BrowserUserActionDescriptor,
-  signal?: AbortSignal,
 ): Promise<BrowserUserActionRequestState> {
-  signal?.throwIfAborted();
   const result = await accept(
     client(browserUserActionsContract).get({
       params: { requestToken: descriptor.requestToken },
-      fetchOptions: { signal },
     }),
     [200, 403, 404, 409, 410],
-    signal,
+    undefined,
     { showErrorToast: false },
   );
-  signal?.throwIfAborted();
   if (result.status === 410) {
     return { kind: "expired" };
   }

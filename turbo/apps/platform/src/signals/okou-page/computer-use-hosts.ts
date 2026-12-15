@@ -48,12 +48,9 @@ function isIntelArchitecture(architecture: string | undefined): boolean {
   );
 }
 
-async function isUnsupportedIntelMacForDesktop(
-  navigatorRef: DesktopNavigator | null | undefined = typeof navigator ===
-  "undefined"
-    ? undefined
-    : navigator,
-): Promise<boolean> {
+async function isUnsupportedIntelMacForDesktop(): Promise<boolean> {
+  const navigatorRef: DesktopNavigator | undefined =
+    typeof navigator === "undefined" ? undefined : navigator;
   const userAgentData = navigatorRef?.userAgentData;
   if (!navigatorRef || !userAgentData?.getHighEntropyValues) {
     return false;

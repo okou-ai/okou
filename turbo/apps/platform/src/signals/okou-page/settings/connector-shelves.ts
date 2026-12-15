@@ -119,23 +119,21 @@ export function buildConnectorShelves<T extends ShelfConnector>({
   categoryCounts,
   headLabel,
   previewSize = CONNECTOR_SHELF_PREVIEW,
-  minRanked = CONNECTOR_SHELF_MIN_RANKED,
 }: {
   readonly sections: readonly ConnectorCategorySection<T>[];
   readonly categoryCounts: Readonly<Record<string, number>> | undefined;
   readonly headLabel: string;
   readonly previewSize?: number;
-  readonly minRanked?: number;
 }): ConnectorShelfLayout<T> {
   const ordered = sections.map((section) => {
     return { section, connectors: byRank(section.connectors) };
   });
   const eligible = ordered.filter((entry) => {
-    return rankedCount(entry.connectors) >= minRanked;
+    return rankedCount(entry.connectors) >= CONNECTOR_SHELF_MIN_RANKED;
   });
   const chips = ordered
     .filter((entry) => {
-      return rankedCount(entry.connectors) < minRanked;
+      return rankedCount(entry.connectors) < CONNECTOR_SHELF_MIN_RANKED;
     })
     .map((entry) => {
       return {

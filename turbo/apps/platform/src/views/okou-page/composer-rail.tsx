@@ -76,15 +76,12 @@ interface RailGeometryStyle extends CSSProperties {
  */
 export function ComposerRail({
   rail,
-  label,
   itemWidth,
   items,
 }: {
   readonly rail: string;
   /** The frame owns width; its tile fills it rather than choosing another one. */
   readonly itemWidth: number;
-  /** Set only when the row is the whole group; a shelf labels its wrapper. */
-  readonly label?: string;
   /** The row's items, in order; the rail frames and staggers each one. */
   readonly items: readonly ReactNode[];
 }) {
@@ -97,7 +94,6 @@ export function ComposerRail({
       style={geometry}
       data-rail-root=""
       role="group"
-      aria-label={label}
     >
       <RailViewport
         contentRevision={JSON.stringify([items.length, itemWidth])}

@@ -16,7 +16,6 @@ import type {
   WindowSizeSync,
 } from "./types.ts";
 import {
-  retryingImage,
   transitionImage,
   type ImageEvent,
   type ImageRecovery,
@@ -249,7 +248,6 @@ function createModelPresentation(
         image?.phase === "ready" &&
         snapshot.status !== "paused" &&
         get(connected$),
-      retryingImage: retryingImage(image),
     };
   });
   return { presentation$, controls$ };

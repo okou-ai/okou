@@ -843,18 +843,6 @@ function appendPresentationPreviewStyle(previewDoc: Document): void {
   previewDoc.head.append(style);
 }
 
-function appendAdditionalHeadStyle(
-  previewDoc: Document,
-  styleText: string | undefined,
-): void {
-  if (styleText === undefined) {
-    return;
-  }
-  const style = previewDoc.createElement("style");
-  style.textContent = styleText;
-  previewDoc.head.append(style);
-}
-
 const PREVIEW_THEME_STYLE_ATTRIBUTE = "data-okou-preview-theme";
 
 /**
@@ -900,7 +888,6 @@ function annotatePresentationEditableElements(
 
 export function previewPresentationHtml(params: {
   readonly activeSlideId: string;
-  readonly additionalHeadStyle?: string;
   readonly html: string;
   readonly sourceUrl?: string;
 }): string {
@@ -941,6 +928,5 @@ export function previewPresentationHtml(params: {
     annotatePresentationEditableElements(activeSlideClone, activeSlideId);
   }
   appendPresentationPreviewStyle(previewDoc);
-  appendAdditionalHeadStyle(previewDoc, params.additionalHeadStyle);
   return serializeDoc(previewDoc);
 }

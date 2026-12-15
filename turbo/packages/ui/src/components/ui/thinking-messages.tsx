@@ -1,18 +1,15 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { cn } from "../../lib/utils";
 
 interface ThinkingMessagesProps {
   messages: readonly { readonly id: string; readonly text: string }[];
   fallback?: ReactNode;
   intervalMs?: number;
-  className?: string;
 }
 
 function ThinkingMessages({
   messages,
   fallback,
   intervalMs = 3000,
-  className,
 }: ThinkingMessagesProps) {
   const [currentId, setCurrentId] = useState(messages[0]?.id);
   const advance = useEffectEvent(() => {
@@ -42,10 +39,7 @@ function ThinkingMessages({
       return message.id === currentId;
     }) ?? messages[0];
   return (
-    <span
-      className={cn("block min-w-0 truncate", className)}
-      aria-label={current?.text}
-    >
+    <span className="block min-w-0 truncate" aria-label={current?.text}>
       {current?.text ?? fallback}
     </span>
   );

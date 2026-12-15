@@ -220,7 +220,7 @@ function localConnectionPublicationClauses(
     });
     clauses.push(sql`manual_connection AS (${update})`);
   } else {
-    const sibling = connectorConnectionMetadataWriteResult(write, undefined);
+    const sibling = connectorConnectionMetadataWriteResult(write);
     if (
       !write.conflict ||
       sibling.kind !== "write" ||

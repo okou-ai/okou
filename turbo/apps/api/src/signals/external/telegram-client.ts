@@ -279,14 +279,10 @@ async function postTelegramAction(
  * for state-changing methods. Response failures throw — callers that want
  * best-effort behaviour wrap the call themselves.
  */
-export function sendChatAction(
-  token: string,
-  chatId: string,
-  action: string,
-): Promise<void> {
+export function sendChatAction(token: string, chatId: string): Promise<void> {
   return postTelegramAction(token, "sendChatAction", {
     chat_id: chatId,
-    action,
+    action: "typing",
   });
 }
 

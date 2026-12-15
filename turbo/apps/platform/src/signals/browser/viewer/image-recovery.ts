@@ -47,7 +47,7 @@ export interface ImageDecision {
   readonly resumeDisplay: boolean;
 }
 
-export function retryingImage(image: ImageRecovery | null): boolean {
+function retryingImage(image: ImageRecovery | null): boolean {
   return (
     image?.phase === "preparing" ||
     image?.phase === "starting" ||

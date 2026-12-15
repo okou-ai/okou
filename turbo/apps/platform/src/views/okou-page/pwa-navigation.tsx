@@ -25,17 +25,14 @@ type PwaParentPathname = typeof ROUTES.me | typeof ROUTES.workflows;
 
 function PwaBackLink({
   pathname,
-  options,
   label,
 }: {
   readonly pathname: Parameters<typeof Link>[0]["pathname"];
-  readonly options?: Parameters<typeof Link>[0]["options"];
   readonly label: string;
 }) {
   return (
     <Link
       pathname={pathname}
-      options={options}
       aria-label={label}
       className="flex size-11 shrink-0 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-state-hover"
     >

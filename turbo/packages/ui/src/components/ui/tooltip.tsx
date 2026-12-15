@@ -43,10 +43,7 @@ type TooltipPositionerProps = Pick<
   | "anchor"
   | "align"
   | "alignOffset"
-  | "collisionAvoidance"
-  | "collisionBoundary"
   | "collisionPadding"
-  | "positionMethod"
   | "side"
   | "sideOffset"
 >;
@@ -62,10 +59,7 @@ const TooltipContent = React.forwardRef<HTMLDivElement, TooltipContentProps>(
       alignOffset = 0,
       children,
       className,
-      collisionAvoidance,
-      collisionBoundary,
       collisionPadding,
-      positionMethod = "fixed",
       side = "top",
       sideOffset = 4,
       ...props
@@ -81,10 +75,8 @@ const TooltipContent = React.forwardRef<HTMLDivElement, TooltipContentProps>(
                 anchor={anchor}
                 align={align}
                 alignOffset={alignOffset}
-                collisionAvoidance={collisionAvoidance}
-                collisionBoundary={collisionBoundary}
                 collisionPadding={padding}
-                positionMethod={positionMethod}
+                positionMethod="fixed"
                 side={side}
                 sideOffset={sideOffset}
               >

@@ -48,7 +48,6 @@ interface ShareCandidate {
   readonly targetId: string;
   readonly ownerUrl: string;
   readonly layout: LinkLayout;
-  readonly candidateVersion: number | null;
   readonly target:
     | (Extract<ArtifactSharePolicy["target"], { kind: "file" }> & {
         readonly bucket: string;
@@ -92,7 +91,6 @@ const ownedShareTarget$ = command(
         targetId: file.id,
         ownerUrl,
         layout: file.layout,
-        candidateVersion: null,
         target: {
           kind: "file" as const,
           id: file.id,
@@ -132,7 +130,6 @@ const ownedShareTarget$ = command(
       targetId: deployment.siteId,
       ownerUrl: new URL(deployment.artifactUrl, env("APP_URL")).href,
       layout: linkLayoutFromSegment(deployment.linkLayoutSegment),
-      candidateVersion: deploymentVersion,
       target: {
         kind: "html" as const,
         id: deployment.id,
@@ -557,12 +554,7 @@ export const resolveHostedSitePublicationDownload$ = command(
             publicToken,
           }
         : await get(
-            artifactDeliveryRecord(
-              args.layout,
-              "html",
-              args.publicSlug,
-              signal,
-            ),
+            artifactDeliveryRecord(args.layout, args.publicSlug, signal),
           );
     signal.throwIfAborted();
     if (!record) {

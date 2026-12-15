@@ -18,7 +18,6 @@ import {
 import type {
   ComponentPropsWithoutRef,
   ComponentPropsWithRef,
-  CSSProperties,
   ReactNode,
 } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
@@ -27,10 +26,7 @@ import { iso } from "zod";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { cn } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import {
-  escapeHtmlTags,
-  parseMarkdownTree,
-} from "../../lib/markdown/pipeline.ts";
+import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { parseChatThreadLink } from "../../lib/chat-thread-link.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
@@ -954,13 +950,8 @@ const LINKED_MEDIA_MARKDOWN_COMPONENTS = {
   video: MediaVideoRenderer,
 } as const;
 
-// Neutralize raw HTML by escaping only `<`: a tag cannot start without it, so
-// escaping `<` alone stops tag injection. Leaving `>` intact preserves Markdown
-// block syntax that relies on a leading `>` — most importantly blockquotes,
-// which otherwise collapse into a literal `>` paragraph once escaped.
 interface MarkdownTreeFrameProps {
   readonly className?: string;
-  readonly style?: CSSProperties;
   readonly mediaPreview?: boolean | "link";
   readonly artifactLinkHoverCard?: boolean;
   readonly tree: Root;
@@ -968,13 +959,12 @@ interface MarkdownTreeFrameProps {
 
 function MarkdownTreeFrame({
   className,
-  style,
   mediaPreview = false,
   artifactLinkHoverCard = false,
   tree,
 }: MarkdownTreeFrameProps) {
   return (
-    <MarkdownFrame className={className} style={style}>
+    <MarkdownFrame className={className}>
       {toJsxRuntime(tree, {
         Fragment,
         components:
@@ -1026,25 +1016,20 @@ export function MarkdownEventBody({
  */
 export function Markdown({
   className,
-  style,
   mediaPreview = false,
-  escapeHtml = false,
   source,
 }: {
   readonly source: string;
   readonly className?: string;
-  readonly style?: CSSProperties;
   readonly mediaPreview?: boolean;
-  readonly escapeHtml?: boolean;
 }) {
   const features = useLastResolved(featureSwitches$);
-  const tree = parseMarkdownTree(escapeHtml ? escapeHtmlTags(source) : source, {
+  const tree = parseMarkdownTree(source, {
     footnotes: features?.[FeatureSwitchKey.MarkdownFootnotes] === true,
   });
   return (
     <MarkdownTreeFrame
       className={className}
-      style={style}
       mediaPreview={mediaPreview}
       tree={tree}
     />

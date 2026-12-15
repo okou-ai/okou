@@ -142,24 +142,21 @@ function useUsagePackBreakdown(
   return { segments, additions };
 }
 
-function UsagePackCreditDetails({
-  data,
-  testIdPrefix = "usage-pack-credit",
-}: {
-  data: UsagePackCreditsResponse;
-  testIdPrefix?: string;
-}) {
-  const { segments, additions } = useUsagePackBreakdown(data, testIdPrefix);
+function UsagePackCreditDetails({ data }: { data: UsagePackCreditsResponse }) {
+  const { segments, additions } = useUsagePackBreakdown(
+    data,
+    "usage-pack-credit",
+  );
   return (
     <>
       <CreditSegmentBar
-        barTestId={`${testIdPrefix}-bar`}
+        barTestId="usage-pack-credit-bar"
         segments={segments}
         total={data.totalCredits}
       />
       <CreditAdditionTable
         grants={additions}
-        testIdPrefix={`${testIdPrefix}-grants`}
+        testIdPrefix="usage-pack-credit-grants"
       />
     </>
   );

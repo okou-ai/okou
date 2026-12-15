@@ -50,7 +50,6 @@ export type ConnectorActionResolutionFailure =
   | {
       readonly ok: false;
       readonly reason: "wrong_grant_kind";
-      readonly actualGrantKind: ConnectorCatalogGrantKind;
       readonly catalogConnector: PublicConnectorCatalogDetail;
     }
   | { readonly ok: false; readonly reason: "hidden_auth_method" };
@@ -189,7 +188,6 @@ export function createConnectorActionResolver(
       return {
         ok: false,
         reason: "wrong_grant_kind",
-        actualGrantKind: catalogMethod.grantKind,
         catalogConnector,
       };
     }

@@ -72,15 +72,12 @@ const refreshIntegrationHeartbeat$ = command(
         if (config.botToken) {
           const botToken = config.botToken;
           waitUntil(
-            tapError(
-              sendChatAction(botToken, target.chatId, "typing"),
-              (error) => {
-                L.debug("Failed to refresh Telegram typing from heartbeat", {
-                  runId: args.runId,
-                  error,
-                });
-              },
-            ),
+            tapError(sendChatAction(botToken, target.chatId), (error) => {
+              L.debug("Failed to refresh Telegram typing from heartbeat", {
+                runId: args.runId,
+                error,
+              });
+            }),
           );
         }
         return true;

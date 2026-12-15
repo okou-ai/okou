@@ -206,16 +206,9 @@ export function appendCanonicalChatEventsSql(
   values: readonly PreparedChatEventRow[],
   conflict: ChatEventAppendConflict,
   inputEligibility?: SQL,
-  relationSource?: ChatEventRelationSource,
 ): SQL {
-  // A replay or losing replacement returns no inserted input, so it owns no
-  // relation. The relation is visible as soon as another run can consume it.
-  const relations = relationSource
-    ? sql`, ${chatEventRelationInsertCte("recorded_relations", relationSource)}`
-    : sql.empty();
   return sql`
     WITH ${canonicalChatEventAppendCtes(values, conflict, inputEligibility)}
-    ${relations}
     SELECT inserted.id, inserted.created_at::text AS "createdAt",
       inserted.seq_id AS "seqId", inserted.run_event_sequence_number AS "sequenceNumber"
     FROM inserted

@@ -83,7 +83,6 @@ export interface BrowserControls {
   readonly canReload: boolean;
   readonly showImageRetry: boolean;
   readonly canRetryImage: boolean;
-  readonly retryingImage: boolean;
 }
 
 type Ref<E extends HTMLElement> = Command<(() => void) | undefined, [E | null]>;

@@ -147,7 +147,6 @@ export class AutomationEventRunTiming {
     return await measureApiDispatchTiming(
       this.collector,
       actionType,
-      "nested",
       operation,
       automationEventSourceDimensions(this.source),
     );

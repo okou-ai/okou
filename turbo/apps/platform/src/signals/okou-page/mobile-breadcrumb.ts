@@ -2,7 +2,7 @@ import { computersEnabled$ } from "../computers.ts";
 import { computed } from "ccstate";
 import type { RoutePath } from "../route-paths";
 import { isWorkflowDetailRouteKey, ROUTES } from "../route-paths.ts";
-import { pathParams$, type RouterPathParams } from "../route.ts";
+import { pathParams$ } from "../route.ts";
 import { activeRoute$ } from "../active-route.ts";
 import { currentWorkflowDetail$ } from "../workflows-page/workflows-signals.ts";
 import { i18n } from "../../i18n/index.ts";
@@ -12,10 +12,6 @@ import { assistantName$ } from "../branding.ts";
 interface MobileBreadcrumb {
   section: string;
   sectionPath?: RoutePath;
-  sectionOptions?: {
-    pathParams?: RouterPathParams;
-    searchParams?: URLSearchParams;
-  };
   name?: string;
 }
 

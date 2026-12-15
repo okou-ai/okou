@@ -165,23 +165,13 @@ function SetupStatus({
   );
 }
 
-function FeishuGuideImage({
-  src,
-  alt,
-  width,
-  height,
-}: {
-  src: string;
-  alt: string;
-  width: number;
-  height: number;
-}) {
+function FeishuGuideImage({ src, alt }: { src: string; alt: string }) {
   return (
     <img
       src={src}
       alt={alt}
-      width={width}
-      height={height}
+      width={2112}
+      height={1358}
       loading="lazy"
       className="h-auto w-full rounded-lg border border-border bg-white"
     />
@@ -1794,8 +1784,6 @@ function FeishuSetupFaq() {
             </p>
             <FeishuGuideImage
               src={platformLarkAddBotFeatureImg}
-              width={2112}
-              height={1358}
               alt={t(($) => {
                 return $.connectors.providerSettings.feishuLark.faq
                   .botFeatureImageAlt;

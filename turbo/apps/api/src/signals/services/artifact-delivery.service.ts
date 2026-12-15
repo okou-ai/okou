@@ -57,7 +57,6 @@ function decodeDeliveryRecordResult(
 /** Registry entries identify an alias; publication access still requires its live policy. */
 export function artifactDeliveryRecord(
   layout: LinkLayout,
-  kind: "file" | "html",
   alias: string,
   signal: AbortSignal,
 ) {
@@ -66,7 +65,7 @@ export function artifactDeliveryRecord(
       get(
         readArtifactSharePolicyObject(
           deliveryRegistryBucket(),
-          artifactDeliveryKey(linkLayoutSegment(layout), kind, alias),
+          artifactDeliveryKey(linkLayoutSegment(layout), "html", alias),
           signal,
         ),
       ),
