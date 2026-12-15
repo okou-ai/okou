@@ -471,10 +471,12 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         )
         denyCatalog()
         compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
-        val search = ready.search
-        waitUntilMainIdle("All receives the catalog denial", 10_000) {
-            search.results.value.artifacts == SearchRead.AccessLost
-        }
+        compose.waitUntilExactlyOneExists(
+            hasText(app.getString(R.string.chat_list_first_load_failed)) and
+                hasAnyAncestor(hasTestTag("chat_search_results")),
+            10_000,
+        )
+        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
         assertNoArtifactCount()
         assertNull(artifactModel.state.value.page)
         assertEquals(ArtifactCatalogFailure.Denied, artifactModel.state.value.failedRead)
