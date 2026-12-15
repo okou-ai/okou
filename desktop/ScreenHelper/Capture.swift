@@ -11,6 +11,20 @@ import VideoToolbox
 @main
 enum ScreenHelper {
   static func main() async throws {
+    if CommandLine.arguments.dropFirst().first == "--diagnose" {
+      let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+      let console = (session?["kCGSSessionUserIDKey"] as? NSNumber)?.uint32Value == getuid()
+        && session?["kCGSessionLoginDoneKey"] as? Bool == true
+        && session?["kCGSSessionOnConsoleKey"] as? Bool == true
+      let state = [
+        "console": console,
+        "locked": session?["CGSSessionScreenIsLocked"] as? Bool ?? false,
+        "accessibility": AXIsProcessTrusted(),
+        "recording": CGPreflightScreenCaptureAccess(),
+      ]
+      FileHandle.standardOutput.write(try JSONEncoder().encode(state))
+      return
+    }
     guard CGPreflightScreenCaptureAccess(), AXIsProcessTrusted() else { return }
     let content = try await SCShareableContent.excludingDesktopWindows(
       false, onScreenWindowsOnly: true)

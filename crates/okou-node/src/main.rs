@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod mac_bundle;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -119,6 +122,12 @@ enum Command {
     },
     /// Remove the installed user background service definition
     Uninstall,
+    /// Check the running node and desktop prerequisites
+    Doctor {
+        /// Repair safe local issues and guide interactive permission setup
+        #[arg(long)]
+        fix: bool,
+    },
     /// Show current login, configuration, and service status
     Status,
     /// Revoke this host's credential on the server and clear local configuration
@@ -130,6 +139,13 @@ fn main() -> ExitCode {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = Cli::parse();
 
+    #[cfg(all(target_os = "macos", bundled_node_app))]
+    if matches!(cli.command, Command::Run { service: true, .. })
+        && let Err(err) = mac_bundle::enter()
+    {
+        eprintln!("Cannot start signed Okou Node.app: {err}");
+        return ExitCode::FAILURE;
+    }
     let _ = raise_open_file_limit();
     init_tracing();
 
@@ -157,7 +173,7 @@ fn main() -> ExitCode {
     };
 
     match runtime.block_on(dispatch(cli.command)) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(message) => {
             eprintln!("okou-node: {message}");
             ExitCode::FAILURE
@@ -185,7 +201,7 @@ fn init_tracing() {
         .try_init();
 }
 
-async fn dispatch(command: Command) -> Result<(), String> {
+async fn dispatch(command: Command) -> Result<ExitCode, String> {
     match command {
         Command::Update {
             check,
@@ -239,9 +255,20 @@ async fn dispatch(command: Command) -> Result<(), String> {
         }
         Command::Install { name, no_start } => run_install(name, no_start).await,
         Command::Uninstall => run_uninstall(),
+        Command::Doctor { fix } => {
+            return Ok(match okou_node::doctor::run(fix).await {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(error) => {
+                    eprintln!("Cannot complete diagnostics: {error}");
+                    ExitCode::from(2)
+                }
+            });
+        }
         Command::Status => run_status(),
         Command::Logout => run_logout().await,
-    }
+    }?;
+    Ok(ExitCode::SUCCESS)
 }
 
 async fn run_login(
@@ -391,6 +418,9 @@ async fn start_node(
         shutdown_for_signals.cancel();
     });
 
+    #[cfg(target_os = "macos")]
+    let exe = mac_bundle::service_executable().map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "macos"))]
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     run_node_service(
         NodeRuntimeOptions {
@@ -535,6 +565,11 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
             }
             if connected {
                 println!("✓ Connected to Okou");
+                if !matches!(okou_node::doctor::desktop(&path, true).await, Ok(true)) {
+                    eprintln!(
+                        "Desktop setup incomplete. Run okou-node doctor --fix from the local desktop."
+                    );
+                }
                 return Ok(());
             }
         }

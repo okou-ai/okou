@@ -201,6 +201,16 @@ jobs:
           print(result.stdout)
           PY
 
+      - name: Check standalone and embedded Node diagnostics on macOS
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          python3 desktop/scripts/node_app.py aarch64-apple-darwin "$RUNNER_TEMP/node.zip" --sign -
+          ditto -x -k "$RUNNER_TEMP/node.zip" "$RUNNER_TEMP/node-app"
+          python3 desktop/scripts/test_node_doctor.py \
+            "$RUNNER_TEMP/node-app/Okou Node.app/Contents/MacOS/okou-node" \
+            desktop/out/Okou-darwin-arm64/Okou.app/Contents/Helpers/okou-node
+
       - name: Resolve PR preview URL
         id: preview
         if: github.event_name == 'pull_request'

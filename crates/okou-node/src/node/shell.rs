@@ -31,6 +31,8 @@ impl ShellEnv {
     pub async fn resolve() -> Self {
         let program = user_shell();
         let vars = resolve_vars(&program).await;
+        #[cfg(target_os = "macos")]
+        let vars = with_node_tools(vars);
         if vars.is_none() {
             tracing::warn!(
                 shell = %program.display(),
@@ -39,6 +41,20 @@ impl ShellEnv {
         }
         Self { program, vars }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn with_node_tools(vars: Option<HashMap<String, String>>) -> Option<HashMap<String, String>> {
+    let Ok(dir) = crate::doctor::mac::helpers() else {
+        return vars;
+    };
+    if !dir.ends_with("Okou Node.app/Contents/Helpers") {
+        return vars;
+    }
+    let mut vars = vars.unwrap_or_else(|| std::env::vars().collect());
+    let path = vars.entry("PATH".into()).or_default();
+    *path = format!("{}:{path}", dir.display());
+    Some(vars)
 }
 
 /// `$SHELL`, else the platform default, like the legacy remote exec.

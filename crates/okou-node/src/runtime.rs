@@ -80,10 +80,7 @@ pub async fn run_node_service(
     let mut capabilities = supported_capabilities();
     #[cfg(target_os = "linux")]
     if crate::node::screen::greeter_socket().is_some()
-        || ["DISPLAY", "WAYLAND_DISPLAY"]
-            .iter()
-            .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
-        || std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
+        || crate::doctor::linux::session().is_some()
     {
         node.native_screen.send_replace(true);
         capabilities.push("node.screen.v2".to_string());
@@ -93,9 +90,20 @@ pub async fn run_node_service(
         capabilities.push("node.webrtc.managed.v1".to_string());
     }
     let os_version = os_version_string();
+    #[cfg(not(target_os = "macos"))]
     let permissions = HostPermissions {
         accessibility: false,
         screen_recording: false,
+    };
+
+    #[cfg(target_os = "macos")]
+    let permissions = refresh_screen(&node, &mut capabilities).await;
+    let diagnostics = match crate::doctor::listen(&options.config_path, node.clone()) {
+        Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
+        Err(err) => {
+            tracing::warn!(%err,"Service diagnostics unavailable");
+            None
+        }
     };
 
     let register_body = HostRegisterBody {
@@ -198,7 +206,8 @@ pub async fn run_node_service(
 
     // Optional heartbeat fallback when server is not in presence mode, or when
     // Ably failed to connect initially.
-    let heartbeat_handle = if !uses_presence || ably_sub.is_none() {
+    let use_heartbeat = !uses_presence || ably_sub.is_none();
+    let heartbeat_handle = if use_heartbeat || cfg!(target_os = "macos") {
         let api_hb = api.clone();
         let node_hb = node.clone();
         let host_id_hb = host_id.clone();
@@ -211,10 +220,19 @@ pub async fn run_node_service(
         let fatal_hb = fatal_tx.clone();
         Some(tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(15));
+            #[cfg(target_os = "macos")]
+            let mut published = (caps_hb.clone(), perms_hb.clone());
             loop {
                 tokio::select! {
                     _ = cancel_hb.cancelled() => break,
                     _ = interval.tick() => {
+                        #[cfg(target_os="macos")]
+                        let (caps_hb,perms_hb)={
+                            let mut caps=caps_hb.clone();
+                            let perms=refresh_screen(&node_hb,&mut caps).await;
+                            if !use_heartbeat && published.0==caps && published.1==perms {continue;}
+                            (caps,perms)
+                        };
                         let runtime_body = HostRuntimeBody {
                             installation_id: installation_id_hb.clone(),
                             connection_generation: generation,
@@ -224,8 +242,16 @@ pub async fn run_node_service(
                             supported_capabilities: caps_hb.clone(),
                             permissions: perms_hb.clone(),
                         };
-                        match api_hb.heartbeat_host(&host_id_hb, &runtime_body).await {
-                            Ok(_) => {}
+                        let result=if use_heartbeat{
+                            api_hb.heartbeat_host(&host_id_hb, &runtime_body).await
+                        }else{
+                            api_hb.publish_state(&host_id_hb, &runtime_body).await
+                        };
+                        match result {
+                            Ok(_) => {
+                                #[cfg(target_os="macos")]
+                                {published=(caps_hb,perms_hb);}
+                            }
                             Err(err) if is_fatal_authority(&err) => {
                                 *fatal_hb.lock().await = Some(err.to_string());
                                 cancel_hb.cancel();
@@ -307,6 +333,7 @@ pub async fn run_node_service(
         runtime_cancel.cancelled().await;
     }
 
+    drop(diagnostics);
     runtime_cancel.cancel();
     if let Some(updates) = updates {
         let _ = updates.await;
@@ -333,6 +360,25 @@ pub async fn run_node_service(
         return Err(fatal);
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+async fn refresh_screen(node: &NodeContext, capabilities: &mut Vec<String>) -> HostPermissions {
+    let state = crate::doctor::mac::screen().await.unwrap_or_default();
+    let enabled = state.available();
+    node.native_screen.send_if_modified(|active| {
+        let changed = *active != enabled;
+        *active = enabled;
+        changed
+    });
+    capabilities.retain(|key| key != "node.screen.v2");
+    if enabled {
+        capabilities.push("node.screen.v2".into());
+    }
+    HostPermissions {
+        accessibility: state.accessibility,
+        screen_recording: state.recording,
+    }
 }
 
 pub fn supported_capabilities() -> Vec<String> {
