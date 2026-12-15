@@ -618,3 +618,48 @@ test("browser-display-regression-016 Returning to the visible browser resumes th
     observer.disconnect();
   }
 });
+
+test("A height-limited browser fits the entire portrait page and keeps input enabled", async () => {
+  canvasSize(900, 1200);
+  const { cdp, openPage } = arrangeNativePage(context, {
+    maxContents: { width: 1440, height: 900 },
+  });
+  await openPage();
+  await waitFor(() => {
+    const picture = screen.getByRole("img", { name: "Live browser view" });
+    expect(picture).toHaveAttribute("width", "675");
+    expect(picture).toHaveAttribute("height", "900");
+    expect(input()).toBeEnabled();
+  });
+  expect(
+    [...cdp.requests].reverse().find((request) => {
+      return request.method === "Emulation.setDeviceMetricsOverride";
+    })?.params,
+  ).toMatchObject({
+    width: 900,
+    height: 1200,
+    deviceScaleFactor: 0.75,
+    scale: 0.75,
+  });
+});
+
+test("Fractional frame dimensions still enable input after native window rounding", async () => {
+  canvasSize(900, 600);
+  const { cdp, openPage } = arrangeNativePage(context);
+  const resize = cdp.holdNext("Browser.setContentsSize");
+  await openPage();
+  await resize.received;
+  // The window manager reports integer DIP while the frame carries the
+  // fractional contents measured at a 1.25 native device scale.
+  cdp.viewport.width = 899.6;
+  const confirmation = cdp.holdNext("Browser.getWindowForTarget");
+  await resize.release();
+  await confirmation.release({
+    windowId: 101,
+    bounds: { width: 901, height: 600, windowState: "normal" },
+  });
+  await expectStreamingAt("https://example.com");
+  expect(
+    screen.getByRole("img", { name: "Live browser view" }),
+  ).toHaveAttribute("width", "900");
+});
