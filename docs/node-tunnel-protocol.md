@@ -660,6 +660,12 @@ sends no messages, tool payloads or session files and stops with the turn.
   status under the Codex plan limits.
 - Antigravity reports ACP `usage_update.used` and `size`. Text counts cover
   only visible events in this Run, excluding any restored session history.
+  When a viewer sends the progress opt-in byte (`0x53`), the publisher also
+  streams up to 32 active or finished subagents (using each subagent's role as
+  the name and type name as the task label) and the main thread's `plan` from
+  accepted `update_steps` calls under the Codex plan limits. The relay can see
+  those labels and plan text; the feed excludes prompts, raw messages,
+  reasoning text and tool payloads. Completion diagnostics exclude both fields.
 
 Category percentages measure shares of visible text bytes, independently
 of the runtime's token usage. They exclude hidden reasoning and images.

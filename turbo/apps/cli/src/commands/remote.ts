@@ -920,31 +920,57 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
       ),
     );
 
-  remote.command("publish-acp-context", { hidden: true }).action(
-    withErrorHandler(async () => {
-      if (!canPublishSandbox())
-        throw new Error("Sandbox publication is disabled");
-      const controller = new AbortController();
-      const context = acpContextService(
-        process.stdin,
-        () => {
-          return controller.abort();
+  remote
+    .command("publish-acp-context", { hidden: true })
+    .option("--home <dir>", "Antigravity CLI data directory")
+    .option("--session <id>", "Active Antigravity session ID")
+    .option(
+      "--since-ms <ms>",
+      "Ignore pre-existing resumed session subagents older than this epoch timestamp",
+      (value) => {
+        return parsePositiveInt(value, "--since-ms");
+      },
+    )
+    .action(
+      withErrorHandler(
+        async (options: {
+          readonly home?: string;
+          readonly session?: string;
+          readonly sinceMs?: number;
+        }) => {
+          if (!canPublishSandbox())
+            throw new Error("Sandbox publication is disabled");
+          const controller = new AbortController();
+          const subagents =
+            options.home && options.session
+              ? {
+                  dataDir: options.home,
+                  sessionId: options.session,
+                  sinceMs: options.sinceMs,
+                }
+              : undefined;
+          const context = acpContextService(
+            process.stdin,
+            () => {
+              return controller.abort();
+            },
+            controller.signal,
+            subagents,
+          );
+          await publishSandbox(
+            {
+              ports: [],
+              context,
+              log: console.error,
+              ready: () => {
+                return undefined;
+              },
+            },
+            controller.signal,
+          );
         },
-        controller.signal,
-      );
-      await publishSandbox(
-        {
-          ports: [],
-          context,
-          log: console.error,
-          ready: () => {
-            return undefined;
-          },
-        },
-        controller.signal,
-      );
-    }),
-  );
+      ),
+    );
 
   remote
     .command("publish-context", { hidden: true })

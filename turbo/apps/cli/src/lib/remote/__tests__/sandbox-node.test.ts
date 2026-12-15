@@ -479,3 +479,139 @@ it("streams Pi live subagents only to opted-in viewers and keeps them out of com
     await expect(writing).rejects.toMatchObject({ name: "AbortError" });
   }
 });
+
+it("streams Antigravity live subagents and plan only to opted-in viewers and rejects malformed plan frames", async ({
+  onTestFinished,
+}) => {
+  const dataDir = await mkdtemp(join(tmpdir(), "agy-agents-context-"));
+  const input = new PassThrough();
+  const controller = new AbortController();
+  const sessionId = randomUUID();
+  const subagentId = randomUUID();
+  onTestFinished(async () => {
+    controller.abort();
+    input.destroy();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+
+  const subagentsDir = join(
+    dataDir,
+    "brain",
+    sessionId,
+    ".system_generated",
+    "subagents",
+  );
+  const logsDir = join(
+    dataDir,
+    "brain",
+    subagentId,
+    ".system_generated",
+    "logs",
+  );
+  await mkdir(subagentsDir, { recursive: true });
+  await mkdir(logsDir, { recursive: true });
+  await writeFile(
+    join(subagentsDir, `${subagentId}.json`),
+    JSON.stringify({
+      conversationId: subagentId,
+      subagentDescriptor: { role: "Codebase Researcher", typeName: "explorer" },
+      state: "SUBAGENT_STATE_ALIVE",
+      spawnStepIndex: 2,
+    }),
+  );
+  await writeFile(
+    join(logsDir, "transcript.jsonl"),
+    JSON.stringify({
+      step_index: 1,
+      type: "PLANNER_RESPONSE",
+      status: "DONE",
+      tool_calls: [
+        { name: "run_command", args: { CommandLine: "SECRET_COMMAND" } },
+      ],
+    }) + "\n",
+  );
+
+  const context = acpContextService(
+    input,
+    () => {
+      return controller.abort();
+    },
+    controller.signal,
+    { dataDir, sessionId, pollIntervalMs: 5 },
+  );
+  const frame = {
+    runtime: "antigravity",
+    input: 64,
+    window: 4096,
+    bytes: { instructions: 0, user: 3, assistant: 2, calls: 4, results: 5 },
+  };
+  const plan = {
+    steps: [
+      { step: "Inspect", status: "completed" },
+      { step: "Patch", status: "inProgress" },
+    ],
+    truncated: false,
+  };
+  input.write(JSON.stringify(frame) + "\n");
+  input.write(JSON.stringify({ plan }) + "\n");
+  context.start(controller.signal);
+
+  let enabled = false;
+  const frames = new PassThrough({ objectMode: true });
+  const writing = context.stream(
+    controller.signal,
+    (chunk) => {
+      frames.write(chunk);
+      return Promise.resolve();
+    },
+    () => {
+      return enabled;
+    },
+  );
+
+  try {
+    const iterator = frames[Symbol.asyncIterator]();
+    const read = async () => {
+      const chunk: Buffer = (await iterator.next()).value;
+      return liveRunDiagnosticsSchema.parse(JSON.parse(chunk.toString()));
+    };
+
+    const legacy = await read();
+    expect(legacy.context).toEqual(frame);
+    expect(legacy.subagents).toBeUndefined();
+    expect(legacy.plan).toBeUndefined();
+
+    enabled = true;
+    let live = await read();
+    while (!live.subagents?.length || !live.plan) {
+      live = await read();
+    }
+    expect(live.subagents).toEqual([
+      {
+        id: 0,
+        name: "Codebase Researcher",
+        task: "explorer",
+        status: "running",
+        activity: "command",
+        elapsed: expect.any(Number),
+      },
+    ]);
+    expect(live.plan).toEqual(plan);
+    expect(JSON.stringify(live)).not.toContain("SECRET_COMMAND");
+    expect(
+      runDiagnosticsSchema.safeParse({ subagents: live.subagents }).success,
+    ).toBe(false);
+    expect(runDiagnosticsSchema.safeParse({ plan: live.plan }).success).toBe(
+      false,
+    );
+
+    // Extra fields on a plan frame must still abort the publisher.
+    input.write(JSON.stringify({ plan, explanation: "private" }) + "\n");
+    await expect(writing).rejects.toMatchObject({ name: "AbortError" });
+    expect(controller.signal.aborted).toBe(true);
+  } finally {
+    controller.abort();
+    frames.destroy();
+    await writing.catch(() => {});
+  }
+});
