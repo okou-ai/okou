@@ -107,6 +107,7 @@ enum Command {
     },
     /// Install and start a user background service, then verify the connection
     ///
+    /// Interactive Linux installs can enable the GDM X11 login screen with sudo.
     /// In Linux containers without a systemd user manager, run in the foreground instead.
     Install {
         /// Write the service definition without enabling or starting it

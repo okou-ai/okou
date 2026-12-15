@@ -183,12 +183,21 @@ function terminalFeatures(
     : {};
 }
 
-function browserFeatures(capabilities: readonly string[] | undefined) {
+function browserFeatures(
+  capabilities: readonly string[] | undefined,
+): Pick<
+  RemoteDeviceDirectoryItem,
+  "ownerAccess" | "desktopUpdateRequired" | "supportsResources"
+> {
   if (!capabilities?.includes(NODE_TUNNEL_CAPABILITY)) {
     return {};
   }
+  const outdatedScreen =
+    capabilities.includes("node.screen.v1") &&
+    !capabilities.includes(NODE_SCREEN_CAPABILITY);
   return {
     ownerAccess: true,
+    ...(outdatedScreen ? { desktopUpdateRequired: true } : {}),
     supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
   };
 }

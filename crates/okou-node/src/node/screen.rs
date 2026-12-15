@@ -29,10 +29,32 @@ fn helper() -> io::Result<Command> {
     ))
 }
 
+// The administrator selects one local account with SocketUser. Never
+// advertise a different user's login screen to a node on the same host.
+#[cfg(target_os = "linux")]
+pub(crate) fn greeter_socket() -> Option<&'static str> {
+    const SOCKET: &str = "/run/okou-gdm-screen.sock";
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    owns_private_socket(std::path::Path::new(SOCKET), uid).then_some(SOCKET)
+}
+
+#[cfg(target_os = "linux")]
+fn owns_private_socket(path: &std::path::Path, uid: u32) -> bool {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+    path.symlink_metadata().is_ok_and(|file| {
+        file.file_type().is_socket() && file.uid() == uid && file.mode() & 0o777 == 0o600
+    })
+}
+
 #[cfg(target_os = "linux")]
 fn helper() -> io::Result<Command> {
     let mut cmd = Command::new("/usr/bin/python3");
     cmd.args(["-I", "-u", "-c", include_str!("screen.py")]);
+    if let Some(socket) = greeter_socket() {
+        cmd.args(["--seat", socket]);
+    }
     Ok(cmd)
 }
 
@@ -234,6 +256,26 @@ async fn frames(
 mod tests {
     use super::*;
     use tokio::io::duplex;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn greeter_access_requires_a_private_socket_for_the_node_account() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+        use std::os::unix::net::UnixListener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("screen");
+        let _listener = UnixListener::bind(&path).unwrap();
+        let uid = path.metadata().unwrap().uid();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(owns_private_socket(&path, uid));
+        assert!(!owns_private_socket(&path, uid.wrapping_add(1)));
+        let link = dir.path().join("alias");
+        symlink(&path, &link).unwrap();
+        assert!(!owns_private_socket(&link, uid));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).unwrap();
+        assert!(!owns_private_socket(&path, uid));
+    }
 
     #[tokio::test]
     async fn input_clamps_coordinates_and_rejects_unknown_commands() {

@@ -5022,7 +5022,7 @@
     "sent": "已发送",
     "stats": "连接统计",
     "title": "桌面",
-    "unsupported": "请更新 Okou Desktop 后再使用远程桌面。",
+    "unsupported": "请更新这台电脑上的 Okou Node 或 Okou Desktop，才能使用远程桌面。",
     "upload": "上行速率",
     "watching": "只读"
   },

@@ -5022,7 +5022,7 @@
     "sent": "送信済み",
     "stats": "接続統計",
     "title": "デスクトップ",
-    "unsupported": "Okou Desktop を更新してください。",
+    "unsupported": "リモートデスクトップを使用するには、このコンピューターの Okou Node または Okou Desktop を更新してください。",
     "upload": "アップロード",
     "watching": "表示のみ"
   },

@@ -1,4 +1,6 @@
-//! Start services only in the caller's user domain.
+//! The node always runs in the caller's user domain.
+#[cfg(target_os = "linux")]
+mod gdm;
 use std::process::Command;
 
 use crate::service::ServiceFile;
@@ -68,6 +70,13 @@ mod platform {
 
     pub fn start(service: &ServiceFile) -> Result<(), String> {
         systemctl(&["daemon-reload"])?;
+        #[cfg(target_os = "linux")]
+        if super::gdm::offer() {
+            systemctl(&["enable", service.name])?;
+            systemctl(&["restart", service.name])?;
+            println!("✓ X11 login screen enabled");
+            return Ok(());
+        }
         systemctl(&["enable", "--now", service.name])?;
         Ok(())
     }

@@ -5051,7 +5051,7 @@
     "sent": "Sent",
     "stats": "Connection stats",
     "title": "Desktop",
-    "unsupported": "Update Okou Desktop to use remote desktop.",
+    "unsupported": "Update Okou Node or Okou Desktop on this computer to use remote desktop.",
     "upload": "Upload",
     "watching": "View only"
   },
