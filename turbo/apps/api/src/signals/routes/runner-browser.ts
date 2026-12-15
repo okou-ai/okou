@@ -21,18 +21,26 @@ const authorizeBrowserRunner$ = command(({ get, set }) => {
   return null;
 });
 
-function openRunnerBrowser(
-  route: typeof runnerBrowserContract.use | typeof runnerBrowserContract.create,
-  status: 200 | 201,
-) {
+function runnerBrowserHandler<
+  R extends
+    | typeof runnerBrowserContract.use
+    | typeof runnerBrowserContract.create
+    | typeof runnerBrowserContract.restart,
+  Status extends 200 | 201,
+>(route: R, status: Status, mode: "open" | "restart") {
   const body$ = bodyResultOf(route);
   const params$ = pathParamsOf(route);
-  const browser = createBrowserGraph(
-    computed(async (get) => {
-      const body = await get(body$);
-      return body.ok ? { ...body.data, runId: get(params$).runId } : null;
-    }),
-  );
+  const input$ = computed(async (get) => {
+    const body = await get(body$);
+    if (!body.ok) {
+      return null;
+    }
+    return {
+      ...body.data,
+      runId: get(params$).runId,
+    };
+  });
+  const browser = createBrowserGraph(input$);
   return command(async ({ get, set }, signal: AbortSignal) => {
     const error = set(authorizeBrowserRunner$);
     if (error) {
@@ -43,54 +51,31 @@ function openRunnerBrowser(
     if (!body.ok) {
       return body.response;
     }
-    const result = await set(browser.open$, signal);
+    const result =
+      mode === "restart" && "instanceId" in body.data
+        ? await set(browser.restart$, body.data.instanceId, signal)
+        : await set(browser.open$, signal);
     return result.kind === "error"
       ? browserErrorResponse(result)
       : { status, body: result.value };
   });
 }
 
-const restartBody$ = bodyResultOf(runnerBrowserContract.restart);
-const restartParams$ = pathParamsOf(runnerBrowserContract.restart);
-const restartBrowser = createBrowserGraph(
-  computed(async (get) => {
-    const body = await get(restartBody$);
-    return body.ok
-      ? {
-          runId: get(restartParams$).runId,
-          runnerIdentity: body.data.runnerIdentity,
-        }
-      : null;
-  }),
-);
-const restart$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const error = set(authorizeBrowserRunner$);
-  if (error) {
-    return error;
-  }
-  const body = await get(restartBody$);
-  signal.throwIfAborted();
-  if (!body.ok) {
-    return body.response;
-  }
-  const result = await set(
-    restartBrowser.restart$,
-    body.data.instanceId,
-    signal,
-  );
-  return result.kind === "error"
-    ? browserErrorResponse(result)
-    : { status: 200 as const, body: result.value };
-});
-
 export const runnerBrowserRoutes: readonly RouteEntry[] = [
   {
     route: runnerBrowserContract.use,
-    handler: openRunnerBrowser(runnerBrowserContract.use, 200),
+    handler: runnerBrowserHandler(runnerBrowserContract.use, 200, "open"),
   },
   {
     route: runnerBrowserContract.create,
-    handler: openRunnerBrowser(runnerBrowserContract.create, 201),
+    handler: runnerBrowserHandler(runnerBrowserContract.create, 201, "open"),
   },
-  { route: runnerBrowserContract.restart, handler: restart$ },
+  {
+    route: runnerBrowserContract.restart,
+    handler: runnerBrowserHandler(
+      runnerBrowserContract.restart,
+      200,
+      "restart",
+    ),
+  },
 ];

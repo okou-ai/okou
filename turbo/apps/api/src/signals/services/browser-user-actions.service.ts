@@ -30,6 +30,7 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { browserUserActionRequests } from "@okouai/db/schema/browser-user-action-request";
 import {
   and,
+  type SQL,
   type SQLWrapper,
   asc,
   eq,
@@ -92,7 +93,7 @@ function inputWindowCondition(
     readonly providerSessionId: string;
   },
   window: BrowserWindowContext,
-  at: Date,
+  at: Date | SQLWrapper,
 ) {
   return and(
     eq(browserChatSessions.chatThreadId, owner.chatThreadId),
@@ -116,6 +117,10 @@ function inputWindowCondition(
         ),
     ),
   );
+}
+
+function extendedLeaseExpiresAtSql(instanceId: string, nextExpiresAt: SQL) {
+  return sql`least(greatest(${browserChatSessions.expiresAt}, ${nextExpiresAt}), (${new QueryBuilder().select({ timeoutAt: browserOwnerProfiles.timeoutAt }).from(browserOwnerProfiles).where(eq(browserOwnerProfiles.instanceId, instanceId))}))`;
 }
 
 const storedInputWindow = sql`${browserUserActionRequests.payload}->'target'->'window'`;
@@ -240,15 +245,14 @@ export const prepareBrowserUserFileUpload$ = command(
     },
     signal: AbortSignal,
   ): Promise<ServiceResult<{ readonly uploadUrl: string }>> => {
-    const row = await set(loadOwnedBrowserUserActionRequest$, args, signal);
-    signal.throwIfAborted();
-    if (!row) {
-      return notFound();
+    const owned = await set(loadOwnedAction$, args, signal);
+    if (owned.kind === "error") {
+      return owned;
     }
-    const payload = decodePayload(row);
+    const { row, payload } = owned.value;
     if (
       row.status !== "pending" ||
-      payload?.kind !== "input" ||
+      payload.kind !== "input" ||
       payload.target.fields.length !== 1 ||
       payload.target.fields[0]?.fieldKind !== "file" ||
       payload.target.fields[0].key !== args.input.key
@@ -308,27 +312,50 @@ function decodePayload(row: RequestRow): BrowserUserActionPayload | null {
   return "ok" in parsed ? parsed.ok : null;
 }
 
+function publicObservedControl(
+  observed: BrowserUseControlInspection | undefined,
+) {
+  if (!observed) {
+    return {};
+  }
+  const {
+    tagName: _tagName,
+    inputType: _inputType,
+    connected: _connected,
+    mainDocument: _mainDocument,
+    writable: _writable,
+    options,
+    ...rest
+  } = observed;
+  return {
+    ...rest,
+    ...(options === undefined
+      ? {}
+      : {
+          options: options.map(({ value: _value, ...option }) => {
+            return option;
+          }),
+        }),
+  };
+}
+
 function publicRequest(
   row: RequestRow,
   requestToken: string,
   payload: BrowserUserActionPayload,
   controls?: readonly BrowserUseControlInspection[],
 ): BrowserUserActionResponse {
-  const common = {
+  return {
     requestToken,
     state: row.status,
     completedAt: row.completedAt?.toISOString() ?? null,
     threadId: row.chatThreadId,
     callbackIds: payload.callbackIds,
-  };
-  return {
-    ...common,
     kind: payload.kind,
     title: payload.title,
     reason: payload.reason,
     siteOrigin: payload.target.siteOrigin,
     fields: payload.target.fields.map((field, index) => {
-      const observed = controls?.[index];
       return {
         key: field.key,
         label: field.label,
@@ -339,70 +366,43 @@ function publicRequest(
         required: field.required,
         control: browserUserActionDisplayFieldSchema.shape.control.parse({
           ...field.fingerprint,
-          ...(observed === undefined
-            ? {}
-            : {
-                siteRequired: observed.siteRequired,
-                multiple: observed.multiple,
-                ...(observed.fileSetFingerprint === undefined
-                  ? {}
-                  : {
-                      accept: observed.accept,
-                      files: observed.files,
-                      fileSetFingerprint: observed.fileSetFingerprint,
-                    }),
-                ...(observed.checked === undefined
-                  ? {}
-                  : { checked: observed.checked }),
-                ...(observed.rangeValue === undefined
-                  ? {}
-                  : { rangeValue: observed.rangeValue }),
-                ...(observed.colorValue === undefined
-                  ? {}
-                  : {
-                      colorValue: observed.colorValue,
-                      colorMode: observed.colorMode,
-                    }),
-                ...(observed.radioGroupFingerprint === undefined
-                  ? {}
-                  : {
-                      radioGroupFingerprint: observed.radioGroupFingerprint,
-                      radioOptions: observed.radioOptions,
-                    }),
-                ...(observed.optionSetFingerprint === undefined
-                  ? {}
-                  : { optionSetFingerprint: observed.optionSetFingerprint }),
-                ...(observed.options === undefined
-                  ? {}
-                  : {
-                      options: observed.options.map((option) => {
-                        return {
-                          index: option.index,
-                          label: option.label,
-                          disabled: option.disabled,
-                          selected: option.selected,
-                          empty: option.empty,
-                        };
-                      }),
-                    }),
-                ...(observed.minLength === undefined
-                  ? {}
-                  : { minLength: observed.minLength }),
-                ...(observed.maxLength === undefined
-                  ? {}
-                  : { maxLength: observed.maxLength }),
-                ...(observed.pattern === undefined
-                  ? {}
-                  : { pattern: observed.pattern }),
-                ...(observed.min === undefined ? {} : { min: observed.min }),
-                ...(observed.max === undefined ? {} : { max: observed.max }),
-                ...(observed.step === undefined ? {} : { step: observed.step }),
-              }),
+          ...publicObservedControl(controls?.[index]),
         }),
       };
     }),
   };
 }
+
+const loadOwnedAction$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly requestToken: string;
+    },
+    signal: AbortSignal,
+  ): Promise<
+    ServiceResult<{
+      readonly row: RequestRow;
+      readonly payload: BrowserUserActionPayload;
+    }>
+  > => {
+    const row = await set(loadOwnedBrowserUserActionRequest$, args, signal);
+    signal.throwIfAborted();
+    if (!row) {
+      return notFound();
+    }
+    const payload = decodePayload(row);
+    if (!payload) {
+      return conflict(
+        "Browser user-action request payload is unavailable",
+        "BROWSER_USER_ACTION_UNAVAILABLE",
+      );
+    }
+    return { kind: "ok", value: { row, payload } };
+  },
+);
 
 const loadOwnedBrowserUserActionRequest$ = command(
   async (
@@ -478,7 +478,10 @@ const touchExactProvider$ = command(
     const [touched] = await db
       .update(browserChatSessions)
       .set({
-        expiresAt: sql`least(greatest(${browserChatSessions.expiresAt}, ${sql.param(new Date(leaseTime.getTime() + IDLE_LEASE_MS), browserChatSessions.expiresAt)}::timestamp), (${new QueryBuilder().select({ timeoutAt: browserOwnerProfiles.timeoutAt }).from(browserOwnerProfiles).where(eq(browserOwnerProfiles.instanceId, payload.target.window.instanceId))}))`,
+        expiresAt: extendedLeaseExpiresAtSql(
+          payload.target.window.instanceId,
+          sql`${sql.param(new Date(leaseTime.getTime() + IDLE_LEASE_MS), browserChatSessions.expiresAt)}::timestamp`,
+        ),
         updatedAt: leaseTime,
       })
       .where(inputWindowCondition(row, payload.target.window, leaseTime))
@@ -488,69 +491,67 @@ const touchExactProvider$ = command(
   },
 );
 
-const restorePending$ = command(
-  async ({ set }, requestTokenHash: string): Promise<void> => {
-    const db = set(writeDb$);
-    const [restored] = await db
-      .update(browserUserActionRequests)
-      .set({ status: "pending", applyStartedAt: null })
-      .where(
-        and(
-          eq(browserUserActionRequests.requestTokenHash, requestTokenHash),
-          eq(browserUserActionRequests.status, "applying"),
-        ),
-      )
-      .returning({
-        userId: browserUserActionRequests.userId,
-        chatThreadId: browserUserActionRequests.chatThreadId,
-      });
-    if (restored) {
-      await publishBrowserUserActionChangedSafely(
-        restored.userId,
-        restored.chatThreadId,
-      );
-    }
-  },
-);
-
-const finalize$ = command(
+const transitionBrowserUserAction$ = command(
   async (
     { set },
-    requestTokenHash: string,
-    status: "succeeded" | "stale" | "uncertain",
+    args: {
+      readonly requestTokenHash: string;
+      readonly fromStatus: RequestRow["status"];
+      readonly extraWhere?: SQL;
+      readonly next: Partial<
+        Pick<RequestRow, "status" | "applyStartedAt" | "completedAt">
+      >;
+    },
+    signal?: AbortSignal,
   ): Promise<RequestRow | null> => {
-    const db = set(writeDb$);
-    const now = nowDate();
-    const [row] = await db
+    const [updated] = await set(writeDb$)
       .update(browserUserActionRequests)
-      .set({ status, completedAt: now })
+      .set(args.next)
       .where(
         and(
-          eq(browserUserActionRequests.requestTokenHash, requestTokenHash),
-          eq(browserUserActionRequests.status, "applying"),
+          eq(browserUserActionRequests.requestTokenHash, args.requestTokenHash),
+          eq(browserUserActionRequests.status, args.fromStatus),
+          args.extraWhere,
         ),
       )
       .returning();
-    if (row) {
-      await publishBrowserUserActionChangedSafely(row.userId, row.chatThreadId);
+    signal?.throwIfAborted();
+    if (updated) {
+      await publishBrowserUserActionChangedSafely(
+        updated.userId,
+        updated.chatThreadId,
+      );
+      signal?.throwIfAborted();
     }
-    return row ?? null;
+    return updated ?? null;
   },
 );
 
-const deleteTemporaryBrowserUserActionFiles$ = command(
+const cleanupTemporaryBrowserFiles$ = command(
   async (
     { get },
     requestTokenHash: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    await get(
-      deleteS3Objects(
-        env("R2_USER_STORAGES_BUCKET_NAME"),
-        temporaryBrowserFileKeys(requestTokenHash),
-        signal,
+    payload: BrowserUserActionPayload,
+    signal?: AbortSignal,
+  ): Promise<boolean> => {
+    if (payload.target.fields[0]?.fieldKind !== "file") {
+      return true;
+    }
+    const cleanup = await settle(
+      get(
+        deleteS3Objects(
+          env("R2_USER_STORAGES_BUCKET_NAME"),
+          temporaryBrowserFileKeys(requestTokenHash),
+          signal,
+        ),
       ),
     );
+    signal?.throwIfAborted();
+    if (!cleanup.ok) {
+      L.warn("Temporary Browser file cleanup failed");
+      return false;
+    }
+    return true;
   },
 );
 
@@ -565,8 +566,6 @@ const convertClosedBrowserUserActions$ = command(
     const candidates = await db
       .select({
         requestTokenHash: browserUserActionRequests.requestTokenHash,
-        userId: browserUserActionRequests.userId,
-        chatThreadId: browserUserActionRequests.chatThreadId,
         payload: browserUserActionRequests.payload,
         providerSessionId: browserUserActionRequests.providerSessionId,
         status: browserUserActionRequests.status,
@@ -586,48 +585,29 @@ const convertClosedBrowserUserActions$ = command(
       if (candidate.status !== "pending" && candidate.status !== "applying") {
         throw new Error("Expected a closed Browser user-action candidate");
       }
-      const nextStatus = candidate.status === "pending" ? "stale" : "uncertain";
-      const [updated] = await db
-        .update(browserUserActionRequests)
-        .set({
-          status: nextStatus,
-          completedAt: now,
-        })
-        .where(
-          and(
-            eq(
-              browserUserActionRequests.requestTokenHash,
-              candidate.requestTokenHash,
-            ),
-            eq(
-              browserUserActionRequests.providerSessionId,
-              candidate.providerSessionId,
-            ),
-            eq(browserUserActionRequests.status, candidate.status),
+      const updated = await set(
+        transitionBrowserUserAction$,
+        {
+          requestTokenHash: candidate.requestTokenHash,
+          fromStatus: candidate.status,
+          extraWhere: eq(
+            browserUserActionRequests.providerSessionId,
+            candidate.providerSessionId,
           ),
-        )
-        .returning({
-          userId: browserUserActionRequests.userId,
-          chatThreadId: browserUserActionRequests.chatThreadId,
-        });
+          next: {
+            status: candidate.status === "pending" ? "stale" : "uncertain",
+            completedAt: now,
+          },
+        },
+        maintenanceSignal,
+      );
       if (updated) {
-        await publishBrowserUserActionChangedSafely(
-          updated.userId,
-          updated.chatThreadId,
+        await set(
+          cleanupTemporaryBrowserFiles$,
+          candidate.requestTokenHash,
+          candidate.payload,
+          maintenanceSignal,
         );
-        maintenanceSignal.throwIfAborted();
-      }
-      if (updated && candidate.payload.target.fields[0]?.fieldKind === "file") {
-        const cleanup = await settle(
-          set(
-            deleteTemporaryBrowserUserActionFiles$,
-            candidate.requestTokenHash,
-            maintenanceSignal,
-          ),
-        );
-        if (!cleanup.ok) {
-          L.warn("Temporary Browser file cleanup failed");
-        }
       }
       maintenanceSignal.throwIfAborted();
     }
@@ -673,18 +653,15 @@ const deleteExpiredBrowserUserActions$ = command(
       ) {
         throw new Error("Expected a retained Browser user-action candidate");
       }
-      if (candidate.payload.target.fields[0]?.fieldKind === "file") {
-        const cleanup = await settle(
-          set(
-            deleteTemporaryBrowserUserActionFiles$,
-            candidate.requestTokenHash,
-            maintenanceSignal,
-          ),
-        );
-        if (!cleanup.ok) {
-          L.warn("Temporary Browser file cleanup failed");
-          continue;
-        }
+      if (
+        !(await set(
+          cleanupTemporaryBrowserFiles$,
+          candidate.requestTokenHash,
+          candidate.payload,
+          maintenanceSignal,
+        ))
+      ) {
+        continue;
       }
       await db
         .delete(browserUserActionRequests)
@@ -738,38 +715,32 @@ interface PreparedBrowserUserAction {
   readonly validation: BrowserUseUserActionValidation;
 }
 
+const VALIDATION_ERROR_MESSAGES: Readonly<
+  Record<BrowserUseUserActionValidationError["code"], (field: string) => string>
+> = {
+  page_target_not_found: () => {
+    return "The selected Browser page no longer exists; inspect the active tab and recapture the controls";
+  },
+  unsupported_page: () => {
+    return "The selected Browser page is not an HTTP or HTTPS page";
+  },
+  backend_node_not_found: (field) => {
+    return `${field}the selected Browser control no longer exists; inspect the page and recapture it`;
+  },
+  unsupported_control: (field) => {
+    return `${field}the selected Browser control is not a writable top-level input, textarea, or select`;
+  },
+};
+
 function browserCreationValidationMessage(
   error: BrowserUseUserActionValidationError,
 ): string {
   const field = error.fieldPosition ? `--field ${error.fieldPosition}: ` : "";
-  switch (error.code) {
-    case "page_target_not_found": {
-      return "The selected Browser page no longer exists; inspect the active tab and recapture the controls";
-    }
-    case "unsupported_page": {
-      return "The selected Browser page is not an HTTP or HTTPS page";
-    }
-    case "backend_node_not_found": {
-      return `${field}the selected Browser control no longer exists; inspect the page and recapture it`;
-    }
-    case "unsupported_control": {
-      return `${field}the selected Browser control is not a writable top-level input, textarea, or select`;
-    }
-  }
+  return VALIDATION_ERROR_MESSAGES[error.code](field);
 }
 
-function browserCreationControlType(
-  fingerprint: BrowserUseUserActionValidation["fields"][number]["fingerprint"],
-): string {
-  if (fingerprint.tagName === "TEXTAREA") {
-    return "textarea";
-  }
-  if (fingerprint.tagName === "SELECT") {
-    return fingerprint.inputType === "select-multiple"
-      ? "multiple select"
-      : "single select";
-  }
-  const knownTypes = [
+const KNOWN_INPUT_TYPES: ReadonlySet<string> = Object.freeze(
+  new Set([
     "text",
     "password",
     "email",
@@ -786,26 +757,35 @@ function browserCreationControlType(
     "checkbox",
     "radio",
     "file",
-  ];
-  return knownTypes.includes(fingerprint.inputType)
+  ]),
+);
+
+function browserCreationControlType(
+  fingerprint: BrowserUseUserActionValidation["fields"][number]["fingerprint"],
+): string {
+  if (fingerprint.tagName === "TEXTAREA") {
+    return "textarea";
+  }
+  if (fingerprint.tagName === "SELECT") {
+    return fingerprint.inputType === "select-multiple"
+      ? "multiple select"
+      : "single select";
+  }
+  return KNOWN_INPUT_TYPES.has(fingerprint.inputType)
     ? `input type '${fingerprint.inputType}'`
     : "input control";
-}
-
-function hasMixedFileFields(input: BrowserUserActionCreateRequest): boolean {
-  return (
-    input.fields.length !== 1 &&
-    input.fields.some((field) => {
-      return field.fieldKind === "file";
-    })
-  );
 }
 
 function requestedBrowserFieldsError(
   input: BrowserUserActionCreateRequest,
   validation: BrowserUseUserActionValidation,
 ): BrowserUserActionServiceError | null {
-  if (hasMixedFileFields(input)) {
+  if (
+    input.fields.length !== 1 &&
+    input.fields.some((field) => {
+      return field.fieldKind === "file";
+    })
+  ) {
     return conflict(
       "File input must be requested on its own",
       "BROWSER_USER_ACTION_UNSUPPORTED_CONTROL",
@@ -840,18 +820,87 @@ function requestedBrowserFieldsError(
   return null;
 }
 
-interface BrowserUserActionLifetime {
-  readonly providerSessionId: string;
-  readonly window: BrowserWindowContext;
+async function validateLiveBrowserActionTargets(
+  live: {
+    readonly providerSessionId: string;
+    readonly window: BrowserWindowContext;
+  },
+  input: BrowserUserActionCreateRequest,
+  signal: AbortSignal,
+): Promise<ServiceResult<BrowserUseUserActionValidation>> {
+  const providerResult = await settle(
+    getBrowserUseSession(live.providerSessionId, signal),
+  );
+  signal.throwIfAborted();
+  if (!providerResult.ok) {
+    return providerFailure(providerResult.error);
+  }
+  if (
+    providerResult.value.status !== "active" ||
+    !providerResult.value.cdpUrl
+  ) {
+    return conflict(
+      "The managed Browser is no longer live",
+      "BROWSER_USER_ACTION_BROWSER_NOT_LIVE",
+    );
+  }
+  const validationResult = await settle(
+    validateBrowserUseUserAction(
+      providerResult.value.cdpUrl,
+      {
+        pageTargetId: input.pageTargetId,
+        primaryWindowId: live.window.primaryWindowId,
+        backendNodeIds: input.fields.map((field) => {
+          return field.backendNodeId;
+        }),
+      },
+      signal,
+    ),
+  );
+  signal.throwIfAborted();
+  if (!validationResult.ok) {
+    return validationResult.error instanceof BrowserUseUserActionValidationError
+      ? conflict(
+          browserCreationValidationMessage(validationResult.error),
+          `BROWSER_USER_ACTION_${validationResult.error.code.toUpperCase()}`,
+        )
+      : providerFailure(validationResult.error);
+  }
+  const fieldsError = requestedBrowserFieldsError(
+    input,
+    validationResult.value,
+  );
+  return fieldsError ?? { kind: "ok", value: validationResult.value };
 }
-const resolveBrowserUserActionLifetime$ = command(
+
+const prepareBrowserUserAction$ = command(
   async (
     { get },
-    args: Pick<CreateBrowserUserActionArgs, "orgId" | "userId">,
-    chatThreadId: string,
+    args: CreateBrowserUserActionArgs,
     signal: AbortSignal,
-  ): Promise<ServiceResult<BrowserUserActionLifetime>> => {
+  ): Promise<ServiceResult<PreparedBrowserUserAction>> => {
     const db = get(db$);
+    const [run] = await db
+      .select({
+        chatThreadId: activeAgentRuns.chatThreadId,
+      })
+      .from(activeAgentRuns)
+      .where(
+        and(
+          eq(activeAgentRuns.runId, args.runId),
+          eq(activeAgentRuns.orgId, args.orgId),
+          eq(activeAgentRuns.userId, args.userId),
+          inArray(activeAgentRuns.status, ["pending", "running"]),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!run?.chatThreadId) {
+      return conflict(
+        "Browser user actions require an active chat run",
+        "BROWSER_USER_ACTION_RUN_REQUIRED",
+      );
+    }
     const now = nowDate();
     const [browser] = await db
       .select({
@@ -870,7 +919,7 @@ const resolveBrowserUserActionLifetime$ = command(
         browserChatSessions,
         and(
           eq(browserChatSessions.instanceId, browserOwnerProfiles.instanceId),
-          eq(browserChatSessions.chatThreadId, chatThreadId),
+          eq(browserChatSessions.chatThreadId, run.chatThreadId),
         ),
       )
       .where(
@@ -903,95 +952,13 @@ const resolveBrowserUserActionLifetime$ = command(
         primaryWindowId: browser.window.primaryWindowId,
       },
     };
-
-    return { kind: "ok", value: live };
-  },
-);
-
-const prepareBrowserUserAction$ = command(
-  async (
-    { get, set },
-    args: CreateBrowserUserActionArgs,
-    signal: AbortSignal,
-  ): Promise<ServiceResult<PreparedBrowserUserAction>> => {
-    const db = get(db$);
-    const [run] = await db
-      .select({
-        chatThreadId: activeAgentRuns.chatThreadId,
-      })
-      .from(activeAgentRuns)
-      .where(
-        and(
-          eq(activeAgentRuns.runId, args.runId),
-          eq(activeAgentRuns.orgId, args.orgId),
-          eq(activeAgentRuns.userId, args.userId),
-          inArray(activeAgentRuns.status, ["pending", "running"]),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    if (!run?.chatThreadId) {
-      return conflict(
-        "Browser user actions require an active chat run",
-        "BROWSER_USER_ACTION_RUN_REQUIRED",
-      );
-    }
-    const resolved = await set(
-      resolveBrowserUserActionLifetime$,
-      args,
-      run.chatThreadId,
+    const validated = await validateLiveBrowserActionTargets(
+      live,
+      args.input,
       signal,
     );
-    signal.throwIfAborted();
-    if (resolved.kind === "error") {
-      return resolved;
-    }
-    const live = resolved.value;
-    const providerResult = await settle(
-      getBrowserUseSession(live.providerSessionId, signal),
-    );
-    signal.throwIfAborted();
-    if (!providerResult.ok) {
-      return providerFailure(providerResult.error);
-    }
-    if (
-      providerResult.value.status !== "active" ||
-      !providerResult.value.cdpUrl
-    ) {
-      return conflict(
-        "The managed Browser is no longer live",
-        "BROWSER_USER_ACTION_BROWSER_NOT_LIVE",
-      );
-    }
-    const validationResult = await settle(
-      validateBrowserUseUserAction(
-        providerResult.value.cdpUrl,
-        {
-          pageTargetId: args.input.pageTargetId,
-          primaryWindowId: live.window.primaryWindowId,
-          backendNodeIds: args.input.fields.map((field) => {
-            return field.backendNodeId;
-          }),
-        },
-        signal,
-      ),
-    );
-    signal.throwIfAborted();
-    if (!validationResult.ok) {
-      return validationResult.error instanceof
-        BrowserUseUserActionValidationError
-        ? conflict(
-            browserCreationValidationMessage(validationResult.error),
-            `BROWSER_USER_ACTION_${validationResult.error.code.toUpperCase()}`,
-          )
-        : providerFailure(validationResult.error);
-    }
-    const fieldsError = requestedBrowserFieldsError(
-      args.input,
-      validationResult.value,
-    );
-    if (fieldsError) {
-      return fieldsError;
+    if (validated.kind === "error") {
+      return validated;
     }
     return {
       kind: "ok",
@@ -999,7 +966,7 @@ const prepareBrowserUserAction$ = command(
         chatThreadId: run.chatThreadId,
         providerSessionId: live.providerSessionId,
         window: live.window,
-        validation: validationResult.value,
+        validation: validated.value,
       },
     };
   },
@@ -1174,41 +1141,20 @@ const persistBrowserUserAction = command(
       db
         .update(browserChatSessions)
         .set({
-          expiresAt: sql`least(greatest(${browserChatSessions.expiresAt}, ${plan.leaseClock.at} + ${IDLE_LEASE_MS} * interval '1 millisecond'), (${new QueryBuilder().select({ timeoutAt: browserOwnerProfiles.timeoutAt }).from(browserOwnerProfiles).where(eq(browserOwnerProfiles.instanceId, prepared.window.instanceId))}))`,
+          expiresAt: extendedLeaseExpiresAtSql(
+            prepared.window.instanceId,
+            sql`${plan.leaseClock.at} + ${IDLE_LEASE_MS} * interval '1 millisecond'`,
+          ),
           updatedAt: sql`${plan.leaseClock.at}`,
         })
         .from(plan.leaseClock)
         .where(
           and(
             eq(plan.leaseClock.providerSessionId, prepared.providerSessionId),
-            eq(browserChatSessions.chatThreadId, prepared.chatThreadId),
-            eq(browserChatSessions.instanceId, prepared.window.instanceId),
-            eq(
-              browserChatSessions.primaryWindowId,
-              prepared.window.primaryWindowId,
-            ),
-            eq(browserChatSessions.state, "active"),
-            gt(browserChatSessions.expiresAt, plan.leaseClock.at),
-            exists(
-              new QueryBuilder()
-                .select({ id: browserOwnerProfiles.id })
-                .from(browserOwnerProfiles)
-                .where(
-                  and(
-                    eq(browserOwnerProfiles.orgId, args.orgId),
-                    eq(browserOwnerProfiles.userId, args.userId),
-                    eq(
-                      browserOwnerProfiles.instanceId,
-                      prepared.window.instanceId,
-                    ),
-                    eq(
-                      browserOwnerProfiles.providerSessionId,
-                      prepared.providerSessionId,
-                    ),
-                    eq(browserOwnerProfiles.status, "active"),
-                    gt(browserOwnerProfiles.timeoutAt, plan.leaseClock.at),
-                  ),
-                ),
+            inputWindowCondition(
+              { ...args, ...prepared },
+              prepared.window,
+              plan.leaseClock.at,
             ),
           ),
         )
@@ -1318,36 +1264,21 @@ export const readBrowserUserAction$ = command(
       row.applyStartedAt.getTime() <= nowDate().getTime() - APPLY_STUCK_AFTER_MS
     ) {
       const now = nowDate();
-      const [uncertain] = await db
-        .update(browserUserActionRequests)
-        .set({
-          status: "uncertain",
-          completedAt: now,
-        })
-        .where(
-          and(
-            eq(
-              browserUserActionRequests.requestTokenHash,
-              row.requestTokenHash,
-            ),
-            eq(browserUserActionRequests.status, "applying"),
-            lt(
-              browserUserActionRequests.applyStartedAt,
-              new Date(now.getTime() - APPLY_STUCK_AFTER_MS),
-            ),
+      const uncertain = await set(
+        transitionBrowserUserAction$,
+        {
+          requestTokenHash: row.requestTokenHash,
+          fromStatus: "applying",
+          extraWhere: lt(
+            browserUserActionRequests.applyStartedAt,
+            new Date(now.getTime() - APPLY_STUCK_AFTER_MS),
           ),
-        )
-        .returning();
-      signal.throwIfAborted();
+          next: { status: "uncertain", completedAt: now },
+        },
+        signal,
+      );
       row = uncertain ?? (await set(loadExactBrowserUserActionRequest$, row));
       signal.throwIfAborted();
-      if (uncertain) {
-        await publishBrowserUserActionChangedSafely(
-          uncertain.userId,
-          uncertain.chatThreadId,
-        );
-        signal.throwIfAborted();
-      }
     }
     signal.throwIfAborted();
     if (!row) {
@@ -1472,39 +1403,33 @@ const materializeBrowserFileChoice$ = command(
   },
 );
 
+const FIELD_ENTRY_KEYS: Readonly<
+  Partial<Record<BrowserUserActionInputField["fieldKind"], string>>
+> = {
+  range: "observedValue",
+  color: "observedColor",
+  select: "optionIndexes",
+  checkbox: "checked",
+  radio: "memberIndex",
+  file: "files",
+};
+
 function submittedValueMatchesField(
   field: BrowserUserActionInputField,
   entry: SubmittedBrowserValue,
 ): boolean {
-  if (
-    ("observedValue" in entry && field.fieldKind !== "range") ||
-    ("observedColor" in entry && field.fieldKind !== "color")
-  ) {
-    return false;
+  const expectedKey = FIELD_ENTRY_KEYS[field.fieldKind];
+  if (expectedKey === "files") {
+    return "files" in entry && validSubmittedFiles(entry);
   }
-  switch (field.fieldKind) {
-    case "range": {
-      return "observedValue" in entry;
-    }
-    case "color": {
-      return "observedColor" in entry;
-    }
-    case "select": {
-      return "optionIndexes" in entry;
-    }
-    case "checkbox": {
-      return "checked" in entry;
-    }
-    case "radio": {
-      return "memberIndex" in entry;
-    }
-    case "file": {
-      return "files" in entry && validSubmittedFiles(entry);
-    }
-    default: {
-      return "value" in entry;
-    }
+  if (expectedKey) {
+    return expectedKey in entry;
   }
+  return (
+    "value" in entry &&
+    !("observedValue" in entry) &&
+    !("observedColor" in entry)
+  );
 }
 
 function submittedValues(
@@ -1541,17 +1466,15 @@ function submittedValues(
       const entry = values.get(field.key);
       return (
         !entry ||
-        ("observedValue" in entry || "observedColor" in entry
-          ? entry.value.length === 0
-          : "optionIndexes" in entry
-            ? entry.optionIndexes.length === 0
-            : "checked" in entry
-              ? entry.checked !== true
-              : "memberIndex" in entry
-                ? entry.memberIndex < 0
-                : "files" in entry
-                  ? entry.operation === "clear"
-                  : entry.value.length === 0)
+        ("optionIndexes" in entry
+          ? entry.optionIndexes.length === 0
+          : "checked" in entry
+            ? entry.checked !== true
+            : "memberIndex" in entry
+              ? entry.memberIndex < 0
+              : "files" in entry
+                ? entry.operation === "clear"
+                : entry.value.length === 0)
       );
     })
   ) {
@@ -1598,6 +1521,17 @@ type BrowserInputInspection =
       readonly controls: readonly BrowserUseControlInspection[];
     };
 
+function exactTargetFieldBase(field: BrowserUserActionInputField) {
+  return {
+    backendNodeId: field.backendNodeId,
+    fingerprint: field.fingerprint,
+    ...(field.radioMemberNodeIds
+      ? { radioMemberNodeIds: field.radioMemberNodeIds }
+      : {}),
+    required: field.required,
+  };
+}
+
 async function inspectPendingBrowserUserAction(
   row: RequestRow,
   payload: BrowserUserActionPayload,
@@ -1622,16 +1556,7 @@ async function inspectPendingBrowserUserAction(
       provider.value.cdpUrl,
       {
         ...exactInputTarget(payload),
-        fields: payload.target.fields.map((field) => {
-          return {
-            backendNodeId: field.backendNodeId,
-            fingerprint: field.fingerprint,
-            ...(field.radioMemberNodeIds
-              ? { radioMemberNodeIds: field.radioMemberNodeIds }
-              : {}),
-            required: field.required,
-          };
-        }),
+        fields: payload.target.fields.map(exactTargetFieldBase),
       },
       signal,
       attemptId,
@@ -1645,7 +1570,7 @@ async function inspectPendingBrowserUserAction(
 
 export const preflightBrowserUserAction$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -1653,19 +1578,11 @@ export const preflightBrowserUserAction$ = command(
     },
     signal: AbortSignal,
   ): Promise<ServiceResult<BrowserUserActionResponse>> => {
-    const db = set(writeDb$);
-    const located = await set(loadOwnedBrowserUserActionRequest$, args, signal);
-    signal.throwIfAborted();
-    if (!located) {
-      return notFound();
+    const owned = await set(loadOwnedAction$, args, signal);
+    if (owned.kind === "error") {
+      return owned;
     }
-    const payload = decodePayload(located);
-    if (!payload) {
-      return conflict(
-        "Browser user-action request payload is unavailable",
-        "BROWSER_USER_ACTION_UNAVAILABLE",
-      );
-    }
+    const { row: located, payload } = owned.value;
     if (located.status !== "pending") {
       return conflict("Browser input is no longer pending");
     }
@@ -1697,42 +1614,20 @@ export const preflightBrowserUserAction$ = command(
       return await expiredAfterNotify(current);
     }
     if (inspection.kind === "stale") {
-      const [stale] = await db
-        .update(browserUserActionRequests)
-        .set({ status: "stale", completedAt: nowDate() })
-        .where(
-          and(
-            eq(
-              browserUserActionRequests.requestTokenHash,
-              current.requestTokenHash,
-            ),
-            eq(browserUserActionRequests.status, "pending"),
-          ),
-        )
-        .returning();
-      signal.throwIfAborted();
+      const stale = await set(
+        transitionBrowserUserAction$,
+        {
+          requestTokenHash: current.requestTokenHash,
+          fromStatus: "pending",
+          next: { status: "stale", completedAt: nowDate() },
+        },
+        signal,
+      );
       if (!stale) {
         return conflict("Browser input state changed during preflight");
       }
-      await publishBrowserUserActionChangedSafely(
-        stale.userId,
-        stale.chatThreadId,
-      );
+      await set(cleanupTemporaryBrowserFiles$, stale.requestTokenHash, payload);
       signal.throwIfAborted();
-      if (payload.target.fields[0]?.fieldKind === "file") {
-        const cleanup = await settle(
-          get(
-            deleteS3Objects(
-              env("R2_USER_STORAGES_BUCKET_NAME"),
-              temporaryBrowserFileKeys(stale.requestTokenHash),
-            ),
-          ),
-        );
-        signal.throwIfAborted();
-        if (!cleanup.ok) {
-          L.warn("Temporary Browser file cleanup failed");
-        }
-      }
       return {
         kind: "ok",
         value: publicRequest(stale, args.requestToken, payload),
@@ -1755,47 +1650,29 @@ function browserApplyField(
   entry: SubmittedBrowserValue | undefined,
   fileContents?: BrowserUseUserActionExactTarget["fields"][number]["fileChoice"],
 ): BrowserUseUserActionExactTarget["fields"][number] {
-  return {
-    backendNodeId: field.backendNodeId,
-    fingerprint: field.fingerprint,
-    ...(field.radioMemberNodeIds
-      ? { radioMemberNodeIds: field.radioMemberNodeIds }
-      : {}),
-    required: field.required,
-    ...(entry === undefined
-      ? {}
-      : "observedValue" in entry
-        ? { rangeChoice: entry }
-        : "observedColor" in entry
-          ? { colorChoice: entry }
-          : "value" in entry
-            ? { value: entry.value }
-            : "checked" in entry
-              ? {
-                  checkbox: {
-                    checked: entry.checked,
-                    observedChecked: entry.observedChecked,
-                  },
-                }
-              : "files" in entry
-                ? fileContents
-                  ? { fileChoice: fileContents }
-                  : {}
-                : "memberIndex" in entry
-                  ? {
-                      radioChoice: {
-                        memberIndex: entry.memberIndex,
-                        observedSelectedIndex: entry.observedSelectedIndex,
-                        groupFingerprint: entry.groupFingerprint,
-                      },
-                    }
-                  : {
-                      selection: {
-                        optionIndexes: entry.optionIndexes,
-                        optionSetFingerprint: entry.optionSetFingerprint,
-                      },
-                    }),
-  };
+  const base = exactTargetFieldBase(field);
+  if (!entry) {
+    return base;
+  }
+  if ("observedValue" in entry) {
+    return { ...base, rangeChoice: entry };
+  }
+  if ("observedColor" in entry) {
+    return { ...base, colorChoice: entry };
+  }
+  if ("value" in entry) {
+    return { ...base, value: entry.value };
+  }
+  if ("checked" in entry) {
+    return { ...base, checkbox: entry };
+  }
+  if ("files" in entry) {
+    return fileContents ? { ...base, fileChoice: fileContents } : base;
+  }
+  if ("memberIndex" in entry) {
+    return { ...base, radioChoice: entry };
+  }
+  return { ...base, selection: entry };
 }
 
 const applyClaimedBrowserUserAction$ = command(
@@ -1815,42 +1692,58 @@ const applyClaimedBrowserUserAction$ = command(
     // restored pending state, each conditional on the claim still applying.
     // Provider work is cancellable; the guarded compensation writes below
     // must settle at their existing exits before cancellation propagates.
+    const restorePending = () => {
+      return set(transitionBrowserUserAction$, {
+        requestTokenHash: claimed.requestTokenHash,
+        fromStatus: "applying",
+        next: { status: "pending", applyStartedAt: null },
+      });
+    };
+    const finish = async (
+      status: "succeeded" | "stale" | "uncertain",
+    ): Promise<ServiceResult<RequestRow>> => {
+      const terminal = await set(transitionBrowserUserAction$, {
+        requestTokenHash: claimed.requestTokenHash,
+        fromStatus: "applying",
+        next: { status, completedAt: nowDate() },
+      });
+      return terminal
+        ? { kind: "ok", value: terminal }
+        : conflict("Browser input state changed during application");
+    };
     const leased = await settleIncludingAbort(
       set(touchExactProvider$, claimed, providerSignal),
     );
     if (!leased.ok) {
-      await set(restorePending$, claimed.requestTokenHash);
+      await restorePending();
       throw leased.error;
     }
     if (!leased.value) {
-      const terminal = await set(finalize$, claimed.requestTokenHash, "stale");
-      return terminal
-        ? { kind: "ok", value: terminal }
-        : conflict("Browser input state changed during application");
+      return await finish("stale");
     }
-    const target = exactInputTarget(payload);
     const provider = await settleIncludingAbort(
       getBrowserUseSession(claimed.providerSessionId, providerSignal),
     );
-    if (!provider.ok) {
-      await set(restorePending$, claimed.requestTokenHash);
-      return providerFailure(provider.error);
-    }
-    if (provider.value.status !== "active" || !provider.value.cdpUrl) {
-      await set(restorePending$, claimed.requestTokenHash);
-      return providerFailure(new Error("Browser provider is not active"));
+    if (
+      !provider.ok ||
+      provider.value.status !== "active" ||
+      !provider.value.cdpUrl
+    ) {
+      await restorePending();
+      return providerFailure(
+        provider.ok
+          ? new Error("Browser provider is not active")
+          : provider.error,
+      );
     }
     if (!(await set(requestHasLiveBrowser$, claimed))) {
-      const terminal = await set(finalize$, claimed.requestTokenHash, "stale");
-      return terminal
-        ? { kind: "ok", value: terminal }
-        : conflict("Browser input state changed during application");
+      return await finish("stale");
     }
     const operation = await settle(
       applyBrowserUseUserAction(
         provider.value.cdpUrl,
         {
-          ...target,
+          ...exactInputTarget(payload),
           fields: payload.target.fields.map((field) => {
             return browserApplyField(
               field,
@@ -1867,43 +1760,32 @@ const applyClaimedBrowserUserAction$ = command(
         operation.error instanceof BrowserUseUserActionMutationError &&
         operation.error.writeStarted
       ) {
-        const terminal = await set(
-          finalize$,
-          claimed.requestTokenHash,
-          "uncertain",
-        );
-        return terminal
-          ? { kind: "ok", value: terminal }
-          : conflict("Browser input state changed during application");
+        return await finish("uncertain");
       }
-      await set(restorePending$, claimed.requestTokenHash);
+      await restorePending();
       return providerFailure(operation.error);
     }
     if (operation.value === "invalid") {
-      await set(restorePending$, claimed.requestTokenHash);
+      await restorePending();
       return conflict(
         "Browser input does not meet the website control constraints",
         "BROWSER_USER_ACTION_INVALID_VALUE",
       );
     }
-    const terminal = await set(
-      finalize$,
-      claimed.requestTokenHash,
+    const result = await finish(
       operation.value === "succeeded" &&
         !(await set(requestHasLiveBrowser$, claimed))
         ? "uncertain"
         : operation.value,
     );
     providerSignal.throwIfAborted();
-    return terminal
-      ? { kind: "ok", value: terminal }
-      : conflict("Browser input state changed during application");
+    return result;
   },
 );
 
 export const applyBrowserUserAction$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -1913,18 +1795,11 @@ export const applyBrowserUserAction$ = command(
     signal: AbortSignal,
   ): Promise<ServiceResult<BrowserUserActionResponse>> => {
     const db = set(writeDb$);
-    const located = await set(loadOwnedBrowserUserActionRequest$, args, signal);
-    signal.throwIfAborted();
-    if (!located) {
-      return notFound();
+    const owned = await set(loadOwnedAction$, args, signal);
+    if (owned.kind === "error") {
+      return owned;
     }
-    const payload = decodePayload(located);
-    if (!payload) {
-      return conflict(
-        "Browser user-action request payload is unavailable",
-        "BROWSER_USER_ACTION_UNAVAILABLE",
-      );
-    }
+    const { row: located, payload } = owned.value;
     if (located.status !== "pending") {
       return conflict("Browser input has already been claimed");
     }
@@ -1978,7 +1853,11 @@ export const applyBrowserUserAction$ = command(
     // A committed claim must be settled before cancellation propagates.
     if (signal.aborted) {
       if (claimed) {
-        await set(restorePending$, claimed.requestTokenHash);
+        await set(transitionBrowserUserAction$, {
+          requestTokenHash: claimed.requestTokenHash,
+          fromStatus: "applying",
+          next: { status: "pending", applyStartedAt: null },
+        });
       }
       signal.throwIfAborted();
     }
@@ -1996,23 +1875,11 @@ export const applyBrowserUserAction$ = command(
       signal.throwIfAborted();
       return applied;
     }
-    if (
-      payload.target.fields.length === 1 &&
-      payload.target.fields[0]?.fieldKind === "file"
-    ) {
-      const cleanup = await settle(
-        get(
-          deleteS3Objects(
-            env("R2_USER_STORAGES_BUCKET_NAME"),
-            temporaryBrowserFileKeys(applied.value.requestTokenHash),
-          ),
-        ),
-      );
-      signal.throwIfAborted();
-      if (!cleanup.ok) {
-        L.warn("Temporary Browser file cleanup failed");
-      }
-    }
+    await set(
+      cleanupTemporaryBrowserFiles$,
+      applied.value.requestTokenHash,
+      payload,
+    );
     signal.throwIfAborted();
     return {
       kind: "ok",
@@ -2023,7 +1890,7 @@ export const applyBrowserUserAction$ = command(
 
 export const cancelBrowserUserAction$ = command(
   async (
-    { get, set },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
@@ -2031,19 +1898,11 @@ export const cancelBrowserUserAction$ = command(
     },
     signal: AbortSignal,
   ): Promise<ServiceResult<BrowserUserActionResponse>> => {
-    const db = set(writeDb$);
-    const row = await set(loadOwnedBrowserUserActionRequest$, args, signal);
-    signal.throwIfAborted();
-    if (!row) {
-      return notFound();
+    const owned = await set(loadOwnedAction$, args, signal);
+    if (owned.kind === "error") {
+      return owned;
     }
-    const payload = decodePayload(row);
-    if (!payload) {
-      return conflict(
-        "Browser user-action request payload is unavailable",
-        "BROWSER_USER_ACTION_UNAVAILABLE",
-      );
-    }
+    const { row, payload } = owned.value;
     let current = row;
     if (current.status !== "cancelled") {
       if (!(await set(requestHasLiveBrowser$, current))) {
@@ -2054,51 +1913,25 @@ export const cancelBrowserUserAction$ = command(
           "Browser user-action state no longer permits this action",
         );
       }
-      const [updated] = await db
-        .update(browserUserActionRequests)
-        .set({
-          status: "cancelled",
-          completedAt: nowDate(),
-        })
-        .where(
-          and(
-            eq(
-              browserUserActionRequests.requestTokenHash,
-              current.requestTokenHash,
-            ),
-            eq(browserUserActionRequests.status, "pending"),
-          ),
-        )
-        .returning();
-      signal.throwIfAborted();
+      const updated = await set(
+        transitionBrowserUserAction$,
+        {
+          requestTokenHash: current.requestTokenHash,
+          fromStatus: "pending",
+          next: { status: "cancelled", completedAt: nowDate() },
+        },
+        signal,
+      );
       if (!updated) {
         return conflict("Browser user-action state changed");
       }
-      await publishBrowserUserActionChangedSafely(
-        updated.userId,
-        updated.chatThreadId,
-      );
-      signal.throwIfAborted();
       current = updated;
     }
-    const result: ServiceResult<BrowserUserActionResponse> = {
+    await set(cleanupTemporaryBrowserFiles$, row.requestTokenHash, payload);
+    signal.throwIfAborted();
+    return {
       kind: "ok",
       value: publicRequest(current, args.requestToken, payload),
     };
-    if (decodePayload(row)?.target.fields[0]?.fieldKind === "file") {
-      const cleanup = await settle(
-        get(
-          deleteS3Objects(
-            env("R2_USER_STORAGES_BUCKET_NAME"),
-            temporaryBrowserFileKeys(row.requestTokenHash),
-          ),
-        ),
-      );
-      signal.throwIfAborted();
-      if (!cleanup.ok) {
-        L.warn("Temporary Browser file cleanup failed");
-      }
-    }
-    return result;
   },
 );

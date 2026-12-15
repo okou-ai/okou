@@ -1,5 +1,5 @@
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
-import { command, computed } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import { constrainBrowserDisplay } from "@okouai/core/browser-display";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -7,11 +7,17 @@ import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import type { RouteEntry } from "../route-entry";
-import { browserErrorResponse as errorResponse } from "../services/browser-error";
+import {
+  browserErrorResponse as errorResponse,
+  type BrowserServiceError,
+} from "../services/browser-error";
 import { createBrowserGraph } from "../services/browser.service";
 
-function viewerModeError(tokenType: string, includeViewer: boolean) {
-  return includeViewer && tokenType !== "session"
+const requireViewerAccess$ = command(({ get, set }, includeViewer: boolean) => {
+  if (includeViewer) {
+    set(setResHeader$, "Cache-Control", "no-store");
+  }
+  return includeViewer && get(organizationAuthContext$).tokenType !== "session"
     ? errorResponse({
         kind: "error",
         status: 403,
@@ -19,7 +25,7 @@ function viewerModeError(tokenType: string, includeViewer: boolean) {
         message: "Browser viewer connections require a signed-in session",
       })
     : null;
-}
+});
 
 const runBrowserInput$ = computed((get) => {
   const auth = get(organizationAuthContext$);
@@ -51,33 +57,53 @@ const resizeBrowserInput$ = computed(async (get) => {
 });
 const resizeBrowser = createBrowserGraph(resizeBrowserInput$);
 
-const leaseBody$ = bodyResultOf(browserContract.lease);
-const leaseBrowserInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const body = await get(leaseBody$);
+function browserActionRoute<T, B>(
+  body$: ReturnType<typeof bodyResultOf>,
+  action$: Command<
+    Promise<{ readonly kind: "ok"; readonly value: T } | BrowserServiceError>,
+    [AbortSignal]
+  >,
+  formatBody: (value: T) => B,
+) {
+  return command(async ({ get, set }, signal: AbortSignal) => {
+    const body = await get(body$);
     signal.throwIfAborted();
     if (!body.ok) {
       return body.response;
     }
-    const result = await set(runBrowser.lease$, signal);
+    const result = await set(action$, signal);
     return result.kind === "error"
       ? errorResponse(result)
-      : { status: 200 as const, body: { browser: result.value } };
+      : { status: 200 as const, body: formatBody(result.value) };
+  });
+}
+
+const leaseBrowserInner$ = browserActionRoute(
+  bodyResultOf(browserContract.lease),
+  runBrowser.lease$,
+  (browser) => {
+    return { browser };
   },
 );
-
-const leaseByThreadBody$ = bodyResultOf(browserContract.leaseByThread);
-const leaseBrowserByThreadInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const body = await get(leaseByThreadBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(threadBrowser.lease$, signal);
-    return result.kind === "error"
-      ? errorResponse(result)
-      : { status: 200 as const, body: { browser: result.value } };
+const leaseBrowserByThreadInner$ = browserActionRoute(
+  bodyResultOf(browserContract.leaseByThread),
+  threadBrowser.lease$,
+  (browser) => {
+    return { browser };
+  },
+);
+const closeBrowserInner$ = browserActionRoute(
+  bodyResultOf(browserContract.close),
+  threadBrowser.close$,
+  (value) => {
+    return value;
+  },
+);
+const resizeBrowserByThreadInner$ = browserActionRoute(
+  resizeByThreadBody$,
+  resizeBrowser.resize$,
+  (browser) => {
+    return { browser };
   },
 );
 
@@ -109,12 +135,8 @@ const openBrowserInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const auth = get(organizationAuthContext$);
   const includeViewer = get(openQuery$)?.viewer === "native";
-  if (includeViewer) {
-    set(setResHeader$, "Cache-Control", "no-store");
-  }
-  const denied = viewerModeError(auth.tokenType, includeViewer);
+  const denied = set(requireViewerAccess$, includeViewer);
   if (denied) {
     return denied;
   }
@@ -130,35 +152,6 @@ const openBrowserInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       };
 });
 
-const closeBody$ = bodyResultOf(browserContract.close);
-const closeBrowserInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const body = await get(closeBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(threadBrowser.close$, signal);
-    return result.kind === "error"
-      ? errorResponse(result)
-      : { status: 200 as const, body: result.value };
-  },
-);
-
-const resizeBrowserByThreadInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const body = await get(resizeByThreadBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-    const result = await set(resizeBrowser.resize$, signal);
-    return result.kind === "error"
-      ? errorResponse(result)
-      : { status: 200 as const, body: { browser: result.value } };
-  },
-);
-
 const currentBrowserInner$ = command(async ({ set }, signal: AbortSignal) => {
   const result = await set(runBrowser.present$, false, signal);
   return result.kind === "error"
@@ -168,12 +161,8 @@ const currentBrowserInner$ = command(async ({ set }, signal: AbortSignal) => {
 
 const getQuery$ = queryOf(browserContract.get);
 const getBrowserInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
   const includeViewer = get(getQuery$)?.viewer === "native";
-  if (includeViewer) {
-    set(setResHeader$, "Cache-Control", "no-store");
-  }
-  const denied = viewerModeError(auth.tokenType, includeViewer);
+  const denied = set(requireViewerAccess$, includeViewer);
   if (denied) {
     return denied;
   }
@@ -183,35 +172,27 @@ const getBrowserInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     : { status: 200 as const, body: result.value };
 });
 
-const browserReadAuth = Object.freeze({
-  requireOrganization: true,
-  missingOrganizationStatus: 401 as const,
-  requiredCapability: "browser:read" as const,
-  accept: Object.freeze(["session", "agent"] as const),
-});
+function browserAuth<
+  C extends "browser:read" | "browser:write",
+  const A extends readonly ("session" | "agent")[],
+>(requiredCapability: C, accept: A) {
+  return Object.freeze({
+    requireOrganization: true,
+    missingOrganizationStatus: 401 as const,
+    requiredCapability,
+    accept: Object.freeze(accept),
+  });
+}
 
-const browserWriteAuth = Object.freeze({
-  requireOrganization: true,
-  missingOrganizationStatus: 401 as const,
-  requiredCapability: "browser:write" as const,
-  accept: Object.freeze(["agent"] as const),
-});
-
+const browserReadAuth = browserAuth("browser:read", ["session", "agent"]);
+const browserWriteAuth = browserAuth("browser:write", ["agent"]);
 // Keeping a browser alive and restarting a suspended one are viewer actions, so
 // the signed-in owner may call them without a live run.
-const browserViewerWriteAuth = Object.freeze({
-  requireOrganization: true,
-  missingOrganizationStatus: 401 as const,
-  requiredCapability: "browser:write" as const,
-  accept: Object.freeze(["session", "agent"] as const),
-});
-
-const browserCurrentAuth = Object.freeze({
-  requireOrganization: true,
-  missingOrganizationStatus: 401 as const,
-  requiredCapability: "browser:read" as const,
-  accept: Object.freeze(["agent"] as const),
-});
+const browserViewerWriteAuth = browserAuth("browser:write", [
+  "session",
+  "agent",
+]);
+const browserCurrentAuth = browserAuth("browser:read", ["agent"]);
 
 export const browserRoutes: readonly RouteEntry[] = [
   {
