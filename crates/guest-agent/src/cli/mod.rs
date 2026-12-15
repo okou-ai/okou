@@ -1357,7 +1357,10 @@ async fn execute_cli_inner(
     let mut pi_user_cancelled = false;
     let mut jsonl_result = None;
     let mut post_result_cleanup_jsonl_result = None;
-    let event_result: Result<(), AgentError> = loop {
+    // Keep the event loop inside an async block so early `?` returns from
+    // process-exit probes still await background usage probe cleanup.
+    let loop_result: Result<Result<(), AgentError>, AgentError> = async {
+        let event_result: Result<(), AgentError> = loop {
         tokio::select! {
             () = user_cancellation.cancelled(), if !user_cancellation_handled && exit_state.observed.is_none() => {
                 match exit_state.try_observe(
@@ -1981,10 +1984,14 @@ async fn execute_cli_inner(
             }
         }
     };
+        Ok(event_result)
+    }
+    .await;
 
     if let Some(trigger) = claude_subscription_usage_trigger {
         trigger.cancel_and_cleanup().await;
     }
+    let event_result = loop_result?;
     drop(pi_rpc_response_tx);
     drop(pi_rpc_startup_tx);
     active_input_controller.close_terminal();
