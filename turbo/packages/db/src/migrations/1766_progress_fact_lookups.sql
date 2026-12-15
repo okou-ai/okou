@@ -1,0 +1,2 @@
+CREATE INDEX "idx_get_started_task_progress_user" ON "get_started_task_facts" USING btree (("input"->>'type'),"user_id") WHERE "get_started_task_facts"."input"->>'type' in ('connector.oauth-authorized', 'workflow.run-completed', 'invitation.accepted', 'imessage.identity-linked', 'slack.oauth-authorized');--> statement-breakpoint
+CREATE INDEX "idx_get_started_task_progress_slack" ON "get_started_task_facts" USING btree ("org_id") WHERE "get_started_task_facts"."input"->>'type' = 'slack.oauth-authorized';
