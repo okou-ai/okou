@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import {
   WebSocketPair,
   type Request,
 } from "miniflare";
-import { expect, onTestFinished, type TestContext } from "vitest";
+import { afterAll, beforeAll, expect, type TestContext } from "vitest";
 import {
   boolean,
   number,
@@ -30,6 +31,8 @@ export const CONTROL_SECRET = "test-gateway-control-secret-32-characters";
 export const GATEWAY_SECRET = "test-api-hmac-secret-32-characters";
 export const BOT_TOKEN = "test-discord-bot-token";
 
+const TEST_RELAY_HEADER = "x-test-relay-id";
+
 const packetSchema = object({ op: number(), d: zUnknown() });
 type Packet = zInfer<typeof packetSchema>;
 
@@ -38,6 +41,71 @@ const healthObservationSchema = object({
   pending: number(),
   connection: object({ stage: string() }),
 });
+
+function defaultBindings(bindings: Record<string, string> = {}) {
+  return {
+    DISCORD_GATEWAY_ENVIRONMENT: "test",
+    DISCORD_GATEWAY_ENABLED: "true",
+    DISCORD_GATEWAY_SHARD_ID: "0",
+    DISCORD_GATEWAY_SHARD_COUNT: "1",
+    DISCORD_APPLICATION_ID: APPLICATION_ID,
+    DISCORD_BOT_TOKEN: BOT_TOKEN,
+    DISCORD_GATEWAY_SECRET: GATEWAY_SECRET,
+    DISCORD_GATEWAY_CONTROL_SECRET: CONTROL_SECRET,
+    DISCORD_API_ORIGIN: "https://api.example.test",
+    ...bindings,
+  };
+}
+
+function workerPath(): string {
+  return fileURLToPath(new URL("../../dist/index.js", import.meta.url).href);
+}
+
+// Isolate each test in its own Durable Object on a shared Miniflare runtime
+// without modifying the production Worker or DiscordGateway class.
+function isolatedWorkerSource() {
+  const dist = fileURLToPath(new URL("../../dist/", import.meta.url).href);
+  const path = join(dist, "index.js");
+  return {
+    modules: [
+      {
+        type: "ESModule" as const,
+        path: join(dist, "relay-isolation.mjs"),
+        contents: `
+          import worker, { DiscordGateway } from "./index.js";
+          export { DiscordGateway };
+          const HEADER = ${JSON.stringify(TEST_RELAY_HEADER)};
+          export default {
+            fetch(request, env, ctx) {
+              const relayId = request.headers.get(HEADER);
+              if (!relayId) return worker.fetch(request, env, ctx);
+              const headers = new Headers(request.headers);
+              headers.delete(HEADER);
+              const cleanRequest = new Request(request, { headers });
+              const namespace = env.DISCORD_GATEWAY;
+              const isolatedNamespace = {
+                idFromName(name) {
+                  return namespace.idFromName(\`\${relayId}:\${name}\`);
+                },
+                get(id) {
+                  return namespace.get(id);
+                },
+              };
+              const isolatedEnv = new Proxy(env, {
+                get(target, prop) {
+                  if (prop === "DISCORD_GATEWAY") return isolatedNamespace;
+                  return Reflect.get(target, prop, target);
+                },
+              });
+              return worker.fetch(cleanRequest, isolatedEnv, ctx);
+            },
+          };
+        `,
+      },
+      { type: "ESModule" as const, path },
+    ],
+  };
+}
 
 class Events<T> {
   private readonly buffered: T[] = [];
@@ -160,7 +228,7 @@ export interface Delivery {
   method: string;
 }
 
-export class RelayFixture {
+export abstract class RelayFixture {
   readonly connections = new Events<GatewayConnection>();
   readonly discoveries = new Events<{ authorization: string | null }>();
   readonly applications = new Events<{ authorization: string | null }>();
@@ -189,42 +257,41 @@ export class RelayFixture {
       max_concurrency: 1,
     },
   };
-  private runtime: Miniflare;
+  protected stopping = false;
+  protected touched = false;
+  private readonly stopped = Promise.withResolvers<Response>();
 
-  constructor(
-    private readonly directory: string,
-    private readonly bindings: Record<string, string>,
-  ) {
-    this.runtime = this.createRuntime();
+  constructor(protected readonly context: TestContext) {}
+
+  protected abstract getRuntime(): Miniflare;
+
+  protected extraHeaders(): Record<string, string> {
+    return {};
   }
 
-  private createRuntime(): Miniflare {
-    // Miniflare owns the workerd process and real SQLite Durable Object storage.
-    // Its external service boundary also supports WebSocket upgrades, unlike
-    // Node HTTP interception, so HTTP and Discord frames share this handler.
-    return new Miniflare(
-      convertV4MiniflareOptions({
-        name: "discord-relay-test",
-        scriptPath: fileURLToPath(
-          new URL("../../dist/index.js", import.meta.url).href,
-        ),
-        modules: true,
-        compatibilityDate: "2026-09-01",
-        cf: false,
-        telemetry: { enabled: false },
-        resourcePersistencePath: this.directory,
-        durableObjects: {
-          DISCORD_GATEWAY: { className: "DiscordGateway", useSQLite: true },
-        },
-        bindings: this.bindings,
-        outboundService: (request) => {
-          return this.handleExternalRequest(request);
-        },
-      }),
+  protected markStopping(): void {
+    if (this.stopping) return;
+    this.stopping = true;
+    this.stopped.resolve(
+      new Response("Relay session stopped", { status: 599 }),
     );
   }
 
-  private async handleExternalRequest(request: Request): Promise<Response> {
+  protected closeConnections(): void {
+    for (const connection of this.opened) {
+      if (
+        connection.socket.readyState === WebSocket.READY_STATE_OPEN ||
+        connection.socket.readyState === WebSocket.READY_STATE_CONNECTING
+      ) {
+        connection.socket.close(1000, "Test finished");
+      }
+    }
+  }
+
+  async handleExternalRequest(request: Request): Promise<Response> {
+    if (this.stopping) {
+      return new Response("Relay session stopped", { status: 599 });
+    }
     if (request.url === "https://discord.com/api/v10/gateway/bot") {
       expect(request.headers.get("Authorization")).toBe(`Bot ${BOT_TOKEN}`);
       this.discoveries.push({
@@ -259,16 +326,20 @@ export class RelayFixture {
         contentType: request.headers.get("Content-Type"),
         method: request.method,
       };
+      if (this.stopping) {
+        return new Response("Relay session stopped", { status: 599 });
+      }
       this.forwarded.push(delivery);
       this.deliveries.push(delivery);
-      return this.reply(delivery);
+      return Promise.race([
+        Promise.resolve().then(() => {
+          return this.reply(delivery);
+        }),
+        this.stopped.promise,
+      ]);
     }
     this.unhandled.push(`${request.method} ${request.url}`);
     return new Response("Unhandled external request", { status: 599 });
-  }
-
-  async ready(): Promise<void> {
-    await this.runtime.ready;
   }
 
   request(
@@ -276,11 +347,17 @@ export class RelayFixture {
     token: string | null = CONTROL_SECRET,
     signal?: AbortSignal,
   ) {
-    return this.runtime.dispatchFetch(`https://relay.example.test${path}`, {
-      method: ["/health", "/dead-letters"].includes(path) ? "GET" : "POST",
-      headers: token === null ? {} : { Authorization: `Bearer ${token}` },
-      signal,
-    });
+    this.touched = true;
+    const headers: Record<string, string> = { ...this.extraHeaders() };
+    if (token !== null) headers.Authorization = `Bearer ${token}`;
+    return this.getRuntime().dispatchFetch(
+      `https://relay.example.test${path}`,
+      {
+        method: ["/health", "/dead-letters"].includes(path) ? "GET" : "POST",
+        headers,
+        signal,
+      },
+    );
   }
 
   async health() {
@@ -290,14 +367,15 @@ export class RelayFixture {
   }
 
   async waitForHealth(
-    test: Pick<TestContext, "onTestFailed" | "signal" | "task">,
     expected: object,
-  ): Promise<void> {
+    options: { exact?: boolean } = {},
+  ): Promise<unknown> {
     let phase = "waiting for health headers";
     let lastStatus: number | null = null;
     let lastHealth: zInfer<typeof healthObservationSchema> | null = null;
+    let latestBody: unknown;
     let complete = false;
-    test.onTestFailed(() => {
+    this.context.onTestFailed(() => {
       if (complete) return;
       console.error("Discord relay health wait", {
         phase,
@@ -306,34 +384,187 @@ export class RelayFixture {
       });
     });
 
-    // The test deadline also includes startup and protocol work. Avoid an
-    // independent short deadline for HTTP and durable state convergence.
-    await expect
-      .poll(
-        async ({ signal }) => {
-          const requestSignal = AbortSignal.any([test.signal, signal]);
-          requestSignal.throwIfAborted();
-          phase = "waiting for health headers";
-          const response = await this.request(
-            "/health",
-            CONTROL_SECRET,
-            requestSignal,
-          );
-          requestSignal.throwIfAborted();
-          phase = "reading health body";
-          lastStatus = response.status;
-          const health = await response.json();
-          requestSignal.throwIfAborted();
-          phase = "matching health state";
-          const observation = healthObservationSchema.safeParse(health);
-          lastHealth = observation.success ? observation.data : null;
-          expect(response.status).toBe(200);
-          return health;
-        },
-        { timeout: test.task.timeout },
-      )
-      .toMatchObject(expected);
+    // Bound health convergence by the test's own timeout instead of Vitest's
+    // 1,000 ms default poll deadline.
+    const polled = expect.poll(
+      async ({ signal }) => {
+        const requestSignal = AbortSignal.any([this.context.signal, signal]);
+        requestSignal.throwIfAborted();
+        phase = "waiting for health headers";
+        const response = await this.request(
+          "/health",
+          CONTROL_SECRET,
+          requestSignal,
+        );
+        requestSignal.throwIfAborted();
+        phase = "reading health body";
+        lastStatus = response.status;
+        const health = await response.json();
+        requestSignal.throwIfAborted();
+        phase = "matching health state";
+        latestBody = health;
+        const observation = healthObservationSchema.safeParse(health);
+        lastHealth = observation.success ? observation.data : null;
+        expect(response.status).toBe(200);
+        return health;
+      },
+      { timeout: this.context.task.timeout },
+    );
+    if (options.exact) await polled.toEqual(expected);
+    else await polled.toMatchObject(expected);
     complete = true;
+    return latestBody;
+  }
+
+  async start(): Promise<GatewayConnection> {
+    expect((await this.request("/start")).status).toBe(200);
+    return this.connections.next();
+  }
+}
+
+class RelaySession extends RelayFixture {
+  constructor(
+    context: TestContext,
+    private readonly runtime: Miniflare,
+    private readonly relayId: string,
+  ) {
+    super(context);
+  }
+
+  protected override getRuntime(): Miniflare {
+    return this.runtime;
+  }
+
+  protected override extraHeaders(): Record<string, string> {
+    return { [TEST_RELAY_HEADER]: this.relayId };
+  }
+
+  async teardown(): Promise<void> {
+    this.markStopping();
+    try {
+      if (this.touched) {
+        const response = await this.request(
+          "/stop",
+          CONTROL_SECRET,
+          AbortSignal.timeout(5_000),
+        );
+        expect(response.status).toBe(200);
+      }
+    } finally {
+      this.closeConnections();
+    }
+  }
+}
+
+export function useRelay(options: { bindings?: Record<string, string> } = {}) {
+  const bindings = defaultBindings(options.bindings);
+  let runtime: Miniflare | undefined;
+  let activeSession: RelaySession | null = null;
+  const strayRequests: string[] = [];
+
+  beforeAll(async () => {
+    // Miniflare owns the workerd process and real SQLite Durable Object storage.
+    // Its external service boundary also supports WebSocket upgrades, unlike
+    // Node HTTP interception, so HTTP and Discord frames share this handler.
+    const instance = new Miniflare(
+      convertV4MiniflareOptions({
+        name: "discord-relay-test",
+        ...isolatedWorkerSource(),
+        compatibilityDate: "2026-09-01",
+        cf: false,
+        telemetry: { enabled: false },
+        durableObjects: {
+          DISCORD_GATEWAY: { className: "DiscordGateway", useSQLite: true },
+        },
+        bindings,
+        outboundService: (request) => {
+          if (activeSession) {
+            return activeSession.handleExternalRequest(request);
+          }
+          strayRequests.push(`${request.method} ${request.url}`);
+          return new Response("No active relay session", { status: 599 });
+        },
+      }),
+    );
+    try {
+      await instance.ready;
+      runtime = instance;
+    } catch (error) {
+      await instance.dispose();
+      throw error;
+    }
+  });
+
+  afterAll(async () => {
+    const current = runtime;
+    runtime = undefined;
+    activeSession = null;
+    if (current) await current.dispose();
+    expect(strayRequests).toEqual([]);
+  });
+
+  function session(context: TestContext): RelayFixture {
+    if (!runtime) {
+      throw new Error("Discord relay runtime is not ready");
+    }
+    if (activeSession !== null) {
+      throw new Error("Another Discord relay test session is already active");
+    }
+    const current = new RelaySession(context, runtime, randomUUID());
+    activeSession = current;
+    context.onTestFinished(async () => {
+      try {
+        await current.teardown();
+      } finally {
+        if (activeSession === current) activeSession = null;
+      }
+      expect(current.unhandled).toEqual([]);
+    });
+    return current;
+  }
+
+  return { session };
+}
+
+export class RestartableRelay extends RelayFixture {
+  private runtime: Miniflare;
+
+  constructor(
+    context: TestContext,
+    private readonly directory: string,
+    private readonly bindings: Record<string, string>,
+  ) {
+    super(context);
+    this.runtime = this.createRuntime();
+  }
+
+  private createRuntime(): Miniflare {
+    return new Miniflare(
+      convertV4MiniflareOptions({
+        name: "discord-relay-test",
+        scriptPath: workerPath(),
+        modules: true,
+        compatibilityDate: "2026-09-01",
+        cf: false,
+        telemetry: { enabled: false },
+        resourcePersistencePath: this.directory,
+        durableObjects: {
+          DISCORD_GATEWAY: { className: "DiscordGateway", useSQLite: true },
+        },
+        bindings: this.bindings,
+        outboundService: (request) => {
+          return this.handleExternalRequest(request);
+        },
+      }),
+    );
+  }
+
+  protected override getRuntime(): Miniflare {
+    return this.runtime;
+  }
+
+  async ready(): Promise<void> {
+    await this.runtime.ready;
   }
 
   async durableObjectHealth(name: string) {
@@ -348,43 +579,49 @@ export class RelayFixture {
     return response.json();
   }
 
-  async start(): Promise<GatewayConnection> {
-    expect((await this.request("/start")).status).toBe(200);
-    return this.connections.next();
-  }
-
   async restart(
     bindings: Record<string, string | undefined> = {},
   ): Promise<void> {
+    // Dispose before closing peer sockets so process replacement matches
+    // abrupt isolate eviction without triggering a close handler beforehand.
     await this.runtime.dispose();
+    this.closeConnections();
     for (const [key, value] of Object.entries(bindings)) {
       if (value === undefined) delete this.bindings[key];
       else this.bindings[key] = value;
     }
     this.runtime = this.createRuntime();
+    await this.runtime.ready;
   }
 
   async dispose(): Promise<void> {
-    await this.runtime.dispose();
-    await rm(this.directory, { recursive: true, force: true });
+    this.markStopping();
+    try {
+      await this.runtime.dispose();
+    } finally {
+      this.closeConnections();
+      await rm(this.directory, { recursive: true, force: true });
+    }
   }
 }
 
-export async function createRelay(bindings: Record<string, string> = {}) {
+export async function createRestartableRelay(
+  context: TestContext,
+  bindings: Record<string, string> = {},
+): Promise<RestartableRelay> {
   const directory = await mkdtemp(join(tmpdir(), "discord-gateway-test-"));
-  const relay = new RelayFixture(directory, {
-    DISCORD_GATEWAY_ENVIRONMENT: "test",
-    DISCORD_GATEWAY_ENABLED: "true",
-    DISCORD_GATEWAY_SHARD_ID: "0",
-    DISCORD_GATEWAY_SHARD_COUNT: "1",
-    DISCORD_APPLICATION_ID: APPLICATION_ID,
-    DISCORD_BOT_TOKEN: BOT_TOKEN,
-    DISCORD_GATEWAY_SECRET: GATEWAY_SECRET,
-    DISCORD_GATEWAY_CONTROL_SECRET: CONTROL_SECRET,
-    DISCORD_API_ORIGIN: "https://api.example.test",
-    ...bindings,
-  });
-  onTestFinished(async () => {
+  const relay = new RestartableRelay(
+    context,
+    directory,
+    defaultBindings(bindings),
+  );
+  try {
+    await relay.ready();
+  } catch (error) {
+    await relay.dispose();
+    throw error;
+  }
+  context.onTestFinished(async () => {
     await relay.dispose();
     expect(relay.unhandled).toEqual([]);
   });
