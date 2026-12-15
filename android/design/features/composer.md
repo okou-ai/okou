@@ -467,11 +467,15 @@ highlight marks the editable token's boundaries. The same reference
 appears as a Medium title on the message surface in the
 [conversation bubble](conversation.md#structured-feedback-and-inline-references).
 Move past an existing space, preserve other whitespace, or insert a space.
-Snap selection to the reference boundaries and delete the whole reference
-with a single Backspace at its end. If the IME edits inside a reference,
-keep the resulting text as plain text. Copy exposes the visible title and
-at-sign as text. Preserve references in place in the draft and send them
-as structured message parts, including when they are the only content.
+From either boundary, press the arrow key toward the reference once to
+cross it, even when the title ends in an emoji or a combining sequence.
+Snap taps to the nearest boundary and expand partial selections to include
+the whole reference. Leave active IME composition to the keyboard. Delete
+the whole reference with a single Backspace at its end. If the IME edits
+inside a reference, keep the resulting text as plain text. Copy exposes
+the visible title and at-sign as text. Preserve references in place in the
+draft and send them as structured message parts, including when they are
+the only content.
 
 ## Attachments
 
@@ -690,6 +694,10 @@ position throughout.
   style in light and dark, caret snapping, and single-Backspace deletion
   at the token end. Verify the plain-text clipboard and keep composing
   text next to a mention with a composing keyboard.
+- In a left-to-right draft, insert `@Research🚀 `. Press Left once to cross
+  the space, then once to reach the start of the reference. Press Right to
+  return to its end. Tap just before the emoji and verify that the caret
+  stays at the nearer end.
 - With at least three matching Projects and Chats, verify three of each.
   Narrow the query to one Project and at least six Chats, then to only
   Chats. Check that the list shows five and then six Chats while keeping
