@@ -19,7 +19,8 @@ import {
   type UsagePeriod,
 } from "./usage-period";
 
-const AXIOM_APL_URL = "https://api.axiom.co/v1/datasets/_apl?format=tabular";
+const AXIOM_APL_URL =
+  "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=tabular";
 const SAFE_IDENTIFIER = /^[a-zA-Z0-9_-]{1,128}$/;
 const HOUR_MS = 3_600_000;
 
