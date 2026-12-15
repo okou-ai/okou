@@ -12,9 +12,10 @@ import {
   record,
   type infer as Infer,
 } from "zod";
-import type {
-  ToolAnswer,
-  ToolResult,
+import {
+  toolConfirmationPayloadSchema,
+  type ToolAnswer,
+  type ToolResult,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import {
   MCP_ELICITATION_MAX_INVOCATION_BYTES,
@@ -60,7 +61,7 @@ const formState = object({
     object({ kind: literal("okou"), payload: mcpElicitationPayloadSchema }),
     object({
       kind: literal("provider"),
-      payload: mcpElicitationPayloadSchema,
+      payload: toolConfirmationPayloadSchema,
       key: elicitationRequestKeySchema,
       state: elicitationRequestStateSchema.optional(),
     }),
@@ -187,12 +188,61 @@ const pendingForm$ = command(
   },
 );
 
+const savedAnswer = object({
+  answer: mcpElicitationConsumedSchema.shape.answer,
+  answeredAt: number().int(),
+});
+
+async function readAnswer(value: string, owner: Owner, signal: AbortSignal) {
+  const decoded = await decryptPersistentSecretValue(value, owner);
+  signal.throwIfAborted();
+  return savedAnswer.parse(JSON.parse(decoded));
+}
+
+// The answer and the Chat event are separate writes. Recover only the same
+// callback for the owner, never a new answer token or the provider response.
+function toolCallback(
+  state: PendingToolCall,
+  requestId: string,
+  answer: McpElicitationResult,
+) {
+  const declined = refused(answer);
+  const message = declined
+    ? "Declined the " +
+      state.slug +
+      " tool " +
+      state.toolName +
+      ". Do not retry."
+    : "Resume the saved operation once with okou mcp call builtin:" +
+      state.slug +
+      " " +
+      state.toolName +
+      " --elicitation-id " +
+      requestId +
+      ". Do not start a new call.";
+  return { message, refused: declined };
+}
+
 const unavailable = notFound("Confirmation is no longer available");
 export const readToolForm$ = command(
   async ({ set }, owner: Owner, requestId: string, signal: AbortSignal) => {
     const pending = await set(pendingForm$, owner, requestId, signal);
-    if (!pending || pending.row.encryptedAnswer) {
+    if (!pending) {
       return unavailable;
+    }
+    if (pending.row.encryptedAnswer) {
+      const { answer } = await readAnswer(
+        pending.row.encryptedAnswer,
+        owner,
+        signal,
+      );
+      return {
+        status: 200 as const,
+        body: {
+          payload: pending.state.prompt.payload,
+          callback: toolCallback(pending.state, requestId, answer),
+        },
+      };
     }
     return {
       status: 200 as const,
@@ -261,20 +311,10 @@ export const answerToolForm$ = command(
     if (!saved) {
       return conflict("Confirmation was already answered");
     }
-    const message = refused(answer)
-      ? "Declined the " +
-        state.slug +
-        " tool " +
-        state.toolName +
-        ". Do not retry."
-      : "Resume the saved operation once with okou mcp call builtin:" +
-        state.slug +
-        " " +
-        state.toolName +
-        " --elicitation-id " +
-        body.requestId +
-        ". Do not start a new call.";
-    return { status: 200 as const, body: { message } };
+    return {
+      status: 200 as const,
+      body: toolCallback(state, body.requestId, answer),
+    };
   },
 );
 
@@ -289,10 +329,6 @@ export function refused(answer: McpElicitationResult) {
   );
 }
 
-const savedAnswer = object({
-  answer: mcpElicitationConsumedSchema.shape.answer,
-  answeredAt: number().int(),
-});
 export type ToolContinuation = {
   state: PendingToolCall;
   answeredAt: Date;
@@ -304,12 +340,11 @@ export const answeredToolForm$ = command(
     if (!pending?.row.encryptedAnswer) {
       return null;
     }
-    const { answer, answeredAt } = savedAnswer.parse(
-      JSON.parse(
-        await decryptPersistentSecretValue(pending.row.encryptedAnswer, owner),
-      ),
+    const { answer, answeredAt } = await readAnswer(
+      pending.row.encryptedAnswer,
+      owner,
+      signal,
     );
-    signal.throwIfAborted();
     return { state: pending.state, answer, answeredAt: new Date(answeredAt) };
   },
 );

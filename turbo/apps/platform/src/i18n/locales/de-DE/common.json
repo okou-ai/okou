@@ -1837,6 +1837,8 @@
       "declineAnswer": "Antwort verweigern",
       "defaultTitle": "Eingabe erforderlich",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
+      "notifyApproval": "Gespeicherte Zustimmung an den Chat senden",
+      "notifyRefusal": "Gespeicherte Ablehnung an den Chat senden",
       "openConversation": "Unterhaltung öffnen",
       "selectPlaceholder": "Option auswählen",
       "submit": "Absenden",

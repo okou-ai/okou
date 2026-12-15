@@ -256,14 +256,11 @@ const dispatch$ = command(
             ...outcome,
             payload: {
               ...outcome.payload,
-              message:
-                owner.slug +
-                " · " +
-                toolName +
-                " · " +
-                (context.credential.email ?? owner.connectionId) +
-                "\n" +
-                outcome.payload.message,
+              toolContext: [
+                owner.slug,
+                toolName,
+                context.credential.email ?? owner.connectionId,
+              ].join(" · "),
             },
           },
         },

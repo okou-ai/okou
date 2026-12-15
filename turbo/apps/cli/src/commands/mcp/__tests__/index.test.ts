@@ -317,6 +317,20 @@ describe("okou mcp command", () => {
     expect(bodies).toStrictEqual([
       { ...account, action: "resume", toolName: "trash_message", requestId },
     ]);
+    await expect(
+      mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "call",
+        "gmail",
+        "trash_message",
+        "--input",
+        JSON.stringify({ id: "private-value" + "字".repeat(44 * 1024) }),
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(outputText(consoleError)).toContain("128 KiB");
+    expect(outputText(consoleError)).not.toContain("private-value");
+    expect(bodies).toHaveLength(1);
     await mcpCommand.parseAsync([...args, "--elicitation-action", "accept"]);
     expect(process.exitCode).toBe(1);
     expect(bodies).toHaveLength(1);

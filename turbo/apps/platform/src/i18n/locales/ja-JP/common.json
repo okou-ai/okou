@@ -1829,6 +1829,8 @@
       "declineAnswer": "回答を拒否",
       "defaultTitle": "入力が必要です",
       "loadFailed": "このリクエストを読み込めませんでした。",
+      "notifyApproval": "保存済みの承認をチャットに送信",
+      "notifyRefusal": "保存済みの拒否をチャットに送信",
       "openConversation": "会話を開く",
       "selectPlaceholder": "オプションを選択",
       "submit": "送信",

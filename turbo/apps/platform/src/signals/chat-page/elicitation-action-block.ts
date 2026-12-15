@@ -1,4 +1,5 @@
 import { mcpConnectorsContract } from "@okouai/api-contracts/client/mcp-connectors";
+import type { ToolConfirmation } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import {
   MCP_ELICITATION_PATH_PREFIX,
@@ -34,10 +35,7 @@ import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
 export interface ElicitationActionDescriptor {
   readonly requestId: string;
-  readonly confirmation?: {
-    readonly token: string;
-    readonly source: "okou" | "provider";
-  };
+  readonly confirmation?: ToolConfirmation;
   readonly threadId: string;
   readonly payload: McpElicitationPayload;
   readonly encodedPayload: string;
@@ -46,11 +44,13 @@ export interface ElicitationActionDescriptor {
 
 export type ElicitationCardReceiptState =
   "pending" | "submitted" | "unavailable";
-export type ElicitationInFlightAction = McpElicitationAction | null;
+export type ElicitationResponseAction = McpElicitationAction | "notify";
+export type ElicitationInFlightAction = ElicitationResponseAction | null;
 
 export interface ElicitationActionSignals extends ElicitationActionDescriptor {
   readonly answeredInTranscript$: Computed<boolean>;
   readonly receipt$: Computed<Promise<ElicitationCardReceiptState>>;
+  readonly savedDecision$: Computed<"approved" | "refused" | null>;
   readonly draft$: Computed<
     Readonly<Record<string, McpElicitationContentValue | undefined>>
   >;
@@ -69,7 +69,7 @@ export interface ElicitationActionSignals extends ElicitationActionDescriptor {
   >;
   readonly respond$: Command<
     Promise<void>,
-    [McpElicitationAction, AbortSignal]
+    [ElicitationResponseAction, AbortSignal]
   >;
 }
 
@@ -208,46 +208,80 @@ function createElicitationDraftSignals(payload: McpElicitationPayload) {
   };
 }
 
-const elicitationCallbackPrompt$ = command(
-  async (
-    { get, set },
-    descriptor: ElicitationActionDescriptor,
-    result: McpElicitationResult,
-    signal: AbortSignal,
-  ) => {
-    const { threadId, requestId, payload } = descriptor;
-    if (
-      descriptor.confirmation?.source === "okou" &&
-      result.action === "accept"
-    ) {
-      await set(reverify$, signal);
-      signal.throwIfAborted();
+function createElicitationCallbackSignals(
+  descriptor: ElicitationActionDescriptor,
+) {
+  const { threadId, requestId, payload } = descriptor;
+  const confirmation$ = state(descriptor.confirmation);
+  const answerUnconfirmed$ = state(false);
+  const savedDecision$ = computed((get) => {
+    const form = get(confirmation$);
+    if (!form || !("callback" in form)) {
+      return null;
     }
-    return descriptor.confirmation
-      ? (
-          await accept(
-            get(apiClient$)(mcpConnectorsContract).answerToolForm({
-              body: {
-                requestId,
-                threadId,
-                token: descriptor.confirmation.token,
-                answer: result,
-              },
-              fetchOptions: { signal },
-            }),
-            [200],
-            signal,
-          )
-        ).body.message
-      : formatElicitationIntentMessage({
+    return form.callback.refused ? ("refused" as const) : ("approved" as const);
+  });
+
+  const prepareCallback$ = command(
+    async (
+      { get, set },
+      result: McpElicitationResult | "notify",
+      signal: AbortSignal,
+    ) => {
+      const form = get(confirmation$);
+      if (result === "notify") {
+        return form && "callback" in form ? form.callback.message : null;
+      }
+      if (!form) {
+        return formatElicitationIntentMessage({
           elicitationId: requestId,
           title: payload.title,
           source: payload.source,
           ...result,
           requestedSchema: payload.requestedSchema,
         });
-  },
-);
+      }
+      if ("callback" in form) {
+        return null;
+      }
+      // A lost POST response can hide a committed answer. Reconcile it before
+      // another attempt, and let the user explicitly notify Chat if it won.
+      if (get(answerUnconfirmed$)) {
+        const current = await accept(
+          get(apiClient$)(mcpConnectorsContract).toolForm({
+            query: { requestId, threadId },
+            fetchOptions: { signal },
+          }),
+          [200],
+          signal,
+        );
+        signal.throwIfAborted();
+        if ("callback" in current.body) {
+          set(confirmation$, current.body);
+          return null;
+        }
+      }
+      if (form.source === "okou" && result.action === "accept") {
+        await set(reverify$, signal);
+        signal.throwIfAborted();
+      }
+      set(answerUnconfirmed$, true);
+      const response = await accept(
+        get(apiClient$)(mcpConnectorsContract).answerToolForm({
+          body: { requestId, threadId, token: form.token, answer: result },
+          fetchOptions: { signal },
+        }),
+        [200],
+        signal,
+      );
+      signal.throwIfAborted();
+      set(confirmation$, { payload, callback: response.body });
+      return response.body.message;
+    },
+  );
+
+  return { savedDecision$, prepareCallback$ };
+}
 
 export function createElicitationActionSignals(
   descriptor: ElicitationActionDescriptor,
@@ -260,6 +294,8 @@ export function createElicitationActionSignals(
   const draftSignals = createElicitationDraftSignals(payload);
   const showValidationState$ = state(false);
   const inFlightActionState$ = state<ElicitationInFlightAction>(null);
+  const { savedDecision$, prepareCallback$ } =
+    createElicitationCallbackSignals(descriptor);
   const submitted$ = state(false);
   const receipt$ = computed(
     async (get): Promise<ElicitationCardReceiptState> => {
@@ -284,18 +320,16 @@ export function createElicitationActionSignals(
   const performSendOutcome$ = command(
     async (
       { set },
-      result: McpElicitationResult,
+      result: McpElicitationResult | "notify",
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
 
-      const callbackPrompt = await set(
-        elicitationCallbackPrompt$,
-        descriptor,
-        result,
-        signal,
-      );
+      const callbackPrompt = await set(prepareCallback$, result, signal);
       signal.throwIfAborted();
+      if (callbackPrompt === null) {
+        return;
+      }
       await set(
         runChatActionCallback$,
         {
@@ -308,8 +342,7 @@ export function createElicitationActionSignals(
         },
         signal,
       );
-      // The send API also acknowledges duplicate event IDs. Only the chat
-      // message records which answer won a race between tabs.
+      // The same event ID deduplicates callback delivery across tabs and retries.
       set(submitted$, true);
     },
   );
@@ -317,7 +350,7 @@ export function createElicitationActionSignals(
   const respond$ = command(
     async (
       { get, set },
-      action: McpElicitationAction,
+      action: ElicitationResponseAction,
       signal: AbortSignal,
     ): Promise<void> => {
       if (
@@ -328,8 +361,10 @@ export function createElicitationActionSignals(
         return;
       }
 
-      let result: McpElicitationResult;
-      if (action === "accept") {
+      let result: McpElicitationResult | "notify";
+      if (action === "notify") {
+        result = action;
+      } else if (action === "accept") {
         set(showValidationState$, true);
         const validation = get(draftSignals.validation$);
         if (!validation.valid) {
@@ -352,6 +387,7 @@ export function createElicitationActionSignals(
     ...descriptor,
     answeredInTranscript$,
     receipt$,
+    savedDecision$,
     ...draftSignals,
     showValidation$: computed((get) => {
       return get(showValidationState$);

@@ -8,6 +8,8 @@ import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { orgReadRoutes } from "../org-read";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
+import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
+import { MCP_ELICITATION_MAX_MESSAGE_LENGTH } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
 import { runConnectorAccountRoutes } from "../run-connector-accounts";
@@ -162,6 +164,7 @@ describe("Workspace catalog rollout", () => {
 
 function googleProvider(
   idSchema: { type: string; maxLength?: number } = { type: "string" },
+  question = "Allow operation?",
 ) {
   const calls: unknown[] = [];
   server.use(
@@ -192,19 +195,22 @@ function googleProvider(
           resultType: "complete",
           ttlMs: 0,
           cacheScope: "private",
-          tools: ["trash_message", "send_message", "create_filter"].map(
-            (name) => {
-              return {
-                name,
-                inputSchema: {
-                  type: "object",
-                  properties: { id: idSchema },
-                  required: ["id"],
-                  additionalProperties: false,
-                },
-              };
-            },
-          ),
+          tools: [
+            "trash_message",
+            "send_message",
+            "create_filter",
+            "search_threads",
+          ].map((name) => {
+            return {
+              name,
+              inputSchema: {
+                type: "object",
+                properties: { id: idSchema },
+                required: ["id"],
+                additionalProperties: false,
+              },
+            };
+          }),
         });
       }
       if (message.method !== "tools/call") {
@@ -223,7 +229,7 @@ function googleProvider(
             method: "elicitation/create",
             params: {
               mode: "form",
-              message: "Allow operation?",
+              message: question,
               requestedSchema: {
                 type: "object",
                 properties: {
@@ -324,13 +330,23 @@ async function startTools({
   const answer = async (requestId: string, content: Record<string, string>) => {
     const query = { threadId: run.threadId, requestId };
     const form = await accept(api.toolForm({ headers, query }), [200]);
+    if (!("token" in form.body)) {
+      throw new Error("Expected an unanswered tool request");
+    }
     const body = {
       ...query,
       token: form.body.token,
       answer: { action: "accept" as const, content },
     };
-    await accept(api.answerToolForm({ headers, body }), [200]);
+    const saved = await accept(api.answerToolForm({ headers, body }), [200]);
+    expect(saved.body.refused).toBe(content.approval_choice === "DENY_ONCE");
     await accept(api.answerToolForm({ headers, body }), [404]);
+    // A lost reply or an interrupted Chat callback must not require a new answer.
+    const reopened = await accept(api.toolForm({ headers, query }), [200]);
+    expect(reopened.body).toStrictEqual({
+      payload: form.body.payload,
+      callback: saved.body,
+    });
     return api.tools({
       headers: agent,
       body: { ...invoke, action: "resume", requestId },
@@ -349,6 +365,66 @@ async function startTools({
     actor,
   };
 }
+
+test("rejects an invocation too large to retain before claiming or sending the allowed call", async () => {
+  await setupApp({ context, routes: mcpConnectorsRoutes, isolatePg: true });
+  const calls = googleProvider();
+  const { api, agent, invoke } = await startTools();
+  const body = {
+    ...invoke,
+    action: "call" as const,
+    operationId: randomUUID(),
+    toolName: "search_threads",
+    arguments: { id: "x".repeat(MCP_ELICITATION_MAX_INVOCATION_BYTES - 512) },
+  };
+  expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(
+    MCP_ELICITATION_MAX_INVOCATION_BYTES,
+  );
+  await accept(api.tools({ headers: agent, body }), [400]);
+  expect(calls).toHaveLength(0);
+  const budget = MCP_ELICITATION_MAX_INVOCATION_BYTES / 2;
+  const id = "x".repeat(budget - Buffer.byteLength(JSON.stringify({ id: "" })));
+  const atLimit = await accept(
+    api.tools({
+      headers: agent,
+      body: { ...body, arguments: { id } },
+    }),
+    [200],
+  );
+  expect(atLimit.body.kind).toBe("approval");
+  expect(calls).toHaveLength(1);
+});
+
+test("keeps a full length Google question separate from the account and tool label", async () => {
+  await setupApp({ context, routes: mcpConnectorsRoutes, isolatePg: true });
+  const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
+  googleProvider({ type: "string" }, question);
+  const { api, agent, invoke, threadId } = await startTools();
+  const { body } = await accept(
+    api.tools({
+      headers: agent,
+      body: {
+        ...invoke,
+        action: "call",
+        operationId: randomUUID(),
+        toolName: "search_threads",
+        arguments: { id: "small" },
+      },
+    }),
+    [200],
+  );
+  if (body.kind !== "approval") {
+    throw new Error("Expected Google confirmation");
+  }
+  const form = await accept(
+    api.toolForm({ headers, query: { threadId, requestId: body.requestId } }),
+    [200],
+  );
+  expect(form.body.payload).toMatchObject({
+    message: question,
+    toolContext: expect.stringContaining("gmail · search_threads · "),
+  });
+});
 
 test("requires member authorization before Google confirmation and dispatches each round at most once", async () => {
   const grants = (
@@ -603,6 +679,9 @@ test("requires the organization's recent verification before accepting an Okou g
   }
   const query = { threadId, requestId: result.body.requestId };
   const form = await accept(api.toolForm({ headers, query }), [200]);
+  if (!("token" in form.body)) {
+    throw new Error("Expected an unanswered tool request");
+  }
   expect(form.body.source).toBe("okou");
   const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
   createRouteMocks(context).clerk.session(
@@ -626,13 +705,20 @@ test("requires the organization's recent verification before accepting an Okou g
     [403],
   );
   expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
-  await accept(
+  const declined = await accept(
     api.answerToolForm({
       headers,
       body: { ...body, answer: { action: "decline" } },
     }),
     [200],
   );
+  expect(declined.body.refused).toBeTruthy();
+  await accept(api.toolForm({ headers: agent, query }), [403]);
+  const reopened = await accept(api.toolForm({ headers, query }), [200]);
+  expect(reopened.body).toStrictEqual({
+    payload: form.body.payload,
+    callback: declined.body,
+  });
   const resumed = await accept(
     api.tools({
       headers: agent,

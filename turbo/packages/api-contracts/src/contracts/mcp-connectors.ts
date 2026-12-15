@@ -10,6 +10,7 @@ import {
   literal,
   object,
   string,
+  union,
   url,
   uuid,
   type infer as zInfer,
@@ -26,6 +27,7 @@ import {
   connectorResponseConnectionStatusSchema,
 } from "./connector-schemas";
 import {
+  MCP_ELICITATION_MAX_INVOCATION_BYTES,
   mcpElicitationConsumedSchema,
   mcpElicitationConsumeSchema,
   mcpElicitationCreateSchema,
@@ -64,7 +66,17 @@ export const toolRequestSchema = discriminatedUnion("action", [
     action: literal("call"),
     toolName,
     operationId: uuid(),
-    arguments: record(string(), json()),
+    // Reserve half of the encrypted invocation for provider state, the
+    // confirmation schema and account binding before dispatching a call.
+    arguments: record(string(), json()).refine(
+      (args) => {
+        return (
+          new TextEncoder().encode(JSON.stringify(args)).byteLength <=
+          MCP_ELICITATION_MAX_INVOCATION_BYTES / 2
+        );
+      },
+      { message: "Tool arguments exceed the 128 KiB confirmation input limit" },
+    ),
   }),
   strictObject({
     ...account,
@@ -75,6 +87,24 @@ export const toolRequestSchema = discriminatedUnion("action", [
 ]);
 export type ToolRequest = zInfer<typeof toolRequestSchema>;
 const toolForm = { requestId: uuid(), threadId: uuid() };
+const toolCallbackSchema = object({ message: string(), refused: boolean() });
+export const toolConfirmationPayloadSchema = mcpElicitationPayloadSchema.extend(
+  {
+    toolContext: string().optional(),
+  },
+);
+const toolConfirmationSchema = union([
+  object({
+    payload: toolConfirmationPayloadSchema,
+    token: uuid(),
+    source: zEnum(["okou", "provider"]),
+  }),
+  object({
+    payload: toolConfirmationPayloadSchema,
+    callback: toolCallbackSchema,
+  }),
+]);
+export type ToolConfirmation = zInfer<typeof toolConfirmationSchema>;
 export const toolAnswerSchema = strictObject({
   ...toolForm,
   token: uuid(),
@@ -181,21 +211,17 @@ export const mcpConnectorsContract = c.router({
     headers: authHeadersSchema,
     query: strictObject(toolForm),
     responses: {
-      200: object({
-        payload: mcpElicitationPayloadSchema,
-        token: uuid(),
-        source: zEnum(["okou", "provider"]),
-      }),
+      200: toolConfirmationSchema,
       ...errors,
     },
-    summary: "Read a pending tool confirmation as its owner",
+    summary: "Read a tool confirmation or its saved Chat callback as its owner",
   },
   answerToolForm: {
     method: "POST",
     path: "/api/mcp-connectors/tools/answer",
     headers: authHeadersSchema,
     body: toolAnswerSchema,
-    responses: { 200: object({ message: string() }), ...errors },
+    responses: { 200: toolCallbackSchema, ...errors },
     summary: "Answer a pending tool confirmation as its owner",
   },
   reauthorizeOAuth: {

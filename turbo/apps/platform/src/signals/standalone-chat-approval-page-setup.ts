@@ -56,7 +56,7 @@ const loadApprovalCard$ = command(
       const requestId = uuid().safeParse(
         path.slice("/mcp-tool-approval/".length),
       );
-      if (!requestId.success || !(await get(mcpFormElicitationEnabled$))) {
+      if (!requestId.success) {
         return null;
       }
       const query = { threadId: context.threadId, requestId: requestId.data };
@@ -77,10 +77,7 @@ const loadApprovalCard$ = command(
         payload: response.body.payload,
         encodedPayload: "",
         originalUrl: link.value,
-        confirmation: {
-          token: response.body.token,
-          source: response.body.source,
-        },
+        confirmation: response.body,
       });
       return createElement(ElicitationActionCard, {
         signals,
