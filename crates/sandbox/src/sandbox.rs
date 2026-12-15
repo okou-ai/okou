@@ -924,13 +924,19 @@ pub trait Sandbox: Send + Sync + Any {
         self.apply_storage_manifest(request).await
     }
 
-    /// Apply a sequence of bounded storage manifests in order with optional
-    /// bounded 1-deep pipelining.
+    /// Apply bounded storage manifests with optional 1-deep pipelining.
     ///
-    /// Returns one [`StorageManifestPipelineOutcome`] per completed or failed
-    /// batch, stopping at the first transport/protocol error or non-zero helper
-    /// termination. Providers without native pipelining execute requests
+    /// A serial successor runs only after its predecessor succeeds in Guest.
+    /// With [`StorageManifestRequest::allow_concurrent_with_predecessor`],
+    /// Guest may run an eligible successor alongside its predecessor after
+    /// verifying that their mounts are disjoint. Providers without pipelining run
     /// sequentially through [`Self::apply_storage_manifest_with_timing`].
+    ///
+    /// Returns one [`StorageManifestPipelineOutcome`] per batch in request
+    /// order through the first failure (a transport or protocol error, or a
+    /// helper that did not exit successfully).
+    /// A concurrent successor omitted from the results may already have run.
+    /// The pipeline does not roll back its effects.
     async fn apply_storage_manifest_pipeline_with_timing(
         &self,
         requests: &[StorageManifestRequest<'_>],
@@ -963,11 +969,11 @@ pub trait Sandbox: Send + Sync + Any {
     /// Apply a sequence of bounded storage manifests with an optional
     /// readiness gate before `gate.batch_index`.
     ///
-    /// Providers with native bounded 1-deep pipelining may overlap the gated
-    /// suffix's transport as soon as `gate.ready` resolves to `true` while
-    /// earlier batches are still executing in Guest, while guaranteeing that no
-    /// gated batch is ever transmitted before `gate.ready` succeeds or executed
-    /// if an earlier batch fails.
+    /// No batch in the gated suffix is transmitted until `gate.ready` resolves
+    /// to `true`. A provider may then send the first gated batch while its
+    /// predecessor is still running. The execution and reporting rules of
+    /// [`Self::apply_storage_manifest_pipeline_with_timing`] still apply,
+    /// so an omitted concurrent batch may have run even if its predecessor failed.
     async fn apply_storage_manifest_gated_pipeline_with_timing(
         &self,
         requests: &[StorageManifestRequest<'_>],
