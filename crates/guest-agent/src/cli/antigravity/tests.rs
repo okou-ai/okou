@@ -225,6 +225,43 @@ fn tool_call_and_update_project_to_tool_use_and_tool_result() {
 }
 
 #[test]
+fn updates_for_an_existing_tool_do_not_split_the_final_notice() {
+    for first in ["tool_call", "tool_call_update"] {
+        let mut projector = EventProjector::new(MODEL, None);
+        projector.begin_session(SESSION_ID.into());
+        let tool = |kind: &str, status: &str| {
+            session_update(json!({
+                "sessionUpdate": kind, "toolCallId": "tc-1", "name": "list_files", "status": status,
+            }))
+        };
+        let mut events = projector
+            .project_notification(&tool(first, "in_progress"))
+            .unwrap();
+        for (text, status) in [
+            ("Partial.\n⚠ Ver", "in_progress"),
+            ("ification Required\n", "completed"),
+        ] {
+            events.extend(projector.project_notification(&agent_text(text)).unwrap());
+            events.extend(
+                projector
+                    .project_notification(&tool("tool_call_update", status))
+                    .unwrap(),
+            );
+        }
+        events.extend(projector.record_prompt_response(&json!({"stopReason": "end_turn"})));
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0]["message"]["content"][0]["type"], "tool_use");
+        assert_eq!(events[1]["message"]["content"][0]["type"], "tool_result");
+        assert_eq!(events[2]["message"]["content"][0]["text"], "Partial.");
+        let (_, failure) = projector.finish_settled();
+        assert_eq!(
+            failure.unwrap().failure_reason,
+            Some(FailureReason::GoogleAccountVerificationRequired)
+        );
+    }
+}
+
+#[test]
 fn terminal_first_update_flushes_text_and_synthesizes_tool_use_once() {
     let mut projector = EventProjector::new(MODEL, None);
     projector.begin_session(SESSION_ID.into());
@@ -417,7 +454,7 @@ fn terminal_tool_call_marks_errors_and_completes_active_tool_without_duplicate_u
             "rawOutput": {"output": "hi", "exit_code": 0},
         })))
         .unwrap();
-    assert_eq!(upgraded.activity, TurnActivity::Execution);
+    assert_eq!(upgraded.activity, TurnActivity::Idle);
     assert_eq!(upgraded.events.len(), 1);
     assert_eq!(
         upgraded.events[0]["message"]["content"][0],
@@ -921,6 +958,24 @@ fn terminal_non_executor_and_multichunk_prompt_errors_fail_without_leaking() {
             expected_partial: None,
             expected_reason: None,
             expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ A pre-invocation hook stopped the run:\n",
+                "⚠ Verification Required\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        PromptErrorCase {
+            chunks: &[
+                "Partial answer.\n⚠ Error 403, Message: private-provider-detail",
+                "\n⚠ Verification Required\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: Some(FailureReason::GoogleAccountVerificationRequired),
+            expected_message: "Google requires account verification in Antigravity",
         },
         PromptErrorCase {
             chunks: &[
@@ -1662,7 +1717,7 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
             "status": "in_progress",
         })))
         .unwrap();
-    assert_eq!(in_progress_update.activity, TurnActivity::Execution);
+    assert_eq!(in_progress_update.activity, TurnActivity::Idle);
     assert!(in_progress_update.events.is_empty());
 
     let completed_update = session_update(json!({
@@ -1675,7 +1730,7 @@ fn project_notification_with_progress_classifies_turn_progress_and_metadata() {
     let first_done = projector
         .project_notification_with_progress(&completed_update)
         .unwrap();
-    assert_eq!(first_done.activity, TurnActivity::Execution);
+    assert_eq!(first_done.activity, TurnActivity::Idle);
     assert_eq!(first_done.events.len(), 1);
 
     let dup_done = projector
@@ -2282,6 +2337,25 @@ fn multiline_http_codeassist_and_high_traffic_notices_fail_and_redact() {
                 "Partial answer.\n",
                 "⚠ PERMISSION_DENIED (code 403): Your account has been suspended.\n",
                 "Appeal at https://example.com/appeal (private-provider-detail)\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "Partial answer.\n⚠ PERMISSION_DENIED (code 403): private-provider-detail\n",
+                "⚠ Verification Required\n",
+            ],
+            expected_partial: Some("Partial answer."),
+            expected_reason: None,
+            expected_message: "Antigravity reported an execution error",
+        },
+        Case {
+            chunks: &[
+                "Partial answer.\n⚠ Error 403, Message: private-provider-detail",
+                "\n⚠ Verification Required\n",
+                "Access denied, Status: PERMISSION_DENIED, Details: []\n",
             ],
             expected_partial: Some("Partial answer."),
             expected_reason: None,

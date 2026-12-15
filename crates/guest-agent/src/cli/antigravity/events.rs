@@ -180,7 +180,7 @@ pub(super) struct ProjectedNotification {
 }
 
 /// ACP text can end in a provider error, even after some ordinary prose.
-/// Only reasoning or a current tool proves execution before the prompt settles.
+/// Only reasoning or the start of a new tool proves execution before settlement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum TurnActivity {
     #[default]
@@ -193,22 +193,11 @@ pub(super) enum TurnActivity {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToolState {
     /// Observed via non-terminal `tool_call_update` before `tool_use` emission.
-    PendingUse { started_at_prompt: u64 },
+    PendingUse,
     /// `tool_use` emitted; awaiting a terminal status to emit `tool_result`.
-    Active { started_at_prompt: u64 },
+    Active,
     /// Both `tool_use` and `tool_result` emitted.
     Completed,
-}
-
-impl ToolState {
-    fn started_at_prompt(self) -> Option<u64> {
-        match self {
-            Self::PendingUse { started_at_prompt } | Self::Active { started_at_prompt } => {
-                Some(started_at_prompt)
-            }
-            Self::Completed => None,
-        }
-    }
 }
 
 struct ActiveText {
@@ -555,31 +544,23 @@ impl<'a> EventProjector<'a> {
         let status = update.get("status").and_then(Value::as_str);
         let terminal = is_terminal_tool_status(status);
         let existing = self.tools.get(tool_call_id).copied();
-        let active = matches!(existing, Some(ToolState::Active { .. }));
+        let active = existing == Some(ToolState::Active);
         let mut projected = ProjectedNotification::default();
-        if matches!(existing, Some(ToolState::Completed)) || (!is_update && active && !terminal) {
+        if existing == Some(ToolState::Completed) {
             return Ok(projected);
         }
-        let started_at_prompt = existing
-            .and_then(ToolState::started_at_prompt)
-            .unwrap_or(self.completed_prompts);
-        // Delayed tools still emit their results, but cannot interrupt the current text.
-        let current = started_at_prompt == self.completed_prompts;
-        if current {
+        // A tool can finish while the model is reporting an error. Only its
+        // first notification starts work, even when the update arrives first.
+        if existing.is_none() {
             self.record_execution();
             projected.activity = TurnActivity::Execution;
+            projected.events.extend(self.flush_active_text());
         }
-        if is_update && !terminal {
+        if !terminal && (is_update || active) {
             if existing.is_none() {
-                self.set_tool_state(tool_call_id, ToolState::PendingUse { started_at_prompt })?;
+                self.set_tool_state(tool_call_id, ToolState::PendingUse)?;
             }
             return Ok(projected);
-        }
-        if current
-            && (!is_update || !active)
-            && let Some(text) = self.flush_active_text()
-        {
-            projected.events.push(text);
         }
         // Fast tools can report completion before a tool_use was observed.
         if !active {
@@ -595,7 +576,7 @@ impl<'a> EventProjector<'a> {
                 .events
                 .push(project_tool_result(tool_call_id, status, update));
         } else {
-            self.set_tool_state(tool_call_id, ToolState::Active { started_at_prompt })?;
+            self.set_tool_state(tool_call_id, ToolState::Active)?;
         }
         Ok(projected)
     }
@@ -927,56 +908,67 @@ impl PendingNotice {
     }
 
     fn split(text: &str) -> (&str, Self) {
+        let mut start = text.len();
+        let mut failure = None;
         for (index, _) in text.match_indices('\n') {
-            let (prose, suffix) = text.split_at(index);
-            let hold = |failure| {
-                (
-                    prose,
-                    Self {
-                        text: suffix.to_owned(),
-                        failure,
-                    },
-                )
-            };
+            let suffix = &text[index..];
             if TERMINAL_NOTICE_START.starts_with(suffix) {
-                return hold(None);
+                start = index;
+                break;
             }
             let Some(body) = suffix.strip_prefix(TERMINAL_NOTICE_START) else {
                 continue;
             };
-            if body.contains(TERMINAL_NOTICE_START) {
+            // Reject unrelated warning lines before scanning the remaining message.
+            if let Some(next) = body.find(TERMINAL_NOTICE_START)
+                && !is_recognized_prompt_error_prefix(&body[..next + TERMINAL_NOTICE_START.len()])
+            {
                 continue;
             }
-            // A title and its prefixes share a rule. Only agy's own unwrapped
-            // title identifies the challenge, even if a tool uses the same words.
-            for &(title, failure) in EXACT_NOTICES {
-                if title.starts_with(body) {
-                    return hold((body == title).then_some(failure));
+            failure = Self::classify(body);
+            if failure.is_none() {
+                if !is_recognized_prompt_error_prefix(body) {
+                    continue;
                 }
+                // A complete hook or HTTP error owns its warning lines. An
+                // unfinished prefix can precede a real notice. Keep both out
+                // of preview until the prompt settles or more text arrives.
+                failure = body
+                    .rsplit_once(TERMINAL_NOTICE_START)
+                    .and_then(|(_, tail)| Self::classify(tail));
             }
-            if let Some(detail) = body.strip_suffix('\n')
-                && is_recognized_prompt_error(detail)
-            {
-                return hold(Some(classify_executor_error(detail)));
-            }
-            if is_recognized_prompt_error_prefix(body) {
-                return hold(None);
-            }
+            start = index;
+            break;
         }
-        (text, Self::default())
+        let (prose, suffix) = text.split_at(start);
+        (
+            prose,
+            Self {
+                text: suffix.to_owned(),
+                failure,
+            },
+        )
+    }
+
+    fn classify(body: &str) -> Option<PromptFailure> {
+        let detail = body.strip_suffix('\n')?;
+        if let Some(&(_, cause)) = EXACT_NOTICES.iter().find(|(title, _)| *title == detail) {
+            return Some(cause);
+        }
+        is_recognized_prompt_error(detail).then(|| classify_executor_error(detail))
     }
 }
 
 const EXACT_NOTICES: &[(&str, PromptFailure)] = &[
     (
-        "Verification Required\n",
+        "Verification Required",
         PromptFailure::Reported(
             Some(FailureReason::GoogleAccountVerificationRequired),
             "Google requires account verification in Antigravity",
         ),
     ),
     (
-        "executor is not idle\n",
+        "executor is not idle",
         PromptFailure::Opaque { disk_full: false },
     ),
 ];
@@ -1059,6 +1051,12 @@ fn is_valid_executor_error_body_prefix(body: &str) -> bool {
 }
 
 fn is_recognized_prompt_error_prefix(after_start: &str) -> bool {
+    if EXACT_NOTICES
+        .iter()
+        .any(|(title, _)| title.starts_with(after_start))
+    {
+        return true;
+    }
     if let Some(rest) = after_start.strip_prefix(PRE_INVOCATION_HOOK_STOP_PREFIX) {
         let rest = rest.strip_prefix('\n').unwrap_or(rest);
         return !rest.contains('\n');
