@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.45.2](https://github.com/okou-ai/okou/compare/api-v3.45.1...api-v3.45.2) (2026-12-15)
+
+
+### Refactoring
+
+* **api:** consolidate workflow automation and external trigger pipelines ([#56407](https://github.com/okou-ai/okou/issues/56407)) ([e61f13f](https://github.com/okou-ai/okou/commit/e61f13f9552dc60a352b4086e9fd9aad3657cde5))
+* **api:** deduplicate artifact delivery, sharing, hosting, and drive sync ([#56408](https://github.com/okou-ai/okou/issues/56408)) ([47f2d98](https://github.com/okou-ai/okou/commit/47f2d9827e59fe0f236de4a08637f36d7ad55727))
+* **api:** deduplicate billing, Stripe entitlement, and usage-pack lifecycle logic ([#56402](https://github.com/okou-ai/okou/issues/56402)) ([2067e65](https://github.com/okou-ai/okou/commit/2067e65dda92d707cd55185292733f0b46ff0916))
+* **api:** deduplicate channel ingress, oauth, and client orchestration ([#56403](https://github.com/okou-ai/okou/issues/56403)) ([3611537](https://github.com/okou-ai/okou/commit/3611537f0bfb6868ee434c34f8f4ad4bca009d24))
+* **api:** unify connector firewall auth and account publication ([#56406](https://github.com/okou-ai/okou/issues/56406)) ([e218606](https://github.com/okou-ai/okou/commit/e2186061fe2bf495e098492885cd513b5ea63e14))
+* remove expired deployment compatibility ([#56405](https://github.com/okou-ai/okou/issues/56405)) ([e89de76](https://github.com/okou-ai/okou/commit/e89de7640759aaa9e10f1d52e5d0b6ec8688ec07))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.43.0
+    * @okouai/core bumped to 8.965.2
+    * @okouai/db bumped to 3.22.3
+    * @okouai/pi-agent-runtime bumped to 1.55.27
+
 ## [3.45.1](https://github.com/okou-ai/okou/compare/api-v3.45.0...api-v3.45.1) (2026-12-14)
 
 
