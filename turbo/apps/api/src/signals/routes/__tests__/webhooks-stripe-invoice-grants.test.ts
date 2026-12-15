@@ -1,14 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
-import { cronReconcileBillingEntitlementsContract } from "@okouai/api-contracts/contracts/cron";
 
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
-import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
-import { mockNow, now } from "../../../lib/time";
+import { testContext } from "../../../__tests__/test-context";
+import { now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billing-entitlements";
 import {
   createConnectorBddApi,
   mockBase44OAuthProvider,
@@ -711,74 +707,4 @@ test("retries an unavailable Stripe subscription check and grants when the custo
     currentPeriodEnd: ends,
   });
   expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
-});
-
-test("the billing reconciliation cron expires invoice gifts and preserves a later paid subscription", async () => {
-  const cron = (
-    await setupApp({
-      context,
-      routes: cronReconcileBillingEntitlementsRoutes,
-      isolatePg: true,
-    })
-  )(cronReconcileBillingEntitlementsContract);
-  const secret = "cron-reconcile-invoice-gifts-test";
-  mockEnv("CRON_SECRET", secret);
-  const legacy = await workspace();
-  await deliver(
-    "invoice.paid",
-    grantInvoice(legacy.customer, teamPrice, 1, {
-      orgId: legacy.orgId,
-      planExpiresAt: ends,
-    }),
-  );
-  const current = await workspace();
-  await deliver(
-    "invoice.paid",
-    grantInvoice(current.customer, proPrice, 1, {
-      orgId: current.orgId,
-      planExpiresAt: ends,
-    }),
-  );
-  const purchased = await workspace();
-  await deliver(
-    "invoice.paid",
-    grantInvoice(purchased.customer, proPrice, 1, {
-      orgId: purchased.orgId,
-      planExpiresAt: ends,
-    }),
-  );
-  await runs.grantProEntitlement(purchased.admin, {
-    customerId: purchased.customer,
-  });
-  await expect(legacy.status()).resolves.toMatchObject({
-    tier: "team",
-    subscriptionStatus: "invoice_grant",
-  });
-  await expect(current.status()).resolves.toMatchObject({
-    tier: "pro",
-    subscriptionStatus: "invoice_grant",
-  });
-  await expect(purchased.status()).resolves.toMatchObject({
-    tier: "pro",
-    hasSubscription: true,
-  });
-
-  mockNow(Date.parse(ends) + 1000);
-  const response = await accept(
-    cron.reconcile({ headers: { authorization: `Bearer ${secret}` } }),
-    [200],
-  );
-  expect(response.body.downgraded).toBe(2);
-  for (const holder of [legacy, current]) {
-    await expect(holder.status()).resolves.toMatchObject({
-      tier: "limited-free-1",
-      subscriptionStatus: "expired",
-      hasSubscription: false,
-    });
-  }
-  await expect(purchased.status()).resolves.toMatchObject({
-    tier: "pro",
-    hasSubscription: true,
-    subscriptionStatus: "active",
-  });
 });

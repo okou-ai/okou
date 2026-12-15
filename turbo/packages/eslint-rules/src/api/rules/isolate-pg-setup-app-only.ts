@@ -7,6 +7,8 @@ import {
 import { importReference, memberName, variableInScope } from "../syntax.ts";
 import { createRule } from "../utils.ts";
 
+const globalEffectSuite =
+  "/apps/api/src/signals/routes/__tests__/global-cron-effect.test.ts";
 const infrastructureFiles = [
   "/src/__tests__/test-helpers.ts",
   "/src/test-fixtures/case-database.ts",
@@ -176,11 +178,13 @@ export const isolatePgSetupAppOnly = createRule({
     type: "problem",
     docs: {
       description:
-        "Select API database isolation explicitly through setupApp in each test case",
+        "Allow per-case database isolation only in the global cron effect suite",
       requiresTypeChecking: false,
     },
     schema: [],
     messages: {
+      globalEffectsOnly:
+        "Only global-cron-effect.test.ts can select isolatePg. Use unique resource identities and assert only the effects on those resources in this suite. See docs/api/api-testing.md#case-owned-database-selection.",
       setupAppOnly:
         "Select isolation only with setupApp({ ..., isolatePg: true }) in the individual test case. Helpers and hooks must not know isolatePg. See docs/api/api-testing.md#case-owned-database-selection.",
     },
@@ -192,12 +196,14 @@ export const isolatePgSetupAppOnly = createRule({
     }
     const reported = new Set<number>();
     function check(node: TSESTree.Node) {
-      if (
-        !isIsolationProperty(context.sourceCode, node) &&
-        !reported.has(node.range[0])
-      ) {
-        reported.add(node.range[0]);
+      if (reported.has(node.range[0])) {
+        return;
+      }
+      reported.add(node.range[0]);
+      if (!isIsolationProperty(context.sourceCode, node)) {
         context.report({ node, messageId: "setupAppOnly" });
+      } else if (!filename.endsWith(globalEffectSuite)) {
+        context.report({ node, messageId: "globalEffectsOnly" });
       }
     }
     return {

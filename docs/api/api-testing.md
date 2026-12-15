@@ -296,11 +296,19 @@ synchronous and returns the contract-client factory. Give each case unique
 not require `isolatePg`, even when the case writes billing state, sends concurrent
 webhooks, or leaves its business rows in the shared test database.
 
-Reserve `setupApp({ context, routes, isolatePg: true })` for genuinely global
-database state: mutating the shared Connector catalog or model prices, changing
-global configuration, or exercising an operator that scans or modifies state
-across tenants. Reading the fixed catalog or pricing baseline does not require
-isolation. A fixed fixture identity is a reason to make that identity unique,
+Only [global-cron-effect.test.ts](../../turbo/apps/api/src/signals/routes/__tests__/global-cron-effect.test.ts)
+may use `setupApp({ context, routes, isolatePg: true })`. The file allows at most
+**30 collected cases**, counting each parameter row. Before adding a case that
+would exceed the limit, revisit the suite. Move cases back to their feature
+suites when unique resources and assertions scoped to those resources suffice.
+Verify that other workers cannot consume the case's work and that the case
+cannot modify other workers' resources. A global scan alone does not require
+isolation.
+
+Reserve isolation for cases that modify the shared Connector catalog or model
+prices, change global configuration, or exercise an operator that can modify
+other tenants' state. Reading the fixed catalog or pricing baseline does not
+require isolation. A fixed fixture identity is a reason to make that identity unique,
 not a reason to allocate an isolated database. Identify the concrete global
 dependency when choosing isolation.
 
@@ -331,9 +339,10 @@ first when raw requests need an isolated database.
 
 `api/isolate-pg-setup-app-only` enforces that `isolatePg` appears only as a direct
 property with the literal value `true` in the object argument of `setupApp`
-inside a test body. Isolation options in types or variables, shorthand or spread
-isolation properties, and helper-owned selection are rejected. Only the
-`setupApp` definition and the case-database lifecycle implementation are exempt.
+inside a test body in that file. Isolation options in types or variables,
+shorthand or spread isolation properties, and helper-owned selection are
+rejected. Only the `setupApp` definition and the case-database lifecycle
+implementation are exempt.
 
 An isolated database is discarded after the case. Do not enumerate and delete
 its rows in teardown, clear catalogs before starting, or republish an obsolete
