@@ -1,9 +1,11 @@
 """Response streaming setup and parser state for the mitmproxy addon.
 
 Lifecycle:
-- ``mitm_addon.responseheaders()`` calls ``configure_response_stream()`` to
-  install the streaming callback, exact byte accounting, optional capped body
-  buffer, and incremental or bounded terminal response inspectors.
+- On the general streaming path, ``mitm_addon.responseheaders()`` calls
+  ``configure_response_stream()``. The pass-through callback counts bytes
+  and feeds optional buffering and inspection. If inspection rejects the
+  response during setup, the addon returns an empty 502 and discards the
+  upstream body without counting it.
 - ``mitm_addon.response()`` finalizes HTTP model and connector usage before
   reporting it.
 - ``mitm_addon.error()`` may finalize partial SSE or opted-in connector usage
@@ -639,10 +641,14 @@ def configure_response_stream(
     *,
     websocket_header_work_limit: int,
 ) -> None:
-    """Enable pass-through response streaming and body consumers.
+    """Set up response streaming and body consumers.
 
-    Every configured response records exact streamed bytes. A capped raw-wire
-    body prefix is retained only for network capture or bounded terminal
+    If inspection rejects the response, replace it with an empty 502, install
+    a callback that discards upstream chunks and return before publishing
+    the byte counter.
+
+    The pass-through callback counts every byte it receives. It retains a
+    capped raw-wire body prefix only for network capture or bounded terminal
     inspection that cannot use incremental decoding.
     """
     if not flow.response:
@@ -722,11 +728,13 @@ def abandon_response_inspection(flow: http.HTTPFlow) -> None:
 
 
 def streamed_response_size(flow: http.HTTPFlow) -> int | None:
-    """Return total bytes observed by the response streaming callback.
+    """Return the pass-through byte count, including zero, or ``None`` if absent.
 
-    Read-only helper used by ``response()`` network logging. Reads
-    ``metadata_keys.RESPONSE_STREAM_STATE`` and returns ``None`` when
-    ``responseheaders()`` did not configure streaming for this flow.
+    A callable ``flow.response.stream`` can exist without
+    ``metadata_keys.RESPONSE_STREAM_STATE``. After inspection rejects a
+    response during setup, the discard callback leaves no counter. Network
+    logging then uses the empty 502's Content-Length, so it can log zero
+    even when the upstream sent body bytes.
     """
     return stream_capture.streamed_byte_count(
         flow.metadata.get(metadata_keys.RESPONSE_STREAM_STATE)
