@@ -210,34 +210,12 @@ interface BatchReadOwner {
   ) => MailReviewReader;
 }
 
-function createBatchReadOwner(
+function createBatchReview(
   batchId: string,
   signal: AbortSignal,
-  onBatch: (batch: StoredMailDraftBatch | null) => void,
-): BatchReadOwner {
-  let latestRead = 0;
-  return {
-    async read(client) {
-      const version = ++latestRead;
-      signal.throwIfAborted();
-      const response = await accept(
-        client(mailContract).getBatch({
-          params: { batchId },
-          fetchOptions: { signal },
-        }),
-        [200, 404],
-        signal,
-      );
-      signal.throwIfAborted();
-      const batch = response.status === 200 ? response.body : null;
-      if (version === latestRead) {
-        onBatch(batch);
-      }
-      return batch;
-    },
-    review(client, ids, versions) {
-      return createMailReviewReader(client, batchId, ids, versions, signal);
-    },
+): BatchReadOwner["review"] {
+  return (client, ids, versions) => {
+    return createMailReviewReader(client, batchId, ids, versions, signal);
   };
 }
 
@@ -766,11 +744,27 @@ export function createMailDraftBatchCardSignalsRegistry(
         }),
         subscribe$: command(({ set }, signal: AbortSignal) => {
           set(rememberOnExit$, signal);
-          const owner = createBatchReadOwner(batchId, signal, (batch) => {
-            set(storedBatch$, batch);
-          });
-          set(readOwner$, owner);
-          const pending = set(load$, owner.read, signal);
+          let latestRead = 0;
+          const read: ReadStoredBatch = async (client) => {
+            const version = ++latestRead;
+            signal.throwIfAborted();
+            const response = await accept(
+              client(mailContract).getBatch({
+                params: { batchId },
+                fetchOptions: { signal },
+              }),
+              [200, 404],
+              signal,
+            );
+            signal.throwIfAborted();
+            const batch = response.status === 200 ? response.body : null;
+            if (version === latestRead) {
+              set(storedBatch$, batch);
+            }
+            return batch;
+          };
+          set(readOwner$, { read, review: createBatchReview(batchId, signal) });
+          const pending = set(load$, read, signal);
           set(pending$, pending);
           detach(pending, Reason.Daemon, "Read stored mail batch");
         }),

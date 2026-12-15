@@ -1459,6 +1459,38 @@ describe("mail draft batches", () => {
       });
   }
 
+  it("mail-091 keeps identical Gmail draft IDs separate across senders in one review", async () => {
+    const { actor, thread, mailDraftId, replacement } =
+      await pinnedWithReplacementDefault();
+    await selectAccount(actor, thread.id, {
+      connectionId: replacement.connectionId,
+      target: GMAIL_TARGET,
+    });
+    mockGmail(replacement.token, {
+      "r-draft": () => {
+        return HttpResponse.json(
+          gmailDraftResource("r-draft", { subject: "Other mailbox" }),
+        );
+      },
+    });
+    const other = await linked(actor, thread.id, "r-draft");
+    const { batchId } = await storedBatch(actor, {
+      threadId: thread.id,
+      mailDraftIds: [mailDraftId, other.mailDraftId],
+      title: "Two senders",
+    });
+    const items = await review(actor, batchId);
+    expect(items).toHaveLength(2);
+    expect(items).toContainEqual({
+      mailDraftId,
+      draft: expect.objectContaining({ subject: "Attachment review" }),
+    });
+    expect(items).toContainEqual({
+      mailDraftId: other.mailDraftId,
+      draft: expect.objectContaining({ subject: "Other mailbox" }),
+    });
+  });
+
   it("mail-090 reads Outlook review headers without body or attachment requests", async () => {
     const { actor, outlook, thread } = await outlookMember();
     const message = outlookMessageResource("outlook-review");

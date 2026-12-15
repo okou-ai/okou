@@ -17,6 +17,7 @@ import {
 
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { env } from "../../lib/env";
+import { mapConcurrent } from "../../lib/map-concurrent";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { request$, setResHeader$ } from "../context/hono";
@@ -33,7 +34,7 @@ import {
   listThreadMail$,
   sendMailDraft$,
   sendMailDrafts$,
-  reviewMailDraftBatch$,
+  reviewMailDraftMember$,
   type MailDraftLinkMutationResult,
   type MailDraftMutationResult,
   type MailDraftRateLimitedResult,
@@ -223,19 +224,17 @@ const reviewBatchInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      await set(
-        reviewMailDraftBatch$,
-        {
-          orgId,
-          userId,
-          batch,
-          emit(item) {
-            owner.throwIfAborted();
-            controller.enqueue(encoder.encode(JSON.stringify(item) + "\n"));
-          },
-        },
-        owner,
-      );
+      await mapConcurrent(batch.mailDraftIds, 8, async (mailDraftId) => {
+        owner.throwIfAborted();
+        const item = await set(
+          reviewMailDraftMember$,
+          { orgId, userId, batch, mailDraftId },
+          owner,
+        );
+        owner.throwIfAborted();
+        controller.enqueue(encoder.encode(JSON.stringify(item) + "\n"));
+      });
+      owner.throwIfAborted();
       controller.close();
     },
     cancel() {
