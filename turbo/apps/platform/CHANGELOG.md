@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1292.0](https://github.com/okou-ai/okou/compare/app-v0.1291.2...app-v0.1292.0) (2026-12-15)
+
+
+### Features
+
+* **website:** add twelve wave-1 industry website templates to the picker ([#56357](https://github.com/okou-ai/okou/issues/56357)) ([45a78fd](https://github.com/okou-ai/okou/commit/45a78fdc6d2b2c0227879d5316c016acd957a77b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.966.0
+    * @okouai/ui bumped to 1.29.28
+
 ## [0.1291.2](https://github.com/okou-ai/okou/compare/app-v0.1291.1...app-v0.1291.2) (2026-12-15)
 
 

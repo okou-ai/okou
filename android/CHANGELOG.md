@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.149.0](https://github.com/okou-ai/okou/compare/android-v0.148.0...android-v0.149.0) (2026-12-15)
+
+
+### Features
+
+* **android:** eliminate new-chat title flash and animate chat title changes ([#56398](https://github.com/okou-ai/okou/issues/56398)) ([97bc78c](https://github.com/okou-ai/okou/commit/97bc78c0a29d778c2dbc75139791dc1f9874047b))
+* **android:** open previewable local composer draft attachments in full-screen viewers ([#56400](https://github.com/okou-ai/okou/issues/56400)) ([7ce72c9](https://github.com/okou-ai/okou/commit/7ce72c9db9b416126e3b979821f9dd8d9d698dbb))
+
+
+### Refactoring
+
+* **android:** move composable side effects to resumed lifecycle boundaries ([#56383](https://github.com/okou-ai/okou/issues/56383)) ([933ff00](https://github.com/okou-ai/okou/commit/933ff0081d4ca60f1dfa429c5c1e5ff0beae114a))
+* **android:** simplify card write states and retire in-memory action recovery ([#56382](https://github.com/okou-ai/okou/issues/56382)) ([2a135b6](https://github.com/okou-ai/okou/commit/2a135b6aa4506354e37d18f15eeda7836457eff9))
+
 ## [0.148.0](https://github.com/okou-ai/okou/compare/android-v0.147.0...android-v0.148.0) (2026-12-15)
 
 
