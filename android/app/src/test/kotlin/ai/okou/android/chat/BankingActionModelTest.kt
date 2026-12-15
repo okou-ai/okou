@@ -75,7 +75,7 @@ class BankingActionModelTest {
                 api.status =
                     base.copy(grant = base.grant!!.copy(expiresAt = (now + 30.seconds).toString()))
                 val model = createModel(store, api, clock = clock)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 assertTrue(model.state.value.matches(bankingRequest))
                 now += 30.seconds
@@ -103,7 +103,7 @@ class BankingActionModelTest {
         try {
             BankingApiFixture().use { api ->
                 val model = createModel(store, api)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 for (status in listOf(400, 409, 502)) {
                     api.mutationStatus = status
@@ -150,7 +150,7 @@ class BankingActionModelTest {
                         onAccepted = { accepted.incrementAndGet() },
                     )
                 val model = model()
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 model.saveGrant(
                     bankingRequest,
@@ -181,7 +181,7 @@ class BankingActionModelTest {
                         FollowupDelivery.Sent,
                     )
                 val recreated = model()
-                recreated.activate(key, bankingRequest)
+                recreated.activate(key)
                 recreated.observe(key, bankingRequest).first {
                     it.followup == FollowupState.Sent && !it.workspace.reading
                 }
@@ -209,7 +209,7 @@ class BankingActionModelTest {
                 api.status = bankingStatusFixture(granted = true)
                 api.mutationStatus = 502
                 val model = createModel(store, api)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
                 model.revokeGrant(grant)
                 model.state.first { !it.busy }
@@ -229,7 +229,7 @@ class BankingActionModelTest {
                 api.status = bankingStatusFixture(connected = false)
                 api.mutationStatus = 503
                 val model = createModel(store, api)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 model.startConnect(key)
                 model.state.first { !it.busy }
@@ -263,7 +263,7 @@ class BankingActionModelTest {
             BankingApiFixture().use { api ->
                 val errors = mutableListOf<ApiFailure>()
                 val model = createModel(store, api, onSessionFailure = errors::add)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 api.readStatus = 403
                 model.refresh()
@@ -298,7 +298,7 @@ class BankingActionModelTest {
                 api.status =
                     api.status.copy(connection = api.status.connection!!.copy(accounts = accounts))
                 val model = createModel(store, api)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 api.status = broken
                 model.refresh()
@@ -346,7 +346,7 @@ class BankingActionModelTest {
                 api.failFollowupWithUnavailable()
                 val accepted = AtomicInteger()
                 val model = createModel(store, api, onAccepted = { accepted.incrementAndGet() })
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 model.continueRequest(key, bankingRequest)
                 model.state.first { !it.busy }
@@ -390,7 +390,7 @@ class BankingActionModelTest {
             BankingApiFixture().use { api ->
                 val sessionErrors = mutableListOf<ApiFailure>()
                 val model = createModel(store, api, onSessionFailure = sessionErrors::add)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 val readsBefore = api.requests.count { it.method == "GET" }
 
@@ -453,7 +453,7 @@ class BankingActionModelTest {
                             ),
                     )
                 val model = createModel(store, api)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 assertFalse(model.state.value.disabled)
                 assertEquals(setOf(BANK_ACCOUNT), model.state.value.activeGrantAccountIds)
@@ -478,7 +478,7 @@ class BankingActionModelTest {
             BankingApiFixture().use { api ->
                 val changes = MutableSharedFlow<ChatChanges>()
                 val model = createModel(store, api, changes)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 model.state.first { !it.reading }
                 val readsAfterInit = api.requests.count { it.method == "GET" }
 
@@ -527,8 +527,8 @@ class BankingActionModelTest {
             BankingApiFixture().use { api ->
                 api.status = bankingStatusFixture(granted = true)
                 val model = createModel(store, api, clock = clock)
-                model.activate(key, bankingRequest)
-                model.activate(other, bankingRequest)
+                model.activate(key)
+                model.activate(other)
                 model.state.first { !it.reading && it.status != null }
 
                 model.continueRequest(other, bankingRequest)

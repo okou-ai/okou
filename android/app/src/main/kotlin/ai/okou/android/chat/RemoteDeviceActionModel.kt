@@ -449,7 +449,7 @@ internal constructor(
         request: RemoteDeviceRequest,
         snapshot: Snapshot,
         recorded: FollowupDelivery?,
-        now: Instant = snapshot.evaluatedAt,
+        now: Instant,
     ): CardState {
         val device = snapshot.devices[request.deviceId]
         val existing = snapshot.entries[request.key]

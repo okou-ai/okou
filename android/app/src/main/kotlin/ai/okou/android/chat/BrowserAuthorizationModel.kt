@@ -74,7 +74,7 @@ internal constructor(
     }
 
     internal fun cancel(request: BrowserRequest) {
-        val entry = mutable.value[request] ?: return
+        val entry = mutable.value[request]?.let { reconcile(request, it, history?.value) } ?: return
         if (entry.approval != ApprovalState.Ready && entry.approval != ApprovalState.ApplyFailed) {
             return
         }
@@ -83,7 +83,7 @@ internal constructor(
     }
 
     internal fun allow(request: BrowserRequest) {
-        val entry = mutable.value[request] ?: return
+        val entry = mutable.value[request]?.let { reconcile(request, it, history?.value) } ?: return
         val id = entry.browserId ?: return
         val continuing =
             entry.approval == ApprovalState.Authorized &&
@@ -106,17 +106,7 @@ internal constructor(
             try {
                 if (!continuing) {
                     try {
-                        val before = readBrowser(request, id)
-                        if (
-                            before == null ||
-                                before.completedAt != null && !before.cloudBrowserEnabled
-                        ) {
-                            put(request, Entry(ApprovalState.Unavailable, id))
-                            return@launch
-                        }
-                        if (before.completedAt == null) {
-                            service.allowBrowser(request.token)
-                        }
+                        service.allowBrowser(request.token)
                     } catch (error: ApiFailure) {
                         fail(request, entry, error, ApprovalState.ApplyFailed)
                         return@launch
@@ -173,11 +163,8 @@ internal constructor(
                 put(request, entry ?: Entry(ApprovalState.Unavailable))
             } catch (error: ApiFailure) {
                 val fallback =
-                    when (previous?.approval) {
-                        ApprovalState.ApplyFailed -> ApprovalState.ApplyFailed
-                        ApprovalState.Authorized -> ApprovalState.Authorized
-                        else -> ApprovalState.ReadFailed
-                    }
+                    if (previous?.approval == ApprovalState.Authorized) ApprovalState.Authorized
+                    else ApprovalState.ReadFailed
                 fail(request, previous ?: Entry(ApprovalState.Reading), error, fallback)
             } finally {
                 drainRefresh(request)
@@ -201,14 +188,12 @@ internal constructor(
         }
     }
 
-    private suspend fun readBrowser(request: BrowserRequest, expected: String?) =
-        service.browserRequest(request.token).takeIf {
-            it.chatThreadId.equals(request.threadId, ignoreCase = true) &&
-                (expected == null || it.id == expected)
-        }
-
     private suspend fun readBrowserEntry(request: BrowserRequest, previous: Entry?): Entry? {
-        val current = readBrowser(request, previous?.browserId) ?: return null
+        val current =
+            service.browserRequest(request.token).takeIf {
+                it.chatThreadId.equals(request.threadId, ignoreCase = true) &&
+                    (previous?.browserId == null || it.id == previous.browserId)
+            } ?: return null
         if (current.completedAt == null) return Entry(ApprovalState.Ready, current.id)
         val recorded = request.prompt?.let { continuation.recorded(request.threadId, current.id) }
         if (recorded != null) {

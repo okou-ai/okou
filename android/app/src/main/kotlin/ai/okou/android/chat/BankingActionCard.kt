@@ -116,8 +116,8 @@ internal fun BankingActionModel.activeCard(
     val card by
         remember(this, key, request) { observe(key, request) }
             .collectAsStateWithLifecycle(remember(this, key, request) { currentCard(key, request) })
-    LifecycleResumeEffect(this, key, request) {
-        activate(key, request)
+    LifecycleResumeEffect(this, key) {
+        activate(key)
         onPauseOrDispose { deactivate(key) }
     }
     val launch = card.workspace.connectLaunch

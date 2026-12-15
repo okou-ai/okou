@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -20,16 +19,16 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationCardTrackerTest {
     @Test
-    fun activateAndDeactivateRefCountDuplicateMountedCardsAndEmitVisibility() = runTest {
+    fun activateAndDeactivateRefCountDuplicateMountedCards() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
         try {
             val tracker = ConversationCardTracker<String>(scope)
             assertFalse(tracker.isVisible("a"))
-            assertFalse(tracker.visible.visibility("a").first())
+            assertEquals(emptySet<String>(), tracker.visibleKeys)
 
             assertTrue(tracker.activate("a"))
             assertTrue(tracker.isVisible("a"))
-            assertTrue(tracker.visible.visibility("a").first())
+            assertEquals(setOf("a"), tracker.visibleKeys)
 
             // Duplicate mount for the same key does not transition hidden -> visible again.
             assertFalse(tracker.activate("a"))
@@ -39,7 +38,7 @@ class ConversationCardTrackerTest {
             // Last unmount transitions visible -> hidden.
             assertTrue(tracker.deactivate("a"))
             assertFalse(tracker.isVisible("a"))
-            assertFalse(tracker.visible.visibility("a").first())
+            assertEquals(emptySet<String>(), tracker.visibleKeys)
             // Extra deactivate on an already hidden key stays idempotent.
             assertTrue(tracker.deactivate("a"))
         } finally {

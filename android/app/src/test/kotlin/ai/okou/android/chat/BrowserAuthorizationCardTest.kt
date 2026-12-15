@@ -138,18 +138,19 @@ class BrowserAuthorizationCardTest {
     }
 
     @Test
-    fun failedBrowserApplyOffersRetryAndSkipsSecondWriteWhenServerAlreadyAuthorized() {
+    fun failedBrowserApplyOffersRetryAndSendsFollowupOnSuccess() {
         ChatListApiFixture().use { fixture ->
             val writes = AtomicInteger()
-            val authorizedReadAvailable = AtomicBoolean(false)
+            val failApply = AtomicBoolean(true)
             val sent = CopyOnWriteArrayList<String?>()
             fixture.commandResponse = { request ->
                 when (request.path) {
                     "/api/browser/authorization-requests/$browserToken" ->
-                        browserRequest(threadId, authorizedReadAvailable.get())
+                        browserRequest(threadId, approved = !failApply.get())
                     "/api/browser/authorization-requests/$browserToken/apply" -> {
                         writes.incrementAndGet()
-                        MockResponse().setResponseCode(503)
+                        if (failApply.get()) MockResponse().setResponseCode(503)
+                        else jsonResponse("""{"ok":true,"cloudBrowserEnabled":true}""")
                     }
                     else -> null
                 }
@@ -171,10 +172,10 @@ class BrowserAuthorizationCardTest {
             compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
 
-            authorizedReadAvailable.set(true)
+            failApply.set(false)
             tap("Allow Cloud Browser")
             waitFor("Follow-up sent")
-            assertEquals(1, writes.get())
+            assertEquals(2, writes.get())
             assertEquals(listOf(authorizationId), sent.toList())
         }
     }

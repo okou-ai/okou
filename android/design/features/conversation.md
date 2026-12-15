@@ -1827,10 +1827,12 @@ Use one review and confirmation for the batch and retain confirmed groups
 during retry. Keep the chosen duration for a partial or uncertain save within
 the active session. On workspace reauthorization, reload canonical permission
 decisions and reconcile any recorded follow-up from chat history. The duration
-remains editable if the initial preflight fails or the first write is confirmed
-to have made no change. Show the local expiration date and time for each active
-timed grant. When it expires in an open review, update the decision and
-available actions. Refresh a visible review when a targeted connector changes.
+remains editable if the initial preflight fails or the first write fails before
+any group is saved. Show the local expiration date and time for each active
+timed grant. Check timed grant expiry on refresh, reentry, and before
+confirming actions; an expired grant falls back to the permission's current
+default and requires a new decision. Refresh a visible review when a targeted
+connector changes.
 Keep the review open and retain the chosen duration when the window pauses.
 Refresh policies on return. During any policy refresh, keep the review open
 and disable confirmation until the current decisions arrive. If a target is
@@ -1841,7 +1843,7 @@ status and let the user close the review.
 Save a single or batch request without a follow-up. Show `Request saved`
 while all decisions still match. Recheck on permission changes, foreground
 return and reopening. Skip policy read retries while the card is hidden.
-At a timed grant's expiry, use the current default
+Once a timed grant expires, use the current default
 for that permission. If any decision no longer matches, restore `Review`
 and let the user choose a new duration for an allow request. Keep the other
 active grants. Only an explicit confirmation may save new decisions.
@@ -2616,7 +2618,8 @@ are reached through Find.
   panel owns the receipt and can verify it again. Change the default account
   or the permission policy while cards are visible. Verify that the card
   uses the current account and the open permission review updates in place.
-  Let a timed permission expire and check that the sheet updates its decision.
+  Let a timed permission expire and verify refresh, reentry, or confirming the
+  open review updates its decision.
 - Verify member approval shows the connector and account identity as well as
   a reconnect notice when needed. Fail the permission preflight and check that
   the duration can be edited after recovery. Remove a targeted connector and

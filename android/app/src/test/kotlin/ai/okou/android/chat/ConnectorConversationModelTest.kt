@@ -431,11 +431,8 @@ class ConnectorConversationModelTest {
                     realtime.emit(ChatChanges(connectorPermissions = true))
                     model.entries.first { it[firstId]?.phase == Phase.Reading }
                     val failed = model.entries.first { it[firstId]?.phase != Phase.Reading }
-                    assertEquals(Phase.ApplyFailed, failed.getValue(firstId).phase)
+                    assertEquals(Phase.ReadFailed, failed.getValue(firstId).phase)
                     assertEquals(true, failed.getValue(firstId).permissions.first().allowed)
-
-                    model.confirmPolicy(firstId, failed.getValue(firstId))
-                    model.entries.first { it[firstId]?.phase == Phase.ReadFailed }
                     assertEquals(
                         PermissionDuration.Hour,
                         model.entries.value[firstId]?.selectedDuration,
@@ -593,7 +590,7 @@ class ConnectorConversationModelTest {
                         )
                     advanceTimeBy(expiry - start + 1.seconds)
                     runCurrent()
-                    val expired = model.entries.value.getValue("single")
+                    val expired = checkNotNull(model.currentEntry("single"))
                     assertEquals(Phase.Ready, expired.phase)
                     assertEquals(setOf(calendar), expired.permissionsNeedingChange)
                     assertEquals(null, expired.selectedDuration)
@@ -669,10 +666,18 @@ class ConnectorConversationModelTest {
 
                         advanceTimeBy(1_000)
                         runCurrent()
-                        val expired = model.entries.value.getValue("permission")
+                        val expired = checkNotNull(model.currentEntry("permission"))
                         assertEquals(false, expired.permissions.single().allowed)
                         assertEquals(null, expired.permissions.single().grant)
                         assertTrue(expired.needsPolicyChange)
+                        assertEquals(2, server.requestCount)
+
+                        model.confirmPolicy("permission", active.getValue("permission"))
+                        runCurrent()
+                        val refreshedAfterTap = model.entries.value.getValue("permission")
+                        assertEquals(false, refreshedAfterTap.permissions.single().allowed)
+                        assertEquals(null, refreshedAfterTap.permissions.single().grant)
+                        assertTrue(refreshedAfterTap.needsPolicyChange)
                         assertEquals(2, server.requestCount)
 
                         model.activate("expired-on-read", request)

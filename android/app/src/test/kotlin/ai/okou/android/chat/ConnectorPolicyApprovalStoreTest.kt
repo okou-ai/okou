@@ -196,6 +196,16 @@ class ConnectorPolicyApprovalStoreTest {
                     advanceTimeBy(maxExpiry - start + 1.seconds)
                     runCurrent()
 
+                    // No background timer mutates entries while idle; reads and actions evaluate
+                    // expiry lazily.
+                    assertEquals(FollowupState.Failed, policy.entries.value[visibleId]?.followup)
+                    val projectedVisible = checkNotNull(policy.currentEntry(visibleId))
+                    assertEquals(Phase.Ready, projectedVisible.phase)
+                    assertEquals(FollowupState.Idle, projectedVisible.followup)
+                    assertEquals(null, projectedVisible.selectedDuration)
+                    assertEquals(setOf(gmail), projectedVisible.permissionsNeedingChange)
+
+                    policy.retryFollowup(visibleId)
                     val expiredVisible = policy.entries.value.getValue(visibleId)
                     assertEquals(Phase.Ready, expiredVisible.phase)
                     assertEquals(FollowupState.Idle, expiredVisible.followup)
@@ -204,7 +214,10 @@ class ConnectorPolicyApprovalStoreTest {
 
                     assertEquals(FollowupState.Failed, policy.entries.value[offscreenId]?.followup)
                     policy.activate(offscreenId, calendarRequest)
-                    val expiredOffscreen = policy.entries.value.getValue(offscreenId)
+                    val expiredOffscreen =
+                        policy.entries
+                            .first { it[offscreenId]?.phase == Phase.Ready }
+                            .getValue(offscreenId)
                     assertEquals(Phase.Ready, expiredOffscreen.phase)
                     assertEquals(FollowupState.Idle, expiredOffscreen.followup)
                     assertEquals(null, expiredOffscreen.selectedDuration)

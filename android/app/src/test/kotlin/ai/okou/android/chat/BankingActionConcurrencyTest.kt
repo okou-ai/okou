@@ -80,7 +80,7 @@ class BankingActionConcurrencyTest {
                 }
                 renew(5)
                 val model = createModel(store, api, clock = clock)
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 val original =
                     checkNotNull(model.state.first { it.matches(bankingRequest) }.activeGrant)
                 renew(15)
@@ -107,7 +107,7 @@ class BankingActionConcurrencyTest {
                 model.deactivate(key)
                 now += 6.seconds
                 api.readStatus = 400
-                model.activate(key, bankingRequest)
+                model.activate(key)
                 assertFalse(model.state.value.matches(bankingRequest))
                 model.state.first { it.failed }
                 assertTrue(model.state.value.grantExpired)
@@ -141,8 +141,8 @@ class BankingActionConcurrencyTest {
                 try {
                     val changes = MutableSharedFlow<ChatChanges>()
                     val model = createModel(store, api, changes)
-                    model.activate(key, bankingRequest)
-                    model.activate(other, bankingRequest)
+                    model.activate(key)
+                    model.activate(other)
                     entered.await()
                     changes.emit(ChatChanges(bankingAccess = true))
                     api.status = bankingStatusFixture(granted = true)
@@ -186,8 +186,8 @@ class BankingActionConcurrencyTest {
                 try {
                     val changes = MutableSharedFlow<ChatChanges>()
                     val model = createModel(store, api, changes)
-                    model.activate(key, bankingRequest)
-                    model.activate(other, bankingRequest)
+                    model.activate(key)
+                    model.activate(other)
                     val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
                     model.saveGrant(
                         bankingRequest,
@@ -234,7 +234,7 @@ class BankingActionConcurrencyTest {
                 }
                 try {
                     val model = createModel(store, api)
-                    model.activate(key, bankingRequest)
+                    model.activate(key)
                     model.state.first { !it.reading }
                     model.startConnect(key)
                     entered.await()
@@ -244,7 +244,7 @@ class BankingActionConcurrencyTest {
                     assertTrue(model.state.value.writeFailed)
                     assertNull(model.state.value.connectLaunch)
 
-                    model.activate(key, bankingRequest)
+                    model.activate(key)
                     model.state.first { !it.reading && !it.writeFailed }
                     assertFalse(model.state.value.writeFailed)
                     store.clear()

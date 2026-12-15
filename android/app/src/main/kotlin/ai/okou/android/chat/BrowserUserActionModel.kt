@@ -113,7 +113,6 @@ internal constructor(
     private val continuation = ChatActionContinuation(composer, history)
     private val entries = MutableStateFlow<Map<String, BrowserActionEntry>>(emptyMap())
     private val jobs = ConversationCardTracker<BrowserUserActionRequest>(scope)
-    private val invalidated = mutableSetOf<String>()
     private val returnedFiles = mutableMapOf<String, Pair<String, List<Uri>>>()
     private var retired = false
 
@@ -166,7 +165,6 @@ internal constructor(
         if (!jobs.deactivate(request)) return
         if (current(request)?.operation == BrowserActionOperation.Reading) {
             jobs.cancel(request)
-            invalidated.remove(request.token)
             update(request) { it.copy(operation = null) }
         }
         prune(request)
@@ -223,7 +221,7 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 if (surfaceAccessFailure(request, error)) return@run
                 updateEditor(request) { it.copy(problem = BrowserEditorProblem.CheckFailed) }
-                if (error is ApiFailure.Http && error.status == 409) invalidated.add(request.token)
+                if (error is ApiFailure.Http && error.status == 409) jobs.requestPending(request)
             } catch (_: BrowserActionMismatch) {
                 currentCoroutineContext().ensureActive()
                 unavailable(request)
@@ -324,7 +322,7 @@ internal constructor(
                     if (!surfaceAccessFailure(request, error)) {
                         pickerUnavailable(request)
                         if (error is ApiFailure.Http && error.status == 409) {
-                            invalidated.add(request.token)
+                            jobs.requestPending(request)
                         }
                     }
                     return@run
@@ -389,12 +387,12 @@ internal constructor(
         ) {
             return false
         }
-        jobs.cancel(request)
+        jobs.cancel(request, clearPending = false)
         return true
     }
 
     private fun drainInvalidation(request: BrowserUserActionRequest) {
-        if (invalidated.remove(request.token) && request in jobs.visibleKeys) refresh(request)
+        if (jobs.takePending(request) && request in jobs.visibleKeys) refresh(request)
     }
 
     private fun run(
@@ -427,12 +425,13 @@ internal constructor(
             if (current != null) {
                 // A cached prompt must not pin the token once the last presentation closes.
                 if (current.inUse() || current.followup != FollowupState.Idle) return
+                jobs.clearPending(current.request)
                 jobs.keyToEvict(current.request, retain = false)
             }
             entries.value = entries.value + (request.token to BrowserActionEntry(request))
         }
         if (jobs.hasJob(request)) {
-            invalidated.add(request.token)
+            jobs.requestPending(request)
             return
         }
         run(request, BrowserActionOperation.Reading) {
@@ -514,7 +513,7 @@ internal constructor(
                     it.copy(editor = null, problem = BrowserActionProblem.WriteFailed)
                 }
                 if (surfaceAccessFailure(request, error)) return
-                if (error is ApiFailure.Http && error.status == 409) invalidated.add(request.token)
+                if (error is ApiFailure.Http && error.status == 409) jobs.requestPending(request)
                 return
             } catch (_: BrowserActionMismatch) {
                 unavailable(request)
@@ -550,7 +549,7 @@ internal constructor(
                     sortEventId = callback.sortEventId,
                 )
             currentCoroutineContext().ensureActive()
-            val settled = (current(request)?.followup ?: FollowupState.Idle).reconcile(delivery)
+            val settled = delivery.toFollowupState()
             update(request) { it.copy(followup = settled) }
             if (settled == FollowupState.Sent) onAccepted(request.threadId)
         } catch (error: ApiFailure) {
@@ -604,7 +603,6 @@ internal constructor(
         retired = true
         jobs.clear()
         entries.value = emptyMap()
-        invalidated.clear()
         returnedFiles.clear()
     }
 }

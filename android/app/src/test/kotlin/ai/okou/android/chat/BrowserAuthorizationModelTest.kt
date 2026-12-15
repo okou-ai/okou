@@ -64,15 +64,14 @@ internal class BrowserAuthorizationModelTest {
         val resynced = ConversationWorkspaceRequest.Browser("resynced", thread, "Continue")
         val resyncedId = "22222222-2222-4222-8222-222222222222"
         var allowWrites = 0
-        val written = mutableSetOf<String>()
+        var failRead = false
+        var failAllow = true
         val authorized = mutableSetOf<String>()
         val sent = mutableListOf<String?>()
         val service =
             fakeService(
                 read = { token ->
-                    if (token in written && token !in authorized) {
-                        throw ApiFailure.Http(400, null, null, null)
-                    }
+                    if (failRead) throw ApiFailure.Http(400, null, null, null)
                     val enabled = token in authorized
                     BrowserAuthorizationRequest(
                         id = if (token == resynced.token) resyncedId else browserId,
@@ -84,8 +83,8 @@ internal class BrowserAuthorizationModelTest {
                 },
                 allow = { token ->
                     allowWrites++
-                    written += token
-                    throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                    if (failAllow) throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+                    authorized += token
                 },
             )
         val composer =
@@ -105,37 +104,34 @@ internal class BrowserAuthorizationModelTest {
             model.deactivate(uncertain)
             assertEquals(ApprovalState.ApplyFailed, model.state.value[uncertain]?.approval)
 
-            // Failed retry readback or resync keeps ApplyFailed instead of dropping to ReadFailed.
+            // Retrying allow calls apply directly and sends the follow-up once on success.
+            failAllow = false
             model.allow(uncertain)
             advanceUntilIdle()
-            assertEquals(ApprovalState.ApplyFailed, model.state.value[uncertain]?.approval)
-            model.activate(uncertain)
-            advanceUntilIdle()
-            assertEquals(ApprovalState.ApplyFailed, model.state.value[uncertain]?.approval)
-            check(invalidations.tryEmit(ChatChanges(resync = true)))
-            advanceUntilIdle()
-            assertEquals(ApprovalState.ApplyFailed, model.state.value[uncertain]?.approval)
-            assertEquals(1, allowWrites)
-
-            authorized += uncertain.token
-            model.allow(uncertain)
-            advanceUntilIdle()
-            assertEquals(1, allowWrites)
+            assertEquals(2, allowWrites)
             assertEquals(ApprovalState.Authorized, model.state.value[uncertain]?.approval)
             assertEquals(FollowupState.Sent, model.state.value[uncertain]?.followup)
             assertEquals(listOf(browserId), sent)
 
-            // Realtime resync confirming ApplyFailed offers Continue without auto-sending.
+            // Failed resync read transitions ApplyFailed to ReadFailed; successful resync
+            // confirming completion offers Continue without auto-sending.
+            failAllow = true
             model.activate(resynced)
             runCurrent()
             model.allow(resynced)
             advanceUntilIdle()
             assertEquals(ApprovalState.ApplyFailed, model.state.value[resynced]?.approval)
 
+            failRead = true
+            check(invalidations.tryEmit(ChatChanges(resync = true)))
+            advanceUntilIdle()
+            assertEquals(ApprovalState.ReadFailed, model.state.value[resynced]?.approval)
+
+            failRead = false
             authorized += resynced.token
             check(invalidations.tryEmit(ChatChanges(resync = true)))
             advanceUntilIdle()
-            assertEquals(2, allowWrites)
+            assertEquals(3, allowWrites)
             assertEquals(ApprovalState.Authorized, model.state.value[resynced]?.approval)
             assertEquals(FollowupState.Idle, model.state.value[resynced]?.followup)
             assertEquals(listOf(browserId), sent)

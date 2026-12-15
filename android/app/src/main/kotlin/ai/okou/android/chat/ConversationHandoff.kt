@@ -291,12 +291,7 @@ internal constructor(
     private fun pruneInactive(request: ConversationHandoff) {
         val entries = mutable.value
         val entry = entries[request] ?: return
-        if (
-            cards.isVisible(request) ||
-                cards.hasPending(request) ||
-                entry.busy ||
-                entry.followup == FollowupState.Sending
-        ) {
+        if (cards.isVisible(request) || cards.hasPending(request) || entry.busy) {
             return
         }
         val retain =

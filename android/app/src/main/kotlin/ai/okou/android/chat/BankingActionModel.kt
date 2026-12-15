@@ -173,7 +173,7 @@ internal constructor(
         )
     }
 
-    private val cards = ConversationCardTracker<BankingCardKey>(scope)
+    private val visible = VisibleConversationCards<BankingCardKey>()
     private var read: Job? = null
     private var queuedRefresh = false
 
@@ -181,10 +181,10 @@ internal constructor(
         if (changes.resync || changes.bankingAccess) refresh()
     }
 
-    internal fun activate(key: BankingCardKey, request: BankingAccessRequest) {
-        if (cards.activate(key)) {
+    internal fun activate(key: BankingCardKey) {
+        if (visible.enter(key)) {
             checkExpiry()
-            val retained = cards.visibleKeys.map { it.clientEventId }.toSet()
+            val retained = visible.keys.map { it.clientEventId }.toSet()
             mutable.update { state ->
                 state.copy(
                     continuations =
@@ -198,15 +198,14 @@ internal constructor(
     }
 
     internal fun deactivate(key: BankingCardKey) {
-        if (cards.deactivate(key)) {
-            if (mutable.value.connectLaunch?.cardId == key.clientEventId) {
-                mutable.update {
-                    if (it.connectLaunch?.cardId == key.clientEventId) it.copy(connectLaunch = null)
-                    else it
-                }
+        visible.leave(key)
+        if (key !in visible.keys && mutable.value.connectLaunch?.cardId == key.clientEventId) {
+            mutable.update {
+                if (it.connectLaunch?.cardId == key.clientEventId) it.copy(connectLaunch = null)
+                else it
             }
         }
-        if (cards.visibleKeys.isEmpty()) {
+        if (visible.keys.isEmpty()) {
             queuedRefresh = false
             read?.cancel()
             read = null
@@ -214,20 +213,20 @@ internal constructor(
     }
 
     internal fun refresh() {
-        if (cards.visibleKeys.isEmpty()) return
+        if (visible.keys.isEmpty()) return
         queuedRefresh = true
         if (mutable.value.busy || read?.isActive == true) return
         lateinit var job: Job
         job =
             scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    while (isActive && cards.visibleKeys.isNotEmpty() && queuedRefresh) {
+                    while (isActive && visible.keys.isNotEmpty() && queuedRefresh) {
                         queuedRefresh = false
                         mutable.update { it.copy(reading = true, failed = false) }
                         try {
                             val result =
                                 readWithBoundedRetry({
-                                    isActive && cards.visibleKeys.isNotEmpty()
+                                    isActive && visible.keys.isNotEmpty()
                                 }) {
                                     service.status()
                                 }
@@ -316,7 +315,7 @@ internal constructor(
                 mutable.update {
                     it.copy(
                         connectLaunch =
-                            if (cards.isVisible(key))
+                            if (key in visible.keys)
                                 BankingConnectLaunch(key.clientEventId, result.sessionId, url)
                             else null,
                         writeFailed = url == null,
@@ -404,7 +403,7 @@ internal constructor(
                 ensureActive()
                 setContinuation(key, FollowupState.Failed)
                 if (error.isWorkspaceSessionFailure()) {
-                    failure(error, reading = false, allowDisabled = false)
+                    failure(error, reading = false)
                 }
             } finally {
                 finish(needsRefresh = false)
@@ -422,16 +421,8 @@ internal constructor(
         mutable.update { it.copy(continuations = it.continuations + (key.clientEventId to phase)) }
     }
 
-    private fun failure(
-        error: ApiFailure,
-        reading: Boolean,
-        allowDisabled: Boolean = true,
-    ) {
-        val disabled =
-            allowDisabled &&
-                error is ApiFailure.Http &&
-                error.status == 403 &&
-                error.code == "FORBIDDEN"
+    private fun failure(error: ApiFailure, reading: Boolean) {
+        val disabled = error is ApiFailure.Http && error.status == 403 && error.code == "FORBIDDEN"
         val sessionFailure = !disabled && error.isWorkspaceSessionFailure()
         mutable.update {
             it.copy(

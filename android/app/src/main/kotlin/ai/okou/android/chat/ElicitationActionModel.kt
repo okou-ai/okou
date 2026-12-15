@@ -11,10 +11,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -91,50 +91,60 @@ internal constructor(
     private val mutable = MutableStateFlow(State())
     private val state = mutable.asStateFlow()
     private val cards = ConversationCardTracker<ElicitationReceiptKey>(scope)
-    private val queuedReads = mutableSetOf<ElicitationReceiptKey>()
     private var retired = false
-
-    init {
-        scope.launch {
-            history
-                .distinctUntilChanged { previous, next ->
-                    previous.thread?.id == next.thread?.id &&
-                        previous.transcript?.inputReceipts == next.transcript?.inputReceipts
-                }
-                .collect { ui ->
-                    if (retired || ui.transcript?.inputReceipts.isNullOrEmpty()) return@collect
-                    for ((key, entry) in state.value.entries) {
-                        if (continuation.recorded(key.threadId, key.requestId, ui) != null) {
-                            when (entry.receipt) {
-                                ElicitationReceipt.Pending ->
-                                    settle(key, ElicitationReceipt.Answered)
-                                ElicitationReceipt.Loading ->
-                                    if (entry.operation == null && cards.isVisible(key)) {
-                                        refresh(key)
-                                    }
-                                else -> Unit
-                            }
-                        }
-                    }
-                }
-        }
-    }
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
         for (key in cards.visibleKeys) refresh(key)
     }
 
-    private fun State.card(request: ElicitationActionRequest) =
-        ElicitationCardState(
-            entries[request.receiptKey] ?: ElicitationEntry(),
-            editor?.takeIf { it.request.resourceKey == request.resourceKey },
+    private fun project(
+        request: ElicitationActionRequest,
+        state: State,
+        recorded: FollowupDelivery?,
+    ): ElicitationCardState {
+        val rawEntry = state.entries[request.receiptKey] ?: ElicitationEntry()
+        if (recorded != null && rawEntry.receipt != ElicitationReceipt.Unavailable) {
+            return ElicitationCardState(
+                rawEntry.copy(receipt = ElicitationReceipt.Answered, problem = null),
+                editor = null,
+            )
+        }
+        return ElicitationCardState(
+            rawEntry,
+            state.editor?.takeIf { it.request.resourceKey == request.resourceKey },
         )
+    }
 
-    internal fun currentCard(request: ElicitationActionRequest) = state.value.card(request)
+    private fun isRecorded(key: ElicitationReceiptKey): Boolean =
+        continuation.recorded(key.threadId, key.requestId) != null
 
-    internal fun observe(request: ElicitationActionRequest): Flow<ElicitationCardState> =
-        state.map { it.card(request) }.distinctUntilChanged()
+    private fun effectiveEntry(
+        key: ElicitationReceiptKey,
+        current: State = state.value,
+    ): ElicitationEntry {
+        val raw = current.entries[key] ?: ElicitationEntry()
+        return if (raw.receipt != ElicitationReceipt.Unavailable && isRecorded(key)) {
+            raw.copy(receipt = ElicitationReceipt.Answered, problem = null)
+        } else {
+            raw
+        }
+    }
+
+    private fun activeEditor(current: State = state.value): ElicitationEditor? =
+        current.editor?.takeUnless { isRecorded(it.request.receiptKey) }
+
+    internal fun currentCard(request: ElicitationActionRequest): ElicitationCardState =
+        project(request, state.value, continuation.recorded(request.threadId, request.requestId))
+
+    internal fun observe(request: ElicitationActionRequest): Flow<ElicitationCardState> {
+        val recorded =
+            history
+                .map { continuation.recorded(request.threadId, request.requestId, it) }
+                .distinctUntilChanged()
+        return combine(state, recorded) { current, receipt -> project(request, current, receipt) }
+            .distinctUntilChanged()
+    }
 
     internal fun activate(request: ElicitationActionRequest) {
         if (retired) return
@@ -148,14 +158,13 @@ internal constructor(
         if (!cards.deactivate(key)) return
         if (entry(key).operation == ElicitationOperation.Reading) {
             cards.cancel(key)
-            queuedReads.remove(key)
             update(key) { it.copy(operation = null) }
         }
         prune(key)
     }
 
     internal fun open(request: ElicitationActionRequest): Boolean {
-        if (retired || state.value.editor != null || !entry(request.receiptKey).canRespond) {
+        if (retired || activeEditor() != null || !effectiveEntry(request.receiptKey).canRespond) {
             return false
         }
         val schema = request.payload.schema
@@ -211,7 +220,7 @@ internal constructor(
     ) {
         if (retired) return
         val key = request.receiptKey
-        if (!entry(key).canRespond) return
+        if (!effectiveEntry(key).canRespond) return
         val schema = request.payload.schema
         if (schema.fields.isEmpty() || schema.inlineChoice != null) {
             submitDraft(request, currentValues)
@@ -219,8 +228,8 @@ internal constructor(
         }
         var submittedDraft: Map<String, JsonElement>? = null
         mutable.update { current ->
-            val editor = current.editor
-            val currentEntry = current.entries[key] ?: ElicitationEntry()
+            val editor = activeEditor(current)
+            val currentEntry = effectiveEntry(key, current)
             if (!currentEntry.canRespond || editor?.request?.resourceKey != request.resourceKey) {
                 submittedDraft = null
                 current
@@ -251,8 +260,8 @@ internal constructor(
         transform: (Map<String, JsonElement>) -> Map<String, JsonElement>,
     ) {
         mutable.update { current ->
-            val currentEntry = current.entries[request.receiptKey] ?: ElicitationEntry()
-            val editor = current.editor
+            val currentEntry = effectiveEntry(request.receiptKey, current)
+            val editor = activeEditor(current)
             if (
                 editor?.request?.resourceKey != request.resourceKey ||
                     currentEntry.receipt != ElicitationReceipt.Pending ||
@@ -275,16 +284,25 @@ internal constructor(
 
     private fun prune(key: ElicitationReceiptKey) {
         if (
-            cards.isVisible(key) ||
-                cards.hasJob(key) ||
-                state.value.editor?.request?.receiptKey == key
+            cards.isVisible(key) || cards.hasJob(key) || activeEditor()?.request?.receiptKey == key
         ) {
             return
         }
+        val staleEditor = state.value.editor?.request?.receiptKey == key && isRecorded(key)
         val evicted =
-            cards.keyToEvict(key, retain = entry(key).receipt != ElicitationReceipt.Loading)
-                ?: return
-        mutable.update { it.copy(entries = it.entries - evicted) }
+            cards.keyToEvict(
+                key,
+                retain = effectiveEntry(key).receipt != ElicitationReceipt.Loading,
+            )
+        if (evicted == null && !staleEditor) return
+        mutable.update { current ->
+            current.copy(
+                entries = if (evicted != null) current.entries - evicted else current.entries,
+                editor =
+                    if (staleEditor && current.editor?.request?.receiptKey == key) null
+                    else current.editor,
+            )
+        }
     }
 
     private fun update(key: ElicitationReceiptKey, change: (ElicitationEntry) -> ElicitationEntry) {
@@ -316,7 +334,7 @@ internal constructor(
                 if (!retired) {
                     update(key) { it.copy(operation = null) }
                     prune(key)
-                    if (queuedReads.remove(key) && cards.isVisible(key)) refresh(key)
+                    if (cards.takePending(key) && cards.isVisible(key)) refresh(key)
                 }
             },
             work = work,
@@ -327,7 +345,7 @@ internal constructor(
 
     private fun refresh(key: ElicitationReceiptKey) {
         if (cards.hasJob(key)) {
-            queuedReads.add(key)
+            cards.requestPending(key)
             return
         }
         launchOperation(key, ElicitationOperation.Reading) {
@@ -336,10 +354,7 @@ internal constructor(
                 currentCoroutineContext().ensureActive()
                 if (!enabled) {
                     settle(key, ElicitationReceipt.Unavailable)
-                } else if (
-                    entry(key).receipt == ElicitationReceipt.Answered ||
-                        continuation.recorded(key.threadId, key.requestId) != null
-                ) {
+                } else if (entry(key).receipt == ElicitationReceipt.Answered || isRecorded(key)) {
                     settle(key, ElicitationReceipt.Answered)
                 } else {
                     update(key) { it.copy(receipt = ElicitationReceipt.Pending) }
@@ -353,17 +368,14 @@ internal constructor(
 
     private fun respond(request: ElicitationActionRequest, response: ElicitationResponse) {
         val key = request.receiptKey
-        if (retired || !entry(key).canRespond) return
+        if (retired || !effectiveEntry(key).canRespond) return
         launchOperation(key, ElicitationOperation.Responding) {
             try {
                 if (!isEnabled()) {
                     settle(key, ElicitationReceipt.Unavailable)
                     return@launchOperation
                 }
-                if (
-                    entry(key).receipt == ElicitationReceipt.Answered ||
-                        continuation.recorded(key.threadId, key.requestId) != null
-                ) {
+                if (entry(key).receipt == ElicitationReceipt.Answered || isRecorded(key)) {
                     settle(key, ElicitationReceipt.Answered)
                     return@launchOperation
                 }
@@ -381,7 +393,8 @@ internal constructor(
                 onAccepted(key.threadId)
             } catch (error: ApiFailure) {
                 currentCoroutineContext().ensureActive()
-                if (entry(key).receipt == ElicitationReceipt.Answered) return@launchOperation
+                if (effectiveEntry(key).receipt == ElicitationReceipt.Answered)
+                    return@launchOperation
                 if (error.isWorkspaceSessionFailure()) {
                     onSessionFailure(error)
                 } else {
@@ -394,7 +407,7 @@ internal constructor(
     private fun readFailed(key: ElicitationReceiptKey, error: ApiFailure) {
         if (error.isWorkspaceSessionFailure()) {
             onSessionFailure(error)
-        } else if (entry(key).receipt != ElicitationReceipt.Answered) {
+        } else if (effectiveEntry(key).receipt != ElicitationReceipt.Answered) {
             if (error is ApiFailure.Http && error.status in setOf(400, 403, 404)) {
                 settle(key, ElicitationReceipt.Unavailable)
             } else {
@@ -407,6 +420,5 @@ internal constructor(
         retired = true
         mutable.value = State()
         cards.clear()
-        queuedReads.clear()
     }
 }
