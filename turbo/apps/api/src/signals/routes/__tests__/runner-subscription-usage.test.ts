@@ -272,7 +272,7 @@ async function setupCodexRunEnvironment(options: {
     hostname: runnerHostname,
     heartbeat: { snapshotSequence: heartbeatSequence },
   });
-  await runsApi.grantProEntitlement(actor);
+  await runsApi.grantProEntitlement(actor, { stripeTransport: "http" });
   await setFeatureSwitches(actor, {
     [FeatureSwitchKey.EphemeralSubscriptionUsage]:
       options.enableSubscriptionUsage,
