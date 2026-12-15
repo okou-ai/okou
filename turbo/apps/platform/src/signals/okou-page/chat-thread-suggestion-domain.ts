@@ -12,6 +12,12 @@ export type ComposerChatThreadSuggestion =
       readonly project?: boolean;
     }
   | {
+      readonly kind: "remote_device";
+      readonly id: string;
+      readonly title: string;
+      readonly project?: false;
+    }
+  | {
       readonly kind: "artifact";
       readonly id: string;
       readonly title: string;
@@ -32,7 +38,7 @@ export type ComposerChatThreadSuggestion =
     };
 
 /**
- * Matches kept from each suggestion source: @ mention projects, chats and
+ * Matches kept from each suggestion source: @ mention projects, chats, computers and
  * artifacts, and slash search workflows.
  */
 export const SUGGESTIONS_PER_SOURCE = 3;

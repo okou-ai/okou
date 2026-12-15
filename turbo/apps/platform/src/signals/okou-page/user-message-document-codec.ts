@@ -5,6 +5,7 @@ import {
   userMessageInputDocumentSchema,
   artifactMentionSchema,
   projectMentionSchema,
+  remoteDeviceMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
   generationTemplateRequestSchema,
@@ -36,6 +37,7 @@ import { serializeChatThreadMention } from "./chat-thread-suggestion-domain.ts";
 import { generationTemplateKind } from "@okouai/core/generation-template-kind";
 
 export const ARTIFACT_MENTION_NODE_NAME = "artifactMention";
+export const DEVICE_MENTION_NODE_NAME = "deviceMention";
 export const PROJECT_MENTION_NODE_NAME = "projectMention";
 export const WORKSPACE_FILE_MENTION_NODE_NAME = "workspaceFileMention";
 export const WORKSPACE_SKILL_MENTION_NODE_NAME = "workspaceSkillMention";
@@ -85,6 +87,9 @@ function inlineReferenceKey(part: UserMessagePart): string | null {
   }
   if (part.type === "project") {
     return `project:${part.projectId}`;
+  }
+  if (part.type === "remote_device") {
+    return `remote_device:${part.deviceId}`;
   }
   if (part.type === "workspace_file") {
     return `workspace_file:${part.workspaceId}:${part.path}`;
@@ -272,6 +277,18 @@ function appendParagraphParts(
         type: "artifact",
         artifactId: node.attrs.artifactId,
         titleSnapshot: node.attrs.title,
+      });
+      if (!parsed.success) {
+        return false;
+      }
+      parts.push(parsed.data);
+      continue;
+    }
+    if (node.type.name === DEVICE_MENTION_NODE_NAME) {
+      const parsed = remoteDeviceMentionSchema.safeParse({
+        type: "remote_device",
+        deviceId: node.attrs.deviceId,
+        nameSnapshot: node.attrs.nameSnapshot,
       });
       if (!parsed.success) {
         return false;
@@ -560,6 +577,7 @@ function feedbackPart(node: ProseMirrorNode): UserMessagePart | null {
         part.type === "text" ||
         part.type === "chat_thread" ||
         part.type === "artifact" ||
+        part.type === "remote_device" ||
         part.type === "project" ||
         part.type === "workspace_file" ||
         part.type === "workspace_skill" ||
@@ -984,6 +1002,9 @@ function feedbackNoteToPrompt(note: readonly FeedbackNotePart[]): string {
       if (part.type === "chat_thread") {
         return serializeChatThreadMention(part.threadId, part.titleSnapshot);
       }
+      if (part.type === "remote_device") {
+        return `@${part.nameSnapshot}`;
+      }
       if (part.type === "project") {
         return `[${part.nameSnapshot}](/projects/${part.projectId})`;
       }
@@ -1079,6 +1100,11 @@ function restoredContent(input: readonly UserMessagePart[]): JSONContent[] {
       paragraph().push({
         type: ARTIFACT_MENTION_NODE_NAME,
         attrs: { artifactId: part.artifactId, title: part.titleSnapshot },
+      });
+    } else if (part.type === "remote_device") {
+      paragraph().push({
+        type: DEVICE_MENTION_NODE_NAME,
+        attrs: { deviceId: part.deviceId, nameSnapshot: part.nameSnapshot },
       });
     } else if (part.type === "project") {
       paragraph().push({
@@ -1195,6 +1221,8 @@ export function messageDocumentToPrompt(value: unknown): string | null {
       );
     } else if (part.type === "artifact") {
       inlineText += part.titleSnapshot;
+    } else if (part.type === "remote_device") {
+      inlineText += `@${part.nameSnapshot}`;
     } else if (part.type === "project") {
       inlineText += `[${part.nameSnapshot}](/projects/${part.projectId})`;
     } else if (part.type === "workspace_file") {
@@ -1228,7 +1256,7 @@ function nonTextInlinePartDisplay(
   if (part.type === "artifact") {
     return part.titleSnapshot;
   }
-  if (part.type === "project") {
+  if (part.type === "project" || part.type === "remote_device") {
     return part.nameSnapshot;
   }
   if (part.type === "workspace_file") {

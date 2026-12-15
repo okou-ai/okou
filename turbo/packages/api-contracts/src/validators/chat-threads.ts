@@ -455,6 +455,12 @@ export const artifactMentionSchema = object({
   titleSnapshot: string().min(1),
 }).strict();
 
+export const remoteDeviceMentionSchema = object({
+  type: literal("remote_device"),
+  deviceId: uuid(),
+  nameSnapshot: string().min(1).max(120),
+}).strict();
+
 export const projectMentionSchema = object({
   type: literal("project"),
   projectId: uuid(),
@@ -490,6 +496,7 @@ export const feedbackNotePartSchema = discriminatedUnion("type", [
   artifactMentionSchema,
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
+  remoteDeviceMentionSchema,
 ]);
 
 const feedbackRangeSchema = object({
@@ -608,6 +615,7 @@ export const userMessageInputPartSchema = discriminatedUnion("type", [
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
   chatForkPartSchema,
+  remoteDeviceMentionSchema,
 ]);
 
 const userMessageModelPartSchema = object({
@@ -623,6 +631,7 @@ export const userMessagePartSchema = discriminatedUnion("type", [
   workspaceFileMentionSchema,
   workspaceSkillMentionSchema,
   chatForkPartSchema,
+  remoteDeviceMentionSchema,
 ]);
 
 export const userMessageDocumentSchema = object({
