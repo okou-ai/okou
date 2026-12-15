@@ -42,7 +42,7 @@ export function normalizeSubagentLabel(
   let cleaned = "";
   let inWhitespace = false;
   for (const ch of value) {
-    const code = ch.codePointAt(0) ?? 0;
+    const code = ch.charCodeAt(0);
     if (
       code === 0x09 ||
       code === 0x0a ||

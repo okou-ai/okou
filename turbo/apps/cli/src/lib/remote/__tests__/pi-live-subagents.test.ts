@@ -1,4 +1,11 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  mkdtemp,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -419,7 +426,7 @@ describe("streamPiSubagents", () => {
       });
 
       await writeFile(
-        join(agentDir, "task"),
+        join(agentDir, "task.pending"),
         JSON.stringify({
           handle: "00000000-0000-4000-8000-000000000001",
           pid: 12345,
@@ -428,6 +435,7 @@ describe("streamPiSubagents", () => {
         }),
       );
 
+      await rename(join(agentDir, "task.pending"), join(agentDir, "task"));
       const withMeta = await waitFor((list) => {
         return list[0]?.name === "Researcher #1";
       });
