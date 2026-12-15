@@ -13,6 +13,7 @@ export enum FeatureSwitchKey {
   ComposerWebsiteCategories = "composerWebsiteCategories",
   PhoneUse = "_phoneUse",
   ChatConnectionsSidebar = "chatConnectionsSidebar",
+  OrgReverification = "orgReverification",
   AuditEvents = "auditEvents",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",

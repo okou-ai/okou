@@ -1,3 +1,6 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 import { and, eq } from "drizzle-orm";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
 import { writeDb$ } from "../external/db";
@@ -21,6 +24,7 @@ import {
   badRequestMessage,
   notFound,
   providerUnavailable,
+  resourceUnavailable,
 } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 import { clerkRateLimit } from "../external/clerk";
@@ -204,7 +208,19 @@ const setReverification$ = command(
     if (!body.ok) {
       return body.response;
     }
-    if (!body.data.enabled && !(await get(recentlyVerified$))) {
+    // Personal rollout overrides cannot suspend or lock an existing org policy.
+    if (body.data.enabled) {
+      const features = await set(
+        loadUserFeatureSwitchContext$,
+        auth.orgId,
+        auth.userId,
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!isFeatureEnabled(FeatureSwitchKey.OrgReverification, features)) {
+        return resourceUnavailable("Reverification enrollment is unavailable");
+      }
+    } else if (!(await get(recentlyVerified$))) {
       return verificationRequired;
     }
     signal.throwIfAborted();

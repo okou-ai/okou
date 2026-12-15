@@ -56,6 +56,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.OrgReverification]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show the option to enable sensitive action verification for Team workspaces.",
+    enabled: true,
+  },
   [FeatureSwitchKey.AuditEvents]: {
     maintainer: "yuma@okou.ai",
     description:

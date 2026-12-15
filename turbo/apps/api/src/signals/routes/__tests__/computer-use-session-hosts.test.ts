@@ -1,3 +1,6 @@
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { orgReadRoutes } from "../org-read";
+import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { projectRoutes } from "../projects";
 import { v7 } from "uuid";
@@ -812,6 +815,71 @@ describe("Native Computer Use session authentication", () => {
     );
     return register.body.hostId;
   }
+
+  it("keeps a device private when revocation wins during a stale session's audience edit", async () => {
+    mockEnv("ENV", "development");
+    const { owner, oauthHeaders } = standaloneOwner();
+    const deviceId = await registerShareableNode(oauthHeaders);
+    await purchaseUsagePacks(
+      context,
+      owner,
+      [{ userId: owner.userId, usd: 20 }],
+      { tier: "team" },
+    );
+    setAuthToken(owner, "sess_" + owner.userId);
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
+    const headers = sessionHeaders;
+    const params = { deviceId };
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "organization" } }),
+      [204],
+    );
+    await accept(
+      org.setReverification({ headers, body: { enabled: true } }),
+      [200],
+    );
+    const member = "user_" + randomUUID();
+    const body = { scope: "members" as const, userIds: [member] };
+    const memberList = {
+      data: [
+        {
+          organization: { id: owner.orgId },
+          publicUserData: { userId: member },
+          role: "org:member",
+        },
+      ],
+      totalCount: 1,
+    };
+    const membership =
+      context.mocks.clerk.organizations.getOrganizationMembershipList;
+    membership.mockResolvedValue(memberList);
+    await accept(devices.setSharing({ headers, params, body }), [204]);
+    await accept(
+      devices.setSharing({ headers, params, body: { scope: "organization" } }),
+      [403],
+    );
+    membership.mockImplementationOnce(async () => {
+      await accept(
+        devices.setSharing({ headers, params, body: { scope: "private" } }),
+        [204],
+      );
+      return memberList;
+    });
+    const result = await accept(
+      devices.setSharing({ headers, params, body }),
+      [403],
+    );
+    expect(result.body.error.code).toBe("REVERIFICATION_REQUIRED");
+    const list = await accept(devices.list({ headers }), [200]);
+    expect(
+      list.body.devices.find((device) => {
+        return device.id === deviceId;
+      })?.sharing,
+    ).toStrictEqual({ scope: "private" });
+  });
 
   it("keeps Node additions, shares and removals in the owner's history only", async () => {
     const { owner, oauthHeaders } = standaloneOwner();

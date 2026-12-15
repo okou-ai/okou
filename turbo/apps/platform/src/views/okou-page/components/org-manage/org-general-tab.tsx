@@ -1,4 +1,6 @@
-import { useLoadable, useGet, useSet } from "ccstate-react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
+import { useLoadable, useGet, useSet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -501,6 +503,13 @@ function SecuritySection({
   const modalSignal = useGet(settingsDialogSignal$);
   const [save, update] = useLoadableSet(setOrgReverification$);
   const team = org.tier === "team";
+  const features = useLastResolved(featureSwitches$);
+  if (
+    !features?.[FeatureSwitchKey.OrgReverification] &&
+    !(team && org.requireReverification)
+  ) {
+    return null;
+  }
   return (
     <section className="flex flex-col gap-3">
       <h3 className="text-sm font-medium text-foreground">

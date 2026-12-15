@@ -1,9 +1,12 @@
-import { reverificationDenied$ } from "../auth/reverification";
+import {
+  reverificationDenied$,
+  verificationRequired,
+} from "../auth/reverification";
 import {
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
-import { remotePipes, remoteShares } from "@okouai/db/schema/remote-sharing";
+import { remotePipes } from "@okouai/db/schema/remote-sharing";
 import { NODE_HOST_SESSION_PREFIX } from "../services/computer-use-host-auth.service";
 import { shareConnection$ } from "../services/remote-sharing";
 import {
@@ -292,37 +295,21 @@ const setSharing$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const next = body.data;
-  if (next.scope !== "private") {
-    const denied = await get(reverificationDenied$);
-    signal.throwIfAborted();
-    if (denied) {
-      const [current] = await get(db$)
-        .select({
-          organization: remoteShares.organization,
-          members: remoteShares.members,
-        })
-        .from(remoteShares)
-        .where(eq(remoteShares.connectionId, deviceId));
-      signal.throwIfAborted();
-      if (
-        !current?.organization &&
-        (next.scope === "organization" ||
-          next.userIds.some((id) => {
-            return !current?.members.includes(id);
-          }))
-      ) {
-        return denied;
-      }
-    }
-  }
+  const restrictAudience =
+    body.data.scope !== "private" &&
+    (await get(reverificationDenied$)) !== null;
+  signal.throwIfAborted();
   const outcome = await set(
     shareConnection$,
     owner,
     deviceId,
-    body.data,
+    { access: body.data, restrictAudience },
     signal,
   );
+  signal.throwIfAborted();
+  if (outcome === "verificationRequired") {
+    return verificationRequired;
+  }
   if (outcome === "missing") {
     return missing;
   }
