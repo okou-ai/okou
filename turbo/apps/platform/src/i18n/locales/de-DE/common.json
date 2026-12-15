@@ -5846,6 +5846,13 @@
         },
         "sectionTitle": "Profil"
       },
+      "security": {
+        "description": "Nach 10 Minuten müssen Mitglieder ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen.",
+        "sectionTitle": "Sicherheit",
+        "title": "Identität bei sensiblen Aktionen prüfen",
+        "upgrade": "Auf Team upgraden",
+        "upgradeDescription": "Mit Team können Sie die Identitätsprüfung für sensible Aktionen verpflichtend machen."
+      },
       "toasts": {
         "deleted": "Arbeitsbereich gelöscht",
         "invitationAlreadyAccepted": "Diese Einladung wurde bereits angenommen.",

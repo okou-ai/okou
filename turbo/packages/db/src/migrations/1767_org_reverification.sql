@@ -1,0 +1,1 @@
+ALTER TABLE "org_metadata" ADD COLUMN "require_reverification" boolean DEFAULT false NOT NULL;

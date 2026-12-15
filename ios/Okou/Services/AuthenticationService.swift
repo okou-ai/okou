@@ -685,7 +685,7 @@ final class SessionReverification {
     }
     if let active {
       try await active.value
-    } else if !session.checkAuthorization(reverification: .strict) {
+    } else {
       let task = Task {
         try await self.challenge(session)
         guard authentication.scopeID == scope else { throw AuthenticationError.workspaceChanged }

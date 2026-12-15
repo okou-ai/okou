@@ -18,7 +18,6 @@ interface MockedClerkSession {
   readonly id: string;
   readonly lastActiveOrganizationId: string | null;
   readonly getToken: GetTokenImpl;
-  readonly checkAuthorization: () => boolean;
   readonly touch: SessionTouchImpl;
 }
 
@@ -234,7 +233,6 @@ function clearMockedAuth() {
   mockedClerk.setActive.mockReset();
   mockedClerk.setActive.mockImplementation(defaultSetActiveImpl);
   mockedClerk.createOrganization.mockReset();
-  mockedClerk.checkAuthorization.mockReset();
   mockedClerk.sessionGetToken.mockReset();
   mockedClerk.sessionGetToken.mockImplementation(defaultGetTokenImpl);
   mockedClerk.sessionTouch.mockReset();
@@ -504,7 +502,6 @@ export const mockedClerk = {
         get lastActiveOrganizationId() {
           return internalMockedOrganization?.id ?? null;
         },
-        checkAuthorization: mockedClerk.checkAuthorization,
         getToken: sessionGetToken,
         touch: sessionTouch,
       };
@@ -516,14 +513,10 @@ export const mockedClerk = {
       get lastActiveOrganizationId() {
         return internalMockedOrganization?.id ?? null;
       },
-      checkAuthorization: mockedClerk.checkAuthorization,
       getToken: sessionGetToken,
       touch: sessionTouch,
     };
   },
-  checkAuthorization: vi.fn<() => boolean>(() => {
-    return true;
-  }),
   sessionGetToken,
   sessionTouch,
   clientSignInCreate,

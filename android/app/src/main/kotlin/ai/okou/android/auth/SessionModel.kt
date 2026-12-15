@@ -1257,10 +1257,13 @@ class SessionModel(
                 object : WorkspaceTokenProvider {
                     private val renewal = Mutex()
 
-                    override suspend fun reverify() {
+                    override suspend fun reverify(required: suspend () -> Boolean) {
                         verification?.await()
                         requireCurrent(ticket, snapshot)
-                        this@SessionModel.verification.verify(authentication, session)
+                        val needsVerification = required()
+                        requireCurrent(ticket, snapshot)
+                        if (needsVerification)
+                            this@SessionModel.verification.verify(authentication, session)
                         currentCoroutineContext().ensureActive()
                         requireCurrent(ticket, snapshot)
                     }

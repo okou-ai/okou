@@ -1,4 +1,4 @@
-import { literal, number, object } from "zod";
+import { boolean, literal, number, object } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { orgResponseSchema, updateOrgRequestSchema } from "./orgs";
@@ -21,6 +21,31 @@ export const orgContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Get current org",
+  },
+  reverification: {
+    method: "GET",
+    path: "/api/org/reverification",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ enabled: boolean(), required: boolean() }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary:
+      "Check the active session against the organization security policy",
+  },
+  setReverification: {
+    method: "PUT",
+    path: "/api/org/reverification",
+    headers: authHeadersSchema,
+    body: object({ enabled: boolean() }).strict(),
+    responses: {
+      200: object({ enabled: boolean() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+    },
+    summary: "Set the Team organization reverification policy",
   },
   createdCount: {
     method: "GET",

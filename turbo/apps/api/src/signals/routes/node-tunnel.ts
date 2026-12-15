@@ -1,3 +1,4 @@
+import { reverificationDenied$ } from "../auth/reverification";
 import { sql } from "drizzle-orm";
 import { writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
@@ -432,6 +433,15 @@ function pairedService(terminal: boolean) {
       await set(writeDb$).execute(sql`SELECT ${event}`);
       signal.throwIfAborted();
     };
+    if (auth.tokenType === "session") {
+      const denied = await get(reverificationDenied$);
+      signal.throwIfAborted();
+      if (denied) {
+        await recordAccess(denied.status);
+        signal.throwIfAborted();
+        return denied;
+      }
+    }
     const access = await set(
       resolveNodeAccess$,
       body.data.connectionId,

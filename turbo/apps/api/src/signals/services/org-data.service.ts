@@ -194,7 +194,10 @@ export const orgDetail$ = command(
         .where(eq(orgCache.orgId, args.orgId))
         .limit(1),
       db
-        .select({ tier: orgMetadata.tier })
+        .select({
+          tier: orgMetadata.tier,
+          requireReverification: orgMetadata.requireReverification,
+        })
         .from(orgMetadata)
         .where(eq(orgMetadata.orgId, args.orgId))
         .limit(1),
@@ -280,6 +283,9 @@ export const orgDetail$ = command(
       id: args.orgId,
       name: identity.name,
       tier: meta[0]?.tier ?? "limited-free-1",
+      ...(meta[0]?.tier === "team"
+        ? { requireReverification: meta[0].requireReverification }
+        : {}),
       role,
       createdBy: identity.createdBy ?? undefined,
     };

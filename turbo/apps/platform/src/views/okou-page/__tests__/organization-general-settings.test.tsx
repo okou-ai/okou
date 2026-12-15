@@ -306,3 +306,30 @@ test("A temporary authentication refresh keeps the active workspace", async () =
   expect(screen.getByRole("menu")).toHaveTextContent("Org A");
   expectWorkflowsPage();
 });
+
+test.each(["limited-free-1", "pro"])(
+  "%s admins see a Team upgrade instead of the security switch",
+  async (tier) => {
+    context.mocks.data.org({ ...workspace, tier });
+    await visitGeneral(context);
+    expect(
+      screen.queryByRole("switch", {
+        name: "Require verification for sensitive actions",
+      }),
+    ).not.toBeInTheDocument();
+    click(await findFastControl("button", "Upgrade to Team"));
+    await waitFor(() => {
+      expect(window.location.search).toContain("billingView=plans");
+    });
+  },
+);
+
+test("a Team admin can enable verification for the workspace", async () => {
+  context.mocks.data.org({ ...workspace, tier: "team" });
+  await visitGeneral(context);
+  const name = "Require verification for sensitive actions";
+  click(await screen.findByRole("switch", { name }));
+  await waitFor(() => {
+    expect(screen.getByRole("switch", { name })).toBeChecked();
+  });
+});

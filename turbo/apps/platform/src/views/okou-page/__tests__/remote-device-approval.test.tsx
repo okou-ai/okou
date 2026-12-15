@@ -1,5 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
-import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
@@ -92,7 +92,9 @@ test("cancelling one device request leaves its policy alone and a later card app
   click(await findFastControl("button", "Cancel", firstCard!));
   expect(firstCard).not.toBeInTheDocument();
   expect(approvals).toStrictEqual([]);
-  mockedClerk.checkAuthorization.mockReturnValue(false);
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
   const challenge = createDeferredPromise<void>(context.signal);
   verifySession.mockImplementationOnce(() => {
     return challenge.promise;

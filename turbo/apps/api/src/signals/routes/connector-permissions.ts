@@ -1,3 +1,4 @@
+import { reverificationDenied$ } from "../auth/reverification";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 
 import { command, computed } from "ccstate";
@@ -50,6 +51,18 @@ const applyHandler$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (!body.ok) {
     return body.response;
+  }
+  if (
+    body.data.mode === "replace" ||
+    body.data.grants.some((grant) => {
+      return grant.action === "allow";
+    })
+  ) {
+    const denied = await get(reverificationDenied$);
+    signal.throwIfAborted();
+    if (denied) {
+      return denied;
+    }
   }
   const result = await set(
     applyConnectorPermissions$,

@@ -20,6 +20,9 @@ function orgMetadataColumnsBeforeFirstPartySource() {
     // default to materialise a grant.
     credits: bigint("credits", { mode: "number" }).notNull().default(0),
     tier: text("tier").notNull().default("limited-free-1"),
+    requireReverification: boolean("require_reverification")
+      .notNull()
+      .default(false),
     onboardingPaymentPending: boolean("onboarding_payment_pending")
       .notNull()
       .default(false),

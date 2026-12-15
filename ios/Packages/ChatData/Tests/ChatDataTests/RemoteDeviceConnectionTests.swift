@@ -62,6 +62,9 @@ import Testing
 @Test func cancelledVerificationPreventsDeviceApprovalButNotRevocation() async throws {
   let writes = Mutex<[String]>([])
   let fixture = ChatHTTPFixture.api { request in
+    if request.url?.path == "/api/org/reverification" {
+      return ChatHTTPResponse(body: #"{"enabled":true,"required":true}"#)
+    }
     writes.withLock { $0.append(request.url?.path ?? "") }
     return ChatHTTPResponse(body: "{}")
   }

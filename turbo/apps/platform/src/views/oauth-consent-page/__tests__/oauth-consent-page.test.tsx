@@ -1,5 +1,5 @@
 import { createDeferredPromise } from "../../../signals/utils.ts";
-import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -72,7 +72,9 @@ test("A signed-out consent request returns through app sign-in", async () => {
 });
 
 test("cancelled verification keeps third-party consent closed", async () => {
-  mockedClerk.checkAuthorization.mockReturnValue(false);
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
   verifySession.mockRejectedValueOnce(new Error("Cancelled"));
   await setupPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
   await expect(screen.findByRole("alert")).resolves.toBeInTheDocument();
@@ -81,7 +83,9 @@ test("cancelled verification keeps third-party consent closed", async () => {
 
 test("a direct visit waits for verification in the mounted auth shell before showing consent", async () => {
   const challenge = createDeferredPromise<void>(context.signal);
-  mockedClerk.checkAuthorization.mockReturnValue(false);
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
   verifySession.mockReturnValueOnce(challenge.promise);
   const page = await startPage({
     context,

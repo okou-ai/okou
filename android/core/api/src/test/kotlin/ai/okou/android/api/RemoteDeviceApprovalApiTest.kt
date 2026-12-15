@@ -22,21 +22,24 @@ class RemoteDeviceApprovalApiTest {
     private val phoneId = "22222222-2222-4222-8222-222222222222"
 
     @Test
-    fun declinedReverificationStopsApprovalBeforeSendingCredentials() = runTest {
+    fun declinedReverificationStopsApprovalAfterCheckingPolicy() = runTest {
         val tokens =
             object : WorkspaceTokenProvider {
-                override suspend fun token(): String = error("No token should be read")
+                override suspend fun token(): String = "test-session"
 
-                override suspend fun reverify() {
+                override suspend fun reverify(required: suspend () -> Boolean) {
+                    check(required())
                     throw IllegalArgumentException("cancelled")
                 }
             }
         MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"enabled":true,"required":true}"""))
             ApiClient(server.url("/"), tokens, version = "0.1.0", allowLoopbackCleartext = true)
                 .use { api ->
                     val result = runCatching { api.approveRemoteConnection(threadId, deviceId) }
                     assertEquals("cancelled", result.exceptionOrNull()?.message)
-                    assertEquals(0, server.requestCount)
+                    assertEquals(1, server.requestCount)
+                    assertEquals("/api/org/reverification", server.takeRequest().path)
                 }
         }
     }

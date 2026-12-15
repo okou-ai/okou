@@ -5814,6 +5814,13 @@
         },
         "sectionTitle": "プロフィール"
       },
+      "security": {
+        "description": "前回の認証から10分経過すると、アクセスの許可やターミナル、リモートデスクトップの起動前に再認証が必要になります。",
+        "sectionTitle": "セキュリティ",
+        "title": "重要な操作で再認証を求める",
+        "upgrade": "Team にアップグレード",
+        "upgradeDescription": "Team にアップグレードすると、重要な操作で再認証を必須にできます。"
+      },
       "toasts": {
         "deleted": "ワークスペースが削除されました",
         "invitationAlreadyAccepted": "この招待はすでに承諾されています。",

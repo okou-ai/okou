@@ -1,7 +1,10 @@
+import { orgContract } from "@okouai/api-contracts/client/org-routes";
+import { accept } from "../lib/accept.ts";
+import { apiClient$ } from "./api-client.ts";
+import { readClerkToken } from "./clerk-token.ts";
 import { command, state } from "ccstate";
 import { clerk$, ensureClerkUiLoaded$ } from "./auth.ts";
 import { waitForToken } from "./utils.ts";
-import { now } from "../lib/time.ts";
 
 type Prompt = () => Promise<void>;
 const presenter$ = state<{ prompt: Prompt } | null>(null);
@@ -33,7 +36,15 @@ export const reverify$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
   };
   assertActive();
-  if (session.checkAuthorization({ reverification: "strict" })) {
+  // Clerk's in-memory factor age can be stale in a long-lived tab. Use
+  // the API's policy decision for this request, including direct consent links.
+  const policy = await accept(
+    get(apiClient$)(orgContract).reverification({ fetchOptions: { signal } }),
+    [200],
+    signal,
+  );
+  assertActive();
+  if (!policy.body.required) {
     return;
   }
   await set(ensureClerkUiLoaded$, signal);
@@ -59,21 +70,8 @@ export const reverify$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   await waitForToken(pending.result, signal);
   assertActive();
+  if (!(await readClerkToken(clerk, signal, { skipCache: true }))) {
+    throw new Error("Session unavailable after verification");
+  }
+  assertActive();
 });
-
-const hours = Object.freeze({ "1h": 1, "2h": 2, "24h": 24, "7d": 168 });
-export function expandsAccess(
-  previous: { action: string; expiresAt: string | null } | undefined,
-  duration: keyof typeof hours | "always" = "always",
-) {
-  if (previous?.action !== "allow") {
-    return true;
-  }
-  if (previous.expiresAt === null) {
-    return false;
-  }
-  return (
-    duration === "always" ||
-    Date.parse(previous.expiresAt) < now() + hours[duration] * 3_600_000
-  );
-}

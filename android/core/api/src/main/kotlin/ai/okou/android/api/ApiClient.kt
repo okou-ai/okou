@@ -108,7 +108,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 fun interface WorkspaceTokenProvider {
-    suspend fun reverify() = Unit
+    suspend fun reverify(required: suspend () -> Boolean) = Unit
 
     /**
      * Resolve the current token for this client's identity/workspace; unexpired tokens may be
@@ -325,7 +325,7 @@ class ApiClient(
 
     suspend fun remoteDeviceDirectory() = read { remoteDeviceDirectory(it) }
 
-    suspend fun reverify() = tokens.reverify()
+    suspend fun reverify() = tokens.reverify { read { reverification(it) }.required }
 
     suspend fun approveRemoteConnection(threadId: String, deviceId: String): RemoteDevice {
         reverify()

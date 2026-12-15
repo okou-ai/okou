@@ -1,3 +1,4 @@
+import { reverificationDenied$ } from "../auth/reverification";
 import { command, computed } from "ccstate";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 
@@ -78,6 +79,13 @@ const updatePolicyHandler$ = command(
     if (!body.ok) {
       return body.response;
     }
+    if (body.data.policy !== "deny") {
+      const denied = await get(reverificationDenied$);
+      signal.throwIfAborted();
+      if (denied) {
+        return denied;
+      }
+    }
     const { connectionId } = get(
       pathParamsOf(chatConnectorAccessContract.updateAccountPolicy),
     );
@@ -151,7 +159,10 @@ const retiredAccessWrite$ = command(({ set }) => {
 export const chatConnectorAccessRoutes: readonly RouteEntry[] = [
   {
     route: chatConnectorAccessContract.approveAccount,
-    handler: authRoute(ownerAuth, approveAccountHandler$),
+    handler: authRoute(
+      { ...ownerAuth, reverify: true },
+      approveAccountHandler$,
+    ),
   },
   {
     route: chatConnectorAccessContract.accountPolicies,

@@ -12,7 +12,6 @@ import com.clerk.api.organizations.OrganizationMembership
 import com.clerk.api.organizations.UserOrganizationInvitation
 import com.clerk.api.organizations.accept
 import com.clerk.api.session.GetTokenOptions
-import com.clerk.api.session.ReverificationConfig
 import com.clerk.api.session.Session
 import com.clerk.api.session.SessionTaskKey
 import com.clerk.api.session.SessionVerification
@@ -288,7 +287,6 @@ class ClerkAuthentication(private val context: Context, private val publishableK
         code: suspend (VerificationSource) -> String,
     ) {
         val session = requireSession(expected)
-        if (session.checkAuthorization(reverification = ReverificationConfig.Strict)) return
         val level =
             if (session.user?.twoFactorEnabled == true) SessionVerification.Level.SECOND_FACTOR
             else SessionVerification.Level.FIRST_FACTOR

@@ -5814,6 +5814,13 @@
         },
         "sectionTitle": "基本資訊"
       },
+      "security": {
+        "description": "授權、開啟終端機或遠端桌面時，若距上次驗證已滿 10 分鐘，成員需要重新驗證身分。",
+        "sectionTitle": "安全性",
+        "title": "敏感操作二次驗證",
+        "upgrade": "升級至 Team",
+        "upgradeDescription": "升級至 Team 後，可要求成員在執行敏感操作前再次驗證身分。"
+      },
       "toasts": {
         "deleted": "工作區已刪除",
         "invitationAlreadyAccepted": "對方已接受邀請。",

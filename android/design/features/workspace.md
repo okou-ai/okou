@@ -175,8 +175,9 @@ the initiating page and explain the result.
 
 ## Sensitive actions
 
-Before granting access or connecting an account, check the active Clerk session's
-ten-minute verification window. For stale sessions use a native code dialog for
+Before granting access or connecting an account, ask the API whether the current
+session needs verification. Only Team workspaces with the policy enabled require
+a challenge after ten minutes. Use a native code dialog for
 Clerk session verification. Identify the code source, offer Cancel and Continue,
 and keep the code in memory only. Cancelling, changing workspace or a failed
 challenge must leave the requested access unchanged. Revocation remains available.

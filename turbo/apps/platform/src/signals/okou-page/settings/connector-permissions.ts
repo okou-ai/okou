@@ -1,4 +1,4 @@
-import { reverify$, expandsAccess } from "../../reverification.ts";
+import { reverify$ } from "../../reverification.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
@@ -149,23 +149,10 @@ export function createConnectorPermissionsSignals(
         return;
       }
       if (
+        changes.mode === "replace" ||
         changes.grants.some((grant) => {
-          const previous = args.initialGrants.find((item) => {
-            return item.permission === grant.permission;
-          });
-          return (
-            grant.action === "allow" && expandsAccess(previous, grant.expiresIn)
-          );
-        }) ||
-        (changes.mode === "replace" &&
-          args.initialGrants.some((grant) => {
-            return (
-              grant.action === "deny" &&
-              !changes.grants.some((item) => {
-                return item.permission === grant.permission;
-              })
-            );
-          }))
+          return grant.action === "allow";
+        })
       ) {
         await set(reverify$, signal);
         if (get(requests$) !== requests) {

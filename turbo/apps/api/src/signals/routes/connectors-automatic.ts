@@ -248,6 +248,7 @@ export const builtinConnectorsAutomaticRoutes: readonly RouteEntry[] = [
     handler: authRoute(
       {
         requireOrganization: true,
+        reverify: true,
         missingOrganizationStatus: 401,
         requiredCapability: "connector:write",
       },

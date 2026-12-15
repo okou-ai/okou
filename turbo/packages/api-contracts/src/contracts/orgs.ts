@@ -1,4 +1,10 @@
-import { object, string, enum as zEnum, type infer as zInfer } from "zod";
+import {
+  boolean,
+  object,
+  string,
+  enum as zEnum,
+  type infer as zInfer,
+} from "zod";
 
 import { orgRoleSchema } from "./org-members";
 
@@ -21,6 +27,7 @@ export const orgResponseSchema = object({
   id: string(),
   name: string(),
   tier: string().optional(),
+  requireReverification: boolean().optional(),
   role: orgRoleSchema.optional(),
   createdBy: string().optional(),
 });

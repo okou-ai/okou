@@ -893,6 +893,11 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   { name: "organization", response: "Organization", route: orgContract.get },
   {
+    name: "reverification",
+    response: "ReverificationStatus",
+    route: orgContract.reverification,
+  },
+  {
     name: "realtimeJwt",
     response: "RealtimeJwt",
     route: platformRealtimeTokenContract.get,
@@ -2050,6 +2055,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "UpdateInstructionsRequest",
     schema: instructionsContract.update.body,
     direction: "input",
+  },
+  {
+    name: "ReverificationStatus",
+    schema: orgContract.reverification.responses[200],
+    direction: "output",
   },
   {
     name: "Organization",

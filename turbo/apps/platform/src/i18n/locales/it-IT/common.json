@@ -5910,6 +5910,13 @@
         },
         "sectionTitle": "Profilo"
       },
+      "security": {
+        "description": "Dopo 10 minuti, i membri devono verificare di nuovo la propria identità prima di concedere accesso o aprire un terminale o un desktop remoto.",
+        "sectionTitle": "Sicurezza",
+        "title": "Verifica per le operazioni sensibili",
+        "upgrade": "Passa a Team",
+        "upgradeDescription": "Passa a Team per richiedere la verifica dell’identità per le operazioni sensibili."
+      },
       "toasts": {
         "deleted": "Area di lavoro eliminata",
         "invitationAlreadyAccepted": "Questo invito è già stato accettato.",
