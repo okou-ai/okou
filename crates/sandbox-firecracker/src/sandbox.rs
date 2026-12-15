@@ -13,24 +13,20 @@ use guest_control_client::{
     NormalOperationFence, NormalOperationFenceRejection, SupervisedExecControl,
     SupervisedExecRequest, SupervisedExecStartTiming,
 };
-use guest_control_proto::{
-    ExecOutputPolicy, ExecProcessRole, ExecTimeoutPolicy,
-    GuestStateRestoreTimezone as ProtoGuestStateRestoreTimezone,
-};
+use guest_control_proto::{ExecOutputPolicy, ExecProcessRole, ExecTimeoutPolicy};
 use sandbox::{
     CopyFileOptions, CopyFileResult, DEFAULT_PROCESS_START_TIMEOUT, ExecRequest, ExecResult,
     GuestAgentProcessHandle, GuestAgentStartTiming, GuestProcessCancelHandle,
     GuestProcessControlHandle, GuestProcessHandle, GuestProcessWaiter, GuestStateRestoreRequest,
-    GuestStateRestoreTimezone, ProcessControlFailureKind, ProcessControlGuestStatus,
-    ProcessControlOutcome, ProcessControlWriteState, ProcessExit, ProcessOutputMode, Sandbox,
-    SandboxConfig, SandboxError, SandboxFinalExecParkHandoff, SandboxFinalExecParkHandoffPoint,
-    SandboxFinalExecParkObserver, SandboxFinalExecParkOutcome, SandboxFinalExecParkStage,
-    SandboxFinalExecParkSubstage, SandboxFinalExecParkSubstageOutcome,
-    SandboxFinalExecParkTransitionOutcome, SandboxIdleAdmission, SandboxIdleTransition,
-    SandboxInvalidStateContext, SandboxOperation, SandboxOperationReason,
-    SandboxParkNonReusableReason, SandboxParkOutcome, SandboxStartObserver, SandboxStartOutcome,
-    SandboxStartStage, StartAgentProcessRequest, StartProcessRequest, StorageManifestRequest,
-    WriteFileEntry, validate_exec_env_keys,
+    ProcessControlFailureKind, ProcessControlGuestStatus, ProcessControlOutcome,
+    ProcessControlWriteState, ProcessExit, ProcessOutputMode, Sandbox, SandboxConfig, SandboxError,
+    SandboxFinalExecParkHandoff, SandboxFinalExecParkHandoffPoint, SandboxFinalExecParkObserver,
+    SandboxFinalExecParkOutcome, SandboxFinalExecParkStage, SandboxFinalExecParkSubstage,
+    SandboxFinalExecParkSubstageOutcome, SandboxFinalExecParkTransitionOutcome,
+    SandboxIdleAdmission, SandboxIdleTransition, SandboxInvalidStateContext, SandboxOperation,
+    SandboxOperationReason, SandboxParkNonReusableReason, SandboxParkOutcome, SandboxStartObserver,
+    SandboxStartOutcome, SandboxStartStage, StartAgentProcessRequest, StartProcessRequest,
+    StorageManifestRequest, WriteFileEntry, validate_exec_env_keys,
 };
 use tokio::io::AsyncRead;
 use tokio::sync::{mpsc, watch};
@@ -3320,15 +3316,6 @@ impl Sandbox for FirecrackerSandbox {
     ) -> sandbox::Result<ExecResult> {
         let operation = SandboxOperation::Exec;
         let timeout_ms = request.timeout_ms();
-        let timezone = match request.timezone {
-            GuestStateRestoreTimezone::None => ProtoGuestStateRestoreTimezone::None,
-            GuestStateRestoreTimezone::BestEffort(timezone) => {
-                ProtoGuestStateRestoreTimezone::BestEffort(timezone)
-            }
-            GuestStateRestoreTimezone::Required(timezone) => {
-                ProtoGuestStateRestoreTimezone::Required(timezone)
-            }
-        };
 
         let result = self
             .run_bounded_guest_operation(operation, |guest| async move {
@@ -3339,7 +3326,7 @@ impl Sandbox for FirecrackerSandbox {
                             unix_seconds: request.unix_seconds,
                             unix_nanoseconds: request.unix_nanoseconds,
                             entropy: request.entropy,
-                            timezone,
+                            timezone: request.timezone,
                             timeout_ms,
                             instruction_check: request.instruction_check,
                         },

@@ -87,15 +87,7 @@ pub struct StorageManifestCall {
 }
 
 /// Owned timezone behavior recorded for a fixed guest-state restore call.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum GuestStateRestoreTimezoneCall {
-    /// The request left the timezone unchanged.
-    None,
-    /// The request used best-effort timezone synchronization.
-    BestEffort(String),
-    /// The request required timezone synchronization.
-    Required(String),
-}
+pub use guest_contracts::guest_timezone::OwnedRestoreTimezone as GuestStateRestoreTimezoneCall;
 
 /// Captured fixed guest-state restore request fields.
 ///

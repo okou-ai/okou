@@ -10,10 +10,9 @@ use ::sandbox::*;
 use async_trait::async_trait;
 
 use crate::call_records::{
-    AgentInstructionsCall, CopyFileCall, ExecCall, GuestStateRestoreCall,
-    GuestStateRestoreTimezoneCall, ProcessCancelCall, ProcessControlCall, ReadFileCall,
-    StartAgentProcessCall, StartProcessCall, StorageManifestCall, WaitProcessCall, WriteFileCall,
-    WriteFilesCall,
+    AgentInstructionsCall, CopyFileCall, ExecCall, GuestStateRestoreCall, ProcessCancelCall,
+    ProcessControlCall, ReadFileCall, StartAgentProcessCall, StartProcessCall, StorageManifestCall,
+    WaitProcessCall, WriteFileCall, WriteFilesCall,
 };
 use crate::lifecycle::{MockLifecycleGate, wait_lifecycle_gate};
 use crate::overrides::{ExecMatcherOutcome, GuestStateRestoreBehavior, MockSandboxOverrides};
@@ -1126,20 +1125,11 @@ impl Sandbox for MockSandbox {
         &self,
         request: &GuestStateRestoreRequest<'_>,
     ) -> Result<ExecResult> {
-        let timezone = match request.timezone {
-            GuestStateRestoreTimezone::None => GuestStateRestoreTimezoneCall::None,
-            GuestStateRestoreTimezone::BestEffort(timezone) => {
-                GuestStateRestoreTimezoneCall::BestEffort(timezone.to_owned())
-            }
-            GuestStateRestoreTimezone::Required(timezone) => {
-                GuestStateRestoreTimezoneCall::Required(timezone.to_owned())
-            }
-        };
         let call = GuestStateRestoreCall {
             unix_seconds: request.unix_seconds,
             unix_nanoseconds: request.unix_nanoseconds,
             entropy_len: request.entropy.len(),
-            timezone,
+            timezone: request.timezone.into_owned(),
             instruction_check: request.instruction_check.map(str::to_owned),
             timeout: request.timeout,
         };

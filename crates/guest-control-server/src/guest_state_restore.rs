@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use guest_contracts::guest_timezone::OwnedRestoreTimezone;
 use guest_control_proto::{
     ExecTermination, GUEST_STATE_RESTORE_OUTPUT_LIMIT_BYTES, GuestStateRestoreTimezone,
 };
@@ -50,44 +51,13 @@ impl GuestStateRestoreProgram {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum OwnedTimezone {
-    None,
-    BestEffort(String),
-    Required(String),
-}
-
-impl OwnedTimezone {
-    fn from_borrowed(timezone: GuestStateRestoreTimezone<'_>) -> Self {
-        match timezone {
-            GuestStateRestoreTimezone::None => Self::None,
-            GuestStateRestoreTimezone::BestEffort(name) => Self::BestEffort(name.to_owned()),
-            GuestStateRestoreTimezone::Required(name) => Self::Required(name.to_owned()),
-        }
-    }
-
-    fn append_args(&self, command: &mut Command) {
-        match self {
-            Self::None => {
-                command.arg("none");
-            }
-            Self::BestEffort(name) => {
-                command.arg("best-effort").arg(name);
-            }
-            Self::Required(name) => {
-                command.arg("required").arg(name);
-            }
-        }
-    }
-}
-
 struct GuestStateRestoreRequest {
     seq: u32,
     timeout_ms: u32,
     unix_seconds: u64,
     unix_nanoseconds: u32,
     entropy: Vec<u8>,
-    timezone: OwnedTimezone,
+    timezone: OwnedRestoreTimezone,
     instruction_check: Option<String>,
     operation_guard: OperationGuard,
     admission: SingleActivePermit,
@@ -142,7 +112,7 @@ impl GuestStateRestoreWorker {
                 unix_seconds: submission.unix_seconds,
                 unix_nanoseconds: submission.unix_nanoseconds,
                 entropy: submission.entropy.to_vec(),
-                timezone: OwnedTimezone::from_borrowed(submission.timezone),
+                timezone: submission.timezone.into_owned(),
                 instruction_check: submission.instruction_check.map(str::to_owned),
                 operation_guard,
                 admission,
@@ -232,7 +202,7 @@ struct RunRestoreInput<'a> {
     unix_seconds: u64,
     unix_nanoseconds: u32,
     entropy: Vec<u8>,
-    timezone: OwnedTimezone,
+    timezone: OwnedRestoreTimezone,
     instruction_check: Option<String>,
     connection_cancel: &'a AtomicBool,
     drain_deadline: Duration,
@@ -282,7 +252,11 @@ fn run_restore(input: RunRestoreInput<'_>) -> GuestStateRestoreOutput {
         .arg("--restore-state")
         .arg(unix_seconds.to_string())
         .arg(unix_nanoseconds.to_string());
-    timezone.append_args(&mut command);
+    match timezone {
+        OwnedRestoreTimezone::None => command.arg("none"),
+        OwnedRestoreTimezone::BestEffort(name) => command.arg("best-effort").arg(name),
+        OwnedRestoreTimezone::Required(name) => command.arg("required").arg(name),
+    };
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
