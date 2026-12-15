@@ -209,7 +209,7 @@ class PreviewChromePrimitivesTest {
     }
 
     @Test
-    fun viewportPagingFocusModifierKeepsFocusAfterRestoreAndFallsBackToContentDescription() {
+    fun viewportPagingFocusKeepsFocusAfterRestoreAndFallsBackToContentDescription() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         val restorePending = mutableStateOf(false)
@@ -223,8 +223,9 @@ class PreviewChromePrimitivesTest {
                             Button(onClick = {}, modifier = Modifier.testTag("sibling")) {
                                 Text("Sibling")
                             }
+                            val sized = Modifier.size(360.dp, 240.dp)
                             val focusModifier =
-                                rememberViewportPagingFocusModifier(
+                                sized.viewportPagingFocus(
                                     enabled = false,
                                     contentDescription = "Slides",
                                     pagingActions = emptyList(),
@@ -239,7 +240,7 @@ class PreviewChromePrimitivesTest {
                                     active = true,
                                     fallbackContentDescription = true,
                                 )
-                            Box(Modifier.size(360.dp, 240.dp).then(focusModifier))
+                            Box(focusModifier)
                         }
                     }
                 }

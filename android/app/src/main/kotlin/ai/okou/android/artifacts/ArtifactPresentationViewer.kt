@@ -201,7 +201,7 @@ internal fun PresentationViewerPage(
     val label =
         description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_presentation)
     val pagingModifier =
-        rememberViewportPagingFocusModifier(
+        Modifier.viewportPagingFocus(
             enabled = focusForPaging,
             contentDescription = label,
             pagingActions = pagingActions,

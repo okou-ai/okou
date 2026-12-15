@@ -121,7 +121,7 @@ internal fun ViewportFocusEffects(
 }
 
 @Composable
-internal fun rememberViewportPagingFocusModifier(
+internal fun Modifier.viewportPagingFocus(
     enabled: Boolean,
     contentDescription: String?,
     pagingActions: List<CustomAccessibilityAction>,
@@ -155,23 +155,23 @@ internal fun rememberViewportPagingFocusModifier(
             onFocusRestored = restoreCallback,
             focusOnCondition = focusOnCondition,
         )
-        Modifier.focusRequester(focus)
-            .then(
-                if (keepFocusAfterRestore) {
-                    Modifier.onFocusChanged { if (!it.hasFocus && !restoring) keepFocus = false }
-                } else Modifier,
-            )
-            .focusable()
-            .semantics {
-                if (contentDescription != null) {
-                    this.contentDescription = contentDescription
-                }
-                if (pagingActions.isNotEmpty()) customActions = pagingActions
+        val withFocus = focusRequester(focus)
+        val tracked =
+            if (keepFocusAfterRestore) {
+                withFocus.onFocusChanged { if (!it.hasFocus && !restoring) keepFocus = false }
+            } else {
+                withFocus
             }
+        tracked.focusable().semantics {
+            if (contentDescription != null) {
+                this.contentDescription = contentDescription
+            }
+            if (pagingActions.isNotEmpty()) customActions = pagingActions
+        }
     } else if (fallbackContentDescription && contentDescription != null) {
-        Modifier.semantics { this.contentDescription = contentDescription }
+        semantics { this.contentDescription = contentDescription }
     } else {
-        Modifier
+        this
     }
 }
 

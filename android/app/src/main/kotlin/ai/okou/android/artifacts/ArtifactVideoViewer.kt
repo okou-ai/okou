@@ -181,7 +181,7 @@ internal fun VideoViewerPage(
         else R.string.artifact_video
     val label = description?.takeIf { it.isNotBlank() } ?: stringResource(fallbackLabel)
     val pagingModifier =
-        rememberViewportPagingFocusModifier(
+        Modifier.viewportPagingFocus(
             enabled = needsViewportFocus,
             contentDescription = label,
             pagingActions = pagingActions,

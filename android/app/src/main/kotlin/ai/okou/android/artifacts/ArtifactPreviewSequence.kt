@@ -626,7 +626,7 @@ private fun ArtifactPreviewSequenceContent(
                                         (((!focusOnEntry || restoreSourceFocus) &&
                                             preview?.problem.isImageUnavailable) ||
                                             (restoreSourceFocus && preview?.info != null))
-                                rememberViewportPagingFocusModifier(
+                                Modifier.viewportPagingFocus(
                                     enabled = true,
                                     contentDescription = label,
                                     pagingActions = pagingActions,

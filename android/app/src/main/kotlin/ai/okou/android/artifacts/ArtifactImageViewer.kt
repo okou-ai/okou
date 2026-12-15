@@ -292,7 +292,7 @@ internal fun ImageViewerPage(
             else -> null
         }
     val emptyPageFocus =
-        rememberViewportPagingFocusModifier(
+        Modifier.viewportPagingFocus(
             enabled = image == null && focusForPaging,
             contentDescription =
                 if (unavailable) stringResource(R.string.artifact_image_unavailable)
