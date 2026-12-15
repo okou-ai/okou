@@ -819,12 +819,48 @@ async function desktopWithClipboard(onReopen?: (peer: ClipboardPeer) => void) {
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+    featureSwitches: { [FeatureSwitchKey.DesktopClipboard]: true },
   });
   const display = await screen.findByRole("application");
   display.focus();
   const peer = await side.promise;
   return { display, inputs, ...peer };
 }
+
+test("disabling clipboard sharing preserves the native paste shortcut on capable desktops", async () => {
+  context.mocks.browser.secureContext();
+  const inputs: Buffer[] = [];
+  arrangeDesktop(
+    undefined,
+    (stream) => {
+      return openScreen(stream, inputs);
+    },
+    ["clipboard"],
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+    featureSwitches: { [FeatureSwitchKey.DesktopClipboard]: false },
+  });
+  const display = await screen.findByRole("application");
+  display.focus();
+  fireEvent.keyDown(display, { code: "MetaLeft", key: "Meta" });
+  fireEvent.keyDown(display, { code: "KeyV", key: "v", metaKey: true });
+  fireEvent.keyUp(display, { code: "KeyV", key: "v", metaKey: true });
+  fireEvent.keyUp(display, { code: "MetaLeft", key: "Meta" });
+  await waitFor(() => {
+    expect(
+      inputs.filter((b) => {
+        return b[0] === 2;
+      }),
+    ).toStrictEqual([
+      Buffer.of(2, 1, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 255, 235),
+    ]);
+  });
+});
 
 test("desktop paste sends UTF-8 on a separate paired stream and presses V only after the host commits", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
@@ -964,7 +1000,14 @@ test("cancelling an unacknowledged paste replaces only the clipboard stream", as
   const next = await reopened.promise;
   await next.send(offer);
   await screen.findByText("ready.txt");
-  expect(screen.getByRole("application")).toBe(display);
+  const activeDisplay = screen.getByRole("application");
+  activeDisplay.focus();
+  fireEvent.keyDown(activeDisplay, { code: "KeyX", key: "x" });
+  fireEvent.keyUp(activeDisplay, { code: "KeyX", key: "x" });
+  await waitFor(() => {
+    expect(inputs).toContainEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+    expect(inputs).toContainEqual(Buffer.of(2, 0, 0, 0, 0, 120));
+  });
   expect(screen.queryByText(/Transferring/)).not.toBeInTheDocument();
   expect(
     screen.queryByText("Clipboard transfer failed"),

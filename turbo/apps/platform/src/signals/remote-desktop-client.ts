@@ -207,15 +207,18 @@ function listenWorker(
   });
 }
 
+interface DesktopOptions {
+  readonly authorization: NodeTunnelTicket;
+  readonly rtc?: PreparedRtc;
+  readonly grant: NodeTunnelPipeGrant;
+  readonly pairingKey: string;
+  readonly resolution: CaptureHeight;
+  readonly watching: boolean;
+  readonly clipboardEnabled: boolean;
+}
+
 export async function runDesktopClient(
-  options: {
-    readonly authorization: NodeTunnelTicket;
-    readonly rtc?: PreparedRtc;
-    readonly grant: NodeTunnelPipeGrant;
-    readonly pairingKey: string;
-    readonly resolution: CaptureHeight;
-    readonly watching: boolean;
-  },
+  options: DesktopOptions,
   version: string,
   element: HTMLElement,
   { lifetime, stop }: { lifetime: AbortSignal; stop: () => void },
@@ -278,7 +281,7 @@ export async function runDesktopClient(
     const client: DesktopClient = {
       resolution,
       clipboard(owner, events) {
-        if (!features.includes("clipboard")) {
+        if (!options.clipboardEnabled || !features.includes("clipboard")) {
           return;
         }
         startClipboard(
