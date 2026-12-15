@@ -2,11 +2,7 @@ import { LinuxInstall } from "./linux-install.tsx";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { useLastResolved, useGet, useLoadable, useSet } from "ccstate-react";
 import type { ComponentProps } from "react";
-import {
-  RemoteBackButton,
-  RemoteCancelButton,
-  RemoteDialogFooter,
-} from "./remote-form-footer.tsx";
+import { RemoteBackButton, RemoteDialogFooter } from "./remote-form-footer.tsx";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Download, Laptop, Plus } from "lucide-react";
 import {
@@ -220,13 +216,11 @@ export function AddNodeDialog() {
 export function ComputerUseDownloadDialog({
   open,
   onOpenChange,
-  onBack,
   downloadUrl,
   finalFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onBack?: () => void;
   downloadUrl: string;
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"];
 }) {
@@ -242,7 +236,7 @@ export function ComputerUseDownloadDialog({
         {sidebar ? (
           <InstallNode downloadUrl={downloadUrl} />
         ) : (
-          <ComputerUseGuideContent downloadUrl={downloadUrl} onBack={onBack} />
+          <ComputerUseGuideContent downloadUrl={downloadUrl} />
         )}
       </DialogContent>
     </Dialog>
@@ -251,10 +245,8 @@ export function ComputerUseDownloadDialog({
 
 function ComputerUseGuideContent({
   downloadUrl,
-  onBack,
 }: {
   readonly downloadUrl: string;
-  readonly onBack?: () => void;
 }) {
   const { t } = useTranslation();
   const productName = useGet(computerUseProductName$);
@@ -320,9 +312,7 @@ function ComputerUseGuideContent({
         )}
       </DialogBody>
       <RemoteDialogFooter>
-        {step === "install" ? (
-          onBack && <RemoteCancelButton onClick={onBack} />
-        ) : (
+        {step !== "install" && (
           <RemoteBackButton
             onClick={() => {
               return setStep(step === "chat" ? "permissions" : "install");

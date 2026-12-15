@@ -14,10 +14,7 @@ import { buildBaseOptions } from "@earendil-works/pi-ai/api/simple-options";
 import { isCompletionsModel, isResponsesModel } from "./model-catalog";
 import { streamWithModelRequestDiagnostics } from "./model-request-diagnostics";
 import { PiImageHistory } from "./image-history";
-import {
-  observePiResponseStatus,
-  type PiAgentStreamOptions,
-} from "./stream-options";
+import type { PiAgentStreamOptions } from "./stream-options";
 import type { PiAgentStreamConfig } from "./types";
 
 const PI_AGENT_USER_AGENT = "okou-pi-agent/1.0";
@@ -112,13 +109,9 @@ export function piAgentStreamForConfig(
         },
       });
     };
-    const fetch = observePiResponseStatus(
-      configuredOptions.fetch ?? globalThis.fetch,
-      configuredOptions.onObservedResponseStatus,
-    );
     return streamWithModelRequestDiagnostics(
       start,
-      fetch,
+      configuredOptions.fetch ?? globalThis.fetch,
       configuredOptions.signal,
       model.provider,
     );

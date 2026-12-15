@@ -1,6 +1,5 @@
 import { cn } from "@okouai/ui";
 import type { Root } from "hast";
-import type { CSSProperties } from "react";
 
 import {
   createPlainMarkdownTree,
@@ -40,22 +39,18 @@ const CHAT_BUBBLE_MARKDOWN_CLASS =
 interface MarkdownProps {
   readonly source: string;
   readonly className?: string;
-  readonly style?: CSSProperties;
   readonly mediaPreview?: boolean;
-  readonly escapeHtml?: boolean;
 }
 
 function PlainMarkdown({
   text,
   className,
-  style,
 }: {
   readonly text: string;
   readonly className?: string;
-  readonly style?: CSSProperties;
 }) {
   return (
-    <MarkdownFrame className={className} style={style}>
+    <MarkdownFrame className={className}>
       {text === "" ? null : (
         <p className="m-0">
           <MarkdownTextWithColorPreviews text={text} />
@@ -65,15 +60,9 @@ function PlainMarkdown({
   );
 }
 
-function RichContentLoading({
-  className,
-  style,
-}: {
-  readonly className?: string;
-  readonly style?: CSSProperties;
-}) {
+function RichContentLoading({ className }: { readonly className?: string }) {
   return (
-    <MarkdownFrame className={className} style={style}>
+    <MarkdownFrame className={className}>
       <span
         aria-hidden="true"
         data-testid="rich-content-loading"
@@ -121,26 +110,15 @@ export function MarkdownEventBody({
 }
 
 /** One-off Markdown entry point. */
-export function Markdown({
-  mediaPreview = false,
-  escapeHtml = false,
-  ...props
-}: MarkdownProps) {
+export function Markdown({ mediaPreview = false, ...props }: MarkdownProps) {
   const tree = createPlainMarkdownTree(props.source, { mathEnabled: false });
-  if (tree !== null && !escapeHtml) {
+  if (tree !== null) {
     return (
       <PlainMarkdown
         text={plainTextFromMarkdownTree(tree) ?? ""}
         className={props.className}
-        style={props.style}
       />
     );
   }
-  return (
-    <RichMarkdown
-      {...props}
-      mediaPreview={mediaPreview}
-      escapeHtml={escapeHtml}
-    />
-  );
+  return <RichMarkdown {...props} mediaPreview={mediaPreview} />;
 }

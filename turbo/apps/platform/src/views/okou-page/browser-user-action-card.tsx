@@ -81,13 +81,11 @@ function ActionState({
   description,
   icon,
   title,
-  action,
   variant,
 }: {
   readonly description?: string;
   readonly icon: ReactNode;
   readonly title: string;
-  readonly action?: ReactNode;
   readonly variant: BrowserUserActionCardVariant;
 }) {
   return (
@@ -108,8 +106,7 @@ function ActionState({
           <div
             className={cn(
               "text-[0.9375rem] font-medium text-foreground",
-              variant === "inline" &&
-                (action ? "line-clamp-2 @[380px]:truncate" : "line-clamp-2"),
+              variant === "inline" && "line-clamp-2",
             )}
           >
             {title}
@@ -118,8 +115,7 @@ function ActionState({
             <p
               className={cn(
                 "mt-0.5 text-sm leading-5 text-muted-foreground",
-                variant === "inline" &&
-                  (action ? "line-clamp-1" : "line-clamp-2"),
+                variant === "inline" && "line-clamp-2",
               )}
             >
               {description}
@@ -127,18 +123,6 @@ function ActionState({
           )}
         </div>
       </div>
-      {action && (
-        <div
-          className={cn(
-            "shrink-0 self-start",
-            variant === "inline"
-              ? "pl-[26px] @[520px]:ml-auto @[520px]:self-auto @[520px]:pl-0"
-              : "pl-[26px] sm:ml-auto sm:self-auto sm:pl-0",
-          )}
-        >
-          {action}
-        </div>
-      )}
     </div>
   );
 }
@@ -1414,14 +1398,10 @@ export function BrowserUserActionCard({
   );
 }
 
-export function BrowserUserActionUnavailableCard({
-  variant = "inline",
-}: {
-  readonly variant?: BrowserUserActionCardVariant;
-}) {
+export function BrowserUserActionUnavailableCard() {
   const { t } = useTranslation();
   return (
-    <BrowserActionSurface variant={variant}>
+    <BrowserActionSurface variant="standalone">
       <ActionState
         icon={<AlertCircle size={20} />}
         title={t(($) => {
@@ -1430,7 +1410,7 @@ export function BrowserUserActionUnavailableCard({
         description={t(($) => {
           return $.chat.browserAction.unavailableDescription;
         })}
-        variant={variant}
+        variant="standalone"
       />
     </BrowserActionSurface>
   );

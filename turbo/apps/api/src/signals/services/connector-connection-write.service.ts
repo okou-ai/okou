@@ -332,7 +332,6 @@ export const resolveConnectorConnectionMutation$ = command(
   ): Promise<{
     readonly resolution: ConnectorConnectionMutationResolution;
     readonly accountRevision: string | null;
-    readonly revisions: ReadonlyMap<string, string>;
   }> => {
     const db = set(writeDb$);
     const revisions = new Map<string, string>();
@@ -373,7 +372,6 @@ export const resolveConnectorConnectionMutation$ = command(
         return {
           resolution: result.resolution,
           accountRevision,
-          revisions,
         };
       }
       read = result.read;
@@ -614,11 +612,7 @@ type ConnectorConnectionMetadataWriteResult =
 /** Each miss advances once through the existing arbitration, never retries. */
 export function connectorConnectionMetadataWriteResult(
   write: ConnectorConnectionMetadataWrite,
-  row: StoredConnectorConnectionRow | undefined,
 ): ConnectorConnectionMetadataWriteResult {
-  if (row) {
-    return { kind: "resolved", outcome: { kind: "written", row } };
-  }
   const { context, insert } = write;
   if (insert === null) {
     return { kind: "resolved", outcome: { kind: "missing" } };

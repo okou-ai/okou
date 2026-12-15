@@ -28,7 +28,6 @@ export interface DecodedFrame {
   close: () => void;
 }
 
-type Decode = (data: string) => Promise<DecodedFrame>;
 interface QueuedFrame {
   data: string;
   generation: number;
@@ -77,10 +76,7 @@ function frameRaster(image: DecodedFrame): Viewport {
 }
 
 /** One active decode and one latest queued frame; no semantic viewer state. */
-export function createCanvasRenderer(
-  canvas: HTMLCanvasElement,
-  decode: Decode = decodeImage,
-): FrameSink {
+export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
   const acquired = canvas.getContext("2d", { alpha: false });
   if (!acquired) {
     throw new CdpFault("frame", "Canvas 2D is unavailable.");
@@ -148,7 +144,7 @@ export function createCanvasRenderer(
 
   /** Decoding, validation and painting fail as one frame; images close here. */
   async function render(frame: QueuedFrame): Promise<void> {
-    const image = await decode(frame.data);
+    const image = await decodeImage(frame.data);
     using _image = {
       [Symbol.dispose]: () => {
         return image.close();

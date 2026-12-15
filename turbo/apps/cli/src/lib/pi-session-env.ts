@@ -2,11 +2,11 @@ export const PI_SESSION_ROLE_ENV = "OKOU_PI_SESSION_ROLE";
 export const PI_EFFECTIVE_THINKING_ENV = "OKOU_PI_EFFECTIVE_THINKING_LEVEL";
 
 /** A convenience gate, not a sandbox security boundary. */
-export function isPiSession(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isPiSession(): boolean {
   return (
-    (env[PI_SESSION_ROLE_ENV] === "parent" ||
-      env[PI_SESSION_ROLE_ENV] === "child") &&
-    Boolean(env.OKOU_RUN_ID)
+    (process.env[PI_SESSION_ROLE_ENV] === "parent" ||
+      process.env[PI_SESSION_ROLE_ENV] === "child") &&
+    Boolean(process.env.OKOU_RUN_ID)
   );
 }
 

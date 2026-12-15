@@ -539,7 +539,6 @@ const fetchAgentPhoneContext$ = command(
               return message.channel?.trim().toLowerCase() !== "whatsapp";
             }),
             params.currentMessageId,
-            false,
           );
     if (providerContext) {
       return { executionContext: providerContext };
@@ -654,7 +653,6 @@ function formatAgentPhoneStoredContext(params: {
 function formatAgentPhoneRecentHistoryContext(
   recentHistory: readonly AgentPhoneRecentHistoryMessage[],
   currentMessageId: string | undefined,
-  isGroup: boolean,
 ): string {
   const chronological = recentHistory
     .filter((message) => {
@@ -687,7 +685,7 @@ function formatAgentPhoneRecentHistoryContext(
       .join("\n");
   });
 
-  return buildAgentPhoneContextBlock(formatted, isGroup);
+  return buildAgentPhoneContextBlock(formatted, false);
 }
 
 function buildAgentPhoneContextBlock(

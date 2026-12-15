@@ -180,11 +180,9 @@ export function ArtifactActionSeparator() {
 export function ArtifactActionTooltip({
   children,
   label,
-  side = "bottom",
 }: {
   children: ReactElement;
   label: string;
-  side?: "top" | "right" | "bottom" | "left";
 }) {
   const trigger = (children.props as { disabled?: boolean }).disabled ? (
     <span className="inline-flex">{children}</span>
@@ -195,7 +193,7 @@ export function ArtifactActionTooltip({
     <TooltipProvider delay={200}>
       <Tooltip>
         <TooltipTrigger render={trigger} />
-        <TooltipContent side={side}>
+        <TooltipContent side="bottom">
           <p className="text-xs">{label}</p>
         </TooltipContent>
       </Tooltip>
@@ -716,7 +714,6 @@ function GoogleDriveMenuItem({
 }
 
 type ArtifactDownloadMenuProps = {
-  align?: "center" | "end" | "start";
   ariaLabel?: string;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
   className?: string;
@@ -916,7 +913,6 @@ async function showMarkdownExportError(
 }
 
 export function ArtifactDownloadMenu({
-  align = "end",
   ariaLabel,
   artifactKind,
   className,
@@ -1023,7 +1019,7 @@ export function ArtifactDownloadMenu({
           )}
         </DropdownMenuTrigger>
       </ArtifactActionTooltip>
-      <DropdownMenuContent align={align} sideOffset={6} className="w-56">
+      <DropdownMenuContent align="end" sideOffset={6} className="w-56">
         <ArtifactDownloadMenuItem
           onDownload={startDownload}
           pending={downloadPending}

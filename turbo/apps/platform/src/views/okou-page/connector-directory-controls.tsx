@@ -3,12 +3,10 @@ import { Plus, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 export function ConnectorDirectorySearch({
-  id,
   label,
   value,
   onChange,
 }: {
-  readonly id?: string;
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
@@ -22,7 +20,7 @@ export function ConnectorDirectorySearch({
         aria-hidden
       />
       <Input
-        id={id}
+        id="connector-directory-search"
         type="text"
         aria-label={label}
         placeholder={label}
@@ -52,26 +50,18 @@ export function ConnectorDirectorySearch({
 }
 
 export function DirectoryAddButton({
-  id,
   label,
   onClick,
-  disabled,
-  primary = false,
 }: {
   readonly label: string;
   readonly onClick: () => void;
-  readonly id?: string;
-  readonly disabled?: boolean;
-  readonly primary?: boolean;
 }) {
   return (
     <Button
-      id={id}
       type="button"
-      variant={primary ? "default" : "outline"}
-      size={primary ? "default" : "sm"}
+      variant="outline"
+      size="sm"
       className="shrink-0 gap-2"
-      disabled={disabled}
       onClick={onClick}
     >
       <Plus size={14} aria-hidden />

@@ -12,7 +12,6 @@ interface AvatarSvgPreviewProps {
   size?: number;
   className?: string;
   alt?: string;
-  "data-testid"?: string;
 }
 
 /**
@@ -23,7 +22,6 @@ export function AvatarSvgPreview({
   size,
   className,
   alt,
-  "data-testid": testId,
 }: AvatarSvgPreviewProps) {
   const composition = avatarSvgComposition(config);
   const { behind, head, front, headOffsetY } = composition;
@@ -38,7 +36,6 @@ export function AvatarSvgPreview({
       className={cn("relative overflow-hidden", className)}
       style={size ? { width: size, height: size } : undefined}
       {...(alt ? { role: "img", "aria-label": alt } : undefined)}
-      data-testid={testId}
     >
       <div
         {...AVATAR_ARTWORK_SLOT}

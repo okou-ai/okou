@@ -68,8 +68,6 @@ type MarkdownCard = NonNullable<Data["card"]>;
 
 interface MarkdownParseOptions {
   readonly workflowRecap?: "chat" | "shared" | "mermaid";
-  /** Escape authored HTML tokens; code spans, fences and links keep their syntax. */
-  readonly escapeHtml?: boolean;
   /** Recognize only explicit Agent-message math delimiters. */
   readonly math?: boolean;
   readonly footnotes?: boolean;
@@ -133,16 +131,6 @@ function rehypeCards(options: { cards: ReadonlyMap<string, MarkdownCard> }) {
   };
 }
 
-/**
- * Neutralize raw HTML by escaping only `<`: a tag cannot start without it, so
- * escaping `<` alone stops tag injection. Leaving `>` intact preserves
- * Markdown block syntax that relies on a leading `>` — most importantly
- * blockquotes, which otherwise collapse into a literal `>` paragraph.
- */
-export function escapeHtmlTags(source: string): string {
-  return source.replace(/</g, "&lt;");
-}
-
 const FENCE_OPENING = /^ {0,3}(`{3,}|~{3,})/u;
 // Marked's `cleanUrl` uses `encodeURI`, which percent-encodes IPv6 host
 // brackets (`[`/`]` → `%5B`/`%5D`) and makes IPv6 destinations unparseable.
@@ -190,14 +178,6 @@ function createMarkedRenderer(
   htmlBlocks: Map<string, HtmlPreviewBlock>,
 ): Renderer {
   const renderer = new Renderer();
-  if (options.escapeHtml) {
-    renderer.html = (token) => {
-      return escapeHtmlTags(token.text.replace(/&/g, "&amp;"));
-    };
-  }
-  if (!options.mermaid && !options.htmlPreview) {
-    return renderer;
-  }
   const renderCode = renderer.code.bind(renderer);
   renderer.code = (token) => {
     if (options.htmlPreview && token.lang?.trim() === "html-preview") {
@@ -760,7 +740,7 @@ export function parseMarkdownTree(
   const html = parser.parse(source, {
     async: false,
     renderer:
-      options.mermaid || options.escapeHtml || options.htmlPreview
+      options.mermaid || options.htmlPreview
         ? createMarkedRenderer(options, htmlBlocks)
         : null,
   });

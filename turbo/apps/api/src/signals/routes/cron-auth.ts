@@ -51,11 +51,10 @@ export function cronRoute<TResult, TBody = TResult>(
   });
 }
 
-export function cronBoundedRoute<TResult, TBody = TResult>(
+export function cronBoundedRoute<TResult>(
   run$: Command<Promise<TResult>, [AbortSignal]>,
-  toBody?: (result: TResult) => TBody,
 ) {
-  return cronRoute(run$, toBody, 50_000);
+  return cronRoute(run$, undefined, 50_000);
 }
 
 export function cronSuccessRoute<

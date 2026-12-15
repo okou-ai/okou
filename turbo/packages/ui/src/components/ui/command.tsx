@@ -41,7 +41,6 @@ interface CommandDialogProps extends Omit<
   readonly children?: React.ReactNode;
   readonly closeLabel?: string | undefined;
   readonly contentClassName?: string | undefined;
-  readonly maxWidth?: React.ComponentProps<typeof DialogContent>["maxWidth"];
   readonly smMaxWidth?: React.ComponentProps<
     typeof DialogContent
   >["smMaxWidth"];
@@ -50,10 +49,6 @@ interface CommandDialogProps extends Omit<
   readonly scrollable?: React.ComponentProps<
     typeof DialogContent
   >["scrollable"];
-  /** Where focus goes when the dialog closes; `false` leaves it for a hand-off. */
-  readonly finalFocus?: React.ComponentProps<
-    typeof DialogContent
-  >["finalFocus"];
   readonly commandClassName?: string | undefined;
   readonly commandProps?:
     React.ComponentPropsWithoutRef<typeof Command> | undefined;
@@ -63,12 +58,10 @@ function CommandDialog({
   children,
   contentClassName,
   closeLabel,
-  maxWidth,
   smMaxWidth,
   showCloseButton,
   position,
   scrollable,
-  finalFocus,
   commandClassName,
   commandProps,
   ...props
@@ -77,12 +70,10 @@ function CommandDialog({
     <Dialog {...props}>
       <DialogContent
         closeLabel={closeLabel}
-        maxWidth={maxWidth}
         smMaxWidth={smMaxWidth}
         showCloseButton={showCloseButton}
         position={position}
         scrollable={scrollable}
-        finalFocus={finalFocus}
         contentClassName={cn("overflow-hidden p-0", contentClassName)}
       >
         <Command

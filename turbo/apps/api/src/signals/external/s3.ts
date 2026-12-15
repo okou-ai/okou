@@ -1012,16 +1012,8 @@ async function readS3ObjectBody(
 export function downloadHostedSitesS3Buffer(
   bucket: string,
   key: string,
-  options?: { readonly maxBytes?: number },
-  signal?: AbortSignal,
 ): Computed<Promise<Buffer>> {
-  return downloadS3BufferWithClient(
-    hostedSitesS3Client$,
-    bucket,
-    key,
-    { maxBytes: options?.maxBytes },
-    signal,
-  );
+  return downloadS3BufferWithClient(hostedSitesS3Client$, bucket, key, {});
 }
 
 export const readArtifactPreviewBytes$ = command(
@@ -1354,17 +1346,11 @@ export function generateHostedSitesPresignedGetUrl(
   bucket: string,
   key: string,
   usePublicEndpoint = false,
-  options?: {
-    readonly filename?: string;
-    readonly responseCacheControl?: string;
-    readonly signingDate?: Date;
-  },
 ): Computed<Promise<string>> {
   return generatePresignedGetUrlWithClient(
     usePublicEndpoint ? hostedSitesPublicS3Client$ : hostedSitesS3Client$,
     bucket,
     key,
-    options,
   );
 }
 
@@ -1624,7 +1610,6 @@ interface PutS3ObjectArgs {
   readonly body: string | Buffer;
   readonly contentType: string;
   readonly metadata?: Readonly<Record<string, string>>;
-  readonly ifMatch?: string;
   readonly ifNoneMatch?: "*";
 }
 
@@ -1635,7 +1620,6 @@ function createPutS3ObjectCommand(args: PutS3ObjectArgs): PutObjectCommand {
     Body: args.body,
     ContentType: args.contentType,
     Metadata: args.metadata,
-    ...(args.ifMatch === undefined ? {} : { IfMatch: args.ifMatch }),
     ...(args.ifNoneMatch === undefined
       ? {}
       : { IfNoneMatch: args.ifNoneMatch }),
@@ -1831,11 +1815,10 @@ export function copyArtifactShareObject(
     readonly sourceKey: string;
     readonly targetKey: string;
     readonly hosted: boolean;
-    readonly sourceEtag?: string;
   },
   signal: AbortSignal,
 ): Computed<Promise<void>> {
-  const { bucket, sourceKey, targetKey, hosted, sourceEtag } = args;
+  const { bucket, sourceKey, targetKey, hosted } = args;
   return computed(async (get) => {
     const client = get(
       hosted ? hostedSitesS3Client$ : s3ClientForBucket(bucket),
@@ -1845,7 +1828,6 @@ export function copyArtifactShareObject(
         Bucket: bucket,
         Key: targetKey,
         CopySource: `${bucket}/${sourceKey.split("/").map(encodeURIComponent).join("/")}`,
-        CopySourceIfMatch: sourceEtag,
       }),
       { abortSignal: signal },
     );
@@ -1857,11 +1839,10 @@ export function readHostedSiteSnapshotSource(
   bucket: string,
   key: string,
   signal: AbortSignal,
-  etag?: string,
 ) {
   return computed(async (get) => {
     const response = await get(hostedSitesS3Client$).send(
-      new GetObjectCommand({ Bucket: bucket, Key: key, IfMatch: etag }),
+      new GetObjectCommand({ Bucket: bucket, Key: key }),
       { abortSignal: signal },
     );
     const buffer = await readS3ObjectBody(

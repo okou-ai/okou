@@ -418,17 +418,16 @@ export function catalogRoutesFor(
   });
 }
 
-/** Whether a model has any enabled route for a selected provider type. */
+/** Whether a model has any enabled built-in route. */
 export function catalogHasProviderRoute(
   catalog: ModelCatalog,
   model: string,
-  providerType: string,
 ): boolean {
   return catalog.routes.some((route) => {
     return (
       route.enabled &&
       route.model === model &&
-      route.providerType === providerType
+      route.providerType === "built-in"
     );
   });
 }

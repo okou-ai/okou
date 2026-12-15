@@ -54,12 +54,10 @@ export interface ConnectorServerFirewallPermissionIndex {
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly permissionNames: ReadonlySet<string>;
-  readonly permissionDescriptions: ReadonlyMap<string, string>;
   readonly defaultPermissionPolicies: Readonly<
     Record<string, FirewallPolicyValue>
   >;
   readonly defaultUnknownPolicy: FirewallPolicyValue;
-  hasPermission(name: string): boolean;
   permissionDescription(name: string): string | null;
 }
 
@@ -225,12 +223,8 @@ function acceptedPermissionIndex(
     connectorSlug: firewall.connectorSlug,
     label: firewall.label,
     permissionNames: permissionNameSet,
-    permissionDescriptions,
     defaultPermissionPolicies,
     defaultUnknownPolicy: firewall.defaultUnknownPolicy,
-    hasPermission: (name) => {
-      return permissionNameSet.has(name);
-    },
     permissionDescription: (name) => {
       return permissionDescriptions.get(name) ?? null;
     },

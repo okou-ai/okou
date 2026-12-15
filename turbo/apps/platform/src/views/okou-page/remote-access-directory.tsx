@@ -64,7 +64,6 @@ export function ResourceControls() {
       <RemoteGuideButton />
       <div className="min-w-0 max-w-64 flex-1">
         <ConnectorDirectorySearch
-          id="connector-directory-search"
           label={t(($) => {
             return $.remoteDevices.find;
           })}

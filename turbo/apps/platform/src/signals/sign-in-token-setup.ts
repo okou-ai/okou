@@ -1,10 +1,5 @@
 import { command } from "ccstate";
-import {
-  buildSignInRedirectUrl,
-  clerk$,
-  getAllowedAuthRedirectOriginsForCurrentPage,
-  resolveAppAuthUrl,
-} from "./auth.ts";
+import { buildSignInRedirectUrl, clerk$, resolveAppAuthUrl } from "./auth.ts";
 import { searchParams$, detachedNavigateTo$ } from "./route.ts";
 import { logger } from "./log.ts";
 
@@ -23,7 +18,6 @@ export const setupSignInTokenPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const completionRedirectUrl = buildSignInRedirectUrl(
       location.search,
-      getAllowedAuthRedirectOriginsForCurrentPage(),
       location.hash,
     );
     const params = get(searchParams$);

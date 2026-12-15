@@ -86,7 +86,6 @@ export async function runPiOfficialRpcMode(args: {
   readonly resourceSnapshot?: PiPreheatedResourceSnapshot;
   /** Sandbox-side session preparation phases. */
   readonly onPreparationTiming?: PiPreparationObserver;
-  readonly onFirstTool?: () => void;
   /** The parent CLI samples the current SDK projection only while a viewer is connected. */
   readonly onContextReady?: (
     read: () =>
@@ -158,17 +157,9 @@ export async function runPiOfficialRpcMode(args: {
       await session.steer(message);
     },
   );
-  let firstTool = true;
-  const unsubscribe = runtime.session.subscribe((event) => {
-    if (firstTool && event.type === "tool_execution_start") {
-      firstTool = false;
-      args.onFirstTool?.();
-    }
-  });
   try {
     return await runRpcMode(runtime);
   } finally {
     stopContext?.();
-    unsubscribe();
   }
 }

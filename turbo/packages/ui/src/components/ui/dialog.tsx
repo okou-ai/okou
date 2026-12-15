@@ -302,13 +302,8 @@ function DialogFlow({
 function DialogStep({
   onOpenChange,
   children,
-  contentClassName,
-  scrollable = true,
   ...standalone
-}: Pick<
-  DialogContentProps,
-  "children" | "contentClassName" | "scrollable" | "maxWidth" | "finalFocus"
-> & {
+}: Pick<DialogContentProps, "children" | "maxWidth" | "finalFocus"> & {
   readonly onOpenChange: DialogOpenChange;
 }) {
   const flow = React.useContext(DialogFlowContext);
@@ -321,8 +316,8 @@ function DialogStep({
         <DialogContent
           {...standalone}
           hideWhenNestedOpen
-          scrollable={scrollable}
-          contentClassName={contentClassName}
+          scrollable={false}
+          contentClassName="flex flex-col"
         >
           {children}
         </DialogContent>
@@ -332,12 +327,8 @@ function DialogStep({
   return (
     <DialogFlowContext.Provider value={null}>
       <DialogBody
-        scrollable={scrollable}
-        className={cn(
-          "grid gap-4 p-6",
-          contentClassName,
-          !scrollable && "overflow-hidden",
-        )}
+        scrollable={false}
+        className="grid gap-4 p-6 flex flex-col overflow-hidden"
       >
         {children}
       </DialogBody>

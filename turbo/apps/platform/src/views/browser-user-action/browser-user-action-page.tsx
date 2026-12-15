@@ -16,7 +16,7 @@ export function BrowserUserActionPage() {
         {signals ? (
           <BrowserUserActionCard signals={signals} variant="standalone" />
         ) : (
-          <BrowserUserActionUnavailableCard variant="standalone" />
+          <BrowserUserActionUnavailableCard />
         )}
       </div>
     </main>

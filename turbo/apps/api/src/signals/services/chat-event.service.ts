@@ -25,7 +25,6 @@ import type {
 } from "./workflow-automation-context.service";
 import {
   appendCanonicalChatEventsSql,
-  type ChatEventRelationSource,
   type PreparedChatEventRow,
 } from "./chat-event-append.service";
 
@@ -559,14 +558,8 @@ export function prepareChatEvent(values: AppendChatEvent): PreparedChatEvent {
 export function chatEventInsertSql(
   values: AppendChatEvent,
   conflict: InsertChatEventConflict = "none",
-  relationSource?: ChatEventRelationSource,
 ): SQL {
-  return appendCanonicalChatEventsSql(
-    [prepareChatEvent(values).row],
-    conflict,
-    undefined,
-    relationSource,
-  );
+  return appendCanonicalChatEventsSql([prepareChatEvent(values).row], conflict);
 }
 
 export function assistantErrorEventType(
@@ -717,13 +710,7 @@ export function prepareChatEventReplacement(
 export function chatEventReplacementInsertSql(
   target: LoadedChatEventReplacementTarget,
   replacement: NewChatEvent,
-  relationSource?: ChatEventRelationSource,
 ): SQL {
   const prepared = prepareChatEventReplacement(target, replacement);
-  return appendCanonicalChatEventsSql(
-    [prepared.row],
-    "any",
-    undefined,
-    relationSource,
-  );
+  return appendCanonicalChatEventsSql([prepared.row], "any");
 }

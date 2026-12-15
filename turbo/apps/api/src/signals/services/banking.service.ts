@@ -69,16 +69,16 @@ function badRequest(message: string): BankingErrorResponse {
   return errorResponse(400, "BAD_REQUEST", message);
 }
 
-function forbidden(message: string, code = "BANKING_ACCESS_DENIED") {
-  return errorResponse(403, code, message);
+function forbidden(message: string) {
+  return errorResponse(403, "BANKING_ACCESS_DENIED", message);
 }
 
 function badGateway(message: string, code = "FINICITY_ERROR") {
   return errorResponse(502, code, message);
 }
 
-function serviceUnavailable(message: string, code = "NOT_CONFIGURED") {
-  return errorResponse(503, code, message);
+function serviceUnavailable(message: string) {
+  return errorResponse(503, "NOT_CONFIGURED", message);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

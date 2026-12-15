@@ -165,9 +165,8 @@ const listConnectorCatalogStatusInner$ = command(
         );
         return connectorCatalogStatusFromSnapshot({
           featureStates,
-          referenceConnectorSlugs: [],
           catalog: snapshot,
-        }).status;
+        });
       })(),
       signal,
     );
@@ -252,23 +251,16 @@ const discoverConnectorCatalogInner$ = command(
     const catalogDiscoveryCategory = query.category;
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        const read = await (async () => {
-          const viewArgs = {
-            featureStates: catalogDiscoveryFeatureStates,
-            savedConnectorSlugs,
-            keyword: catalogDiscoveryKeyword,
-            category: catalogDiscoveryCategory,
-            referenceConnectorSlugs: [],
-          };
-          const snapshot = await set(
-            loadAcceptedDisplayConnectorCatalogSnapshot$,
-          );
-          return connectorCatalogDiscoveryFromSnapshot({
-            ...viewArgs,
-            catalog: snapshot,
-          });
-        })();
-        return read.status;
+        const snapshot = await set(
+          loadAcceptedDisplayConnectorCatalogSnapshot$,
+        );
+        return connectorCatalogDiscoveryFromSnapshot({
+          featureStates: catalogDiscoveryFeatureStates,
+          savedConnectorSlugs,
+          keyword: catalogDiscoveryKeyword,
+          category: catalogDiscoveryCategory,
+          catalog: snapshot,
+        });
       })(),
       signal,
     );

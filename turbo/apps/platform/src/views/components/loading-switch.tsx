@@ -7,7 +7,6 @@ interface LoadingSwitchProps {
   disabled?: boolean;
   onCheckedChange: (checked: boolean) => void;
   ariaLabel?: string;
-  size?: "default" | "sm";
 }
 
 export function LoadingSwitch({
@@ -16,21 +15,15 @@ export function LoadingSwitch({
   disabled = false,
   onCheckedChange,
   ariaLabel,
-  size = "default",
 }: LoadingSwitchProps) {
   return (
-    <span
-      className={cn(
-        "relative shrink-0 flex items-center",
-        size === "sm" ? "h-4 w-7" : "h-5 w-9",
-      )}
-    >
+    <span className="relative flex h-5 w-9 shrink-0 items-center">
       <Switch
         checked={checked}
         disabled={loading || disabled}
         onCheckedChange={onCheckedChange}
         aria-label={ariaLabel}
-        size={size === "default" ? "compact" : size}
+        size="compact"
         className="shrink-0"
       />
       {loading && (

@@ -547,7 +547,6 @@ function configFromCustomRuntime(
     credentialResolution: runtime.credentialResolution,
     candidates: runtime.apis.map((api) => {
       return {
-        sourceBase: api.base,
         decisionBase: api.base,
         displayBase: baseKey(api.base),
         usesAwsSigv4: api.usesAwsSigv4,

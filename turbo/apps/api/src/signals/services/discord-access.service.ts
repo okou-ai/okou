@@ -188,7 +188,6 @@ async function loadDiscordPromptAccess(
     measureApiDispatchTiming(
       timing,
       "api_dispatch_discord_prompt_provider",
-      "nested",
       () => {
         return resolveDiscordProviderConversationAccess(
           {
@@ -206,7 +205,6 @@ async function loadDiscordPromptAccess(
       ? measureApiDispatchTiming(
           timing,
           "api_dispatch_discord_prompt_capability",
-          "nested",
           () => {
             return discordClient.fetchDiscordCurrentApplication(
               binding,

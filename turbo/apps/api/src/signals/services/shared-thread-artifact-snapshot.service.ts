@@ -67,7 +67,6 @@ type SnapshotTarget = SharedThreadArtifactPolicy["resources"][string];
 interface SnapshotCopy {
   readonly bucket: string;
   readonly sourceKey: string;
-  readonly sourceEtag?: string;
   readonly crossBucketSource?: {
     readonly bucket: string;
     readonly maxBytes: number;

@@ -80,7 +80,6 @@ export function TemplateCard({
   description,
   slot,
   ratio,
-  coverClassName,
   children,
   onSelect,
 }: {
@@ -90,7 +89,6 @@ export function TemplateCard({
   readonly description?: string;
   readonly slot?: string;
   readonly ratio: string;
-  readonly coverClassName?: string;
   readonly children: ReactNode;
   readonly onSelect: () => void;
 }) {
@@ -104,7 +102,7 @@ export function TemplateCard({
       className={TEMPLATE_CARD}
       onClick={onSelect}
     >
-      <TemplateCardFace title={title} ratio={ratio} className={coverClassName}>
+      <TemplateCardFace title={title} ratio={ratio}>
         {children}
       </TemplateCardFace>
     </Button>

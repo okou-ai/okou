@@ -39,17 +39,13 @@ function DetailRow({
 function CopyableIdValue({
   value,
   copyLabel,
-  head = 6,
-  tail = 4,
 }: {
   readonly value: string;
   readonly copyLabel: string;
-  readonly head?: number;
-  readonly tail?: number;
 }) {
   return (
     <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-      <span>{formatShortId(value, head, tail)}</span>
+      <span>{formatShortId(value, 6, 4)}</span>
       <CopyButton
         text={value}
         aria-label={copyLabel}

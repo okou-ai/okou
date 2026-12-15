@@ -123,7 +123,6 @@ function PublicArtifactDialog({
             </div>
             <PublicArtifactActions
               signals={signals}
-              shareAvailable
               supportsFullscreen={artifactSupportsFullscreen(
                 current.preview.kind,
               )}
@@ -155,14 +154,12 @@ function PublicArtifactDialog({
 
 function PublicArtifactActions({
   signals,
-  shareAvailable,
   downloading,
   downloadAvailable,
   supportsFullscreen,
   onDownload,
 }: {
   readonly signals: PublicArtifactPreviewSignals;
-  readonly shareAvailable: boolean;
   readonly downloading: boolean;
   readonly downloadAvailable: boolean;
   readonly supportsFullscreen: boolean;
@@ -176,21 +173,19 @@ function PublicArtifactActions({
   const pageSignal = useGet(pageSignal$);
   return (
     <div className="flex shrink-0 items-center gap-1">
-      {shareAvailable ? (
-        <Button
-          variant="quiet"
-          size="icon-sm"
-          showTooltip
-          aria-label={t(($) => {
-            return $.artifacts.sharing.copyLink;
-          })}
-          onClick={() => {
-            detach(copyLink(pageSignal), Reason.DomCallback);
-          }}
-        >
-          <Share2 size={18} />
-        </Button>
-      ) : null}
+      <Button
+        variant="quiet"
+        size="icon-sm"
+        showTooltip
+        aria-label={t(($) => {
+          return $.artifacts.sharing.copyLink;
+        })}
+        onClick={() => {
+          detach(copyLink(pageSignal), Reason.DomCallback);
+        }}
+      >
+        <Share2 size={18} />
+      </Button>
       <Button
         variant="quiet"
         size="icon-sm"

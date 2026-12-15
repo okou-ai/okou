@@ -78,11 +78,10 @@ export function remoteDeviceView(
     typeof computerUseHosts.$inferSelect,
     keyof ReturnType<typeof connectionFields>
   >,
-  now: Date = nowDate(),
 ): RemoteDevice {
   const expired =
     row.accessExpiresAt !== null &&
-    row.accessExpiresAt.getTime() <= now.getTime();
+    row.accessExpiresAt.getTime() <= nowDate().getTime();
   return {
     id: row.id,
     displayName: row.displayName,

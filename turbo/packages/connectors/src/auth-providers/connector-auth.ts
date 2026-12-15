@@ -3,7 +3,6 @@ import {
   type ConnectorDeviceAuthStartOptions,
   type ConnectorAuthCodeGrantConfig,
   type ConnectorExternalCodeGrantConfig,
-  type ConnectorOpenIdAuthGrantConfig,
 } from "@okouai/connectors/connector-config";
 import {
   connectorAuthClientIdentity,
@@ -1140,14 +1139,12 @@ interface RuntimeAuthCodeExchangeArgs {
 }
 
 interface RuntimeOpenIdAuthorizeArgs {
-  readonly openIdAuthGrant: ConnectorOpenIdAuthGrantConfig;
   readonly returnTo: string;
   readonly realm: string;
   readonly state: string;
 }
 
 interface RuntimeOpenIdVerifyArgs {
-  readonly openIdAuthGrant: ConnectorOpenIdAuthGrantConfig;
   readonly callbackParams: Readonly<Record<string, string>>;
   readonly expectedReturnTo: string;
   readonly expectedRealm: string;
@@ -1279,7 +1276,6 @@ export async function buildConnectorOpenIdAuthAuthorizationUrlWithMethod(
     RuntimeOpenIdAuthorizeArgs,
     string | AuthUrlResult | Promise<string | AuthUrlResult>
   >(provider.buildAuthUrl, {
-    openIdAuthGrant: args.method.grant,
     returnTo: args.returnTo,
     realm: args.realm,
     state: args.state,
@@ -1350,7 +1346,6 @@ export async function verifyConnectorOpenIdAuthCallbackWithMethod(
   >(
     provider.verifyCallback,
     {
-      openIdAuthGrant: args.method.grant,
       callbackParams: args.callbackParams,
       expectedReturnTo: args.expectedReturnTo,
       expectedRealm: args.expectedRealm,

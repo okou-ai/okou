@@ -288,7 +288,7 @@ function LoadedBankingActionCard({
       >
         <BankingCardHeader reason={signals.reason} compact={false} />
         <BankingCardErrorMessage message={controller.error} />
-        <BankingCardContent controller={controller} compact={false} />
+        <BankingCardContent controller={controller} />
       </ChatCardDetails>
     </div>
   );
@@ -349,22 +349,18 @@ function BankingCardErrorMessage({
 
 function BankingCardContent({
   controller,
-  compact,
 }: {
   readonly controller: BankingCardController;
-  readonly compact: boolean;
 }) {
   if (controller.pending) {
-    return <BankingPendingNotice compact={compact} />;
+    return <BankingPendingNotice />;
   }
   const connection = controller.status.connection;
   if (!connection) {
     return (
       <ConnectBankButton
         busy={controller.busy}
-        connecting={controller.busy}
         openConnect={controller.openConnect}
-        compact={compact}
       />
     );
   }
@@ -384,15 +380,10 @@ function BankingCardContent({
   );
 }
 
-function BankingPendingNotice({ compact }: { readonly compact: boolean }) {
+function BankingPendingNotice() {
   const { t } = useTranslation();
   return (
-    <div
-      className={cn(
-        "flex w-full shrink-0 items-center gap-2 rounded-md bg-muted/50 px-3 text-sm text-muted-foreground @[900px]:w-auto",
-        compact ? "h-9 @[900px]:h-auto @[900px]:py-2" : "mt-4 py-2",
-      )}
-    >
+    <div className="mt-4 flex w-full shrink-0 items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground @[900px]:w-auto">
       <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
       <span className="min-w-0 flex-1 truncate">
         {t(($) => {
@@ -405,23 +396,14 @@ function BankingPendingNotice({ compact }: { readonly compact: boolean }) {
 
 function ConnectBankButton({
   busy,
-  connecting,
   openConnect,
-  compact,
 }: {
   readonly busy: boolean;
-  readonly connecting: boolean;
   readonly openConnect: OpenBankingConnect;
-  readonly compact: boolean;
 }) {
   const { t } = useTranslation();
   return (
-    <div
-      className={cn(
-        "flex w-full shrink-0 justify-end @[900px]:w-auto",
-        !compact && "mt-4",
-      )}
-    >
+    <div className="mt-4 flex w-full shrink-0 justify-end @[900px]:w-auto">
       <Button
         size="sm"
         variant="outline"
@@ -431,7 +413,7 @@ function ConnectBankButton({
           openConnect("connect");
         }}
       >
-        {connecting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
         {t(($) => {
           return $.chat.banking.connect;
         })}

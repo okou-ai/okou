@@ -1581,7 +1581,6 @@ function ChatThreadsViewport({
     <div {...drop.props} className="mt-1 flex min-h-0 flex-1 flex-col">
       <OverlayScrollArea
         scrollSignals={scrollSignals}
-        className="min-h-0 flex-1"
         viewportClassName={
           isScrolled
             ? "[box-shadow:0_-1px_0_0_hsl(var(--border)/0.4)]"

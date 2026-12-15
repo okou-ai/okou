@@ -1024,36 +1024,30 @@ function startProgressiveTemplatePreviewImageLoad(
 }
 
 function ProgressiveTemplatePreviewImage({
-  alt,
-  className,
   dataTestId,
-  fetchPriority,
   highResolutionUrl,
-  loading,
   lowResolutionUrl,
 }: {
-  readonly alt: string;
-  readonly className: string;
   readonly dataTestId?: string;
-  readonly fetchPriority?: "high" | "low" | "auto";
   readonly highResolutionUrl: string;
-  readonly loading?: "eager" | "lazy";
   readonly lowResolutionUrl: string;
 }) {
   const hasHighResolutionImage = lowResolutionUrl !== highResolutionUrl;
+  const imageClassName =
+    "pointer-events-none absolute inset-0 z-20 h-full w-full object-cover";
 
   return (
     <>
       <img
         src={lowResolutionUrl}
-        alt={alt}
-        aria-hidden={alt === "" ? "true" : undefined}
+        alt=""
+        aria-hidden="true"
         data-template-preview-image="low"
         data-testid={dataTestId}
-        className={className}
-        loading={loading}
+        className={imageClassName}
+        loading="eager"
         decoding="async"
-        fetchPriority={fetchPriority}
+        fetchPriority="high"
         onLoad={(event) => {
           if (hasHighResolutionImage) {
             startProgressiveTemplatePreviewImageLoad(event.currentTarget);
@@ -1070,15 +1064,15 @@ function ProgressiveTemplatePreviewImage({
           src={undefined}
           data-template-preview-image="high"
           data-src={highResolutionUrl}
-          alt={alt}
-          aria-hidden={alt === "" ? "true" : undefined}
+          alt=""
+          aria-hidden="true"
           className={cn(
-            className,
+            imageClassName,
             "opacity-0 transition-opacity duration-150 data-[loaded=true]:opacity-100",
           )}
-          loading={loading}
+          loading="eager"
           decoding="async"
-          fetchPriority={fetchPriority}
+          fetchPriority="high"
           onLoad={(event) => {
             const highResolutionImage = event.currentTarget;
             highResolutionImage.dataset.loaded = "true";
@@ -1369,12 +1363,8 @@ function TemplateDetailStage({
       className={TEMPLATE_DETAIL_STAGE}
     >
       <ProgressiveTemplatePreviewImage
-        alt=""
-        className="pointer-events-none absolute inset-0 z-20 h-full w-full object-cover"
         dataTestId={`${title} detail image preview`}
-        fetchPriority="high"
         highResolutionUrl={highResolutionImage}
-        loading="eager"
         lowResolutionUrl={lowResolutionImage}
       />
       {/* Every slide stays loaded on the stage and only the active one shows,

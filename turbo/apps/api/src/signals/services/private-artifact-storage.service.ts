@@ -28,10 +28,6 @@ import { upsertFileArtifact$ } from "./artifact-catalog.service";
 export type PrivateArtifactPurpose =
   "artifact" | "hosted-preview" | "browser-screenshot" | "marketing-handoff";
 
-export type PrivateArtifactUploadProtocol =
-  | { readonly kind: "fixed-size-put-v1"; readonly size: number }
-  | { readonly kind: "multipart-v1" };
-
 export function fileOriginForPrivateArtifact(
   purpose: PrivateArtifactPurpose | undefined,
   runId: string | undefined,
@@ -259,7 +255,6 @@ export const allocatePrivateArtifact$ = command(
       readonly id?: string;
       readonly purpose?: PrivateArtifactPurpose;
       readonly runId?: string;
-      readonly uploadProtocol?: PrivateArtifactUploadProtocol;
     },
     signal: AbortSignal,
   ) => {

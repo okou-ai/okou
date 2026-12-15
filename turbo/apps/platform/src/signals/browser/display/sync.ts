@@ -37,7 +37,6 @@ const minimumSyncIntervalMs = 150;
 export interface DisplayState {
   readonly ready: boolean;
   readonly pending: boolean;
-  readonly pointerBlocked: boolean;
 }
 
 export interface DisplaySyncHost extends DisplayEffects {
@@ -192,7 +191,6 @@ function createSyncSelectors(context: SyncContext) {
     return {
       ready: !policy.suspended && !!policy.local && !!selection,
       pending: !!activeDisplayIntent(policy) || canBeginDisplay(policy),
-      pointerBlocked: !!selection && !get(selection.target.geometry.available$),
     };
   });
   const recovery$ = computed((get): DisplayRecovery | null => {

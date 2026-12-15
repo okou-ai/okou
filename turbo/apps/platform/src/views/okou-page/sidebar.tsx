@@ -444,7 +444,6 @@ export function ThreeColumnSearchDialogContainer() {
 
   return (
     <ThreeColumnSearchDialog
-      open
       onOpenChange={onOpenChange}
       onSelectChatThread={(threadId) => {
         navigate("/chats/:threadId", {

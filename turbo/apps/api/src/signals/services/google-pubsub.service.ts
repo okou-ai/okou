@@ -30,8 +30,7 @@ export type GooglePubSubResult =
     } & GoogleEventDispatchCounts)
   | { readonly kind: "unauthorized" }
   | { readonly kind: "bad_request"; readonly message: string }
-  | { readonly kind: "config_error"; readonly message: string }
-  | { readonly kind: "run_error"; readonly message: string };
+  | { readonly kind: "config_error"; readonly message: string };
 
 const pushSources = {
   gmail: {

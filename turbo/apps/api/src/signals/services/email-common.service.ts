@@ -115,11 +115,6 @@ export interface OutboundEmail {
   readonly template: EmailTemplate;
 }
 
-export type SendEmailOutcome =
-  | { readonly kind: "sent"; readonly resendId: string }
-  | { readonly kind: "skipped"; readonly reason: "revoked" | "suppressed" }
-  | { readonly kind: "failed"; readonly error: string };
-
 interface ProviderEnvelope {
   readonly from: string;
   readonly to: string | readonly string[];
@@ -416,28 +411,22 @@ function buildResendPayload(request: ProviderRequest) {
   };
 }
 
-function failedEmailOutcome(
+function logFailedEmail(
   template: EmailTemplate["template"],
   error: unknown,
-): SendEmailOutcome {
-  const errorMessage = error instanceof Error ? error.message : String(error);
+): void {
   log.error("Failed to send email via Resend", {
     template,
     error,
-    errorMessage,
+    errorMessage: error instanceof Error ? error.message : String(error),
   });
-  return { kind: "failed", error: errorMessage };
 }
 
 const attemptSendEmail$ = command(
-  async (
-    { get, set },
-    email: OutboundEmail,
-    signal: AbortSignal,
-  ): Promise<SendEmailOutcome> => {
+  async ({ get, set }, email: OutboundEmail, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (await set(emailConnectionRevoked$, email, signal)) {
-      return { kind: "skipped", reason: "revoked" };
+      return;
     }
     const toAddresses = typeof email.to === "string" ? [email.to] : email.to;
     if (toAddresses.length > 0) {
@@ -448,18 +437,17 @@ const attemptSendEmail$ = command(
         .limit(1);
       signal.throwIfAborted();
       if (suppressed) {
-        return { kind: "skipped", reason: "suppressed" };
+        return;
       }
     }
 
     const apiKey = optionalEnv("RESEND_API_KEY");
     if (!apiKey) {
-      const message = "RESEND_API_KEY is not configured";
       log.error("Failed to send email via Resend", {
         template: email.template.template,
-        errorMessage: message,
+        errorMessage: "RESEND_API_KEY is not configured",
       });
-      return { kind: "failed", error: message };
+      return;
     }
 
     const sent = await new Resend(apiKey).emails.send(
@@ -469,15 +457,12 @@ const attemptSendEmail$ = command(
     const data = sent?.data;
     const error = sent?.error;
     if (error || !data) {
-      const errorMessage = error?.message ?? "unknown";
       log.error("Resend rejected email send", {
         template: email.template.template,
         errorName: error?.name ?? "unknown",
-        errorMessage,
+        errorMessage: error?.message ?? "unknown",
       });
-      return { kind: "failed", error: errorMessage };
     }
-    return { kind: "sent", resendId: data.id };
   },
 );
 
@@ -486,15 +471,11 @@ const attemptSendEmail$ = command(
  * retrying, and log any delivery failure for later inspection.
  */
 export const sendEmail$ = command(
-  async (
-    { set },
-    email: OutboundEmail,
-    signal: AbortSignal,
-  ): Promise<SendEmailOutcome> => {
+  async ({ set }, email: OutboundEmail, signal: AbortSignal): Promise<void> => {
     const settled = await settle(set(attemptSendEmail$, email, signal), signal);
-    return settled.ok
-      ? settled.value
-      : failedEmailOutcome(email.template.template, settled.error);
+    if (!settled.ok) {
+      logFailedEmail(email.template.template, settled.error);
+    }
   },
 );
 

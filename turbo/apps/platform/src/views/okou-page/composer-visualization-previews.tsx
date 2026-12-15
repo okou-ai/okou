@@ -20,17 +20,11 @@ function polarPoint(cx: number, cy: number, radius: number, angle: number) {
   };
 }
 
-function pieSlicePath(
-  cx: number,
-  cy: number,
-  radius: number,
-  startAngle: number,
-  endAngle: number,
-) {
-  const start = polarPoint(cx, cy, radius, endAngle);
-  const end = polarPoint(cx, cy, radius, startAngle);
+function pieSlicePath(startAngle: number, endAngle: number) {
+  const start = polarPoint(54, 43, 31, endAngle);
+  const end = polarPoint(54, 43, 31, startAngle);
   const largeArc = endAngle - startAngle <= 180 ? 0 : 1;
-  return `M${cx} ${cy}L${start.x} ${start.y}A${radius} ${radius} 0 ${largeArc} 0 ${end.x} ${end.y}Z`;
+  return `M54 43L${start.x} ${start.y}A31 31 0 ${largeArc} 0 ${end.x} ${end.y}Z`;
 }
 
 function BarChartArtwork() {
@@ -102,7 +96,7 @@ function PieChartArtwork() {
         return (
           <path
             key={slice.start}
-            d={pieSlicePath(54, 43, 31, slice.start, slice.end)}
+            d={pieSlicePath(slice.start, slice.end)}
             className={`${slice.className} stroke-background`}
             strokeWidth="1.5"
           />

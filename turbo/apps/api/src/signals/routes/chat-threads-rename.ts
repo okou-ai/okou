@@ -26,10 +26,7 @@ const renameInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       principal: auth,
       threadId: params.id,
       patch: { title: body.data.title },
-      codexServiceTier: { kind: "preserve" },
-      emitServiceTierEvent: false,
-      eventIds:
-        body.data.eventId === undefined ? {} : { title: body.data.eventId },
+      eventId: body.data.eventId,
     },
     signal,
   );

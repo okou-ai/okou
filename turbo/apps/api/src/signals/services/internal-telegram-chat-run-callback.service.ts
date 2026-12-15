@@ -247,7 +247,7 @@ const deliverTelegramChatReply$ = command(
     }
     signal.throwIfAborted();
     await bestEffort(
-      sendChatAction(binding.botToken, args.target.chatId, "typing"),
+      sendChatAction(binding.botToken, args.target.chatId),
       signal,
     );
     const { content, modelRecoveryEventId } = await set(

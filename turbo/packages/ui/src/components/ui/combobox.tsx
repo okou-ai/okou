@@ -10,45 +10,39 @@ import { anchoredPopupTransitionClassName } from "./popup-motion";
 const Combobox = Autocomplete.Root;
 const ComboboxInputGroup = Autocomplete.InputGroup;
 
-type ComboboxContentProps = Autocomplete.Popup.Props &
-  Pick<Autocomplete.Positioner.Props, "anchor" | "align" | "sideOffset">;
-
-const ComboboxContent = React.forwardRef<HTMLDivElement, ComboboxContentProps>(
-  (
-    { anchor, align = "start", sideOffset = 4, className, children, ...props },
-    ref,
-  ) => {
-    return (
-      <Autocomplete.Portal>
-        <SafeAreaCollisionPadding requested={undefined}>
-          {(padding) => {
-            return (
-              <Autocomplete.Positioner
-                anchor={anchor}
-                align={align}
-                sideOffset={sideOffset}
-                collisionPadding={padding}
+const ComboboxContent = React.forwardRef<
+  HTMLDivElement,
+  Autocomplete.Popup.Props
+>(({ className, children, ...props }, ref) => {
+  return (
+    <Autocomplete.Portal>
+      <SafeAreaCollisionPadding requested={undefined}>
+        {(padding) => {
+          return (
+            <Autocomplete.Positioner
+              align="start"
+              sideOffset={4}
+              collisionPadding={padding}
+            >
+              <Autocomplete.Popup
+                ref={ref}
+                data-slot="combobox-content"
+                className={cn(
+                  anchoredPopupTransitionClassName,
+                  "w-(--anchor-width) max-w-(--available-width) overflow-hidden rounded-xl border border-surface-border bg-card p-1 text-foreground shadow-md outline-none",
+                  className,
+                )}
+                {...props}
               >
-                <Autocomplete.Popup
-                  ref={ref}
-                  data-slot="combobox-content"
-                  className={cn(
-                    anchoredPopupTransitionClassName,
-                    "w-(--anchor-width) max-w-(--available-width) overflow-hidden rounded-xl border border-surface-border bg-card p-1 text-foreground shadow-md outline-none",
-                    className,
-                  )}
-                  {...props}
-                >
-                  {children}
-                </Autocomplete.Popup>
-              </Autocomplete.Positioner>
-            );
-          }}
-        </SafeAreaCollisionPadding>
-      </Autocomplete.Portal>
-    );
-  },
-);
+                {children}
+              </Autocomplete.Popup>
+            </Autocomplete.Positioner>
+          );
+        }}
+      </SafeAreaCollisionPadding>
+    </Autocomplete.Portal>
+  );
+});
 ComboboxContent.displayName = "ComboboxContent";
 
 export { Combobox, ComboboxContent, ComboboxInputGroup };

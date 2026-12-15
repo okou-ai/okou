@@ -39,24 +39,11 @@ export function resolveStripeSubscriptionSnapshot(
     UpsertOrgPlanEntitlementArgs,
     "orgId" | "stripeSubscriptionId" | "sourceMetadata"
   >,
-  existingOrgId: string | null = null,
 ): ResolvedStripeSubscriptionSnapshot {
   const sourceMetadata = stripAttributionMetadata(args.sourceMetadata ?? {});
-  const stripeSubscriptionId = args.stripeSubscriptionId ?? null;
-  if (!stripeSubscriptionId) {
-    return { stripeSubscriptionId: null, sourceMetadata };
-  }
-
-  if (!existingOrgId || existingOrgId === args.orgId) {
-    return { stripeSubscriptionId, sourceMetadata };
-  }
-
   return {
-    stripeSubscriptionId: null,
-    sourceMetadata: {
-      ...sourceMetadata,
-      stripeSubscriptionSnapshotSkipped: "duplicate_stripe_subscription_id",
-    },
+    stripeSubscriptionId: args.stripeSubscriptionId ?? null,
+    sourceMetadata,
   };
 }
 

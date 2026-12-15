@@ -442,11 +442,9 @@ function createScrollListToIndexCommand(
 }
 
 export function createSidebarChatThreadScrollSignals({
-  source$ = currentChatThreadList$,
   rowHeight = CHAT_THREAD_VIRTUAL_ROW_HEIGHT,
   restoreScrollPosition = false,
 }: {
-  source$?: Computed<Promise<ChatThreadListSignals>>;
   rowHeight?: number;
   restoreScrollPosition?: boolean;
 } = {}): SidebarChatThreadScrollSignals {
@@ -455,7 +453,7 @@ export function createSidebarChatThreadScrollSignals({
   // Share the list projection while each viewport owns its scroll and fold state.
   const list$ = computed(async (get): Promise<SidebarChatThreadListSignals> => {
     const filter = get(chatThreadFilter$);
-    const list = await get(source$);
+    const list = await get(currentChatThreadList$);
     const showAllChatsRow = filter !== "all" && filter !== "unarchived";
     return createSidebarChatThreadViewportSignals(
       domSignals,

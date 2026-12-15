@@ -5,7 +5,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  cn,
 } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 import {
@@ -18,13 +17,11 @@ export function PermissionGrantDurationSelect({
   onValueChange,
   disabled,
   ariaLabel,
-  className,
 }: {
   value: UserPermissionGrantExpiresIn;
   onValueChange: (value: UserPermissionGrantExpiresIn) => void;
   disabled?: boolean;
   ariaLabel: string;
-  className?: string;
 }) {
   const { t } = useTranslation();
   const items = USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS.map((value) => {
@@ -62,7 +59,7 @@ export function PermissionGrantDurationSelect({
     >
       <SelectTrigger
         aria-label={ariaLabel}
-        className={cn("h-8 w-[116px] rounded-lg text-xs", className)}
+        className="h-8 w-[116px] rounded-lg text-xs"
       >
         <SelectValue />
       </SelectTrigger>

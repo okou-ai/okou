@@ -175,21 +175,19 @@ interface IntroProps {
 function IntroLink({
   pathname,
   onClose,
-  escape = false,
   children,
 }: {
   readonly onClose: () => void;
   readonly pathname:
     typeof ROUTES.connectors | typeof ROUTES.workflows | typeof ROUTES.works;
-  readonly escape?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <Link
       pathname={pathname}
       className={cn(
-        buttonVariants({ variant: escape ? "link" : "default" }),
-        escape && "px-0 text-muted-foreground hover:text-foreground sm:mr-auto",
+        buttonVariants({ variant: "link" }),
+        "px-0 text-muted-foreground hover:text-foreground sm:mr-auto",
       )}
       onClick={(event) => {
         if (shouldHandleLinkClick(event)) {
@@ -239,7 +237,7 @@ function ConnectorIntro({
       secondaryLabel={useLaterLabel()}
       onSecondary={onClose}
       confirm={
-        <IntroLink pathname={ROUTES.connectors} onClose={onClose} escape>
+        <IntroLink pathname={ROUTES.connectors} onClose={onClose}>
           {t(($) => {
             return $.chat.homePage.getStarted.intro.connector.confirm;
           })}
@@ -395,7 +393,7 @@ function WorkflowIntro({ onClose, reward }: IntroProps) {
       secondaryLabel={useLaterLabel()}
       onSecondary={onClose}
       confirm={
-        <IntroLink pathname={ROUTES.workflows} onClose={onClose} escape>
+        <IntroLink pathname={ROUTES.workflows} onClose={onClose}>
           {t(($) => {
             return $.chat.taskChips.workflows.browse;
           })}

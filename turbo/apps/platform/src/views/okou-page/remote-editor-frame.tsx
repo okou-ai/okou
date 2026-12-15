@@ -20,8 +20,6 @@ export function RemoteEditorFrame({
   return (
     <DialogStep
       maxWidth="lg"
-      scrollable={false}
-      contentClassName="flex flex-col"
       onOpenChange={(open) => {
         if (!open) {
           onClose();

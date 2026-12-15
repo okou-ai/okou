@@ -41,16 +41,11 @@ PopoverClose.displayName = "PopoverClose";
 type PopoverPositionerProps = Pick<
   PopoverPrimitive.Positioner.Props,
   | "align"
-  | "alignOffset"
   | "anchor"
   | "collisionAvoidance"
-  | "collisionBoundary"
   | "collisionPadding"
-  | "disableAnchorTracking"
-  | "positionMethod"
   | "side"
   | "sideOffset"
-  | "sticky"
 >;
 
 type PopoverContentProps = PopoverPrimitive.Popup.Props &
@@ -63,20 +58,15 @@ const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentProps>(
   (
     {
       align = "center",
-      alignOffset = 0,
       anchor,
       children,
       className,
       collisionAvoidance,
-      collisionBoundary,
       collisionPadding,
-      disableAnchorTracking,
       positionerClassName,
       portalContainer,
-      positionMethod = "fixed",
       side = "bottom",
       sideOffset = 4,
-      sticky,
       ...props
     },
     ref,
@@ -88,17 +78,14 @@ const PopoverContent = React.forwardRef<HTMLDivElement, PopoverContentProps>(
             return (
               <PopoverPrimitive.Positioner
                 align={align}
-                alignOffset={alignOffset}
+                alignOffset={0}
                 anchor={anchor}
                 className={positionerClassName}
                 collisionAvoidance={collisionAvoidance}
-                collisionBoundary={collisionBoundary}
                 collisionPadding={padding}
-                disableAnchorTracking={disableAnchorTracking}
-                positionMethod={positionMethod}
+                positionMethod="fixed"
                 side={side}
                 sideOffset={sideOffset}
-                sticky={sticky}
               >
                 <PopoverPrimitive.Popup
                   ref={ref}

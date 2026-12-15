@@ -64,7 +64,6 @@ export const prepareConnectorCatalogSkillBundles$ = command(
       if (isS3NotFoundError(downloaded.error)) {
         throw new ConnectorCatalogSkillError({
           code: "invalid-reference",
-          cacheable: false,
         });
       }
       throw downloaded.error;
@@ -79,7 +78,6 @@ export const prepareConnectorCatalogSkillBundles$ = command(
     if (!("ok" in parsed)) {
       throw new ConnectorCatalogSkillError({
         code: "invalid-reference",
-        cacheable: false,
       });
     }
     const bySlug = new Map(
@@ -97,7 +95,6 @@ export const prepareConnectorCatalogSkillBundles$ = command(
       ) {
         throw new ConnectorCatalogSkillError({
           code: "invalid-reference",
-          cacheable: false,
         });
       }
     }
