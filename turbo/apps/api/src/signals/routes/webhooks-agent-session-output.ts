@@ -32,6 +32,11 @@ const publishSandboxSessionOutput$ = command(
       return unauthorizedRunMismatch;
     }
 
+    // Use the signed admission decision without a database read per text chunk.
+    if (auth.threadHidden) {
+      return { status: 204 as const, body: undefined };
+    }
+
     const result = await settleIncludingAbort(
       publishSessionOutputDelta(
         { userId: auth.userId, orgId: auth.orgId },

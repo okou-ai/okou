@@ -24,10 +24,7 @@ import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import type { SandboxAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
-import {
-  publishChatThreadUsageChangedSafely,
-  publishDesktopShellAuthorizationChangedSafely,
-} from "../external/realtime";
+import { publishDesktopShellAuthorizationChangedSafely } from "../external/realtime";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import { recordRunCompletionSnapshot } from "./run-context-snapshot.service";
 import { tapError } from "../utils";
@@ -40,7 +37,10 @@ import {
 } from "./agent-run-failure-log.service";
 import type { ReleasedRunSlot } from "./agent-run-terminal-transition.service";
 import { completionPublicationPlan } from "./agent-run-completion-sql";
-import { processOrgUsageEvents$ } from "./credit-usage.service";
+import {
+  processOrgUsageEvents$,
+  publishVisibleChatUsage$,
+} from "./credit-usage.service";
 import { settleDataRouterRun$ } from "./data-router-billing.service";
 import type { MemoryWarmSource } from "./member-memory";
 import { disconnectedPersonalAccountCleanupSql } from "./model-provider-account.service";
@@ -478,11 +478,12 @@ export const reconcileTerminalRunBilling$ = command(
     await set(processOrgUsageEvents$, args.orgId, signal);
     signal.throwIfAborted();
     if (args.chatThreadId !== null) {
-      await publishChatThreadUsageChangedSafely({
-        userId: args.userId,
-        orgId: args.orgId,
-        threadId: args.chatThreadId,
-      });
+      await set(
+        publishVisibleChatUsage$,
+        args.orgId,
+        [{ userId: args.userId, threadId: args.chatThreadId }],
+        signal,
+      );
       signal.throwIfAborted();
     }
   },

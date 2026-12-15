@@ -22,6 +22,7 @@ export interface ExecutionPublicationRun extends ExecutionContextRun {
   readonly voice?: ExecutionContext["voice"];
   readonly appendSystemPrompt: string | null;
   readonly isFirstRun: boolean;
+  readonly threadHidden: boolean;
 }
 
 export interface PreparedExecutionNetworkPolicy {
@@ -148,6 +149,7 @@ export function buildExecutionContext(args: {
       args.run.orgId,
       {
         threadId: args.run.chatThreadId,
+        threadHidden: args.run.threadHidden,
         modelBillable: isBuiltInModelProviderType(args.run.modelProvider),
         modelUsageProvider: args.run.modelUsageProvider,
       },
