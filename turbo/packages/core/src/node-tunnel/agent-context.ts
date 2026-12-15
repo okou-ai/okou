@@ -3,3 +3,6 @@ import { contextSnapshotSchema } from "@okouai/api-contracts/validators/run-diag
 
 export { contextSnapshotSchema };
 export type ContextSnapshot = Infer<typeof contextSnapshotSchema>;
+
+// An opt-in byte keeps the original strict diagnostics frames for older viewers.
+export const CODEX_PROGRESS_REQUEST = 0x53;

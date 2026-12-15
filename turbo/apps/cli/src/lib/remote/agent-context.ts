@@ -1,5 +1,6 @@
 import {
   liveRunDiagnosticsSchema,
+  liveCodexProgressSchema,
   type LiveRunDiagnostics,
 } from "@okouai/api-contracts/validators/run-diagnostics";
 import { invokeRunnerRpc, RunnerRpcProtocolError } from "../runner-rpc";
@@ -18,6 +19,7 @@ export interface ContextSource {
   stream(
     signal: AbortSignal,
     write: (chunk: Buffer) => Promise<void>,
+    wantsProgress?: () => boolean,
   ): Promise<void>;
 }
 function record(value: unknown): value is Record<string, unknown> {
@@ -192,19 +194,38 @@ function publisher(
     signal: AbortSignal,
     update: (value: ContextSnapshot) => void,
   ) => Promise<void>,
+  input?: Readable,
 ): ContextSource {
   let context: ContextSnapshot | undefined;
   let usage: LiveRunDiagnostics["usage"];
   let liveRates: LiveRunDiagnostics["liveRates"];
+  let progress: ReturnType<typeof liveCodexProgressSchema.parse> | undefined;
+  let observedAt = 0;
+  function snapshot() {
+    const seconds = Math.floor((performance.now() - observedAt) / 1000);
+    return progress?.subagents.map((agent) => {
+      return agent.status === "running"
+        ? { ...agent, elapsed: agent.elapsed + seconds }
+        : agent;
+    });
+  }
   let viewers = 0;
   return {
-    async stream(signal, write) {
+    async stream(signal, write, wantsProgress) {
       viewers++;
       try {
         let last = "";
         while (!signal.aborted) {
-          if (context || usage || liveRates || last) {
-            const next = JSON.stringify({ context, usage, liveRates });
+          const includeProgress = wantsProgress?.();
+          const subagents = includeProgress ? snapshot() : undefined;
+          if (context || usage || liveRates || subagents || last) {
+            const next = JSON.stringify({
+              context,
+              usage,
+              liveRates,
+              subagents,
+              plan: includeProgress ? progress?.plan : undefined,
+            });
             if (next !== last) {
               await write(Buffer.from(next + "\n"));
               last = next;
@@ -218,6 +239,18 @@ function publisher(
       }
     },
     start(signal: AbortSignal) {
+      if (input) {
+        const lines = createInterface({ input, signal });
+        lines.on("line", (line) => {
+          try {
+            progress = liveCodexProgressSchema.parse(JSON.parse(line));
+            observedAt = performance.now();
+          } catch {
+            // Isolate a malformed optional feed from usage reporting.
+            progress = undefined;
+          }
+        });
+      }
       void pump(signal, (value) => {
         context = value;
       }).catch(() => {
@@ -346,23 +379,27 @@ export function contextService(
   home: string,
   thread: string,
   claude = false,
+  progress?: Readable,
 ): ContextSource {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(thread))
     throw new Error("Invalid session ID");
-  return publisher(async (signal, update) => {
-    if (claude) {
-      const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
-      const path = join(home, "projects", project, thread + ".jsonl");
-      await streamContext(path, new ClaudeSession(), signal, update);
-    } else {
-      await streamContext(
-        await findRollout(home, thread, signal),
-        new Rollout(),
-        signal,
-        update,
-      );
-    }
-  });
+  return publisher(
+    async (signal, update) => {
+      if (claude) {
+        const project = CANONICAL_WORKING_DIR.replaceAll("/", "-");
+        const path = join(home, "projects", project, thread + ".jsonl");
+        await streamContext(path, new ClaudeSession(), signal, update);
+      } else {
+        await streamContext(
+          await findRollout(home, thread, signal),
+          new Rollout(),
+          signal,
+          update,
+        );
+      }
+    },
+    claude ? undefined : progress,
+  );
 }
 
 function snapshotService(read: () => ContextSnapshot | undefined) {

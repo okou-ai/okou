@@ -37,10 +37,30 @@
     "calls": "Chamadas de ferramentas",
     "now": "Agora",
     "peak": "Pico {{rate}}",
+    "plan": {
+      "inProgress": "Em andamento",
+      "partial": "Plano parcial",
+      "pending": "Pendente",
+      "title": "Plano"
+    },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Há 30 s",
     "speedHistory": "Velocidade de saída",
     "statsForNerds": "Estatísticas para nerds",
+    "subagents": {
+      "agent": "Agente {{number}}",
+      "command": "Executando comando",
+      "completed": "Concluído",
+      "editing": "Editando arquivos",
+      "failed": "Falhou",
+      "interrupted": "Interrompido",
+      "running": "Em execução",
+      "search": "Pesquisando",
+      "thinking": "Pensando",
+      "title": "Subagentes",
+      "tool": "Usando ferramenta",
+      "writing": "Escrevendo"
+    },
     "title": "Contexto usado",
     "total": "Total de tokens"
   },

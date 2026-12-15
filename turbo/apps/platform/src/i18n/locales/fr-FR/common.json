@@ -37,10 +37,30 @@
     "calls": "Appels d’outils",
     "now": "Maintenant",
     "peak": "Pic {{rate}}",
+    "plan": {
+      "inProgress": "En cours",
+      "partial": "Plan partiel",
+      "pending": "En attente",
+      "title": "Plan"
+    },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Il y a 30 s",
     "speedHistory": "Débit de sortie",
     "statsForNerds": "Statistiques pour les nerds",
+    "subagents": {
+      "agent": "Agent {{number}}",
+      "command": "Exécution de commande",
+      "completed": "Terminé",
+      "editing": "Modification de fichiers",
+      "failed": "Échec",
+      "interrupted": "Interrompu",
+      "running": "En cours",
+      "search": "Recherche",
+      "thinking": "Réflexion",
+      "title": "Sous-agents",
+      "tool": "Utilisation d’un outil",
+      "writing": "Rédaction"
+    },
     "title": "Contexte utilisé",
     "total": "Total des tokens"
   },

@@ -3,6 +3,7 @@ import {
   boolean,
   enum as enumeration,
   number,
+  string,
   object,
   type infer as Infer,
 } from "zod";
@@ -48,8 +49,43 @@ export const runDiagnosticsSchema = object({
 }).strict();
 export type RunDiagnostics = Infer<typeof runDiagnosticsSchema>;
 
-// Live estimates are never accepted by the completion webhook or persisted.
+const label = string().max(96).nullable();
+const liveSubagentsSchema = array(
+  object({
+    id: count,
+    name: label,
+    task: label,
+    status: enumeration(["running", "completed", "failed", "interrupted"]),
+    activity: enumeration([
+      "command",
+      "editing",
+      "search",
+      "tool",
+      "writing",
+      "thinking",
+    ]).nullable(),
+    elapsed: count,
+  }).strict(),
+).max(32);
+
+export const liveCodexProgressSchema = object({
+  subagents: liveSubagentsSchema,
+  plan: object({
+    steps: array(
+      object({
+        step: string().max(512),
+        status: enumeration(["pending", "inProgress", "completed"]),
+      }).strict(),
+    ).max(64),
+    truncated: boolean(),
+  })
+    .strict()
+    .optional(),
+}).strict();
+
+// Live data is never accepted by the completion webhook or persisted.
 export const liveRunDiagnosticsSchema = runDiagnosticsSchema.extend({
+  ...liveCodexProgressSchema.partial().shape,
   liveRates: object({
     tps: array(number().nonnegative()).length(30),
     averageTtftMs: count.optional(),

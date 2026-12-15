@@ -28,6 +28,8 @@ export default defineConfig({
     defaultNS: "common",
     functions: ["i18n.t"],
     preservePatterns: [
+      // Codex status and activity labels are selected from live diagnostics.
+      "agentContext.subagents.*",
       // These labels are selected by normalized file kind and recovery reason.
       "artifacts.kinds.*",
       "chat.errors.recovery.*",

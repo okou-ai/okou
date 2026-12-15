@@ -95,6 +95,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open persistent local shells on computers you own or that are shared with you.",
     enabled: true,
   },
+  [FeatureSwitchKey.CodexLiveProgress]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Receive live Codex subagent and plan snapshots in Run diagnostics.",
+    enabled: false,
+  },
   [FeatureSwitchKey.RunEstimate]: {
     maintainer: "bingjie@okou.ai",
     description:

@@ -1,5 +1,7 @@
 //! Codex app-server execution backend.
 
+mod live_progress;
+
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
@@ -63,6 +65,7 @@ struct PreparedNotificationIngest {
 struct CodexNotificationState {
     thread_started_emitted: bool,
     secondary_thread_notification_logged: bool,
+    progress: Option<live_progress::LiveProgress>,
     turn_usage: CodexTurnUsageTracker,
     allow_historical_usage: bool,
 }
@@ -400,7 +403,7 @@ async fn run_codex_app_server(
             );
         }
         // The publisher belongs to this turn, including cancellation and early returns.
-        let _context_publisher = super::live_context::start(
+        notification_state.progress = super::live_context::start(
             runtime,
             workload_containment,
             &[
@@ -408,8 +411,9 @@ async fn run_codex_app_server(
                 runtime.codex_home(),
                 &thread_identity.canonical_id,
             ],
-            std::process::Stdio::null(),
-        );
+            std::process::Stdio::piped(),
+        )
+        .and_then(live_progress::LiveProgress::new);
         let mut active_input_open = true;
         let mut turn_started_observed = false;
         notification_state.allow_historical_usage = can_replay_historical_usage;
@@ -1106,6 +1110,9 @@ fn prepare_notification_ingest(
     if let Some(secondary_thread_id) =
         secondary_notification_thread_id(&notification, expected_thread_id)
     {
+        if let Some(live) = &mut notification_state.progress {
+            live.observe(&notification, &secondary_thread_id, expected_thread_id);
+        }
         if !notification_state.secondary_thread_notification_logged {
             log_info!(
                 LOG_TAG,
@@ -1177,6 +1184,14 @@ fn prepare_notification_ingest(
         });
     };
     validate_event_scope(&event, expected_thread_id, active_turn_id)?;
+    if let Some(live) = &mut notification_state.progress {
+        if notification.method == "turn/plan/updated" {
+            live.replace_plan(&event);
+        } else if event.pointer("/item/type").and_then(Value::as_str) == Some("sub_agent_activity")
+        {
+            live.observe(&notification, expected_thread_id, expected_thread_id);
+        }
+    }
     if !active_turn_id.is_empty() && event_turn_id(&event).is_some() {
         notification_state.allow_historical_usage = false;
     }

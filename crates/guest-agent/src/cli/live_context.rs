@@ -35,9 +35,35 @@ pub(super) fn start(
 // Only aggregate visible bytes observed in this Run, never the ACP payloads.
 pub(super) struct AcpContext {
     counts: AcpCounts,
-    tx: watch::Sender<Value>,
+    publisher: SnapshotPublisher,
+}
+
+pub(super) struct SnapshotPublisher {
+    pub(super) tx: watch::Sender<Value>,
     _child: tokio::process::Child,
     _writer: AbortOnDropHandle<()>,
+}
+
+impl SnapshotPublisher {
+    pub(super) fn new(mut child: tokio::process::Child, initial: Value) -> Option<Self> {
+        let mut stdin = child.stdin.take()?;
+        let (tx, mut rx) = watch::channel(initial);
+        rx.mark_changed();
+        let writer = AbortOnDropHandle::new(tokio::spawn(async move {
+            while rx.changed().await.is_ok() {
+                let mut line = rx.borrow_and_update().to_string();
+                line.push('\n');
+                if stdin.write_all(line.as_bytes()).await.is_err() {
+                    break;
+                }
+            }
+        }));
+        Some(Self {
+            tx,
+            _child: child,
+            _writer: writer,
+        })
+    }
 }
 
 #[derive(Default)]
@@ -111,39 +137,23 @@ impl AcpContext {
         runtime: &CliRuntimeConfig<'_>,
         containment: Option<&crate::workload_containment::WorkloadContainment>,
     ) -> Option<Self> {
-        let mut child = start(
+        let child = start(
             runtime,
             containment,
             &["publish-acp-context"],
             std::process::Stdio::piped(),
         )?;
-        let mut stdin = child.stdin.take()?;
         let counts = AcpCounts {
             user: runtime.prompt.len(),
             ..Default::default()
         };
-        let (tx, mut rx) = watch::channel(counts.snapshot());
-        rx.mark_changed();
-        let writer = AbortOnDropHandle::new(tokio::spawn(async move {
-            while rx.changed().await.is_ok() {
-                let mut line = rx.borrow_and_update().to_string();
-                line.push('\n');
-                if stdin.write_all(line.as_bytes()).await.is_err() {
-                    break;
-                }
-            }
-        }));
-        Some(Self {
-            counts,
-            tx,
-            _child: child,
-            _writer: writer,
-        })
+        let publisher = SnapshotPublisher::new(child, counts.snapshot())?;
+        Some(Self { counts, publisher })
     }
 
     pub(super) fn add_user(&mut self, len: usize) {
         self.counts.user += len;
-        self.tx.send_replace(self.counts.snapshot());
+        self.publisher.tx.send_replace(self.counts.snapshot());
     }
     pub(super) fn observe(
         &mut self,
@@ -153,7 +163,7 @@ impl AcpContext {
     ) {
         self.counts.observe(kind, update, events);
         if kind == "usage_update" || kind == "agent_message_chunk" || !events.is_empty() {
-            self.tx.send_replace(self.counts.snapshot());
+            self.publisher.tx.send_replace(self.counts.snapshot());
         }
     }
 }
