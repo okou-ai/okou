@@ -48,6 +48,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,9 @@ import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1371,6 +1375,137 @@ class ArtifactDocumentOverlayTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
             }
+        }
+    }
+
+    @Test
+    fun selectingOverlayImageAsRootDoesNotReuseCancelledOverlayPinOrScope() {
+        val gateRootDetail = AtomicBoolean(false)
+        val releaseRootDetail = CountDownLatch(1)
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    if (
+                        request.requestUrl?.encodedPath ==
+                            "/api/artifacts/catalog/${fixture.image.id}" && gateRootDetail.get()
+                    ) {
+                        check(releaseRootDetail.await(10, TimeUnit.SECONDS))
+                    }
+                    previous(request)
+                }
+                val unavailable = MutableStateFlow<Set<String>>(emptySet())
+                val model = compose.runOnUiThread {
+                    ViewModelProvider(
+                        compose.activity,
+                        viewModelFactory {
+                            initializer {
+                                ArtifactCatalogModel(
+                                    api.service.artifacts,
+                                    unavailableThreads = unavailable,
+                                    sessionFailure = {},
+                                )
+                            }
+                        },
+                    )[ArtifactCatalogModel::class.java]
+                }
+                compose.runOnUiThread {
+                    model.setActive(true, ArtifactQuery(chatThreadId = CHAT_PERSONAL))
+                    model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
+                }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    (model.observePreview(fixture.summary.id).value?.content
+                            as? ArtifactContent.Text)
+                        ?.markdown != null
+                }
+
+                val imageItem =
+                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
+                val overlayVisit =
+                    ArtifactPreviewVisit(
+                        threadId = CHAT_IN_PROJECT,
+                        entries =
+                            listOf(
+                                ArtifactPreviewEntry(
+                                    fixture.image.id,
+                                    fixture.image.title,
+                                    item = imageItem,
+                                ),
+                            ),
+                        start = 0,
+                    )
+                compose.runOnUiThread {
+                    assertTrue(
+                        model.previewStore.openDocumentVisit(
+                            fixture.summary.id,
+                            "img:avatar",
+                            overlayVisit,
+                        ),
+                    )
+                    model.previewStore.selectForVisit(
+                        overlayVisit,
+                        fixture.image.id,
+                        item = imageItem,
+                        sourceChatId = CHAT_IN_PROJECT,
+                        overlay = true,
+                    )
+                }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.observePreview(fixture.image.id).value?.content is
+                        ArtifactContent.OriginalImage
+                }
+                val overlayContent =
+                    checkNotNull(
+                        model.observePreview(fixture.image.id).value?.content
+                            as? ArtifactContent.OriginalImage,
+                    )
+
+                gateRootDetail.set(true)
+                compose.runOnUiThread { model.select(fixture.image.id) }
+                compose.waitForIdle()
+                shadowOf(Looper.getMainLooper()).idle()
+
+                assertNull(model.previewStore.documentOverlay)
+                assertFalse(
+                    model.observePreview(fixture.image.id).value?.content
+                        is ArtifactContent.OriginalImage,
+                )
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    overlayContent.source.pin()?.also { it.close() } == null
+                }
+
+                releaseRootDetail.countDown()
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    val content =
+                        model.observePreview(fixture.image.id).value?.content
+                            as? ArtifactContent.OriginalImage
+                    content != null && content.source !== overlayContent.source
+                }
+                val rootContent =
+                    checkNotNull(
+                        model.observePreview(fixture.image.id).value?.content
+                            as? ArtifactContent.OriginalImage,
+                    )
+                assertNotSame(overlayContent.source, rootContent.source)
+
+                // Evicting the former overlay chat must not evict root's CHAT_PERSONAL preview.
+                compose.runOnUiThread { unavailable.value = setOf(CHAT_IN_PROJECT) }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model
+                        .observeCatalog(ArtifactQuery(chatThreadId = CHAT_IN_PROJECT))
+                        .value
+                        .failedRead == ArtifactCatalogFailure.ChatUnavailable
+                }
+                assertSame(rootContent, model.observePreview(fixture.image.id).value?.content)
+            }
+        } finally {
+            releaseRootDetail.countDown()
         }
     }
 }

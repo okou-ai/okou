@@ -398,7 +398,6 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         clearSaveConfirmation()
         val retainNeighbors = slot.isOverlay || (id != null && previewVisit != null)
-        val reused = id?.let(activePreviews::get)
         val deactivatedIds = mutableSetOf<String>()
         if (!slot.isOverlay) {
             clearOverlayPreviewState()
@@ -431,7 +430,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
         }
         if (id != null) {
-            activatePreview(slot, id, item, sourceChatId, reused)
+            activatePreview(slot, id, item, sourceChatId, activePreviews[id])
         }
         clearStaleSaveResult()
         deactivatedIds.forEach(previewObservers::sync)
