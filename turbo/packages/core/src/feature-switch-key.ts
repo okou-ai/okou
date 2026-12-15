@@ -15,7 +15,6 @@ export enum FeatureSwitchKey {
   McpFormElicitation = "mcpFormElicitation",
   PresentationDeliveryActions = "presentationDeliveryActions",
   ChatResponseFeedback = "chatResponseFeedback",
-  HideEmptyForYou = "hideEmptyForYou",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   AppStoreConnect = "appStoreConnect",

@@ -43,7 +43,6 @@ describe("isFeatureEnabled", () => {
   );
   it.each([
     FeatureSwitchKey.Computers,
-    FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
