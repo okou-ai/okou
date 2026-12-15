@@ -38,8 +38,8 @@ Permission recovery
   check. Use the permission-request command emitted for a deny/ask result.
   Use provider OAuth scopes only in the provider's authorization flow.
   Custom connector permissions are managed in Connectors settings.
-  Add a callback only for exactly one access action in the current Web Chat.
-  Use ordinary links for multiple confirmations. Return each URL verbatim.
+  Web Chat permission requests require --callback-prompt with the next step
+  after approval. Use --batch-file for multiple permissions. Return the URL verbatim.
 
 Examples
   okou connector status builtin:github
