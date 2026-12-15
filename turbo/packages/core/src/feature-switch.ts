@@ -94,6 +94,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open persistent local shells on computers you own or that are shared with you.",
     enabled: true,
   },
+  [FeatureSwitchKey.PiDelegation]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
+    enabled: false,
+  },
   [FeatureSwitchKey.CodexLiveProgress]: {
     maintainer: "ethan@okou.ai",
     description: "Receive live subagent and plan snapshots in Run diagnostics.",

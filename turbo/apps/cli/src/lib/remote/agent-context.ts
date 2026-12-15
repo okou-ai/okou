@@ -11,11 +11,13 @@ import { contextSnapshotSchema } from "@okouai/core/node-tunnel/agent-context";
 import { glob, open } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { PiAgentControl } from "./pi-agent-control";
 import { streamPiSubagents } from "./pi-live-subagents";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { uuid } from "zod";
 
 export interface ContextSource {
+  readonly control?: PiAgentControl;
   start(signal: AbortSignal): void;
   stream(
     signal: AbortSignal,
@@ -466,13 +468,25 @@ export function piContextService(
       }
     | undefined,
   subagentsDirectory?: string,
-) {
+  steer?: (message: string) => Promise<void>,
+): ContextSource {
+  const control =
+    subagentsDirectory && steer
+      ? new PiAgentControl(subagentsDirectory, steer)
+      : undefined;
   const progress: ProgressSource | undefined = subagentsDirectory
     ? (signal, update) => {
-        return streamPiSubagents(subagentsDirectory, signal, update);
+        return streamPiSubagents(
+          subagentsDirectory,
+          signal,
+          (value, results) => {
+            update(value);
+            control?.update(value.subagents, results);
+          },
+        );
       }
     : undefined;
-  return snapshotService(() => {
+  const source = snapshotService(() => {
     const data = read();
     if (!data) return undefined;
     const bytes = emptyBytes();
@@ -493,4 +507,5 @@ export function piContextService(
       bytes,
     };
   }, progress);
+  return { ...source, control };
 }

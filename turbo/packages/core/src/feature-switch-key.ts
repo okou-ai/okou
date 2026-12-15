@@ -49,6 +49,7 @@ export enum FeatureSwitchKey {
   SandboxPeerPipes = "sandboxPeerPipes",
   NodeTrickleIce = "nodeTrickleIce",
   WebTerminal = "webTerminal",
+  PiDelegation = "piDelegation",
   CodexLiveProgress = "codexLiveProgress",
   RunEstimate = "runEstimate",
 }

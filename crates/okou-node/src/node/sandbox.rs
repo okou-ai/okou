@@ -27,8 +27,46 @@ pub struct Publication {
     subject: String,
     targets: Vec<String>,
     agent_port: Option<u16>,
-    context: Option<String>,
+    context: Option<(String, ContextKey)>,
 }
+// A local process can dial the same Unix socket. Bind Pi control to the
+// registration that actually owns the authorized relay, never to the Run ID alone.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ContextKey(Uuid);
+
+impl std::fmt::Debug for ContextKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ContextKey")
+    }
+}
+
+async fn relay_context(
+    remote: &mut (impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin),
+    local: &mut UnixStream,
+    key: ContextKey,
+) -> io::Result<()> {
+    let (mut input, mut output) = tokio::io::split(remote);
+    let (mut reader, mut writer) = local.split();
+    // Legacy viewers may read indefinitely without sending a request.
+    let downstream = async {
+        tokio::io::copy(&mut reader, &mut output).await?;
+        output.shutdown().await
+    };
+    let upstream = async {
+        let mut first = [0];
+        if input.read(&mut first).await? != 0 {
+            writer.write_all(&first).await?;
+            if first[0] == b'D' {
+                writer.write_all(key.0.to_string().as_bytes()).await?;
+            }
+            tokio::io::copy(&mut input, &mut writer).await?;
+        }
+        writer.shutdown().await
+    };
+    tokio::try_join!(upstream, downstream)?;
+    Ok(())
+}
+
 async fn reject(stream: &mut Compat<yamux::Stream>, code: &str, message: &str) -> io::Result<()> {
     let _ = write_json(
         stream,
@@ -72,7 +110,7 @@ impl Publication {
             return reject(&mut stream, err.code, &err.message).await;
         }
         if open.target == "svc:agent"
-            && let Some(path) = &self.context
+            && let Some((path, key)) = &self.context
         {
             let Ok(Ok(mut local)) =
                 timeout(Duration::from_secs(10), UnixStream::connect(path)).await
@@ -80,8 +118,7 @@ impl Publication {
                 return reject(&mut stream, "refused", "Local service unavailable").await;
             };
             write_json(&mut stream, &Control::Opened).await?;
-            tokio::io::copy_bidirectional(&mut stream, &mut local).await?;
-            return Ok(());
+            return relay_context(&mut stream, &mut local, *key).await;
         }
         let port = if open.target == "svc:agent" {
             self.agent_port
@@ -200,18 +237,22 @@ impl Node {
         // A registration owns only its leases and sessions. Dropping a renew
         // future also drops its JoinSet, closing that target's active links.
         let node_id = Uuid::new_v4();
+        let context_key = registration.context.then(|| ContextKey(Uuid::new_v4()));
         let (mut read, mut write) = control.split();
         let (ready, mut connected) = mpsc::channel(targets.len());
-        let renewals = futures_util::future::try_join_all(
-            targets
-                .iter()
-                .map(|target| self.renew(node_id, &registration, target, ready.clone())),
-        );
+        let renewals =
+            futures_util::future::try_join_all(targets.iter().map(|target| {
+                self.renew(node_id, &registration, target, ready.clone(), context_key)
+            }));
         let announce = async {
             for _ in &targets {
                 connected.recv().await.ok_or("Registration closed")?;
             }
-            write_json(&mut write, &json!({"runId":self.run_id,"targets":targets}))
+            let header = match context_key {
+                Some(key) => json!({"runId":self.run_id,"targets":targets,"contextKey":key.0}),
+                None => json!({"runId":self.run_id,"targets":targets}),
+            };
+            write_json(&mut write, &header)
                 .await
                 .map_err(|_| "Publisher closed".to_string())
         };
@@ -233,6 +274,7 @@ impl Node {
         registration: &Registration,
         target: &str,
         registered: mpsc::Sender<()>,
+        context_key: Option<ContextKey>,
     ) -> Result<(), String> {
         let mut sessions = JoinSet::new();
         let mut lease = Instant::now() + Duration::from_secs(15);
@@ -288,9 +330,8 @@ impl Node {
                 } else {
                     vec![target.into()]
                 },
-                context: registration
-                    .context
-                    .then(|| format!("/tmp/okou-context-{}.sock", self.run_id)),
+                context: context_key
+                    .map(|key| (format!("/tmp/okou-context-{}.sock", self.run_id), key)),
                 agent_port: registration.agent_port,
             };
             let first = previous.is_none();
@@ -496,7 +537,7 @@ mod tests {
             subject: "org_1:user_1".into(),
             targets: vec!["svc:agent".into()],
             agent_port: None,
-            context: Some(missing_sock),
+            context: Some((missing_sock, ContextKey(Uuid::new_v4()))),
         });
 
         let reply = run_open(
@@ -567,6 +608,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn only_pi_control_gets_the_registration_key_on_the_local_leg() {
+        let key = ContextKey(Uuid::new_v4());
+        for request in ["Ddelegate", "S", ""] {
+            let (mut viewer, mut remote) = UnixStream::pair().unwrap();
+            let (mut local, mut cli) = UnixStream::pair().unwrap();
+            let exchange = async {
+                cli.write_all(b"snapshot").await.unwrap();
+                cli.shutdown().await.unwrap();
+                let mut output = String::new();
+                viewer.read_to_string(&mut output).await.unwrap();
+                assert_eq!(output, "snapshot");
+                viewer.write_all(request.as_bytes()).await.unwrap();
+                viewer.shutdown().await.unwrap();
+                let mut input = String::new();
+                cli.read_to_string(&mut input).await.unwrap();
+                if request == "Ddelegate" {
+                    assert_eq!(input, format!("D{}delegate", key.0));
+                } else {
+                    assert_eq!(input, request);
+                }
+            };
+            let (result, ()) = tokio::join!(relay_context(&mut remote, &mut local, key), exchange);
+            result.unwrap();
+        }
+    }
+
+    #[tokio::test]
     async fn context_and_tcp_registrations_hold_independent_relays() {
         use httpmock::prelude::*;
         use tokio::net::TcpListener;
@@ -621,6 +689,7 @@ mod tests {
                 write_json(&mut cli, &body).await.unwrap();
                 let ready: Value = read_json(&mut cli).await.unwrap();
                 assert_eq!(ready["runId"], run_id.to_string());
+                assert_eq!(ready["contextKey"].is_string(), body["context"] == true);
                 (cli, task, ready["targets"].clone())
             }
         };

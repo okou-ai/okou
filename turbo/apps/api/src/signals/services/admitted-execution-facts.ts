@@ -29,6 +29,7 @@ export interface AdmittedExecutionFacts {
     readonly [FeatureSwitchKey.CodexLiveProgress]: boolean;
   };
   readonly nodeAccess: boolean;
+  readonly piDelegation: boolean;
   readonly okouToken: string;
   readonly limitsPresentationSlides?: boolean;
   readonly disabledPaidTools: readonly PaidToolId[];

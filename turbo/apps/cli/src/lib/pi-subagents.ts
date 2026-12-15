@@ -331,7 +331,18 @@ export async function listSubagents(): Promise<SubagentInspection[]> {
 }
 
 export async function steerSubagent(id: string, prompt: string): Promise<void> {
-  const directory = taskDirectory(id);
+  return steerRunSubagent(runDirectory(), id, prompt);
+}
+
+// The RPC host owns the Run directory. Only tool processes inherit the
+// session-role environment used by the standalone subagent command.
+export async function steerRunSubagent(
+  root: string,
+  id: string,
+  prompt: string,
+): Promise<void> {
+  if (!ID_PATTERN.test(id)) throw new Error("Invalid subagent ID.");
+  const directory = join(root, id);
   const task = await readTask(directory);
   if (!task || !(await isOwnedProcess(task.pid, directory)))
     throw new Error(`Subagent ${id} is not running.`);
