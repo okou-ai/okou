@@ -102,7 +102,7 @@ function catalogs() {
       const tools =
         entry.slug === "gmail"
           ? {
-              search_threads: { defaultPolicy: "allow" },
+              search_threads: { defaultPolicy: "allow", category: "Mail" },
               trash_message: { defaultPolicy: "deny" },
             }
           : Object.fromEntries(

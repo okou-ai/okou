@@ -8,6 +8,11 @@ import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/conne
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
+import {
+  connectorCatalog,
+  connectorCatalogEntries,
+  connectorToolRoutes,
+} from "@okouai/db/runtime/connector-catalog";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 import { and, eq } from "drizzle-orm";
 import { command, computed } from "ccstate";
@@ -16,7 +21,13 @@ import { badRequestMessage, notFound } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
 import { nowDate } from "../../lib/time";
-import { activeMemberConnectorPermissionCondition } from "../services/member-connector-selection";
+import { activeMemberGrantCondition } from "../services/member-connector-selection";
+import {
+  type MemberRoute,
+  memberRoute,
+  toolRouteSelection,
+  workspaceServices,
+} from "../services/connector-tool-route";
 import type { RouteEntry } from "../route-entry";
 
 import {
@@ -86,19 +97,46 @@ const inventory$ = computed(async (get) => {
       return [connectorAccountTargetKey(account.target), account.target];
     }),
   );
+  const owner = await get(identity$);
   const rules = await get(db$)
     .select({
       connectorSlug: connectorPermissionGrants.connectorSlug,
+      toolOrigin: connectorPermissionGrants.toolOrigin,
       customConnectorId: connectorPermissionGrants.customConnectorId,
       permission: connectorPermissionGrants.permission,
       action: connectorPermissionGrants.action,
       expiresAt: connectorPermissionGrants.expiresAt,
     })
     .from(connectorPermissionGrants)
-    .where(
-      activeMemberConnectorPermissionCondition(await get(identity$), nowDate()),
-    );
+    .where(activeMemberGrantCondition(owner, nowDate()));
+  // whoami reports the same per-member view as the editor. Load routes in
+  // one batch only when this inventory contains Workspace overrides.
+  const slugs = new Set<string>();
+  for (const { connectorSlug } of rules) {
+    if (connectorSlug && workspaceServices.has(connectorSlug)) {
+      slugs.add(connectorSlug);
+    }
+  }
+  const routes = new Map<string, MemberRoute["kind"]>();
+  if (slugs.size) {
+    const plan = toolRouteSelection(owner, [...slugs]);
+    const views = await get(db$)
+      .select(plan.columns)
+      .from(connectorCatalog)
+      .innerJoin(connectorCatalogEntries, plan.entry)
+      .leftJoin(connectorToolRoutes, plan.route)
+      .where(plan.where);
+    for (const view of views) {
+      routes.set(view.slug, memberRoute(view).kind);
+    }
+  }
   const permissionGrants = rules.flatMap((rule) => {
+    if (rule.connectorSlug && slugs.has(rule.connectorSlug)) {
+      const expected = rule.toolOrigin === null ? "http" : "tools";
+      if (routes.get(rule.connectorSlug) !== expected) {
+        return [];
+      }
+    }
     const target =
       rule.connectorSlug !== null
         ? {

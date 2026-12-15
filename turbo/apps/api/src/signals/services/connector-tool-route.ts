@@ -104,13 +104,19 @@ export function routeEntryJoin(slugs: readonly string[]) {
   );
 }
 
-export function toolRouteSelection(owner: ToolOwner) {
+export function toolRouteSelection(
+  owner: Pick<ToolOwner, "orgId" | "userId">,
+  slugs: readonly string[],
+) {
   return {
     columns: {
       ...toolRouteColumns(),
-      actual: sql`coalesce(${currentBinding(owner)},'')`.mapWith(pgTextDecoder),
+      actual:
+        sql`coalesce(${currentBinding({ ...owner, slug: entries.slug })},'')`.mapWith(
+          pgTextDecoder,
+        ),
     },
-    entry: routeEntryJoin([owner.slug]),
+    entry: routeEntryJoin(slugs),
     route: routeJoin(owner),
     where: servingCatalogCondition(),
   };

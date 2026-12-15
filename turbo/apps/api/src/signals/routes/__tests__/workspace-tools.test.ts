@@ -9,6 +9,8 @@ import { orgReadRoutes } from "../org-read";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { server } from "../../../mocks/server";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
@@ -99,6 +101,10 @@ describe("Workspace catalog rollout", () => {
       [200],
     );
     expect(status.body.connector.permissionSummary.permissionCount).toBe(2);
+    expect(detail.body.permissions.categories).toStrictEqual({
+      categories: { search_threads: "Mail", trash_message: "Other" },
+      displayOrder: ["Mail", "Other"],
+    });
     const { toolRevision } = await read();
     expect(toolRevision).toBeTruthy();
     expect(detail.body.permissions.toolRevision).toStrictEqual(toolRevision);
@@ -237,7 +243,10 @@ function googleProvider(
   return calls;
 }
 
-async function startTools(tier: "free" | "team" = "free") {
+async function startTools({
+  tier = "free",
+  legacyGrant = false,
+}: { tier?: "free" | "team"; legacyGrant?: boolean } = {}) {
   const bdd = createBddApi(context);
   const actor = { ...bdd.user(), orgId: "org_" + randomUUID() };
   const owner = publicRunOwner(context, actor);
@@ -270,6 +279,22 @@ async function startTools(tier: "free" | "team" = "free") {
   });
   const setup = workspaceCatalog(context);
   expect((await setup.sync()).body.outcome).toBe("accepted");
+  if (legacyGrant) {
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [{ permission: "__unknown__", action: "allow" }],
+        },
+      }),
+      [200],
+    );
+  }
   await accept(setup.transition("stage"), [200]);
   await accept(setup.transition("promote"), [200]);
   await accept(setup.transition("activate", await setup.group(actor)), [200]);
@@ -560,7 +585,7 @@ test("requires the organization's recent verification before accepting an Okou g
     await setupApp({ context, routes: mcpConnectorsRoutes, isolatePg: true })
   )(mcpConnectorsContract);
   const calls = googleProvider();
-  const { actor, threadId, invoke, agent } = await startTools("team");
+  const { actor, threadId, invoke, agent } = await startTools({ tier: "team" });
   const result = await accept(
     api.tools({
       headers: agent,
@@ -629,7 +654,7 @@ test("keeps a new tool private to its member and blocks a pending Google confirm
   )(connectorPermissionsContract);
   const calls = googleProvider();
   const { actor, api, agent, invoke, answer, setup, threadId } =
-    await startTools();
+    await startTools({ legacyGrant: true });
   const call = {
     ...invoke,
     action: "call" as const,
@@ -660,11 +685,18 @@ test("keeps a new tool private to its member and blocks a pending Google confirm
       permissions.permissions({ headers, params: { connectorSlug: "gmail" } }),
       [200],
     );
-    return response.body.permissions.permissions.map((p) => {
-      return p.name;
-    });
+    return response.body.permissions;
   };
-  await expect(detail()).resolves.toContain(invoke.toolName);
+  const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
+    runConnectorAccountsContract,
+  );
+  const readRules = async () => {
+    const response = await accept(
+      inventory.list({ headers: agent, query: {} }),
+      [200],
+    );
+    return response.body.permissionGrants;
+  };
   const saved = await accept(grants.get({ headers, query: target }), [200]);
   expect(saved.body.grants).toStrictEqual([
     {
@@ -673,6 +705,19 @@ test("keeps a new tool private to its member and blocks a pending Google confirm
       expiresAt: new Date(at + 86_400_000).toISOString(),
     },
   ]);
+  await expect(readRules()).resolves.toStrictEqual([
+    {
+      target,
+      permission: invoke.toolName,
+      action: "allow",
+      expiresAt: new Date(at + 86_400_000).toISOString(),
+    },
+  ]);
+  const personal = await detail();
+  expect(personal.permissions).toContainEqual(
+    expect.objectContaining({ name: invoke.toolName }),
+  );
+  expect(personal.categories?.categories[invoke.toolName]).toBe("Other");
   const second = { ...createBddApi(context).user(), orgId: actor.orgId };
   const workflows = createWorkflowsBddApi(context);
   mockGmailConnectorOAuth({
@@ -686,7 +731,11 @@ test("keeps a new tool private to its member and blocks a pending Google confirm
   await accept(setup.transition("activate", await setup.group(second)), [200]);
   const sessions = createRouteMocks(context).clerk;
   sessions.session(second.userId, second.orgId, second.orgRole);
-  await expect(detail()).resolves.not.toContain(invoke.toolName);
+  const other = await detail();
+  expect(other.permissions).not.toContainEqual(
+    expect.objectContaining({ name: invoke.toolName }),
+  );
+  expect(other.categories?.categories).not.toHaveProperty(invoke.toolName);
   await accept(
     api.toolForm({
       headers,
@@ -702,6 +751,7 @@ test("keeps a new tool private to its member and blocks a pending Google confirm
   });
   await workflows.connectConnector(actor, "gmail");
   await expect(setup.group(actor)).resolves.not.toStrictEqual(original);
+  await expect(readRules()).resolves.toStrictEqual([]);
   sessions.session(actor.userId, actor.orgId, actor.orgRole);
   await accept(
     answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),

@@ -93,7 +93,7 @@ export function routeForOwner(scope$: Computed<Promise<ToolOwner | null>>) {
     if (!owner || !workspaceServices.has(owner.slug)) {
       return { kind: "http" } as const;
     }
-    const plan = toolRouteSelection(owner);
+    const plan = toolRouteSelection(owner, [owner.slug]);
     const [row] = await get(db$)
       .select(plan.columns)
       .from(connectorCatalog)
@@ -109,7 +109,7 @@ export const currentToolRoute$ = command(
     if (!workspaceServices.has(owner.slug)) {
       return { kind: "http" };
     }
-    const plan = toolRouteSelection(owner);
+    const plan = toolRouteSelection(owner, [owner.slug]);
     const [row] = await get(db$)
       .select(plan.columns)
       .from(connectorCatalog)
@@ -166,18 +166,31 @@ export function withToolPermissions(
     .map(([name]) => {
       return name;
     });
-  const categories = Object.fromEntries(
-    presets.flatMap(([name, tool]) => {
-      return tool.category ? [[name, tool.category]] : [];
-    }),
-  );
+  // Grouped editors render only names in the category map. Personal tools
+  // and presets without a category must remain visible alongside named groups.
+  const categories = new Map<string, string>();
+  for (const [name, tool] of presets) {
+    if (tool.category) {
+      categories.set(name, tool.category);
+    }
+  }
+  if (categories.size) {
+    for (const { name } of permissions) {
+      if (!categories.has(name)) {
+        categories.set(name, "Other");
+      }
+    }
+  }
   return {
     ...detail,
     toolRevision: view.revision,
     permissionCount: permissions.length,
     permissions,
-    categories: Object.keys(categories).length
-      ? { categories, displayOrder: [...new Set(Object.values(categories))] }
+    categories: categories.size
+      ? {
+          categories: Object.fromEntries(categories),
+          displayOrder: [...new Set(categories.values())],
+        }
       : null,
     defaultPolicy: {
       permissionDefault: "deny",
