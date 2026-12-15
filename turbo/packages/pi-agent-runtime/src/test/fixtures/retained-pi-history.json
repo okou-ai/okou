@@ -1,0 +1,123 @@
+[
+  {
+    "name": "duplicate id",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}"
+    ]
+  },
+  {
+    "name": "misplaced header",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}"
+    ]
+  },
+  {
+    "name": "extra header",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\",\"parentId\":null}"
+    ]
+  },
+  {
+    "name": "non-object",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "[]"
+    ]
+  },
+  {
+    "name": "empty id",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "{\"type\":\"custom\",\"id\":\"\",\"parentId\":null}"
+    ]
+  },
+  {
+    "name": "missing parentId",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "{\"type\":\"custom\",\"id\":\"b\"}"
+    ]
+  },
+  {
+    "name": "invalid parentId",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "{\"type\":\"custom\",\"id\":\"b\",\"parentId\":42}"
+    ]
+  },
+  {
+    "name": "self-parent",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":\"a\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}"
+    ]
+  },
+  {
+    "name": "cycle outside the active branch",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"custom\",\"id\":\"b\",\"parentId\":\"c\"}",
+      "{\"type\":\"custom\",\"id\":\"c\",\"parentId\":\"b\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}"
+    ]
+  },
+  {
+    "name": "invalid final parentId",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "{\"type\":\"custom\",\"id\":\"b\",\"parentId\":null,\"parentId\":false}"
+    ]
+  },
+  {
+    "name": "invalid JSON between records",
+    "valid": false,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "\u0085",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}"
+    ]
+  },
+  {
+    "name": "blank lines and an explicit root",
+    "valid": true,
+    "lines": [
+      "",
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "\ufeff",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      " \t"
+    ]
+  },
+  {
+    "name": "branching with forward and missing targets",
+    "valid": true,
+    "lines": [
+      "{\"type\":\"session\",\"version\":3,\"id\":\"SESSION_ID\"}",
+      "{\"type\":\"message\",\"id\":\"a\",\"parentId\":null,\"message\":{\"role\":\"user\",\"content\":\"hello\"}}",
+      "{\"type\":\"custom\",\"id\":\"b\",\"parentId\":\"c\",\"targetId\":\"b\"}",
+      "{\"type\":\"custom\",\"id\":\"c\",\"parentId\":\"missing\"}",
+      "{\"type\":\"custom\",\"id\":\"d\",\"parentId\":\"c\"}",
+      "{\"type\":\"custom\",\"id\":\"SESSION_ID\",\"parentId\":null}"
+    ]
+  }
+]
