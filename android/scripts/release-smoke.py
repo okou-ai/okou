@@ -13,10 +13,11 @@ import tempfile
 import time
 from xml.etree import ElementTree
 
+import release_avd
+
 PACKAGE = "ai.okou.android"
 PORT = "5580"
 SERIAL = f"emulator-{PORT}"
-IMAGE = "system-images;android-35;google_apis;x86_64"
 UI_DUMP = "/data/local/tmp/okou-release-smoke.xml"
 APP_DATA = f"/data/user/0/{PACKAGE}"
 UPDATE_STATE = "no_backup/updates/state.json"
@@ -185,7 +186,21 @@ def run_launch(device, emulator, evidence, description, launcher, component, ver
     print(f"Release smoke passed: {description}", flush=True)
 
 
-def run(apk, artifacts, avd_home, version):
+class SnapshotUnavailable(Exception):
+    """Only a pre-install resume failure may start a fresh device."""
+
+
+def check_clean_device(device):
+    packages = device("shell", "cmd", "package", "list", "packages", "-u").stdout.splitlines()
+    if "package:android" not in packages or f"package:{PACKAGE}" in packages:
+        raise RuntimeError("Expected a ready device without Okou")
+    boot_id = device("shell", "cat", "/proc/sys/kernel/random/boot_id").stdout.strip()
+    if not re.fullmatch("[0-9a-f-]{36}", boot_id):
+        raise RuntimeError("Missing Android boot ID")
+    return boot_id
+
+
+def run(apk, artifacts, avd_home, version, *, seed=False, resume=False):
     sdk = Path(os.environ["ANDROID_HOME"])
     adb = sdk / "platform-tools" / "adb"
 
@@ -204,10 +219,11 @@ def run(apk, artifacts, avd_home, version):
     avd_name = avd_home.name
     manager = sdk / "cmdline-tools" / "13114758" / "bin" / "avdmanager"
     environment = dict(os.environ, ANDROID_AVD_HOME=str(avd_home))
-    subprocess.run(
-        [manager, "create", "avd", "-n", avd_name, "-k", IMAGE, "-d", "pixel_2"],
-        input="no\n", text=True, env=environment, check=True, timeout=60,
-    )
+    if not resume:
+        subprocess.run(
+            [manager, "create", "avd", "-n", avd_name, "-k", release_avd.IMAGE, "-d", release_avd.PROFILE],
+            input="no\n", text=True, env=environment, check=True, timeout=60,
+        )
 
     transport = None
 
@@ -234,14 +250,34 @@ def run(apk, artifacts, avd_home, version):
     def device(*args, **options):
         return adb_command("-t", transport, *args, **options)
 
-    with (artifacts / "release-smoke-emulator.log").open("w") as log:
+    snapshot = "-no-snapshot-load" if seed else "-no-snapshot-save" if resume else "-no-snapshot"
+    started = time.monotonic()
+    with (artifacts / "release-smoke-emulator.log").open("a") as log:
         emulator = subprocess.Popen(
             [sdk / "emulator" / "emulator", "-avd", avd_name, "-port", PORT,
-             "-no-window", "-no-audio", "-no-snapshot", "-gpu", "swiftshader_indirect"],
+             "-no-window", "-no-audio", snapshot, "-gpu", release_avd.GPU],
             env=environment, stdout=log, stderr=subprocess.STDOUT,
         )
         try:
-            wait_until(emulator, booted, "Android boot", 180)
+            if resume:
+                try:
+                    wait_until(emulator, booted, "Quick Boot", 45)
+                    # A snapshot load can silently fall back to a full Android boot.
+                    if check_clean_device(device) != (avd_home / "boot-id").read_text():
+                        raise RuntimeError("Android boot ID changed")
+                except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                    raise SnapshotUnavailable(str(error)) from error
+            else:
+                wait_until(emulator, booted, "Android boot", 180)
+            mode = "Quick Boot" if resume else "cold boot"
+            print(f"Release emulator {mode} ready in {time.monotonic() - started:.1f}s", flush=True)
+            if seed:
+                (avd_home / "boot-id").write_text(check_clean_device(device))
+                # Saving is asynchronous. Do not pack a partially written snapshot.
+                device("emu", "kill")
+                if emulator.wait(timeout=120):
+                    raise RuntimeError("Emulator failed to save Quick Boot")
+                return
             isolate_network(device)
             device("shell", "input", "keyevent", "KEYCODE_WAKEUP")
             device("shell", "wm", "dismiss-keyguard")
@@ -268,7 +304,7 @@ def run(apk, artifacts, avd_home, version):
                 raise RuntimeError("Release app crashed during startup smoke")
         finally:
             try:
-                if transport is not None:
+                if transport is not None and not seed:
                     diagnostics = device(
                         "logcat", "-d", "-v", "threadtime", "-b", "main", "-b", "system", "-b", "crash",
                         check=False,
@@ -288,12 +324,37 @@ def run(apk, artifacts, avd_home, version):
                         emulator.wait()
 
 
+def smoke(apk, artifacts, version, root):
+    if root and (root / "ready").is_file():
+        home = root / (root / "ready").read_text()
+        try:
+            run(apk, artifacts, home, version, resume=True)
+        except SnapshotUnavailable as error:
+            print(f"::warning::Quick Boot unavailable, using a fresh AVD ({error})", flush=True)
+        else:
+            if not (root / "refresh").exists():
+                return
+            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                print("refresh-avd=true", file=output)
+            return
+    with tempfile.TemporaryDirectory(prefix="okou-release-smoke-") as temporary:
+        run(apk, artifacts, Path(temporary), version)
+    if root:
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("refresh-avd=true", file=output)
+
+
 def terminate(_signum, _frame):
     raise SystemExit(143)
 
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, terminate)
-    apk, artifacts, version = sys.argv[1:]
-    with tempfile.TemporaryDirectory(prefix="okou-release-smoke-") as temporary:
-        run(Path(apk), Path(artifacts), Path(temporary), version)
+    root = Path(os.environ["OKOU_AVD_ROOT"]) if "OKOU_AVD_ROOT" in os.environ else None
+    if sys.argv[1:] == ["--save-quick-boot"] and root:
+        home = Path(tempfile.mkdtemp(prefix="okou-release-smoke-", dir=root))
+        run(None, root, home, None, seed=True)
+        release_avd.pack(home)
+    else:
+        apk, artifacts, version = sys.argv[1:]
+        smoke(Path(apk), Path(artifacts), version, root)

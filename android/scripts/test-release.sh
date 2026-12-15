@@ -11,7 +11,15 @@ fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
 cd "$root"
-work=$(mktemp -d)
+if [[ -n "${OKOU_AVD_ROOT:-}" && ${1:-} == --install-emulator ]]; then
+  # Snapshots record absolute SDK and AVD locations. Each hosted job owns a
+  # fresh directory at the same path as the clean snapshot producer.
+  work=$OKOU_AVD_ROOT
+  mkdir "$work"
+else
+  unset OKOU_AVD_ROOT
+  work=$(mktemp -d)
+fi
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -38,6 +46,9 @@ if [[ ${1:-} == --install-emulator ]]; then
       "$device_sdk/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$device_sdk" \
         emulator 'system-images;android-35;google_apis;x86_64'
     echo "Release emulator packages installed in $((SECONDS - start))s"
+    if [[ -n "${OKOU_AVD_ROOT:-}" ]]; then
+      timeout 270s python3 scripts/release_avd.py || echo "::warning::Release AVD restore unavailable"
+    fi
   }
 
   # Job control gives each command its own process group. On failure or
