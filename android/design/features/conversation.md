@@ -1337,6 +1337,12 @@ IDs when available. For banking, built-in connections and permissions, Web
 and Android share the same IDs for the same link in the same assistant event.
 A later event with identical text starts a separate request.
 
+Open one card sheet or confirmation at a time, even for repeated links.
+Keep the review and its live status available when the source scrolls out of
+view. On keyboard dismissal, return focus to the initiating action when it
+is still available. Leaving the chat closes its overlays and clears unsent
+form input. A submitted action or protected verification can still finish.
+
 Check the original input receipt before sending and after an uncertain write.
 Show `Follow-up sent` for queued or accepted inputs. Show `Follow-up rejected`
 or `Follow-up revoked` for those recorded outcomes. Neither can be resubmitted.
@@ -1853,8 +1859,9 @@ remains editable if the initial preflight fails or the first write is confirmed
 to have made no change. Show the local expiration date and time for each active
 timed grant. When it expires in an open review, update the decision and
 available actions. Refresh a visible review when a targeted connector changes.
-Keep the review open during a policy refresh, with
-confirmation disabled until the current decisions arrive. If a target is
+Keep the review open and retain the chosen duration when the window pauses.
+Refresh policies on return. During any policy refresh, keep the review open
+and disable confirmation until the current decisions arrive. If a target is
 missing, close the review and show `Action unavailable` on the card. If all
 decisions already match and there is no follow-up to send, show the satisfied
 status and let the user close the review.
@@ -2008,7 +2015,8 @@ progress, or show a write failure when the request remains pending or the
 re-read fails. Offer `Check status` when the server reports `Applying` or when
 follow-up delivery is unconfirmed. Distinguish applied, cancelled, changed,
 uncertain, expired and unavailable outcomes. Refresh visible requests on return
-to the foreground and on remote changes. A settled request with a missing
+to the foreground and on remote changes. Keep known request details visible
+while refreshing and after a temporary read failure. A settled request with a missing
 follow-up can continue the conversation using the original event identity. Keep
 a confirmed rejection or revocation for that input on foreground and remote
 refreshes.
@@ -2146,6 +2154,12 @@ after verifying the exact authorization again. Keep the original follow-up text
 when retrying the same input.
 
 ### Action card acceptance
+
+- Open browser input, an elicitation form, bank account selection, a permission
+  review and a Codex reset in turn. Move the source off screen. Verify there
+  is still one usable surface and that a changed account or permission cannot
+  be confirmed against stale details. Dismiss and reopen from a repeated link.
+  Route to another chat and verify no overlay or focus follows the navigation.
 
 - Follow a trusted uppercase chat UUID with a message anchor. Verify it opens
   the conversation at that anchor. Compare remote-device approval links with

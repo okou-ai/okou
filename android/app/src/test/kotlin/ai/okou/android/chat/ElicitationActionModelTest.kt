@@ -62,12 +62,12 @@ class ElicitationActionModelTest {
             val reply = CompletableDeferred<Unit>()
             api.send = { reply.await() }
             show(model, form)
-            assertTrue(model.open(form, "card"))
-            model.edit(form, "card", "name", JsonPrimitive("Ada"))
-            model.submit(form, "card")
+            assertTrue(model.open(form))
+            model.edit(form, "name", JsonPrimitive("Ada"))
+            model.submit(form)
             runCurrent()
             try {
-                model.dismissEditorForNavigation()
+                model.closeEditor(form)
                 val hidden = model.observe(form).first()
                 assertNull(hidden.editor)
                 assertEquals(ElicitationOperation.Responding, hidden.entry.operation)
@@ -87,10 +87,10 @@ class ElicitationActionModelTest {
                 val complete = CompletableDeferred<Unit>()
                 api.send = { complete.await() }
                 show(model, confirmation)
-                model.submit(confirmation, "first")
+                model.submit(confirmation)
                 runCurrent()
                 model.decline(confirmation)
-                model.submit(confirmation.copy(encodedPayload = "another-link"), "second")
+                model.submit(confirmation.copy(encodedPayload = "another-link"))
                 runCurrent()
                 complete.complete(Unit)
                 runCurrent()
@@ -117,13 +117,13 @@ class ElicitationActionModelTest {
     fun invalidFormStaysEditableAndRejectedSendPreservesTheDraft() = runTest {
         withModel { api, model, _, _, _ ->
             show(model, form)
-            assertTrue(model.open(form, "form"))
-            model.submit(form, "form")
+            assertTrue(model.open(form))
+            model.submit(form)
             assertTrue(model.observe(form).first().editor?.showValidation == true)
             assertTrue(api.writes.isEmpty())
-            model.edit(form, "form", "name", JsonPrimitive("Ada"))
+            model.edit(form, "name", JsonPrimitive("Ada"))
             api.send = { throw ApiFailure.Http(400, null, null, null) }
-            model.submit(form, "form")
+            model.submit(form)
             runCurrent()
             val rejected = model.observe(form).first()
             assertEquals(ElicitationProblem.WriteFailed, rejected.entry.problem)
@@ -131,7 +131,7 @@ class ElicitationActionModelTest {
             assertEquals("ElicitationEditor", rejected.editor.toString())
             assertTrue(rejected.entry.canRespond)
             api.send = {}
-            model.submit(form, "form")
+            model.submit(form)
             runCurrent()
             assertTrue(api.writes.last().prompt.orEmpty().contains(""""name":"Ada""""))
             assertNull(model.observe(form).first().editor)
@@ -142,16 +142,16 @@ class ElicitationActionModelTest {
     fun unknownResponseWaitsForReadbackAndNeverAutomaticallyResends() = runTest {
         withModel { api, model, _, changes, accepted ->
             show(model, form)
-            model.open(form, "form")
-            model.edit(form, "form", "name", JsonPrimitive("Ada"))
+            model.open(form)
+            model.edit(form, "name", JsonPrimitive("Ada"))
             api.send = { throw ApiFailure.Network(IOException("Response lost")) }
-            model.submit(form, "form")
+            model.submit(form)
             runCurrent()
             assertEquals(ElicitationReceipt.Unconfirmed, model.observe(form).first().entry.receipt)
             changes.emit(ChatChanges(resync = true))
             runCurrent()
             model.decline(form)
-            model.submit(form, "form")
+            model.submit(form)
             assertEquals(1, api.writes.size)
             api.read = { TextDisposition.Queued }
             model.check(form)
@@ -165,12 +165,12 @@ class ElicitationActionModelTest {
     fun unconfirmedRequestCanBeCheckedWithoutReconstructingTheDraft() = runTest {
         withModel { api, model, _, _, _ ->
             show(model, form)
-            model.open(form, "form")
-            model.edit(form, "form", "name", JsonPrimitive("Ada"))
+            model.open(form)
+            model.edit(form, "name", JsonPrimitive("Ada"))
             api.send = { throw ApiFailure.Network(IOException("Response lost")) }
-            model.submit(form, "form")
+            model.submit(form)
             runCurrent()
-            model.dismiss(form, "form")
+            model.dismiss(form)
             val state = model.observe(form).first()
             assertEquals(ElicitationReceipt.Unconfirmed, state.entry.receipt)
             assertNull(state.editor)
@@ -178,7 +178,7 @@ class ElicitationActionModelTest {
             runCurrent()
             assertTrue(model.observe(form).first().entry.canRespond)
             assertEquals(1, api.writes.size)
-            assertTrue(model.open(form, "form"))
+            assertTrue(model.open(form))
             assertTrue(model.observe(form).first().editor!!.draft.isEmpty())
         }
     }
@@ -191,7 +191,7 @@ class ElicitationActionModelTest {
                 api.read = { TextDisposition.Accepted }
                 throw ApiFailure.Network(IOException("Response lost"))
             }
-            model.submit(confirmation, "card")
+            model.submit(confirmation)
             runCurrent()
             assertEquals(
                 ElicitationReceipt.Answered,
@@ -206,7 +206,7 @@ class ElicitationActionModelTest {
     fun recordedTranscriptAnswerClosesTheEditorAndPreventsAnotherWrite() = runTest {
         withModel { api, model, history, _, _ ->
             show(model, form)
-            model.open(form, "form")
+            model.open(form)
             val thread =
                 ConfirmedChat(
                     id = CHAT_PERSONAL,
@@ -260,6 +260,25 @@ class ElicitationActionModelTest {
                 ElicitationReceipt.Unavailable,
                 model.observe(confirmation).first().entry.receipt,
             )
+        }
+    }
+
+    @Test
+    fun failedForegroundRefreshPreservesThePendingRequestButNotTheClosedDraft() = runTest {
+        withModel { api, model, _, _, _ ->
+            show(model, form)
+            assertTrue(model.open(form))
+            model.edit(form, "name", JsonPrimitive("Ada"))
+            model.closeEditor(form)
+            model.deactivate(form)
+            api.read = { throw ApiFailure.Http(422, null, null, null) }
+            show(model, form)
+
+            val card = model.currentCard(form)
+            assertEquals(ElicitationProblem.ReadFailed, card.entry.problem)
+            assertTrue(card.entry.canRespond)
+            assertNull(card.editor)
+            assertTrue(api.writes.isEmpty())
         }
     }
 
@@ -351,15 +370,15 @@ class ElicitationActionModelTest {
         val multi = elicitationFixtureRequest(ElicitationFixtureFields)
         withModel { _, model, _, _, _ ->
             show(model, multi)
-            assertTrue(model.open(multi, "sheet"))
-            model.toggleOption(multi, "sheet", "tags", "work", checked = true)
-            model.toggleOption(multi, "sheet", "tags", "work", checked = true)
-            model.toggleOption(multi, "sheet", "tags", "home", checked = true)
+            assertTrue(model.open(multi))
+            model.toggleOption(multi, "tags", "work", checked = true)
+            model.toggleOption(multi, "tags", "work", checked = true)
+            model.toggleOption(multi, "tags", "home", checked = true)
             assertEquals(
                 JsonArray(listOf(JsonPrimitive("work"), JsonPrimitive("home"))),
                 model.observe(multi).first().editor?.draft?.get("tags"),
             )
-            model.toggleOption(multi, "sheet", "tags", "work", checked = false)
+            model.toggleOption(multi, "tags", "work", checked = false)
             assertEquals(
                 JsonArray(listOf(JsonPrimitive("home"))),
                 model.observe(multi).first().editor?.draft?.get("tags"),
@@ -474,7 +493,6 @@ class ElicitationActionModelTest {
     }
 
     private fun TestScope.show(model: ElicitationActionModel, request: ElicitationActionRequest) {
-        model.mount(request)
         model.activate(request)
         runCurrent()
     }

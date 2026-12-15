@@ -20,11 +20,9 @@ import ai.okou.android.SettingsScreen
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.chat.ConnectorConversationAuthorizationHost
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationCardModelsPending
 import ai.okou.android.chat.LocalConversationMathRenderer
-import ai.okou.android.chat.MailReconnectAuthorizationHost
 import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.chat.rememberChatCameraCapture
@@ -204,8 +202,6 @@ internal fun SessionRoot(
             ) {
                 val presentation = rememberWorkspacePresentationState()
                 val actionCards = ready?.actionCards ?: opened?.actionCards
-                val connectorConversation = actionCards?.connectorConversation
-                val mailDrafts = actionCards?.mailDrafts
                 val workspaceContent: @Composable () -> Unit = {
                     if (ready != null) WorkspaceRealtimeLifecycle(ready.chats.updates)
                     val snackbar = remember { SnackbarHostState() }
@@ -369,7 +365,7 @@ internal fun SessionRoot(
                         pendingNotification = pendingNotification,
                         dismissHostOverlays = {
                             avatarDismissToken++
-                            actionCards?.dismissHostOverlays()
+                            actionCards?.dismissOverlays()
                             dismissHostOverlays()
                         },
                         actionOrgId = identity.workspaceId,
@@ -389,10 +385,6 @@ internal fun SessionRoot(
                         LocalConversationActionCards provides actionCards,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)
-                        if (connectorConversation != null) {
-                            ConnectorConversationAuthorizationHost(connectorConversation)
-                        }
-                        if (mailDrafts != null) MailReconnectAuthorizationHost(mailDrafts)
                     }
                 }
             }

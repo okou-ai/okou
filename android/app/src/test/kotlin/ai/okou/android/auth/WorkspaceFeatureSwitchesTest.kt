@@ -343,7 +343,6 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             settings.showConversation(true)
             mail.mountSwitches()
             mail.observeSwitches()
-            elicitation.mount(request)
             elicitation.activate(request)
             firstReadEntered.await()
             runCurrent()

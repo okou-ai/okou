@@ -36,10 +36,9 @@ internal fun ElicitationActionSheet(
     model: ElicitationActionModel,
 ) {
     val request = editor.request
-    val source = editor.source
     val schema = request.payload.schema
     val inputs =
-        remember(request, source) {
+        remember(request) {
             buildMap {
                 for ((name, field) in schema.fields) {
                     if (
@@ -60,13 +59,12 @@ internal fun ElicitationActionSheet(
             }
         }
     }
-    LaunchedEffect(model, request, source, inputs) {
+    LaunchedEffect(model, request, inputs) {
         var previous = inputs.mapValues { it.value.initial }
         snapshotFlow { inputs.mapValues { it.value.state.text.toString() } }
             .collect { values ->
                 for ((name, value) in values) {
-                    if (previous[name] != value)
-                        model.edit(request, source, name, JsonPrimitive(value))
+                    if (previous[name] != value) model.edit(request, name, JsonPrimitive(value))
                 }
                 previous = values
             }
@@ -80,7 +78,7 @@ internal fun ElicitationActionSheet(
     val submit = stringResource(R.string.elicitation_submit)
     val submitting = stringResource(R.string.elicitation_submitting)
     val check = stringResource(R.string.conversation_action_check_status)
-    val dismiss = { model.dismiss(request, source) }
+    val dismiss = { model.dismiss(request) }
     SettingsSheet(
         title = request.payload.title ?: stringResource(R.string.elicitation_title),
         onDismiss = dismiss,
@@ -104,7 +102,7 @@ internal fun ElicitationActionSheet(
                         },
                     confirm = {
                         if (unconfirmed) model.check(request)
-                        else model.submit(request, source, currentText())
+                        else model.submit(request, currentText())
                     },
                     cancel = dismiss,
                     confirmEnabled = entry.canRespond || unconfirmed && entry.operation == null,
@@ -127,9 +125,9 @@ internal fun ElicitationActionSheet(
                     required = name in schema.required,
                     enabled = entry.receipt == ElicitationReceipt.Pending && !locked,
                     issue = issues[name],
-                    change = { model.edit(request, source, name, it) },
+                    change = { model.edit(request, name, it) },
                     toggleOption = { option, checked ->
-                        model.toggleOption(request, source, name, option, checked)
+                        model.toggleOption(request, name, option, checked)
                     },
                 )
             }

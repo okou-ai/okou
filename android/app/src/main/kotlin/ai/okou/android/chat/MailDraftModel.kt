@@ -36,7 +36,7 @@ internal constructor(
     private val featureSwitches: WorkspaceFeatureSwitches,
     private val onSessionFailure: (ApiFailure) -> Unit,
     private val scope: CoroutineScope,
-    private val overlayAuthorization: ConversationConnectorAuthorization? = null,
+    internal val overlayAuthorization: ConversationConnectorAuthorization? = null,
     private val providerMark: suspend (MailDraftProvider) -> ConnectorBrandIcon? = { null },
 ) {
     internal val authorization: ConnectorModel?
@@ -270,7 +270,11 @@ internal constructor(
             Reconnect(draftId, reviewed.provider.connectorSlug, reviewed.reconnectConnectionId)
         val current = reconnecting.value
         if (current != null) {
-            if (current.copy(presented = true) == request) reconnecting.value = request
+            if (
+                current.copy(presented = true) == request &&
+                    overlay.overlays.show(ConversationAuthorizationOwner.MailDraft)
+            )
+                reconnecting.value = request
             return
         }
         if (!overlay.tryAcquire(ConversationAuthorizationOwner.MailDraft, request.slug)) return
@@ -295,7 +299,10 @@ internal constructor(
     internal fun hideReconnect(draftId: String? = null) {
         val current = reconnecting.value ?: return
         if (draftId != null && draftId != current.draftId) return
-        if (!closeReconnect(current.draftId)) reconnecting.value = current.copy(presented = false)
+        if (!closeReconnect(current.draftId)) {
+            overlayAuthorization?.overlays?.close(ConversationAuthorizationOwner.MailDraft)
+            reconnecting.value = current.copy(presented = false)
+        }
     }
 
     internal suspend fun part(id: String, partId: String, maxBytes: Long): ByteArray =
