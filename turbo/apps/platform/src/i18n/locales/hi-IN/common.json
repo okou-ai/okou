@@ -96,7 +96,6 @@
         "works": "जहां {{assistantName}} काम करता है"
       },
       "rail": {
-        "audit": "ऑडिट",
         "workflows": "वर्कफ़्लो",
         "works": "काम करता है"
       },
@@ -557,9 +556,9 @@
       "deviceCreated": "डिवाइस जोड़ा गया",
       "deviceDeleted": "डिवाइस हटाया गया",
       "deviceRenamed": "डिवाइस का नाम बदला गया",
-      "nodeAdded": "नोड जोड़ा गया",
-      "nodeRemoved": "नोड हटाया गया",
-      "nodeShared": "नोड शेयर किया गया",
+      "nodeAdded": "कंप्यूटर जोड़ा गया",
+      "nodeRemoved": "कंप्यूटर हटाया गया",
+      "nodeShared": "कंप्यूटर साझा किया गया",
       "operationCompleted": "रिमोट ऑपरेशन पूरा हुआ",
       "permissionChanged": "अनुमति अपडेट की गई",
       "requestCompleted": "कनेक्टर अनुरोध पूरा हुआ",
@@ -581,15 +580,15 @@
       "yesterday": "कल, {{date}}"
     },
     "deletedMarker": "हटाया गया",
+    "description": "कनेक्टर अनुमतियाँ, खाते और डिवाइस जिन्हें आपने एक्सेस दिया है। इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
     "detail": {
       "access": "पहुँच",
       "accessAllowed": "अनुमत",
       "accessBlocked": "अक्षम",
-      "actor": "कर्ता",
-      "ariaLabel": "ऑडिट ईवेंट विवरण",
+      "account": "खाता",
+      "actor": "किसके द्वारा",
       "authMethod": "प्रमाणीकरण विधि",
       "changedFields": "बदले गए फ़ील्ड",
-      "close": "ईवेंट विवरण बंद करें",
       "conversation": "बातचीत",
       "copyEventId": "ईवेंट ID कॉपी करें",
       "copyRequestId": "अनुरोध आईडी कॉपी करें",
@@ -597,18 +596,19 @@
       "copySessionId": "सत्र ID कॉपी करें",
       "eventId": "ईवेंट ID",
       "exitCode": "एग्ज़िट कोड",
+      "expired": "समाप्त",
       "expiresAt": "{{date}} तक",
+      "filterByRun": "इस रन से गतिविधि फ़िल्टर करें",
+      "manageConnector": "कनेक्टर्स में प्रबंधित करें",
+      "manageDevice": "डिवाइस प्रबंधित करें",
       "occurredAt": "समय",
       "operation": "ऑपरेशन",
       "permission": "अनुमति",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "अनुमतियाँ",
       "reason": "कारण",
       "request": "अनुरोध",
       "requestId": "अनुरोध आईडी",
-      "resource": "संसाधन",
       "run": "रन",
-      "scopeNotice": "इस कार्यक्षेत्र में केवल आपकी गतिविधि दिखाई जाती है।",
       "sessionId": "सत्र ID",
       "status": "स्थिति",
       "technicalDetails": "तकनीकी विवरण"
@@ -632,19 +632,22 @@
       "conversation": "बातचीत {{id}}",
       "remoteDevice": "रिमोट डिवाइस"
     },
-    "inspectEventAriaLabel": "{{resource}} पर {{event}}",
+    "filters": {
+      "allEvents": "सभी ईवेंट",
+      "allResources": "सभी संसाधन",
+      "clearRunFilter": "रन फ़िल्टर हटाएँ",
+      "deletedResourceOption": "{{name}} (हटाया गया)",
+      "eventLabel": "इवेंट",
+      "resourceLabel": "कनेक्टर या डिवाइस",
+      "runChip": "रन {{id}}",
+      "timeRangeLabel": "समय सीमा",
+      "typeAriaLabel": "प्रकार"
+    },
+    "loadMore": "और लोड करें",
     "outcomes": {
       "denied": "अस्वीकृत",
       "failure": "विफल",
       "success": "सफल"
-    },
-    "pagination": {
-      "loading": "इवेंट लोड हो रहे हैं…",
-      "next": "अगला",
-      "previous": "पिछला",
-      "rows": "पंक्तियाँ",
-      "rowsPerPage": "प्रति पृष्ठ पंक्तियाँ",
-      "showing": "{{start}}–{{end}} दिखाया जा रहा है"
     },
     "permissionActions": {
       "allow": "अनुमति दें",
@@ -652,24 +655,34 @@
       "deny": "अस्वीकार करें"
     },
     "states": {
-      "emptyDescription": "खाते में बदलाव और कनेक्टर व रिमोट डिवाइस की ऐक्सेस अनुमतियाँ यहाँ दिखेंगी।",
-      "emptyFooter": "कोई परिणाम नहीं",
-      "emptyTitle": "अभी तक कोई सुरक्षा इवेंट नहीं है",
-      "errorDescription": "लॉग लोड करने के लिए फिर से कोशिश करें।",
-      "errorFooter": "लॉग उपलब्ध नहीं है",
-      "errorTitle": "सुरक्षा ऑडिट लॉग लोड नहीं हो सका",
-      "loadingFooter": "इवेंट लोड हो रहे हैं…",
-      "noResultsTitle": "कोई मेल खाता इवेंट नहीं मिला",
-      "showAll": "सभी सुरक्षा इवेंट देखें",
+      "clearFilters": "फ़िल्टर साफ़ करें",
+      "emptyDescription": "जब आप कोई खाता या डिवाइस कनेक्ट करेंगे या कोई अनुमति देंगे, तो वह यहाँ दिखाई देगा।",
+      "emptyTitle": "अभी कोई गतिविधि नहीं",
+      "errorDescription": "अपनी गतिविधि लोड करने के लिए फिर प्रयास करें। आपके फ़िल्टर सहेजे गए हैं।",
+      "errorTitle": "गतिविधि लोड नहीं हो सकी",
+      "loading": "गतिविधि लोड हो रही है…",
+      "noResultsDescription": "कोई दूसरी समय सीमा या फ़िल्टर आज़माएँ।",
+      "noResultsTitle": "कोई मिलती गतिविधि नहीं",
       "tryAgain": "फिर प्रयास करें",
       "viewConnectors": "कनेक्टर्स देखें"
     },
-    "title": "सुरक्षा ऑडिट लॉग",
+    "tabs": {
+      "all": "सभी गतिविधियाँ",
+      "connectors": "कनेक्टर्स",
+      "remoteDevices": "रिमोट डिवाइस"
+    },
+    "timeRanges": {
+      "any": "कभी भी",
+      "last24Hours": "पिछले 24 घंटे",
+      "last30Days": "पिछले 30 दिन",
+      "last7Days": "पिछले 7 दिन"
+    },
+    "title": "एक्सेस इतिहास",
     "upgrade": {
       "action": "Team पर अपग्रेड करें",
       "description": "आपके प्लान में सिर्फ़ हाल के 3 इवेंट दिखते हैं।",
       "memberHint": "वर्कस्पेस एडमिन से Team पर अपग्रेड करने के लिए कहें।",
-      "title": "पूरा ऑडिट लॉग देखें"
+      "title": "पूरा एक्सेस इतिहास देखें"
     }
   },
   "auth": {

@@ -4,19 +4,15 @@ import {
 } from "@okouai/api-contracts/validators/audit-events";
 import type {
   AuditAction,
-  AuditActorType,
   AuditEvent,
-  AuditOutcome,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
+import type { RemoteDeviceDirectoryItem } from "@okouai/api-contracts/contracts/remote-devices";
 import { uuid } from "zod";
 
-type AuditTypeFilter = "all" | AuditType;
-type AuditActionFilter = "all" | AuditAction;
-type AuditOutcomeFilter = "all" | AuditOutcome;
-type AuditActorFilter = "all" | AuditActorType;
-type AuditTimeRange = "any" | "24h" | "7d" | "30d";
-export type AuditPageSize = 25 | 50 | 100;
+export type AuditTypeFilter = "all" | AuditType;
+export type AuditActionFilter = "all" | AuditAction;
+export type AuditTimeRange = "any" | "24h" | "7d" | "30d";
 
 type AuditResourceKind = "connector" | "custom_connector" | "remote_device";
 
@@ -25,21 +21,31 @@ interface AuditResourceSelection {
   readonly value: string;
 }
 
+export interface AuditResourceOption extends AuditResourceSelection {
+  readonly key: string;
+  readonly label: string;
+  readonly deleted: boolean;
+}
+
+// History lists only what a member allowed and the accounts and devices they
+// added or removed, so there is no outcome or actor to choose between.
 export interface AuditFilters {
   readonly type: AuditTypeFilter;
   readonly action: AuditActionFilter;
-  readonly outcome: AuditOutcomeFilter;
-  readonly actorType: AuditActorFilter;
   readonly timeRange: AuditTimeRange;
   readonly resourceKey: string;
-  readonly threadId: string | null;
   readonly runId: string | null;
-  readonly limit: AuditPageSize;
 }
 
-const DEFAULT_AUDIT_PAGE_SIZE: AuditPageSize = 25;
+/** Rows fetched per request; "Load more" appends the next page. */
+export const AUDIT_PAGE_LIMIT = 25;
 
-export const AUDIT_PAGE_SIZES: readonly AuditPageSize[] = [25, 50, 100];
+export const AUDIT_TIME_RANGES: readonly AuditTimeRange[] = [
+  "any",
+  "24h",
+  "7d",
+  "30d",
+];
 
 const TIME_RANGE_MS: Record<
   Exclude<AuditTimeRange, "any">,
@@ -50,7 +56,9 @@ const TIME_RANGE_MS: Record<
   "30d": 30 * 24 * 60 * 60 * 1000,
 });
 
-function parseAuditActionFilter(value: string | null): AuditActionFilter {
+export function parseAuditActionFilter(
+  value: string | null,
+): AuditActionFilter {
   if (
     value !== null &&
     ((CONNECTOR_AUDIT_HISTORY_ACTIONS as readonly string[]).includes(value) ||
@@ -63,40 +71,30 @@ function parseAuditActionFilter(value: string | null): AuditActionFilter {
   return "all";
 }
 
-function parseAuditOutcomeFilter(value: string | null): AuditOutcomeFilter {
-  if (value === "success" || value === "failure" || value === "denied") {
-    return value;
-  }
-  return "all";
-}
-
-function parseAuditActorFilter(value: string | null): AuditActorFilter {
-  if (value === "user" || value === "agent" || value === "system") {
-    return value;
-  }
-  return "all";
-}
-
-function parseAuditTypeFilter(value: string | null): AuditTypeFilter {
-  if (value === "connector" || value === "remote_device") {
-    return value;
-  }
-  return "all";
-}
-
 export const DEFAULT_AUDIT_FILTERS: AuditFilters = Object.freeze({
   type: "all",
   action: "all",
-  outcome: "all",
-  actorType: "all",
   timeRange: "any",
   resourceKey: "all",
-  threadId: null,
   runId: null,
-  limit: DEFAULT_AUDIT_PAGE_SIZE,
 });
 
-function isActionCompatibleWithType(
+export function actionsForAuditType(
+  type: AuditTypeFilter,
+): readonly AuditAction[] {
+  if (type === "connector") {
+    return CONNECTOR_AUDIT_HISTORY_ACTIONS;
+  }
+  if (type === "remote_device") {
+    return REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS;
+  }
+  return [
+    ...CONNECTOR_AUDIT_HISTORY_ACTIONS,
+    ...REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
+  ];
+}
+
+export function isActionCompatibleWithType(
   action: AuditActionFilter,
   type: AuditTypeFilter,
 ): boolean {
@@ -106,6 +104,10 @@ function isActionCompatibleWithType(
   return type === "connector"
     ? CONNECTOR_AUDIT_HISTORY_ACTIONS.includes(action)
     : REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS.includes(action);
+}
+
+export function encodeResourceKey(kind: AuditResourceKind, value: string) {
+  return `${kind}:${value}`;
 }
 
 export function parseResourceKey(key: string): AuditResourceSelection | null {
@@ -130,7 +132,7 @@ export function parseResourceKey(key: string): AuditResourceSelection | null {
   return null;
 }
 
-function isResourceCompatibleWithType(
+export function isResourceCompatibleWithType(
   resourceKey: string,
   type: AuditTypeFilter,
 ): boolean {
@@ -146,105 +148,12 @@ function isResourceCompatibleWithType(
     : parsed.kind !== "remote_device";
 }
 
-function parseTimeRange(value: string | null): AuditTimeRange {
-  if (value === "24h" || value === "7d" || value === "30d") {
-    return value;
-  }
-  return "any";
-}
-
-function parsePageSize(value: string | null): AuditPageSize {
-  if (value === "50") {
-    return 50;
-  }
-  if (value === "100") {
-    return 100;
-  }
-  return 25;
-}
-
-function parseOptionalUuid(value: string | null): string | null {
-  if (!value) {
-    return null;
-  }
-  return uuid().safeParse(value).success ? value : null;
-}
-
-export function parseAuditFilterSearchParams(
-  params: URLSearchParams,
-): AuditFilters {
-  const type = parseAuditTypeFilter(params.get("type"));
-  const rawAction = parseAuditActionFilter(params.get("action"));
-  const action = isActionCompatibleWithType(rawAction, type)
-    ? rawAction
-    : "all";
-  const outcome = parseAuditOutcomeFilter(params.get("outcome"));
-  const actorType = parseAuditActorFilter(params.get("actor"));
-
-  const rawResource = params.get("resource") ?? "all";
-  const resourceKey =
-    rawResource !== "all" &&
-    parseResourceKey(rawResource) !== null &&
-    isResourceCompatibleWithType(rawResource, type)
-      ? rawResource
-      : "all";
-
-  return {
-    type,
-    action,
-    outcome,
-    actorType,
-    timeRange: parseTimeRange(params.get("range")),
-    resourceKey,
-    threadId: parseOptionalUuid(params.get("threadId")),
-    runId: parseOptionalUuid(params.get("runId")),
-    limit: parsePageSize(params.get("limit")),
-  };
-}
-
-export function buildAuditFilterSearchParams(
-  filters: AuditFilters,
-): URLSearchParams {
-  const params = new URLSearchParams();
-  if (filters.type !== "all") {
-    params.set("type", filters.type);
-  }
-  if (filters.action !== "all") {
-    params.set("action", filters.action);
-  }
-  if (filters.outcome !== "all") {
-    params.set("outcome", filters.outcome);
-  }
-  if (filters.actorType !== "all") {
-    params.set("actor", filters.actorType);
-  }
-  if (filters.timeRange !== "any") {
-    params.set("range", filters.timeRange);
-  }
-  if (filters.resourceKey !== "all") {
-    params.set("resource", filters.resourceKey);
-  }
-  if (filters.threadId) {
-    params.set("threadId", filters.threadId);
-  }
-  if (filters.runId) {
-    params.set("runId", filters.runId);
-  }
-  if (filters.limit !== DEFAULT_AUDIT_PAGE_SIZE) {
-    params.set("limit", String(filters.limit));
-  }
-  return params;
-}
-
 export function hasActiveAuditFilters(filters: AuditFilters): boolean {
   return (
     filters.type !== "all" ||
     filters.action !== "all" ||
-    filters.outcome !== "all" ||
-    filters.actorType !== "all" ||
     filters.timeRange !== "any" ||
     filters.resourceKey !== "all" ||
-    filters.threadId !== null ||
     filters.runId !== null
   );
 }
@@ -266,7 +175,7 @@ export function formatShortId(id: string, head = 6, tail = 4): string {
   return `${id.slice(0, head)}…${id.slice(-tail)}`;
 }
 
-function formatConnectorSlug(slug: string): string {
+export function formatConnectorSlug(slug: string): string {
   return slug
     .split(/[-_]+/u)
     .filter(Boolean)
@@ -338,6 +247,86 @@ export function resolveEventPrimaryResource(
     return resolveRemoteDeviceResource(event, snapshot, fallbackDevice);
   }
   return resolveConnectorResource(event, snapshot, fallbackConnector);
+}
+
+export function mergeObservedResources(
+  existing: ReadonlyMap<string, AuditResourceOption>,
+  events: readonly AuditEvent[],
+  fallbackConnector: string,
+  fallbackDevice: string,
+): ReadonlyMap<string, AuditResourceOption> {
+  let next: Map<string, AuditResourceOption> | null = null;
+  const upsert = (option: AuditResourceOption) => {
+    const prev = (next ?? existing).get(option.key);
+    if (
+      prev &&
+      prev.label === option.label &&
+      prev.deleted === option.deleted
+    ) {
+      return;
+    }
+    next ??= new Map(existing);
+    next.set(option.key, option);
+  };
+
+  for (const event of events) {
+    const resolved = resolveEventPrimaryResource(
+      event,
+      fallbackConnector,
+      fallbackDevice,
+    );
+    if (event.type === "remote_device" && event.deviceId) {
+      upsert({
+        key: encodeResourceKey("remote_device", event.deviceId),
+        kind: "remote_device",
+        value: event.deviceId,
+        label: resolved.name,
+        deleted: resolved.deleted,
+      });
+    } else if (event.customConnectorId) {
+      upsert({
+        key: encodeResourceKey("custom_connector", event.customConnectorId),
+        kind: "custom_connector",
+        value: event.customConnectorId,
+        label: resolved.name,
+        deleted: resolved.deleted,
+      });
+    } else if (event.connectorSlug) {
+      upsert({
+        key: encodeResourceKey("connector", event.connectorSlug),
+        kind: "connector",
+        value: event.connectorSlug,
+        label: resolved.name,
+        deleted: false,
+      });
+    }
+  }
+  return next ?? existing;
+}
+
+export function combineResourceOptions(
+  observed: ReadonlyMap<string, AuditResourceOption>,
+  devices: readonly RemoteDeviceDirectoryItem[],
+  type: AuditTypeFilter,
+): readonly AuditResourceOption[] {
+  const merged = new Map(observed);
+  for (const device of devices) {
+    const key = encodeResourceKey("remote_device", device.id);
+    merged.set(key, {
+      key,
+      kind: "remote_device",
+      value: device.id,
+      label: device.displayName,
+      deleted: false,
+    });
+  }
+  return [...merged.values()]
+    .filter((option) => {
+      return isResourceCompatibleWithType(option.key, type);
+    })
+    .sort((left, right) => {
+      return left.label.localeCompare(right.label);
+    });
 }
 
 interface AuditDaySection {

@@ -60,7 +60,7 @@ export function PwaBackToChats() {
 // Workflows and Works are opened from Me, so each page steps back one
 // level toward it. Tab roots have no parent.
 function pwaParentPathname(route: RouteKey | null): PwaParentPathname | null {
-  if (route === "workflows" || route === "works" || route === "audit") {
+  if (route === "workflows" || route === "works") {
     return ROUTES.me;
   }
   if (isWorkflowDetailRouteKey(route)) {

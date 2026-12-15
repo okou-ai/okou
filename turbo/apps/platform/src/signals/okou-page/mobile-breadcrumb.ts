@@ -122,12 +122,6 @@ export const mobileBreadcrumb$ = computed(
         }),
         path: ROUTES.connectors,
       },
-      audit: {
-        label: i18n.t(($) => {
-          return $.auditHistory.title;
-        }),
-        path: ROUTES.audit,
-      },
       artifacts: {
         label: i18n.t(($) => {
           return $.appShell.sidebar.navigation.artifacts;

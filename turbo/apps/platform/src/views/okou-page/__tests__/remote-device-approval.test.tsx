@@ -1,4 +1,5 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
@@ -1600,7 +1601,7 @@ test("Add node provides a direct Mac download and copies the Linux installer ver
   });
 });
 
-test("an offline node opens last seen information", async () => {
+test("an offline node opens last seen information and its history stays scoped to that device", async () => {
   mockResourceDirectory();
   const offline = mockResourceHost();
   await setupPage({
@@ -1608,6 +1609,7 @@ test("an offline node opens last seen information", async () => {
     path: "/connectors?scope=remote-control&keywords=other",
     featureSwitches: {
       [FeatureSwitchKey.RemoteNodeSidebar]: true,
+      [FeatureSwitchKey.AuditEvents]: true,
     },
   });
   await findFastControl("link", /Build Mac.*Online/);
@@ -1617,6 +1619,19 @@ test("an offline node opens last seen information", async () => {
   expect(queryFastControl("link", "Desktop")).toBeNull();
   const dialog = await screen.findByRole("dialog", { name: "Build Mac" });
   expect(within(dialog).getByText(/Last seen/)).toBeInTheDocument();
+  click(await findFastControl("button", "Close", dialog));
+  const historyQueries: { type?: string; deviceId?: string }[] = [];
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    historyQueries.push({ type: query.type, deviceId: query.deviceId });
+    return respond(200, { events: [], nextCursor: null });
+  });
+  click(await screen.findByLabelText("More options for Build Mac"));
+  click(await findFastControl("menuitem", "Access history"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await within(settings).findByRole("heading", { name: "Access history" });
+  await waitFor(() => {
+    expect(historyQueries).toContainEqual({ type: "remote_device", deviceId });
+  });
 });
 
 test("a malformed device approval URL explains why access cannot be granted", async () => {

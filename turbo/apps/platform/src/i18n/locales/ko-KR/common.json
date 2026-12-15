@@ -96,7 +96,6 @@
         "works": "{{assistantName}}가(이) 작업하는 곳"
       },
       "rail": {
-        "audit": "감사",
         "workflows": "워크플로",
         "works": "작업"
       },
@@ -556,9 +555,9 @@
       "deviceCreated": "기기 추가됨",
       "deviceDeleted": "기기 삭제됨",
       "deviceRenamed": "기기 이름 변경됨",
-      "nodeAdded": "노드 추가됨",
-      "nodeRemoved": "노드 삭제됨",
-      "nodeShared": "노드 공유됨",
+      "nodeAdded": "컴퓨터 추가됨",
+      "nodeRemoved": "컴퓨터 제거됨",
+      "nodeShared": "컴퓨터 공유됨",
       "operationCompleted": "원격 작업 완료",
       "permissionChanged": "권한 업데이트됨",
       "requestCompleted": "커넥터 요청 완료",
@@ -580,15 +579,15 @@
       "yesterday": "어제, {{date}}"
     },
     "deletedMarker": "삭제됨",
+    "description": "접근을 허용한 커넥터 권한, 계정, 기기입니다. 이 워크스페이스에서의 내 활동만 표시됩니다.",
     "detail": {
       "access": "액세스",
       "accessAllowed": "허용됨",
       "accessBlocked": "비활성화됨",
+      "account": "계정",
       "actor": "수행자",
-      "ariaLabel": "감사 이벤트 세부 정보",
       "authMethod": "인증 방식",
       "changedFields": "변경된 필드",
-      "close": "이벤트 세부 정보 닫기",
       "conversation": "대화",
       "copyEventId": "이벤트 ID 복사",
       "copyRequestId": "요청 ID 복사",
@@ -596,18 +595,19 @@
       "copySessionId": "세션 ID 복사",
       "eventId": "이벤트 ID",
       "exitCode": "종료 코드",
+      "expired": "만료됨",
       "expiresAt": "{{date}}까지",
-      "occurredAt": "발생 시각",
+      "filterByRun": "이 실행으로 활동 필터링",
+      "manageConnector": "커넥터에서 관리",
+      "manageDevice": "기기 관리",
+      "occurredAt": "시간",
       "operation": "작업",
       "permission": "권한",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "권한",
       "reason": "사유",
       "request": "요청",
       "requestId": "요청 ID",
-      "resource": "리소스",
       "run": "실행",
-      "scopeNotice": "이 워크스페이스에서의 내 활동만 표시됩니다.",
       "sessionId": "세션 ID",
       "status": "상태",
       "technicalDetails": "기술 세부 정보"
@@ -631,19 +631,22 @@
       "conversation": "대화 {{id}}",
       "remoteDevice": "원격 기기"
     },
-    "inspectEventAriaLabel": "{{resource}}의 {{event}}",
+    "filters": {
+      "allEvents": "모든 이벤트",
+      "allResources": "모든 리소스",
+      "clearRunFilter": "실행 필터 지우기",
+      "deletedResourceOption": "{{name}} (삭제됨)",
+      "eventLabel": "이벤트",
+      "resourceLabel": "커넥터 또는 기기",
+      "runChip": "실행 {{id}}",
+      "timeRangeLabel": "기간",
+      "typeAriaLabel": "유형"
+    },
+    "loadMore": "더 불러오기",
     "outcomes": {
       "denied": "거부됨",
       "failure": "실패",
       "success": "성공"
-    },
-    "pagination": {
-      "loading": "이벤트 불러오는 중…",
-      "next": "다음",
-      "previous": "이전",
-      "rows": "행",
-      "rowsPerPage": "페이지당 행 수",
-      "showing": "{{start}}–{{end}} 표시 중"
     },
     "permissionActions": {
       "allow": "허용",
@@ -651,24 +654,34 @@
       "deny": "거부"
     },
     "states": {
-      "emptyDescription": "계정 변경 내역과 커넥터 및 원격 기기의 접근 권한 기록이 여기에 표시됩니다.",
-      "emptyFooter": "결과 없음",
-      "emptyTitle": "아직 보안 이벤트가 없습니다",
-      "errorDescription": "로그를 다시 불러와 주세요.",
-      "errorFooter": "로그를 사용할 수 없음",
-      "errorTitle": "보안 감사 로그를 불러올 수 없습니다",
-      "loadingFooter": "이벤트 불러오는 중…",
-      "noResultsTitle": "일치하는 이벤트가 없습니다",
-      "showAll": "모든 보안 이벤트 보기",
+      "clearFilters": "필터 지우기",
+      "emptyDescription": "계정이나 기기를 연결하거나 권한을 허용하면 여기에 표시됩니다.",
+      "emptyTitle": "아직 활동이 없습니다",
+      "errorDescription": "다시 시도해 주세요. 필터 설정은 유지됩니다.",
+      "errorTitle": "활동을 불러올 수 없습니다",
+      "loading": "활동 불러오는 중…",
+      "noResultsDescription": "다른 기간이나 필터를 선택해 보세요.",
+      "noResultsTitle": "일치하는 활동 없음",
       "tryAgain": "다시 시도",
       "viewConnectors": "커넥터 보기"
     },
-    "title": "보안 감사 로그",
+    "tabs": {
+      "all": "전체 활동",
+      "connectors": "커넥터",
+      "remoteDevices": "원격 기기"
+    },
+    "timeRanges": {
+      "any": "전체 기간",
+      "last24Hours": "지난 24시간",
+      "last30Days": "지난 30일",
+      "last7Days": "지난 7일"
+    },
+    "title": "접근 권한 기록",
     "upgrade": {
       "action": "Team으로 업그레이드",
       "description": "현재 요금제에서는 최근 이벤트 3개만 표시됩니다.",
       "memberHint": "워크스페이스 관리자에게 Team으로 업그레이드해 달라고 요청하세요.",
-      "title": "전체 감사 로그 보기"
+      "title": "전체 접근 권한 기록 보기"
     }
   },
   "auth": {

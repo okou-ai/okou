@@ -96,7 +96,6 @@
         "works": "{{assistantName}} 的工作渠道"
       },
       "rail": {
-        "audit": "稽核",
         "workflows": "工作流",
         "works": "渠道"
       },
@@ -556,9 +555,9 @@
       "deviceCreated": "已新增裝置",
       "deviceDeleted": "已刪除裝置",
       "deviceRenamed": "已重新命名裝置",
-      "nodeAdded": "已新增節點",
-      "nodeRemoved": "已刪除節點",
-      "nodeShared": "已分享節點",
+      "nodeAdded": "已新增電腦",
+      "nodeRemoved": "已移除電腦",
+      "nodeShared": "已分享電腦",
       "operationCompleted": "遠端操作已完成",
       "permissionChanged": "已更新操作權限",
       "requestCompleted": "連接器請求已完成",
@@ -580,15 +579,15 @@
       "yesterday": "昨天，{{date}}"
     },
     "deletedMarker": "已刪除",
+    "description": "你授予過存取權限的連接器、帳號和裝置。僅顯示你在目前工作區中的活動。",
     "detail": {
       "access": "存取狀態",
       "accessAllowed": "已允許",
       "accessBlocked": "已停用",
-      "actor": "操作者",
-      "ariaLabel": "稽核事件詳情",
+      "account": "帳號",
+      "actor": "操作人",
       "authMethod": "驗證方式",
       "changedFields": "變更欄位",
-      "close": "關閉事件詳情",
       "conversation": "對話",
       "copyEventId": "複製事件 ID",
       "copyRequestId": "複製請求 ID",
@@ -596,18 +595,19 @@
       "copySessionId": "複製工作階段 ID",
       "eventId": "事件 ID",
       "exitCode": "結束碼",
+      "expired": "已過期",
       "expiresAt": "有效期至 {{date}}",
-      "occurredAt": "發生時間",
+      "filterByRun": "依此 Run 篩選活動",
+      "manageConnector": "在連接器中管理",
+      "manageDevice": "管理裝置",
+      "occurredAt": "時間",
       "operation": "操作",
       "permission": "權限",
-      "permissionGrantItem": "{{permission}}（{{action}}）",
-      "permissions": "權限變更",
+      "permissions": "權限",
       "reason": "原因",
       "request": "請求",
       "requestId": "請求 ID",
-      "resource": "資源",
       "run": "Run",
-      "scopeNotice": "僅顯示你在目前工作區中的活動。",
       "sessionId": "工作階段 ID",
       "status": "狀態碼",
       "technicalDetails": "技術詳情"
@@ -631,19 +631,22 @@
       "conversation": "對話 {{id}}",
       "remoteDevice": "遠端裝置"
     },
-    "inspectEventAriaLabel": "{{resource}} 上的{{event}}",
+    "filters": {
+      "allEvents": "全部事件",
+      "allResources": "全部資源",
+      "clearRunFilter": "清除 Run 篩選",
+      "deletedResourceOption": "{{name}}（已刪除）",
+      "eventLabel": "事件",
+      "resourceLabel": "連接器或裝置",
+      "runChip": "Run {{id}}",
+      "timeRangeLabel": "時間範圍",
+      "typeAriaLabel": "類型"
+    },
+    "loadMore": "載入更多",
     "outcomes": {
       "denied": "已拒絕",
       "failure": "失敗",
       "success": "成功"
-    },
-    "pagination": {
-      "loading": "正在載入事件…",
-      "next": "下一頁",
-      "previous": "上一頁",
-      "rows": "每頁",
-      "rowsPerPage": "每頁筆數",
-      "showing": "第 {{start}}–{{end}} 筆"
     },
     "permissionActions": {
       "allow": "允許",
@@ -651,24 +654,34 @@
       "deny": "拒絕"
     },
     "states": {
-      "emptyDescription": "這裡會顯示帳號變更，以及連接器和遠端裝置的存取權限記錄。",
-      "emptyFooter": "無結果",
-      "emptyTitle": "尚無安全事件",
-      "errorDescription": "請重試以載入日誌。",
-      "errorFooter": "日誌無法使用",
-      "errorTitle": "無法載入安全稽核日誌",
-      "loadingFooter": "正在載入事件…",
-      "noResultsTitle": "沒有符合的事件",
-      "showAll": "查看所有安全事件",
+      "clearFilters": "清除篩選",
+      "emptyDescription": "連接帳號或裝置、允許權限後，紀錄會顯示在這裡。",
+      "emptyTitle": "尚無活動紀錄",
+      "errorDescription": "請重試載入活動，目前篩選條件會保留。",
+      "errorTitle": "無法載入活動",
+      "loading": "正在載入活動…",
+      "noResultsDescription": "換個時間範圍或篩選條件試試。",
+      "noResultsTitle": "沒有符合的活動",
       "tryAgain": "重試",
       "viewConnectors": "檢視連接器"
     },
-    "title": "安全稽核日誌",
+    "tabs": {
+      "all": "全部活動",
+      "connectors": "連接器",
+      "remoteDevices": "遠端裝置"
+    },
+    "timeRanges": {
+      "any": "全部時間",
+      "last24Hours": "過去 24 小時",
+      "last30Days": "過去 30 天",
+      "last7Days": "過去 7 天"
+    },
+    "title": "授權紀錄",
     "upgrade": {
       "action": "升級至 Team",
       "description": "目前方案僅顯示最近 3 筆記錄。",
       "memberHint": "請聯絡工作區管理員升級至 Team。",
-      "title": "查看完整稽核記錄"
+      "title": "查看完整授權紀錄"
     }
   },
   "auth": {

@@ -97,7 +97,6 @@
         "works": "Où {{assistantName}} travaille"
       },
       "rail": {
-        "audit": "Audit",
         "workflows": "Workflows",
         "works": "Travail"
       },
@@ -561,9 +560,9 @@
       "deviceCreated": "Appareil ajouté",
       "deviceDeleted": "Appareil supprimé",
       "deviceRenamed": "Appareil renommé",
-      "nodeAdded": "Nœud ajouté",
-      "nodeRemoved": "Nœud supprimé",
-      "nodeShared": "Nœud partagé",
+      "nodeAdded": "Ordinateur ajouté",
+      "nodeRemoved": "Ordinateur retiré",
+      "nodeShared": "Ordinateur partagé",
       "operationCompleted": "Opération distante terminée",
       "permissionChanged": "Autorisation mise à jour",
       "requestCompleted": "Requête de connecteur terminée",
@@ -585,15 +584,15 @@
       "yesterday": "Hier, {{date}}"
     },
     "deletedMarker": "Supprimé",
+    "description": "Autorisations de connecteurs, comptes et appareils auxquels vous avez donné accès. Seule votre activité dans cet espace de travail est affichée.",
     "detail": {
       "access": "Accès",
       "accessAllowed": "Autorisé",
       "accessBlocked": "Désactivé",
-      "actor": "Acteur",
-      "ariaLabel": "Détails de l’événement d’audit",
+      "account": "Compte",
+      "actor": "Effectué par",
       "authMethod": "Authentification",
       "changedFields": "Champs modifiés",
-      "close": "Fermer les détails de l’événement",
       "conversation": "Conversation",
       "copyEventId": "Copier l’ID d’événement",
       "copyRequestId": "Copier l’ID de requête",
@@ -601,18 +600,19 @@
       "copySessionId": "Copier l’ID de session",
       "eventId": "ID d’événement",
       "exitCode": "Code de sortie",
+      "expired": "Expiré",
       "expiresAt": "Jusqu’au {{date}}",
-      "occurredAt": "Date et heure",
+      "filterByRun": "Filtrer l’activité par cette exécution",
+      "manageConnector": "Gérer dans Connecteurs",
+      "manageDevice": "Gérer l’appareil",
+      "occurredAt": "Date",
       "operation": "Opération",
       "permission": "Autorisation",
-      "permissionGrantItem": "{{permission}} ({{action}})",
       "permissions": "Autorisations",
       "reason": "Motif",
       "request": "Requête",
       "requestId": "ID de requête",
-      "resource": "Ressource",
       "run": "Exécution",
-      "scopeNotice": "Seule votre activité dans cet espace de travail est affichée.",
       "sessionId": "ID de session",
       "status": "Statut",
       "technicalDetails": "Détails techniques"
@@ -636,19 +636,22 @@
       "conversation": "Conversation {{id}}",
       "remoteDevice": "Appareil distant"
     },
-    "inspectEventAriaLabel": "{{event}} sur {{resource}}",
+    "filters": {
+      "allEvents": "Tous les événements",
+      "allResources": "Toutes les ressources",
+      "clearRunFilter": "Effacer le filtre d’exécution",
+      "deletedResourceOption": "{{name}} (Supprimé)",
+      "eventLabel": "Événement",
+      "resourceLabel": "Connecteur ou appareil",
+      "runChip": "Exécution {{id}}",
+      "timeRangeLabel": "Période",
+      "typeAriaLabel": "Type"
+    },
+    "loadMore": "Charger plus",
     "outcomes": {
       "denied": "Refusé",
       "failure": "Échec",
       "success": "Réussi"
-    },
-    "pagination": {
-      "loading": "Chargement des événements…",
-      "next": "Suivant",
-      "previous": "Précédent",
-      "rows": "Lignes",
-      "rowsPerPage": "Lignes par page",
-      "showing": "Affichage de {{start}}–{{end}}"
     },
     "permissionActions": {
       "allow": "autoriser",
@@ -656,24 +659,34 @@
       "deny": "refuser"
     },
     "states": {
-      "emptyDescription": "Les modifications de comptes et les droits d’accès aux connecteurs et aux appareils distants apparaîtront ici.",
-      "emptyFooter": "Aucun résultat",
-      "emptyTitle": "Aucun événement de sécurité pour le moment",
-      "errorDescription": "Réessayez de charger le journal.",
-      "errorFooter": "Journal indisponible",
-      "errorTitle": "Impossible de charger le journal de sécurité",
-      "loadingFooter": "Chargement des événements…",
-      "noResultsTitle": "Aucun événement correspondant",
-      "showAll": "Voir tous les événements de sécurité",
+      "clearFilters": "Effacer les filtres",
+      "emptyDescription": "Lorsque vous connectez un compte ou un appareil, ou accordez une autorisation, cela apparaît ici.",
+      "emptyTitle": "Aucune activité pour le moment",
+      "errorDescription": "Réessayez de charger votre activité. Vos filtres sont conservés.",
+      "errorTitle": "Impossible de charger l’activité",
+      "loading": "Chargement de l’activité…",
+      "noResultsDescription": "Essayez une autre période ou un autre filtre.",
+      "noResultsTitle": "Aucune activité correspondante",
       "tryAgain": "Réessayer",
       "viewConnectors": "Voir les connecteurs"
     },
-    "title": "Journal d’audit de sécurité",
+    "tabs": {
+      "all": "Toute l’activité",
+      "connectors": "Connecteurs",
+      "remoteDevices": "Appareils distants"
+    },
+    "timeRanges": {
+      "any": "Toute période",
+      "last24Hours": "Dernières 24 heures",
+      "last30Days": "30 derniers jours",
+      "last7Days": "7 derniers jours"
+    },
+    "title": "Historique des accès",
     "upgrade": {
       "action": "Passer à Team",
       "description": "Votre forfait affiche uniquement les 3 derniers événements.",
       "memberHint": "Demandez à un administrateur de l’espace de travail de passer à Team.",
-      "title": "Voir le journal d’audit complet"
+      "title": "Voir l’historique des accès complet"
     }
   },
   "auth": {
