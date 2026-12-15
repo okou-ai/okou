@@ -500,11 +500,15 @@ where
         tokio::pin!(drained_notified);
         drained_notified.as_mut().enable();
         let stdin_full = status.is_none() && pending.load(Ordering::Acquire) >= STDIN_BUFFER_BYTES;
+        // Yamux 0.14.1 registers a reader for FIN/RST even with zero
+        // capacity and unread data. By 1 MiB the HTTP upgrade prefix is
+        // exhausted. Generic AsyncRead does not guarantee this behavior.
+        let input: &mut [u8] = if stdin_full { &mut [] } else { &mut in_buf };
         // After reap, finish an in-flight frame before a client EOF can end the drain.
-        let read_client = !stdin_full && (status.is_none() || !writing);
+        let read_client = status.is_none() || !writing;
         tokio::select! {
             () = &mut drained_notified, if stdin_full => {}
-            read = reader.read(&mut in_buf), if read_client => {
+            read = reader.read(input), if read_client => {
                 // After reap only a disconnect matters. Keep the leader's result.
                 let read = match read {
                     Ok(0) | Err(_) if status.is_some() => break,

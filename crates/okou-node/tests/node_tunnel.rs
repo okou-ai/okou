@@ -87,6 +87,8 @@ async fn start_node() -> Node {
 }
 
 async fn start_node_with(keys: Arc<TicketKeys>) -> Node {
+    // Give worker processes the same activity logging as in-process services.
+    okou_node::configure_activity_log(true, false);
     let home = std::env::temp_dir();
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
@@ -590,40 +592,100 @@ async fn wait_for_exit(pids: &[i32]) -> Vec<i32> {
     survivors
 }
 
+// Allow 64 KiB for the child pipe on top of the 1 MiB stdin queue.
+const STALLED_STDIN_FRAMES: usize = 17;
+
 #[tokio::test]
 async fn resetting_an_argv_exec_stream_ends_its_process_group_and_records_the_cancel() {
     let node = start_node().await;
+    check_argv_reset(&node, 0).await;
+}
+
+#[tokio::test]
+async fn resetting_an_argv_stream_with_stalled_stdin_cancels_only_that_exec() {
+    let node = start_node().await;
+    check_argv_reset(&node, STALLED_STDIN_FRAMES).await;
+}
+
+#[tokio::test]
+async fn resetting_an_argv_stream_with_stalled_stdin_reaches_the_worker() {
+    use okou_node::node::worker::Worker;
+    let node = start_node().await;
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_okou-node"));
+    node.ctx.set_worker(Some(
+        Worker::start(exe, env!("CARGO_PKG_VERSION")).await.unwrap(),
+    ));
+    // Also exhaust the receive window between the supervisor and worker.
+    check_argv_reset(&node, 256).await;
+}
+
+async fn check_argv_reset(node: &Node, frames: usize) {
     let exec_ticket = ticket(&["svc:exec"]);
-    let mut client = Client::connect(&node).await;
+    let mut client = Client::connect(node).await;
     client.hello(&exec_ticket, "cli").await;
+    let thread_id = uuid::Uuid::new_v4().to_string();
     // The shell and its background child share the exec's process group.
-    let mut pending = start_exec(
+    let mut pending = start_exec_with_headers(
         &mut client,
         &exec_ticket,
         json!({ "argv": ["/bin/sh", "-c", "sleep 30 & echo $$ $!; wait"] }),
+        &format!("X-Okou-Thread-Id: {thread_id}\r\n"),
     )
     .await;
     let mut decoder = exec_codec::Decoder::default();
     let pids = shell_and_sleep_pids(&mut client, &mut decoder, &mut pending).await;
     assert_eq!(pids.len(), 2);
+    if frames > 0 {
+        // Neither process reads stdin. The relay may run out of credit.
+        let frame = exec_codec::encode(exec_codec::STDIN, &vec![42; exec_codec::MAX_PAYLOAD_BYTES]);
+        let stream = client.stream();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            for _ in 0..STALLED_STDIN_FRAMES {
+                stream.write_all(&frame).await.unwrap();
+            }
+            stream.flush().await.unwrap();
+        })
+        .await
+        .expect("could not fill stdin");
+        if frames > STALLED_STDIN_FRAMES {
+            let flood = async {
+                for _ in STALLED_STDIN_FRAMES..frames {
+                    stream.write_all(&frame).await.unwrap();
+                }
+            };
+            assert!(
+                tokio::time::timeout(Duration::from_millis(500), flood)
+                    .await
+                    .is_err(),
+                "stalled input should backpressure the client"
+            );
+        }
+    }
     assert!(pids.iter().all(|pid| process_alive(*pid)));
     client.active.take();
+    let pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({ "argv": ["/bin/sh", "-c", "exit 0"] }),
+    )
+    .await;
+    let messages = read_exec_messages(&mut client, pending).await;
+    let exit: exec_codec::ExitPayload =
+        serde_json::from_slice(&messages.last().unwrap().1).unwrap();
+    assert_eq!(exit.code, Some(0));
     let survivors = wait_for_exit(&pids).await;
     assert!(
         survivors.is_empty(),
         "exec processes {survivors:?} survived stream reset"
     );
 
-    let shell_pid = pids[0];
-    let cancelled = activity_records(1, |record| {
-        record["pid"] == shell_pid && record["status"] == "cancelled"
+    let records = activity_records(2, |record| {
+        record["threadId"] == thread_id && record["pid"] == pids[0]
     })
     .await;
-    assert_eq!(
-        cancelled.len(),
-        1,
-        "no cancelled activity record for exec {shell_pid}"
-    );
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records[0]["status"], "running");
+    assert_eq!(records[1]["status"], "cancelled");
 }
 
 #[tokio::test]
@@ -1706,18 +1768,32 @@ async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
     assert_eq!(exit.signal.as_deref(), Some("TERM"));
 
     // 2. Streaming > STDIN_BUFFER_BYTES (1 MiB) through `cat` must not deadlock on backpressure.
-    let pending = start_exec(&mut client, &exec_ticket, json!({ "argv": ["/bin/cat"] })).await;
+    // Keep the pipe full until the client has queued more than 1 MiB.
+    let dir = tempfile::tempdir().unwrap();
+    let pending = start_exec(
+        &mut client,
+        &exec_ticket,
+        json!({
+            "argv": ["/bin/sh", "-c", "while [ ! -f ready ]; do sleep 0.01; done; exec /bin/cat"],
+            "cwd": dir.path()
+        }),
+    )
+    .await;
     let stream = client.active.take().unwrap();
     let (mut reader, mut writer) = tokio::io::split(stream);
     let total_chunks = 48usize;
     let chunk_len = 32 * 1024usize;
     let total_bytes = total_chunks * chunk_len;
 
+    let ready = dir.path().join("ready");
     let writer_task = tokio::spawn(async move {
         for i in 0..total_chunks {
             let chunk = vec![(i % 251) as u8; chunk_len];
             let frame = exec_codec::encode(exec_codec::STDIN, &chunk);
             writer.write_all(&frame).await.unwrap();
+            if (i + 1) * chunk_len == STALLED_STDIN_FRAMES * exec_codec::MAX_PAYLOAD_BYTES {
+                std::fs::write(&ready, b"").unwrap();
+            }
         }
         writer
             .write_all(&exec_codec::encode(exec_codec::STDIN_EOF, b""))
@@ -1735,7 +1811,12 @@ async fn argv_exec_timeout_and_backpressured_stdin_complete_cleanly() {
         loop {
             while let Some((msg_type, payload)) = decoder.next_message().unwrap() {
                 match msg_type {
-                    exec_codec::STDOUT => received += payload.len(),
+                    exec_codec::STDOUT => {
+                        for byte in payload {
+                            assert_eq!(byte, (received / chunk_len) as u8);
+                            received += 1;
+                        }
+                    }
                     exec_codec::EXIT => {
                         exit_payload = Some(
                             serde_json::from_slice::<exec_codec::ExitPayload>(&payload).unwrap(),
