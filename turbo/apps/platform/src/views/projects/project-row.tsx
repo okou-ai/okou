@@ -35,7 +35,6 @@ import {
   buttonVariants,
   Dialog,
   DialogTrigger,
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -68,9 +67,10 @@ import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.t
 import { ChatThreadMenuShortcut } from "../okou-page/chat-thread-menu-shortcut.tsx";
 import { HoverScrollTitle } from "../okou-page/hover-scroll-title.tsx";
 import { useTitleReveal } from "../okou-page/use-title-reveal.ts";
-import type {
-  ChatThreadListRow,
-  ProjectChatThreadListRow,
+import {
+  projectRowKey,
+  type ChatThreadListRow,
+  type ProjectChatThreadListRow,
 } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { selectChatThreadFilter$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
@@ -181,15 +181,29 @@ interface ProjectMenuProps {
   touch: boolean;
   indicator: ProjectIndicatorState | null;
   rowIndex: number;
-  expanded: boolean;
 }
 
-function LocalProjectMenu(props: ProjectMenuProps) {
+type ProjectPopupProps = Pick<ProjectChatThreadListRow, "project" | "expanded">;
+
+export function ProjectMenuPopup({
+  row,
+  nodeSidebar,
+}: {
+  row: ProjectChatThreadListRow;
+  nodeSidebar: boolean;
+}) {
+  if (nodeSidebar && row.project.connectionId && row.project.path) {
+    return <LocalProjectMenu project={row.project} expanded={row.expanded} />;
+  }
+  return <ProjectMenuContent project={row.project} expanded={row.expanded} />;
+}
+
+function LocalProjectMenu(props: ProjectPopupProps) {
   const devices = useLastResolved(remoteDeviceDirectory$);
   const device = projectDevice(devices, props.project.connectionId);
   return (
     <Dialog>
-      <ProjectMenu {...props} device={device} />
+      <ProjectMenuContent {...props} device={device} />
       {device?.services && <ServiceDialogContent device={device} />}
     </Dialog>
   );
@@ -233,14 +247,60 @@ function ProjectPermissionsItem({
   );
 }
 
-function ProjectMenu({
+function ProjectMenuTrigger({
   project,
   touch,
   indicator,
   rowIndex,
+}: ProjectMenuProps) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenuTrigger
+      payload={projectRowKey(project.id)}
+      data-project-menu-id={project.id}
+      render={
+        <Button
+          variant="quiet"
+          size="icon-sm"
+          iconSize="md"
+          className={cn(
+            "group/project-menu pointer-events-auto shrink-0",
+            touch && "min-h-11 min-w-11",
+          )}
+          aria-label={t(
+            ($) => {
+              return $.projects.options;
+            },
+            {
+              name: project.name,
+            },
+          )}
+        />
+      }
+    >
+      {indicator !== null ? (
+        <>
+          <span
+            aria-hidden="true"
+            data-testid="project-state-indicator"
+            className="flex items-center justify-center md:group-hover/project:hidden group-focus-visible/project-menu:hidden md:group-data-[popup-open]/project-menu:hidden"
+          >
+            <ChatThreadStateIndicator state={indicator} rowIndex={rowIndex} />
+          </span>
+          <Ellipsis className="hidden md:group-hover/project:block group-focus-visible/project-menu:block md:group-data-[popup-open]/project-menu:block" />
+        </>
+      ) : (
+        <Ellipsis />
+      )}
+    </DropdownMenuTrigger>
+  );
+}
+
+function ProjectMenuContent({
+  project,
   expanded,
   device,
-}: ProjectMenuProps & { device?: RemoteDeviceDirectoryItem }) {
+}: ProjectPopupProps & { device?: RemoteDeviceDirectoryItem }) {
   const { t } = useTranslation();
   const editor = useSet(openProjectEditor$);
   const setArchived = useSet(setProjectArchived$);
@@ -249,101 +309,62 @@ function ProjectMenu({
   const open = useSet(setProjectDialog$);
   const dialog = useGet(projectDialog$);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        data-project-menu-id={project.id}
-        render={
-          <Button
-            variant="quiet"
-            size="icon-sm"
-            iconSize="md"
-            className={cn(
-              "group/project-menu pointer-events-auto shrink-0",
-              touch && "min-h-11 min-w-11",
-            )}
-            aria-label={t(
-              ($) => {
-                return $.projects.options;
-              },
-              {
-                name: project.name,
-              },
-            )}
-          />
-        }
+    <DropdownMenuContent
+      align="end"
+      finalFocus={dialog ? false : undefined}
+      data-project-menu-content-id={project.id}
+    >
+      <ProjectMoveMenuItems project={project} />
+      <ProjectFoldMenuItem project={project} expanded={expanded} />
+      {device && <ProjectPermissionsItem device={device} />}
+      <DropdownMenuItem
+        aria-keyshortcuts={rename.ariaKeyShortcuts}
+        onClick={() => {
+          return editor({ projectId: project.id }, project.name);
+        }}
       >
-        {indicator !== null ? (
-          <>
-            <span
-              aria-hidden="true"
-              data-testid="project-state-indicator"
-              className="flex items-center justify-center md:group-hover/project:hidden group-focus-visible/project-menu:hidden md:group-data-[popup-open]/project-menu:hidden"
-            >
-              <ChatThreadStateIndicator state={indicator} rowIndex={rowIndex} />
-            </span>
-            <Ellipsis className="hidden md:group-hover/project:block group-focus-visible/project-menu:block md:group-data-[popup-open]/project-menu:block" />
-          </>
+        <Pencil size={16} />
+        {t(($) => {
+          return $.projects.rename;
+        })}
+        <ChatThreadMenuShortcut shortcut={rename.binding} />
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        aria-keyshortcuts={toggleArchive.ariaKeyShortcuts}
+        onClick={() => {
+          detach(
+            setArchived(project.id, !project.archived, signal),
+            Reason.DomCallback,
+          );
+        }}
+      >
+        {project.archived ? (
+          <ArchiveRestore size={16} />
         ) : (
-          <Ellipsis />
+          <Archive size={16} />
         )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        finalFocus={dialog ? false : undefined}
-        data-project-menu-content-id={project.id}
+        {project.archived
+          ? t(($) => {
+              return $.chat.sidebar.unarchive;
+            })
+          : t(($) => {
+              return $.chat.sidebar.archive;
+            })}
+        <ChatThreadMenuShortcut shortcut={toggleArchive.binding} />
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        className="text-destructive focus:text-destructive"
+        onClick={() => {
+          return open({ kind: "delete", projectId: project.id });
+        }}
       >
-        <ProjectMoveMenuItems project={project} />
-        <ProjectFoldMenuItem project={project} expanded={expanded} />
-        {device && <ProjectPermissionsItem device={device} />}
-        <DropdownMenuItem
-          aria-keyshortcuts={rename.ariaKeyShortcuts}
-          onClick={() => {
-            return editor({ projectId: project.id }, project.name);
-          }}
-        >
-          <Pencil size={16} />
-          {t(($) => {
-            return $.projects.rename;
-          })}
-          <ChatThreadMenuShortcut shortcut={rename.binding} />
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          aria-keyshortcuts={toggleArchive.ariaKeyShortcuts}
-          onClick={() => {
-            detach(
-              setArchived(project.id, !project.archived, signal),
-              Reason.DomCallback,
-            );
-          }}
-        >
-          {project.archived ? (
-            <ArchiveRestore size={16} />
-          ) : (
-            <Archive size={16} />
-          )}
-          {project.archived
-            ? t(($) => {
-                return $.chat.sidebar.unarchive;
-              })
-            : t(($) => {
-                return $.chat.sidebar.archive;
-              })}
-          <ChatThreadMenuShortcut shortcut={toggleArchive.binding} />
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="text-destructive focus:text-destructive"
-          onClick={() => {
-            return open({ kind: "delete", projectId: project.id });
-          }}
-        >
-          <Trash size={16} />
-          {t(($) => {
-            return $.projects.delete;
-          })}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        <Trash size={16} />
+        {t(($) => {
+          return $.projects.delete;
+        })}
+      </DropdownMenuItem>
+    </DropdownMenuContent>
   );
 }
 
@@ -353,23 +374,16 @@ function ProjectActions({
   layout,
   indicator,
   rowIndex,
-  expanded,
   active,
 }: ProjectRowProps & {
   indicator: ProjectIndicatorState | null;
   rowIndex: number;
-  expanded: boolean;
   active: boolean;
 }) {
   const { t } = useTranslation();
   // The state glyph stands where the menu dots would, so it keeps the menu
   // visible at rest and only the other actions wait for hover or focus.
   const resting = indicator !== null;
-  const sidebar = useLastResolved(nodeSidebarEnabled$);
-  const Menu =
-    sidebar && project.connectionId && project.path
-      ? LocalProjectMenu
-      : ProjectMenu;
   const label = t(
     ($) => {
       return $.projects.openHome;
@@ -384,40 +398,37 @@ function ProjectActions({
         layout === "list" ? "gap-1" : "gap-0.5",
       )}
     >
-      <TooltipProvider delay={200}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Link
-                pathname="/projects/:projectId"
-                options={{ pathParams: { projectId: project.id } }}
-                aria-label={label}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  buttonVariants({
-                    variant: "quiet",
-                    size: "icon-sm",
-                    iconSize: "md",
-                  }),
-                  "pointer-events-auto shrink-0",
-                  touch && "min-h-11 min-w-11",
-                  resting &&
-                    "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 group-has-[[data-popup-open]]/project:opacity-100",
-                )}
-              />
-            }
-          >
-            <Plus />
-          </TooltipTrigger>
-          <TooltipContent>{label}</TooltipContent>
-        </Tooltip>
-      </TooltipProvider>
-      <Menu
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Link
+              pathname="/projects/:projectId"
+              options={{ pathParams: { projectId: project.id } }}
+              aria-label={label}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                buttonVariants({
+                  variant: "quiet",
+                  size: "icon-sm",
+                  iconSize: "md",
+                }),
+                "pointer-events-auto shrink-0",
+                touch && "min-h-11 min-w-11",
+                resting &&
+                  "md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/project:opacity-100 group-focus-within/project:opacity-100 group-has-[[data-popup-open]]/project:opacity-100",
+              )}
+            />
+          }
+        >
+          <Plus />
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+      <ProjectMenuTrigger
         project={project}
         touch={touch}
         indicator={indicator}
         rowIndex={rowIndex}
-        expanded={expanded}
       />
     </div>
   );
@@ -548,7 +559,6 @@ export function ProjectRow({
         layout={layout}
         indicator={indicator}
         rowIndex={rowIndex}
-        expanded={expanded}
         active={active}
       />
     </div>

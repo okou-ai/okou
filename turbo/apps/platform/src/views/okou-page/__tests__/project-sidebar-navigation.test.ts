@@ -366,7 +366,7 @@ function conversation(id: string) {
     return link!;
   });
 }
-async function rowMenu(id: string) {
+async function rowMenuTrigger(id: string) {
   const link = await conversation(id);
   const row =
     link.closest<HTMLElement>("[data-chat-thread-id]") ??
@@ -377,9 +377,42 @@ async function rowMenu(id: string) {
       '[data-chat-thread-id="' + id + '"] button[aria-label="Open chat menu"]',
     );
   expect(trigger).toBeVisible();
-  click(trigger!);
+  return trigger!;
+}
+async function rowMenu(id: string) {
+  click(await rowMenuTrigger(id));
   click(await screen.findByText("Move to Project", { exact: true }));
 }
+
+test("Switching between a chat and a Project menu moves only the last chosen chat", async () => {
+  const ws = await membershipPage(context);
+  const first = await rowMenuTrigger(ws.outside.id);
+  click(first);
+  await screen.findByText("Move to Project", { exact: true });
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(first).toHaveFocus();
+  });
+
+  const projectMenu = await findFastControl("button", "Options for Launch");
+  click(projectMenu);
+  await screen.findByRole("menu");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(projectMenu).toHaveFocus();
+  });
+
+  await rowMenu(ws.member.id);
+  const picker = await screen.findByRole("dialog");
+  click(await findFastControl("button", "Research", picker));
+  await ws.received;
+  ws.save.resolve();
+  expect(ws.requests).toStrictEqual([
+    { chat: ws.member.id, project: ws.research.id },
+  ]);
+  expect(location.pathname).toBe(ws.path);
+});
+
 test("projects-028 Creating Campaign on a conversation keeps exactly one membership across navigation and project confirmation", async () => {
   const w = await workspace("create");
   await rowMenu(w.member.id);
