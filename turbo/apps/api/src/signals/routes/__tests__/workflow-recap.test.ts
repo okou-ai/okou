@@ -1,8 +1,7 @@
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { server } from "../../../mocks/server";
 import { sharedThreadRoutes } from "../shared-threads";
-import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import {
   mockGoogleText,
   VERTEX_TEXT_URL,
@@ -16,9 +15,10 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { readWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
+import { env } from "../../../lib/env";
 import { createDeferredPromise } from "../../utils";
 import { workflowsRoutes } from "../workflows";
 import {
@@ -26,9 +26,9 @@ import {
   okouTokenFromExecution,
   requireOrgId,
 } from "./helpers/chat-events-fixture";
+import { mockR2BundleSigning } from "./helpers/execution-content-bundle";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
-import { installWorkflowVolumeS3Fixture } from "./helpers/workflow-volume-s3";
 
 const context = testContext();
 const app = setupApp({ context, routes: workflowsRoutes });
@@ -49,9 +49,79 @@ const revised = Object.freeze({
     "flowchart TD\n  A[Review requests] --> B[Ask for approval] --> C[Drafts]",
 });
 
+beforeEach(() => {
+  mockR2BundleSigning();
+  context.mocks.s3.useRealGetObject.mockReturnValue(true);
+  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
+  context.mocks.s3.useRealUploads.mockReturnValue(true);
+  const bucket = `https://${env("R2_USER_STORAGES_BUCKET_NAME")}.${env("R2_ACCOUNT_ID")}.r2.cloudflarestorage.com`;
+  const bundles = `${bucket}/bundles/v1/*`;
+  const archives = `${bucket}/workflow-attachments/*`;
+  const objects = new Map<string, ArrayBuffer>();
+  // The step.md archive is uploaded as a single part and read after completion.
+  const uploads = new Map<string, { path: string; part?: ArrayBuffer }>();
+  server.use(
+    http.head(bundles, ({ request }) => {
+      const body = objects.get(new URL(request.url).pathname);
+      return body
+        ? new HttpResponse(null, {
+            headers: { "Content-Length": String(body.byteLength) },
+          })
+        : new HttpResponse(null, { status: 404 });
+    }),
+    http.put(bundles, async ({ request }) => {
+      const { pathname } = new URL(request.url);
+      if (
+        request.headers.get("If-None-Match") === "*" &&
+        objects.has(pathname)
+      ) {
+        return new HttpResponse(null, { status: 412 });
+      }
+      objects.set(pathname, await request.arrayBuffer());
+      return new HttpResponse(null);
+    }),
+    http.post(archives, ({ request }) => {
+      const { pathname, searchParams } = new URL(request.url);
+      if (searchParams.has("uploads")) {
+        const uploadId = randomUUID();
+        uploads.set(uploadId, { path: pathname });
+        return HttpResponse.xml(
+          `<InitiateMultipartUploadResult><UploadId>${uploadId}</UploadId></InitiateMultipartUploadResult>`,
+        );
+      }
+      const uploadId = searchParams.get("uploadId") ?? "";
+      const upload = uploads.get(uploadId);
+      if (!upload?.part || upload.path !== pathname) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      uploads.delete(uploadId);
+      objects.set(pathname, upload.part);
+      return HttpResponse.xml("<CompleteMultipartUploadResult/>");
+    }),
+    http.put(archives, async ({ request }) => {
+      const { pathname, searchParams } = new URL(request.url);
+      const upload = uploads.get(searchParams.get("uploadId") ?? "");
+      if (upload?.path !== pathname || searchParams.get("partNumber") !== "1") {
+        return new HttpResponse(null, { status: 400 });
+      }
+      upload.part = await request.arrayBuffer();
+      return new HttpResponse(null, { headers: { ETag: '"part-1"' } });
+    }),
+    http.get(`${bucket}/*`, ({ request }) => {
+      const body = objects.get(new URL(request.url).pathname);
+      return body
+        ? new HttpResponse(body, {
+            headers: { "Content-Length": String(body.byteLength) },
+          })
+        : HttpResponse.xml("<Error><Code>NoSuchKey</Code></Error>", {
+            status: 404,
+          });
+    }),
+  );
+});
+
 test("workflow-recap-001 saves both views in a single message regardless of the creator's switch", async () => {
   const { actor } = await fixture.entitledChatActor();
-  installWorkflowVolumeS3Fixture(context);
   await updateFeatureSwitchesForUser(
     context,
     { ...actor, orgId: requireOrgId(actor) },
@@ -104,7 +174,6 @@ test("workflow-recap-001 saves both views in a single message regardless of the 
   if (!original) {
     throw new Error("Missing workflow recap");
   }
-  installSharedThreadStorage(context);
   const shares = setupApp({ context, routes: sharedThreadRoutes })(
     sharedThreadsContract,
   );
@@ -194,7 +263,6 @@ test("workflow-recap-002 refreshes from saved files and instructions only for au
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
   };
-  installWorkflowVolumeS3Fixture(context);
   await updateFeatureSwitchesForUser(context, owner, {
     [FeatureSwitchKey.WorkflowRecap]: true,
   });
@@ -294,7 +362,6 @@ test("workflow-recap-003 discards generation that races a private edit", async (
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
   };
-  installWorkflowVolumeS3Fixture(context);
   await updateFeatureSwitchesForUser(context, owner, {
     [FeatureSwitchKey.WorkflowRecap]: true,
   });
@@ -342,7 +409,6 @@ test("workflow-recap-004 leaves legacy workflows untouched until a content edit,
     userId: "user_" + randomUUID(),
     orgId: "org_" + randomUUID(),
   };
-  installWorkflowVolumeS3Fixture(context);
   await updateFeatureSwitchesForUser(context, owner, {
     [FeatureSwitchKey.WorkflowRecap]: true,
   });
