@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-
 SCRIPT_PATH = Path(__file__).resolve().with_name("check-compose-effects.py")
 SPEC = importlib.util.spec_from_file_location("check_compose_effects", SCRIPT_PATH)
 assert SPEC is not None and SPEC.loader is not None
@@ -35,7 +34,9 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             findings = MODULE.violations(root)
             self.assertEqual(2, len(findings))
-            self.assertTrue(all("LiveDestinationBackHandler" in item for item in findings))
+            self.assertTrue(
+                all("LiveDestinationBackHandler" in item for item in findings)
+            )
 
     def test_allows_raw_back_handler_in_boundary_files_and_named_wrappers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -120,6 +121,19 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             findings = MODULE.violations(root)
             self.assertEqual(4, len(findings))
+
+    def test_checks_template_expressions_but_ignores_quoted_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/Template.kt",
+                'val label = "Use ${if (ready) "BackHandler" else "None"}"\n'
+                'val text = "Result ${androidx.activity.compose.BackHandler {}}"\n',
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(1, len(findings))
+            self.assertIn("Template.kt:2:", findings[0])
 
     def test_ignores_comments_strings_and_tests_but_strips_backticks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
