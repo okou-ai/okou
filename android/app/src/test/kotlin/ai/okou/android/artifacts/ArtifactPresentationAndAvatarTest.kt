@@ -1240,6 +1240,97 @@ class ArtifactPresentationAndAvatarTest {
     }
 
     @Test
+    fun standalonePresentationRestoresWebScrollAcrossSavedInstanceStateRestore() {
+        val viewModels = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = ArtifactApiFixture(api).apply { install() }
+                val slides =
+                    ArtifactItem(
+                        fixture.slides.id,
+                        fixture.slides.title,
+                        ArtifactKind.Presentation,
+                        null,
+                    )
+                val model = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            viewModels,
+                            viewModelFactory {
+                                initializer {
+                                    ArtifactCatalogModel(api.service.artifacts) {
+                                        throw AssertionError(it)
+                                    }
+                                }
+                            },
+                        )[ArtifactCatalogModel::class]
+                        .apply {
+                            setActive(true, showCatalog = false)
+                            select(slides.id, slides)
+                        }
+                }
+                val page = ArtifactPageState(selectedId = slides.id)
+                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                val restoration = StateRestorationTester(compose)
+                restoration.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            val visit =
+                                remember(slides.id) {
+                                    ArtifactPreviewVisit(
+                                        threadId = null,
+                                        entries = listOf(slides.previewEntry()),
+                                        start = 0,
+                                    )
+                                }
+                            ArtifactPreviewSequence(
+                                model = model,
+                                visit = visit,
+                                wide = false,
+                                onBack = {},
+                                backLabel = R.string.artifact_return_list,
+                                page = page,
+                                saveLauncher = saveLauncher,
+                                scopeTitle = "Presentations",
+                                standalone = true,
+                                fallbackMode = ArtifactPreviewMode.Presentation,
+                            )
+                        }
+                    }
+                }
+
+                compose.waitUntil(5_000) { activeWebView() != null }
+                val initialView = checkNotNull(activeWebView())
+                val initialUrl =
+                    checkNotNull(compose.runOnIdle { shadowOf(initialView).lastLoadedUrl })
+                compose.runOnIdle {
+                    initialView.webViewClient.onPageCommitVisible(initialView, initialUrl)
+                    initialView.webViewClient.onPageFinished(initialView, initialUrl)
+                    initialView.scrollTo(0, 120)
+                    assertEquals(120, initialView.scrollY)
+                }
+
+                restoration.emulateSavedInstanceStateRestore()
+                compose.waitUntil(5_000) { activeWebView()?.let { it !== initialView } == true }
+                val restoredView = checkNotNull(activeWebView())
+                assertNotSame(initialView, restoredView)
+                val restoredUrl =
+                    checkNotNull(compose.runOnIdle { shadowOf(restoredView).lastLoadedUrl })
+                compose.runOnIdle {
+                    restoredView.webViewClient.onPageCommitVisible(restoredView, restoredUrl)
+                    restoredView.webViewClient.onPageFinished(restoredView, restoredUrl)
+                    assertEquals(120, restoredView.scrollY)
+                }
+            }
+        } finally {
+            compose.runOnUiThread { viewModels.clear() }
+        }
+    }
+
+    @Test
     fun sequenceWidePresentationPreservesWebScrollAcrossExpandAndCollapse() {
         val viewModels = ViewModelStore()
         try {

@@ -498,7 +498,7 @@ private fun ArtifactPreviewSequenceContent(
             onOpenInBrowser != null
     val restoreToolbarFocus =
         (restoreSourceFocus && fullViewport) || browserFocus.shouldRestore(hasMediaActions)
-    visit.readingHistory.Content { savedPages ->
+    ArtifactPreviewVisitPages(standalone, visit.readingHistory) { pageScope ->
         ImageViewerGroup(
             pager,
             wide,
@@ -560,7 +560,7 @@ private fun ArtifactPreviewSequenceContent(
                     shareSnackbar = export.snackbar.takeIf { active },
                     startupLoading = startupLoading.takeIf { active },
                 )
-            savedPages.SaveableStateProvider(index) {
+            pageScope.Page(index) {
                 Box(modifier) {
                     if (entryMode.isFullViewport) {
                         val id = entry.source
@@ -578,11 +578,11 @@ private fun ArtifactPreviewSequenceContent(
                                 remember(visit, index) { visit.consumeInitialAutoPlay(index) }
                             } else false
                         val mediaState =
-                            if (entryMode == ArtifactPreviewMode.Video) {
+                            if (!standalone && entryMode == ArtifactPreviewMode.Video) {
                                 remember(visit, id) { visit.mediaState(id) }
                             } else null
                         val scrollPosition =
-                            if (entryMode == ArtifactPreviewMode.Presentation) {
+                            if (!standalone && entryMode == ArtifactPreviewMode.Presentation) {
                                 remember(visit, id) { visit.webScrollState(id) }
                             } else null
                         val restoreSourceViewport =
@@ -721,7 +721,8 @@ private fun ArtifactPreviewSequenceContent(
                                 )
                             } else Modifier
                         val audioMediaState =
-                            remember(visit, entry.source) { visit.mediaState(entry.source) }
+                            if (standalone) null
+                            else remember(visit, entry.source) { visit.mediaState(entry.source) }
                         val position = rememberScrollState()
                         val previewState =
                             if (standalone) preview
@@ -767,6 +768,37 @@ private fun ArtifactPreviewSequenceContent(
                     }
                 }
             }
+        }
+    }
+}
+
+private class PreviewPageScope(
+    private val render: @Composable (Int, @Composable () -> Unit) -> Unit,
+) {
+    @Composable
+    fun Page(index: Int, content: @Composable () -> Unit) {
+        render(index, content)
+    }
+}
+
+@Composable
+private fun ArtifactPreviewVisitPages(
+    standalone: Boolean,
+    readingHistory: ArtifactPreviewPageHistory,
+    content: @Composable (PreviewPageScope) -> Unit,
+) {
+    if (standalone) {
+        val scope = remember { PreviewPageScope { _, pageContent -> pageContent() } }
+        content(scope)
+    } else {
+        readingHistory.Content { savedPages ->
+            val scope =
+                remember(savedPages) {
+                    PreviewPageScope { index, pageContent ->
+                        savedPages.SaveableStateProvider(index, pageContent)
+                    }
+                }
+            content(scope)
         }
     }
 }
