@@ -249,6 +249,27 @@ internal abstract class ConnectorCardStore<E : ConnectorCardEntry>(
         pruneInactive(id)
     }
 
+    protected fun publishReceipt(id: String, entry: E, receipt: FollowupDelivery?): Boolean {
+        if (receipt == null) return false
+        put(id, entry.withStatus(phase = Phase.Applied, followup = receipt.toFollowupState()))
+        return true
+    }
+
+    protected fun failAction(id: String, input: ChatActionContinuation.Input?, error: ApiFailure) {
+        val current = entries.value.getValue(id)
+        // The user may have left the chat since this action captured its receipt.
+        if (!publishReceipt(id, current, input?.capture())) {
+            val phase =
+                when {
+                    error.targetUnavailable() -> Phase.Unavailable
+                    current.phase == Phase.Applying -> Phase.ApplyFailed
+                    else -> Phase.ReadFailed
+                }
+            put(id, current.withStatus(phase = phase))
+        }
+        report(error)
+    }
+
     private suspend fun followupDelivery(
         id: String,
         request: ConnectorConversationRequest,

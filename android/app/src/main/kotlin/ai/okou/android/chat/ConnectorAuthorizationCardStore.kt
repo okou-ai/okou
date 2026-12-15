@@ -291,13 +291,7 @@ internal class ConnectorAuthorizationCardStore(
         preflight(id, entry) { input, navigationEpoch ->
             val account = service.connection(action.slug, action.connectionId)
             val updated = entry.withAccount(account).copy(defaultAccountMismatch = false)
-            input?.capture()?.let { delivery ->
-                put(
-                    id,
-                    updated.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
-                )
-                return@preflight
-            }
+            if (publishReceipt(id, updated, input?.capture())) return@preflight
             if (action.connectionId == null && reviewedAccount != account) {
                 put(id, updated)
                 return@preflight
@@ -345,6 +339,8 @@ internal class ConnectorAuthorizationCardStore(
         if (entry.reuseAccount && entry.request.prompt == null) return
         preflight(id, entry) { input, navigationEpoch ->
             val review = readCustom(action)
+            val updated = entry.copy(review = review, defaultAccountMismatch = false)
+            if (publishReceipt(id, updated, input?.capture())) return@preflight
             if (review == null) {
                 put(id, entry.copy(phase = Phase.Unavailable))
                 return@preflight
@@ -352,14 +348,6 @@ internal class ConnectorAuthorizationCardStore(
             val connector = review.connector
             val account = review.account
             val managedStatus = connector.managedStatus
-            val updated = entry.copy(review = review, defaultAccountMismatch = false)
-            input?.capture()?.let { delivery ->
-                put(
-                    id,
-                    updated.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
-                )
-                return@preflight
-            }
             if (action is CustomConnect) {
                 val statusChanged =
                     if (connector.integrationManaged) {
@@ -430,23 +418,10 @@ internal class ConnectorAuthorizationCardStore(
         val actionId = id.takeIf { entry.request.prompt != null }
         continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
             try {
-                input?.receipt()?.let { delivery ->
-                    put(
-                        id,
-                        entry.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
-                    )
-                    return@launchWithReceipt
-                }
+                if (publishReceipt(id, entry, input?.receipt())) return@launchWithReceipt
                 checkAccount(input, navigationEpoch)
             } catch (error: ApiFailure) {
-                put(
-                    id,
-                    entry.copy(
-                        phase =
-                            if (error.targetUnavailable()) Phase.Unavailable else Phase.ReadFailed,
-                    ),
-                )
-                report(error)
+                failAction(id, input, error)
             } finally {
                 finishRead(id, entry.request)
             }

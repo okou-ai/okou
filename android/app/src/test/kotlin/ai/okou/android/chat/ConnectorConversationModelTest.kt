@@ -958,7 +958,7 @@ class ConnectorConversationModelTest {
     @Test
     fun receiptDuringBatchApplyStopsRemainingPermissionWritesAndFollowup() =
         runTest(timeout = 5.seconds) {
-            for (leaveChat in listOf(false, true)) {
+            for ((leaveChat, failure) in listOf(false to null, true to null, true to 400)) {
                 ConnectorApiFixture().use { fixture ->
                     fixture.authorizeGmail()
                     val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
@@ -973,7 +973,7 @@ class ConnectorConversationModelTest {
                             firstWrite.complete(Unit)
                             check(reply.await(5, TimeUnit.SECONDS))
                         }
-                        null
+                        failure
                     }
                     val request =
                         ConnectorConversationRequest(
@@ -1014,12 +1014,14 @@ class ConnectorConversationModelTest {
                         } finally {
                             reply.countDown()
                         }
-                        val settled = model.entries.first { it[id]?.phase != Phase.Applying }
-                        assertEquals(
-                            FollowupState.Revoked,
-                            settled.getValue(id).followup,
-                        )
-                        assertEquals(true, settled.getValue(id).permissions.first().allowed)
+                        val result =
+                            model.entries.first { it[id]?.phase != Phase.Applying }.getValue(id)
+                        assertEquals(FollowupState.Revoked, result.followup)
+                        if (failure == null) {
+                            assertEquals(true, result.permissions.first().allowed)
+                        } else {
+                            assertEquals(2, result.permissionsNeedingChange.size)
+                        }
                         assertEquals(1, fixture.firewallWrites.size)
                     }
                 }
@@ -1272,34 +1274,38 @@ class ConnectorConversationModelTest {
     @Test
     fun receiptDuringConnectorAccountReadPreventsOpeningAuthorization() =
         runTest(timeout = 5.seconds) {
-            ConnectorApiFixture().use { fixture ->
-                val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
-                val id = "30000000-0000-4000-8000-000000000019"
-                val request =
-                    ConnectorConversationRequest(
-                        chat.id,
-                        "Continue",
-                        ConnectorConversationAction.Authorize("gmail", null),
-                    )
-                val history = MutableStateFlow(ConversationUiState(thread = chat))
-                val composer =
-                    object : ChatComposerService by TestChatComposerService() {
-                        override suspend fun observeInput(threadId: String, eventId: String) =
-                            InputObservation(threadId, eventId, null)
+            for (denied in listOf(false, true)) {
+                ConnectorApiFixture().use { fixture ->
+                    val chat = calendarChat("01a24a49-3810-796a-a869-67ff8a19c3ee")
+                    val id = "30000000-0000-4000-8000-000000000019"
+                    val request =
+                        ConnectorConversationRequest(
+                            chat.id,
+                            "Continue",
+                            ConnectorConversationAction.Authorize("gmail", null),
+                        )
+                    val history = MutableStateFlow(ConversationUiState(thread = chat))
+                    val composer =
+                        object : ChatComposerService by TestChatComposerService() {
+                            override suspend fun observeInput(threadId: String, eventId: String) =
+                                InputObservation(threadId, eventId, null)
+                        }
+                    withModel(fixture.service, composer, Clock.System, history = history) { stores
+                        ->
+                        val model = stores.authorization
+                        model.activate(id, request)
+                        val ready = model.entries.first { it[id]?.phase == Phase.Ready }
+                        val revoked = withHistory(chat, revokedInput(chat.id, id))
+                        fixture.denyAccountReads = denied
+                        fixture.onAccountListReply = { history.value = revoked }
+                        model.openAuthorization(id, ready.getValue(id).account)
+                        // Scroll the card offscreen so only completion of the account read can
+                        // publish the receipt. An explicit action outlives the card collector.
+                        model.deactivate(id)
+                        model.entries.first { it[id]?.followup == FollowupState.Revoked }
+                        assertEquals(null, model.authorizing.value)
+                        assertEquals(0, fixture.manualRequests.get())
                     }
-                withModel(fixture.service, composer, Clock.System, history = history) { stores ->
-                    val model = stores.authorization
-                    model.activate(id, request)
-                    val ready = model.entries.first { it[id]?.phase == Phase.Ready }
-                    val revoked = withHistory(chat, revokedInput(chat.id, id))
-                    fixture.onAccountListReply = { history.value = revoked }
-                    model.openAuthorization(id, ready.getValue(id).account)
-                    // Scroll the card offscreen so only completion of the account read can
-                    // publish the receipt. An explicit action outlives the card collector.
-                    model.deactivate(id)
-                    model.entries.first { it[id]?.followup == FollowupState.Revoked }
-                    assertEquals(null, model.authorizing.value)
-                    assertEquals(0, fixture.manualRequests.get())
                 }
             }
         }

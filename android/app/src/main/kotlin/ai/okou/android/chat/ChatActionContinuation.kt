@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
 import ai.okou.android.api.isTransientApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.retryAfterSeconds
 import java.util.Locale
@@ -259,7 +260,9 @@ internal class ChatActionContinuation(
                         is Submission.Failed -> submission.failure
                     }
                 } catch (error: ApiFailure) {
-                    if (!error.isTransientApiFailure()) throw error
+                    // A receipt can settle this input even if its prerequisite is now gone.
+                    if (error.isWorkspaceSessionFailure()) throw error
+                    if (!error.isTransientApiFailure()) return capture() ?: throw error
                     error
                 }
             if (!failure.isTransientApiFailure()) return FollowupDelivery.Unconfirmed

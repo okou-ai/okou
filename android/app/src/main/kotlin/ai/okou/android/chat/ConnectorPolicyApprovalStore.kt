@@ -270,24 +270,10 @@ internal class ConnectorPolicyApprovalStore(
         val actionId = id.takeIf { entry.request.prompt != null }
         continuation.launchWithReceipt(scope, entry.request.threadId, actionId) { input ->
             try {
-                input?.receipt()?.let { delivery ->
-                    put(
-                        id,
-                        pending.copy(phase = Phase.Applied, followup = delivery.toFollowupState()),
-                    )
-                    return@launchWithReceipt
-                }
+                if (publishReceipt(id, pending, input?.receipt())) return@launchWithReceipt
                 val review = readPolicyReview(pending)
-                input?.capture()?.let { delivery ->
-                    put(
-                        id,
-                        (review ?: pending).copy(
-                            phase = Phase.Applied,
-                            followup = delivery.toFollowupState(),
-                        ),
-                    )
+                if (publishReceipt(id, review ?: pending, input?.capture()))
                     return@launchWithReceipt
-                }
                 if (review == null) {
                     put(id, pending.copy(phase = Phase.Unavailable))
                     return@launchWithReceipt
@@ -333,32 +319,14 @@ internal class ConnectorPolicyApprovalStore(
                     }
                 }
                 val applied = entries.value.getValue(id)
-                val recorded = input?.capture()
-                if (recorded != null) {
-                    put(
-                        id,
-                        applied.copy(phase = Phase.Applied, followup = recorded.toFollowupState()),
-                    )
-                } else {
+                if (!publishReceipt(id, applied, input?.capture())) {
                     complete(
                         id,
                         if (applied.request.prompt == null) applied.withDuration(null) else applied,
                     )
                 }
             } catch (error: ApiFailure) {
-                val current = entries.value.getValue(id)
-                put(
-                    id,
-                    current.copy(
-                        phase =
-                            when {
-                                error.targetUnavailable() -> Phase.Unavailable
-                                current.phase == Phase.Applying -> Phase.ApplyFailed
-                                else -> Phase.ReadFailed
-                            },
-                    ),
-                )
-                report(error)
+                failAction(id, input, error)
             } finally {
                 drainRefresh(id, entry.request)
             }
