@@ -390,7 +390,10 @@ def _parse_int(value: object, *, minimum: int) -> int:
 def _parse_used_percent(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError("expected number")
-    numeric = float(value)
+    try:
+        numeric = float(value)
+    except OverflowError as exc:
+        raise ValueError("expected finite number") from exc
     if not math.isfinite(numeric):
         raise ValueError("expected finite number")
     return min(100.0, max(0.0, numeric)) + 0.0
@@ -464,7 +467,10 @@ def _extract_credits(raw: object) -> dict[str, object] | None:
             if math.isfinite(numeric) and numeric >= 0.0:
                 out["balance"] = numeric + 0.0
     elif isinstance(balance, (int, float)) and not isinstance(balance, bool):
-        numeric = float(balance)
+        try:
+            numeric = float(balance)
+        except OverflowError:
+            numeric = math.inf
         if math.isfinite(numeric) and numeric >= 0.0:
             out["balance"] = numeric + 0.0
     return out
@@ -509,7 +515,7 @@ def _extract_body(raw_bytes: bytes) -> dict[str, object] | None:
                 body["resetCreditsAvailableCount"] = _parse_int(count, minimum=0)
 
         return body or None
-    except TypeError, ValueError, UnicodeDecodeError, RecursionError:
+    except TypeError, ValueError, OverflowError, UnicodeDecodeError, RecursionError:
         return None
 
 
@@ -518,11 +524,11 @@ def _parse_rfc3339_utc(value: str) -> datetime | None:
         return None
     try:
         parsed = datetime.fromisoformat(value)
-    except ValueError:
+        if parsed.tzinfo is None:
+            return None
+        utc = parsed.astimezone(UTC)
+    except ValueError, OverflowError:
         return None
-    if parsed.tzinfo is None:
-        return None
-    utc = parsed.astimezone(UTC)
     if not _MIN_RFC3339_YEAR <= utc.year <= _MAX_RFC3339_YEAR:
         return None
     return utc
@@ -571,7 +577,7 @@ def _extract_reset_credit_details(
                 earliest.isoformat().replace("+00:00", "Z") if earliest is not None else None
             )
         }
-    except TypeError, ValueError, UnicodeDecodeError, RecursionError:
+    except TypeError, ValueError, OverflowError, UnicodeDecodeError, RecursionError:
         return None
 
 

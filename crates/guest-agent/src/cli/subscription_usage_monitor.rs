@@ -151,10 +151,11 @@ async fn run_monitor_loop<R, C, F>(
                     Err(_) => break,
                 }
             }
-            // Local/ineligible sandboxes do not install the host handler and
-            // respond with Unavailable.
+            // Local/ineligible sandboxes do not install the host handler
+            // (Unavailable) and older host runners during rolling upgrades do
+            // not recognize this method (UnknownMethod).
             Response::Error {
-                code: ErrorCode::Unavailable | ErrorCode::InvalidRequest,
+                code: ErrorCode::Unavailable | ErrorCode::InvalidRequest | ErrorCode::UnknownMethod,
                 ..
             }
             | Response::Event { .. } => break,
@@ -172,7 +173,7 @@ async fn run_monitor_loop<R, C, F>(
             CheckRpcResponse::Collect { next_check_at_ms } => {
                 let request = CodexSubscriptionUsageRequest {
                     account_id: account_id.clone(),
-                    // Running-sandbox reads never touch `/reset_credits`.
+                    // Running-sandbox reads never touch `/backend-api/wham/rate-limit-reset-credits`.
                     exclude_reset_credit_details: true,
                     timeout: COLLECT_TIMEOUT,
                     proxy_ca_env: proxy_ca_env.clone(),
@@ -287,6 +288,7 @@ mod tests {
         for response in [
             Response::error(ErrorCode::Unavailable, Delivery::NotDispatched),
             Response::error(ErrorCode::InvalidRequest, Delivery::NotDispatched),
+            Response::error(ErrorCode::UnknownMethod, Delivery::NotDispatched),
             json_result(json!({ "action": "stop" })),
         ] {
             let rpc = ScriptedRpc::new(vec![response]);

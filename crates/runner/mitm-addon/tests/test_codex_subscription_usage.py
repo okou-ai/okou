@@ -553,3 +553,82 @@ def test_ephemeral_rejects_unauthenticated_query_malformed_and_released_flows() 
     )
     codex_subscription_usage.release_ephemeral_flow(flow_released)
     assert codex_subscription_usage.finalize_ephemeral_response(flow_released) == (None, None)
+
+
+def test_handles_overflowing_json_integers_and_rfc3339_boundary_offsets_without_crashing() -> None:
+    huge_int = "1" + ("0" * 310)
+
+    # Overflowing JSON integer in used_percent is rejected cleanly without raising OverflowError.
+    bad_percent_body = (
+        f'{{"rate_limit":{{"primary_window":{{"used_percent":{huge_int}}}}}}}'.encode()
+    )
+    assert _run_and_capture(_make_flow(content=bad_percent_body)) == []
+
+    flow_ephemeral_percent = _make_ephemeral_flow(content=bad_percent_body)
+    codex_subscription_usage.prepare_ephemeral_flow(
+        flow_ephemeral_percent, _make_ephemeral_rule(), "/backend-api/wham/usage"
+    )
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_ephemeral_percent) == (
+        None,
+        None,
+    )
+
+    # Overflowing JSON integer in credits.balance degrades to None while preserving windows.
+    huge_balance_body = (
+        f'{{"rate_limit":{{"primary_window":{{"used_percent":42}}}},'
+        f'"credits":{{"unlimited":false,"balance":{huge_int}}}}}'.encode()
+    )
+    flow_ephemeral_balance = _make_ephemeral_flow(content=huge_balance_body)
+    codex_subscription_usage.prepare_ephemeral_flow(
+        flow_ephemeral_balance, _make_ephemeral_rule(), "/backend-api/wham/usage"
+    )
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_ephemeral_balance) == (
+        {
+            "primaryWindow": {"usedPercent": 42.0},
+            "credits": {"unlimited": False, "balance": None},
+        },
+        None,
+    )
+
+    # Boundary RFC 3339 offsets that overflow UTC datetime year bounds are ignored cleanly.
+    details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
+    overflow_only_details = json.dumps(
+        {
+            "credits": [
+                {"status": "available", "expires_at": "9999-12-31T23:59:59-05:00"},
+                {"status": "available", "expires_at": "0001-01-01T00:00:00+05:00"},
+            ]
+        }
+    ).encode("utf-8")
+    flow_overflow_only = _make_ephemeral_flow(
+        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        content=overflow_only_details,
+    )
+    codex_subscription_usage.prepare_ephemeral_flow(
+        flow_overflow_only, details_rule, "/backend-api/wham/rate-limit-reset-credits"
+    )
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_overflow_only) == (
+        None,
+        {"nextExpiresAt": None},
+    )
+
+    overflow_with_valid_details = json.dumps(
+        {
+            "credits": [
+                {"status": "available", "expires_at": "9999-12-31T23:59:59-05:00"},
+                {"status": "available", "expires_at": "0001-01-01T00:00:00+05:00"},
+                {"status": "available", "expires_at": "2099-07-01T00:00:00Z"},
+            ]
+        }
+    ).encode("utf-8")
+    flow_details = _make_ephemeral_flow(
+        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        content=overflow_with_valid_details,
+    )
+    codex_subscription_usage.prepare_ephemeral_flow(
+        flow_details, details_rule, "/backend-api/wham/rate-limit-reset-credits"
+    )
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_details) == (
+        None,
+        {"nextExpiresAt": "2099-07-01T00:00:00Z"},
+    )
