@@ -103,6 +103,10 @@ internal class LocalFileViewerTest {
         )
         assertEquals(
             LocalFilePreviewKind.Document,
+            localFilePreviewKind("", "README.md", 128L),
+        )
+        assertEquals(
+            LocalFilePreviewKind.Document,
             localFilePreviewKind("application/json", "payload.json", 128L),
         )
         assertEquals(
@@ -292,7 +296,11 @@ internal class LocalFileViewerTest {
             prepareFiles = { model ->
                 model.attachmentFile(mdAttachment.key).apply {
                     parentFile!!.mkdirs()
-                    writeText("\uFEFF# Release Notes\n\nBody paragraph text.")
+                    val codeLines = (1..16).joinToString("\n") { "val line$it = $it" }
+                    writeText(
+                        "\uFEFF# Release Notes\n\nBody paragraph text.\n\n" +
+                            "![](diagram.png)\n\n```kotlin\n$codeLines\n```",
+                    )
                 }
                 model.attachmentFile(jsonAttachment.key).apply {
                     parentFile!!.mkdirs()
@@ -312,6 +320,9 @@ internal class LocalFileViewerTest {
             compose.onNodeWithText("# Release Notes").assertDoesNotExist()
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             compose.onNodeWithText("Open with").assertDoesNotExist()
+            compose.onNodeWithText("val line16 = 16", substring = true).assertExists()
+            compose.onNodeWithText("\uFFFC", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("diagram.png", substring = true).assertExists()
 
             // Overflow exposes Save file and Share file.
             compose

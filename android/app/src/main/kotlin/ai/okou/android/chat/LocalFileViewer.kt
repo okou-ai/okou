@@ -48,16 +48,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,6 +159,7 @@ internal fun LocalFileViewer(
     val readableFile = file.takeUnless { effectiveUnavailable }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val currentCanAccess by rememberUpdatedState(canAccess)
     var expanded by rememberImageViewerExpanded()
     var writing by remember { mutableStateOf(false) }
     var sharingKey by remember { mutableStateOf<String?>(null) }
@@ -176,20 +180,20 @@ internal fun LocalFileViewer(
                     response.resultCode == Activity.RESULT_OK &&
                     uri?.scheme == "content"
             ) {
-                val targetFile = file.takeUnless { unavailable }
+                val targetFile = readableFile
                 writing = true
                 scope.launch {
                     try {
                         val outcome =
                             when {
-                                !canAccess() -> ArtifactSaveResult.Denied
+                                !currentCanAccess() -> ArtifactSaveResult.Denied
                                 targetFile == null -> ArtifactSaveResult.Failed
                                 else ->
                                     copyDraftFile(targetFile) {
                                         context.contentResolver.openOutputStream(uri, "wt")
                                     }
                             }
-                        if (outcome != ArtifactSaveResult.Saved || canAccess()) {
+                        if (outcome != ArtifactSaveResult.Saved || currentCanAccess()) {
                             result = key to outcome
                         }
                     } finally {
@@ -221,7 +225,10 @@ internal fun LocalFileViewer(
                     readableFile?.let {
                         {
                             if (
-                                sharingKey == null && !writing && pickerKey == null && canAccess()
+                                sharingKey == null &&
+                                    !writing &&
+                                    pickerKey == null &&
+                                    currentCanAccess()
                             ) {
                                 pickerKey = accessKey
                                 result = null
@@ -243,7 +250,10 @@ internal fun LocalFileViewer(
                     readableFile?.let { targetFile ->
                         {
                             if (
-                                sharingKey == null && !writing && pickerKey == null && canAccess()
+                                sharingKey == null &&
+                                    !writing &&
+                                    pickerKey == null &&
+                                    currentCanAccess()
                             ) {
                                 val shareKey = accessKey
                                 sharingKey = shareKey
@@ -260,7 +270,7 @@ internal fun LocalFileViewer(
                                                     copyDraftFile(targetFile) {
                                                         copy.outputStream()
                                                     }
-                                                if (canAccess()) copied
+                                                if (currentCanAccess()) copied
                                                 else ArtifactSaveResult.Denied
                                             }
                                         if (shared != ArtifactSaveResult.Saved) {
@@ -390,47 +400,49 @@ private fun LocalReadingPreviewFrame(
             ArtifactSaveResult.Saved,
             null -> null
         }
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.widthIn(max = 768.dp)
-                .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(
-                    start = horizontalInset,
-                    end = horizontalInset,
-                    top = 16.dp,
-                    bottom = 24.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(icon), null, Modifier.size(20.dp))
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = 768.dp)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(
+                        start = horizontalInset,
+                        end = horizontalInset,
+                        top = 16.dp,
+                        bottom = 24.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(icon), null, Modifier.size(20.dp))
+                        Text(
+                            filename,
+                            Modifier.semantics { heading() }.testTag("artifact_preview_title"),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text(
-                        filename,
-                        Modifier.semantics { heading() }.testTag("artifact_preview_title"),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        metadata,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
                     )
                 }
-                Text(
-                    metadata,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                )
+                if (sharing) LocalPreviewFeedback(R.string.artifact_share_preparing)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    content()
+                    if (feedback != null) LocalPreviewFeedback(feedback)
+                }
             }
-            if (sharing) LocalPreviewFeedback(R.string.artifact_share_preparing)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                content()
-                if (feedback != null) LocalPreviewFeedback(feedback)
-            }
+            ArtifactActionFeedback(shareSnackbar, Modifier.align(Alignment.BottomCenter))
         }
-        ArtifactActionFeedback(shareSnackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -558,7 +570,9 @@ private fun LocalDocumentPreviewPage(
                     val markdown =
                         if (isMarkdownDocument(mediaType, filename)) {
                             withContext(Dispatchers.Default) {
-                                ArtifactMarkdownDocument(read.text) { markdownTimeFormat(context) }
+                                ArtifactMarkdownDocument(read.text, inlineImages = false) {
+                                    markdownTimeFormat(context)
+                                }
                             }
                         } else null
                     LocalDocumentLoadState.Ready(read.text, markdown)

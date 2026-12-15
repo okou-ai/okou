@@ -1144,7 +1144,7 @@ internal fun isPreviewableDocument(contentType: String, filename: String): Boole
     val extension = filename.fileExtension()
     val type = artifactFileType(contentType, extension)
     return type in documentTypes ||
-        (type == "application/octet-stream" && extension in documentExtensions)
+        ((type == "application/octet-stream" || type.isEmpty()) && extension in documentExtensions)
 }
 
 internal fun isMarkdownDocument(contentType: String, filename: String): Boolean {
