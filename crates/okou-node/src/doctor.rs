@@ -371,7 +371,11 @@ async fn standalone(fix: bool) -> io::Result<bool> {
         return Ok(false);
     }
     match state.instance {
-        Instance::Foreground => report.line("OK", "Process", "Foreground"),
+        Instance::Foreground => report.line(
+            "OK",
+            "Process",
+            "Plain run (foreground or externally supervised)",
+        ),
         Instance::Service if installed => report.line("OK", "Process", "Background service"),
         Instance::Service => report.issue(
             "Service",
@@ -390,6 +394,17 @@ async fn standalone(fix: bool) -> io::Result<bool> {
     report.print();
     match desktop(&path, fix).await {
         Ok(ready) => Ok(ready && report.issues == 0),
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Err(io::Error::new(
+                err.kind(),
+                "No live diagnostic endpoint. Desktop permissions are unknown. Update the running Node and restart it when idle, then run okou-node doctor.",
+            ))
+        }
         Err(err) => Err(io::Error::new(
             err.kind(),
             format!(

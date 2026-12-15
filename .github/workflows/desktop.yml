@@ -260,11 +260,15 @@ jobs:
           cargo build --release --locked --manifest-path crates/Cargo.toml --target aarch64-apple-darwin -p okou-node
           workspace="$(mktemp -d)"
           cp crates/target/aarch64-apple-darwin/release/okou-node "$workspace/"
-          if HOME="$workspace" "$workspace/okou-node" run --service 2>"$workspace/result"; then
-            exit 1
-          fi
-          grep -F 'Invalid Okou Node.app signature' "$workspace/result"
-          test ! -e "$workspace/Okou Node.app"
+          for mode in foreground service; do
+            args=(run)
+            if [[ "$mode" == service ]]; then args+=(--service); fi
+            if HOME="$workspace" "$workspace/okou-node" "${args[@]}" 2>"$workspace/result"; then
+              exit 1
+            fi
+            grep -F 'Invalid Okou Node.app signature' "$workspace/result"
+            test ! -e "$workspace/Okou Node.app"
+          done
 
       - name: Report sccache statistics
         if: always() && steps.sccache.outputs.started == 'true'

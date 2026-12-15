@@ -159,3 +159,36 @@ fn fix_does_not_modify_invalid_config_or_echo_its_contents() {
         0o644
     );
 }
+
+#[test]
+fn online_plain_run_without_a_diagnostic_endpoint_needs_an_update_not_permission_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let path = config(home.path());
+    let identity = Identity::new(
+        "http://127.0.0.1:1",
+        "example",
+        "private-test-value",
+        "host".into(),
+    );
+    let node = RunningNode::acquire(&path, Instance::Foreground, &identity).unwrap();
+    node.set_connected(true).unwrap();
+    for flags in [vec![], vec!["--fix"]] {
+        let result = cli(home.path()).args(flags).output().unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        let stdout = String::from_utf8(result.stdout).unwrap();
+        assert!(stdout.contains("Plain run"), "{stdout}");
+        assert!(stdout.contains("Online"), "{stdout}");
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert!(
+            stderr.contains("Desktop permissions are unknown"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("Update the running Node"), "{stderr}");
+        assert!(
+            okou_node::instance::status(&path)
+                .unwrap()
+                .unwrap()
+                .connected
+        );
+    }
+}

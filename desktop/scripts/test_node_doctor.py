@@ -119,6 +119,9 @@ def check(node, home, embedded, simulate=False):
                 if sys.platform == "darwin":
                     assert "Cannot check screen permissions" not in result.stdout
                     assert "Permission probe failed" not in result.stdout
+                    if simulate:
+                        assert "local interactive terminal" in result.stdout
+                        assert "Review Okou Node.app" in result.stdout
                     if "Accessibility and Screen Recording granted" in result.stdout:
                         assert ("node.screen.v2 enabled locally" in result.stdout) == (not embedded)
                     else:

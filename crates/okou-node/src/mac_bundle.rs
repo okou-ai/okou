@@ -1,5 +1,5 @@
-//! Keep the update supervisor on the attested outer CLI. Only the launchd
-//! service enters the app, so live worker swaps never mutate a signed bundle.
+//! Both plain run and run --service enter the app. Only service mode
+//! updates the attested outer CLI, leaving the signed bundle intact.
 use std::io;
 use std::path::PathBuf;
 

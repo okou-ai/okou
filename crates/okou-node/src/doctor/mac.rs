@@ -44,7 +44,7 @@ impl Screen {
             } else if self.locked {
                 report.issue(name, "Unavailable. Recheck after unlocking locally.");
             } else {
-                report.issue(name, "Missing. Run okou-node doctor --fix on this Mac.");
+                report.issue(name, "Missing.");
             }
         }
         if self.recording {
@@ -140,6 +140,18 @@ pub(super) async fn probe(
     let details = output(Command::new(&agent).arg("permissions")).await;
     let value = details.ok().and_then(|out| serde_json::from_str(&out).ok());
     describe_agent(report, &screen, value.as_ref());
+    if request == Request::Inspect && report.guide {
+        let app = if embedded {
+            "Okou.app"
+        } else {
+            "Okou Node.app"
+        };
+        report.line(
+            "NEXT",
+            "Permission setup",
+            &format!("Run okou-node doctor --fix in a local interactive terminal on this Mac. Review {app} in System Settings > Privacy & Security."),
+        );
+    }
     if request == Request::Guide
         && report.guide
         && output(Command::new(&agent).args(["permissions", "--guide"]))

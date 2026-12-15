@@ -186,11 +186,12 @@ display, checks cover the service's X11 or Wayland environment, video
 dependencies and optional agent-desktop integration. The Wayland portal
 can still require approval at connection time.
 
-The macOS release CLI starts the signed **Okou Node.app** service with
-its own screen and agent-desktop helpers. The CLI updater stays outside
-the signed application. Updated helpers take effect at the next service
-start. Full Desktop installations continue using **Okou.app**. When both
-hosts are active, doctor reports each independently.
+Both `okou-node run` and the installed macOS service use the signed
+**Okou Node.app** in release builds. This includes older launch agents
+that invoke plain `run`. The app provides screen and agent-desktop helpers.
+The CLI updater stays outside the signed application. Updated helpers
+take effect at the next service start. Full Desktop installations continue
+using **Okou.app**. When both hosts are active, doctor reports each independently.
 
 During interactive installation, review the macOS permission guide on
 the logged-in desktop. Accessibility enables GUI control. Screen Recording

@@ -140,7 +140,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
 
     #[cfg(all(target_os = "macos", bundled_node_app))]
-    if matches!(cli.command, Command::Run { service: true, .. })
+    if matches!(cli.command, Command::Run { .. })
         && let Err(err) = mac_bundle::enter()
     {
         eprintln!("Cannot start signed Okou Node.app: {err}");
