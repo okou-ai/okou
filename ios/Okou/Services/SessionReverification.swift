@@ -71,9 +71,10 @@ final class SessionReverification {
 
   private func input(_ title: String) async throws -> String {
     try Task.checkCancellation()
-    guard var presenter = UIApplication.shared.connectedScenes
-      .compactMap({ $0 as? UIWindowScene })
-      .first(where: { $0.activationState == .foregroundActive })?.keyWindow?.rootViewController
+    guard
+      var presenter = UIApplication.shared.connectedScenes
+        .compactMap({ $0 as? UIWindowScene })
+        .first(where: { $0.activationState == .foregroundActive })?.keyWindow?.rootViewController
     else { throw CancellationError() }
     while let next = presenter.presentedViewController { presenter = next }
     guard !presenter.isBeingDismissed, !(presenter is UIAlertController) else {
@@ -86,9 +87,10 @@ final class SessionReverification {
       field.keyboardType = .numberPad
       field.textContentType = .oneTimeCode
     }
-    prompt.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in
-      continuation.finish()
-    })
+    prompt.addAction(
+      UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in
+        continuation.finish()
+      })
     prompt.addAction(
       UIAlertAction(title: String(localized: "Verify and continue"), style: .default) {
         [weak prompt] _ in
