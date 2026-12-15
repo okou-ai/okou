@@ -137,6 +137,7 @@ const grantTool$ = command(
           schema,
           nextRevision,
           epoch: invocation.epoch,
+          binding: invocation.binding,
           answeredAt,
         },
       },
@@ -280,6 +281,9 @@ const executeTool$ = command(
     signal: AbortSignal,
   ) => {
     const { owner, view, request, previous, credential, chat } = context;
+    if (!view.binding) {
+      return stale;
+    }
     const { slug, connectionId } = owner;
     const discovered = await discoverConnectorTools(
       view,
@@ -326,7 +330,7 @@ const executeTool$ = command(
       server,
       schema,
       arguments: input,
-      generation: view.generation,
+      binding: view.binding,
       epoch: view.epoch,
       revision: view.revision,
     };
@@ -421,7 +425,7 @@ export const runConnectorTool$ = command(
       }
       const { state, answer } = previous;
       if (
-        state.generation !== view.generation ||
+        state.binding !== view.binding ||
         state.revision !== view.revision ||
         state.epoch !== view.epoch
       ) {

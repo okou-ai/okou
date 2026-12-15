@@ -1320,7 +1320,7 @@ describe("Connector tool catalog rollout", () => {
   const context = testContext();
   const { headers, target, startTools } = createWorkspaceToolsFixture(context);
 
-  it("retains HTTP until activation, fences stale settings and never rolls a tool grant back to HTTP", async () => {
+  it("switches every member on promotion and ignores legacy HTTP grants even for matching tool names", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1351,8 +1351,22 @@ describe("Connector tool catalog rollout", () => {
     const read = async () => {
       return (await accept(grants.get({ headers, query: target }), [200])).body;
     };
-    const before = await setup.group(actor);
     expect((await setup.sync()).body).toMatchObject({ outcome: "accepted" });
+    const legacy = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [
+            { permission: "trash_message", action: "allow", expiresIn: "7d" },
+            { permission: "messages.read", action: "allow" },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(legacy.body.grants).toHaveLength(2);
     setup.stagedBytes(true);
     await accept(setup.transition("stage"), [409]);
     expect((await read()).toolRevision).toBeUndefined();
@@ -1361,18 +1375,15 @@ describe("Connector tool catalog rollout", () => {
       { success: true },
     );
     expect((await read()).toolRevision).toBeUndefined();
-    await accept(setup.transition("promote"), [200]);
-    expect((await read()).toolRevision).toBeUndefined();
     await accept(setup.transition("rollback"), [200]);
+    expect((await read()).grants).toStrictEqual(legacy.body.grants);
+    await accept(setup.transition("promote"), [409]);
+    await accept(setup.transition("stage"), [200]);
     await accept(setup.transition("promote"), [200]);
-    await accept(
-      setup.transition("activate", { ...before, binding: "0".repeat(64) }),
-      [409],
-    );
-    await accept(setup.transition("activate", before), [200]);
-    await expect(setup.group(actor)).resolves.toStrictEqual(before);
+    await accept(setup.transition("rollback"), [409]);
+    expect((await read()).grants).toStrictEqual([]);
     sessions.session(second.userId, second.orgId, second.orgRole);
-    expect((await read()).toolRevision).toBeUndefined();
+    expect((await read()).toolRevision).toBeTruthy();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const detail = await accept(
       catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
@@ -1397,6 +1408,8 @@ describe("Connector tool catalog rollout", () => {
         })
         .sort(),
     ).toStrictEqual(["search_threads", "trash_message"]);
+    const changedAt = now();
+    mockNow(changedAt);
     const change = {
       target,
       toolRevision,
@@ -1405,7 +1418,6 @@ describe("Connector tool catalog rollout", () => {
         {
           permission: "trash_message",
           action: "allow" as const,
-          expiresIn: "1h" as const,
         },
       ],
     };
@@ -1429,17 +1441,17 @@ describe("Connector tool catalog rollout", () => {
     }
     expect((await read()).grants).toStrictEqual([]);
     const saved = await accept(grants.apply({ headers, body: change }), [200]);
-    expect(saved.body.grants).toMatchObject([
-      { permission: "trash_message", action: "allow" },
+    expect(saved.body.grants).toStrictEqual([
+      {
+        permission: "trash_message",
+        action: "allow",
+        expiresAt: new Date(changedAt + 3_600_000).toISOString(),
+      },
     ]);
     await accept(grants.apply({ headers, body: change }), [400]);
     await accept(
       grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
       [400],
-    );
-    await accept(
-      setup.transition("activate", await setup.group(second)),
-      [200],
     );
     sessions.session(second.userId, second.orgId, second.orgRole);
     expect((await read()).grants).toStrictEqual([]);
@@ -1712,8 +1724,8 @@ describe("Connector tool catalog rollout", () => {
       })
     )(connectorPermissionsContract);
     const first = googleProvider({ type: "string", maxLength: 128 });
-    const { api, agent, invoke, answer, setup, actor, execution, runId } =
-      await startTools();
+    const { api, agent, invoke, answer, setup, execution, runId } =
+      await startTools({ legacyGrant: true });
     expect(execution.connectorRuntimeTargets).not.toContainEqual(
       expect.objectContaining(target),
     );
@@ -1748,7 +1760,10 @@ describe("Connector tool catalog rollout", () => {
       },
       [424],
     );
-    const group = await setup.group(actor);
+    const beforeRefresh = await accept(
+      grants.get({ headers, query: target }),
+      [200],
+    );
     const refreshes: string[] = [];
     server.use(
       http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
@@ -1776,8 +1791,8 @@ describe("Connector tool catalog rollout", () => {
       throw new Error("Expected local approval");
     }
     expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
-    await expect(setup.group(actor)).resolves.toStrictEqual(group);
     const initial = await accept(grants.get({ headers, query: target }), [200]);
+    expect(initial.body.toolRevision).toBe(beforeRefresh.body.toolRevision);
     await accept(
       grants.apply({
         headers,
@@ -1836,10 +1851,31 @@ describe("Connector tool catalog rollout", () => {
     )(mcpConnectorsContract);
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
     const searchCalls = googleProvider({ type: "string" }, question);
-    const { actor, threadId, invoke, agent, answer, setup } = await startTools({
+    const { actor, threadId, invoke, agent, answer } = await startTools({
       tier: "team",
       legacyGrant: true,
     });
+    const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const detail = async () => {
+      const response = await accept(
+        permissions.permissions({
+          headers,
+          params: { connectorSlug: "gmail" },
+        }),
+        [200],
+      );
+      return response.body.permissions;
+    };
+    // Even an exact HTTP name match cannot introduce a personal tool.
+    expect(
+      (await detail()).permissions
+        .map((tool) => {
+          return tool.name;
+        })
+        .sort(),
+    ).toStrictEqual(["search_threads", "trash_message"]);
     const search = {
       ...invoke,
       action: "call" as const,
@@ -1976,6 +2012,9 @@ describe("Connector tool catalog rollout", () => {
     if (local.body.kind !== "approval" || local.body.source !== "okou") {
       throw new Error("Expected a member approval");
     }
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual([]);
     const at = now();
     mockNow(at);
     const provider = await accept(
@@ -1988,19 +2027,6 @@ describe("Connector tool catalog rollout", () => {
     ) {
       throw new Error("Expected a Google confirmation");
     }
-    const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
-      connectorCatalogContract,
-    );
-    const detail = async () => {
-      const response = await accept(
-        permissions.permissions({
-          headers,
-          params: { connectorSlug: "gmail" },
-        }),
-        [200],
-      );
-      return response.body.permissions;
-    };
     const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
       runConnectorAccountsContract,
     );
@@ -2019,7 +2045,8 @@ describe("Connector tool catalog rollout", () => {
         expiresAt: new Date(at + 86_400_000).toISOString(),
       },
     ]);
-    await expect(readRules()).resolves.toStrictEqual([
+    const inventoryBefore = await readRules();
+    expect(inventoryBefore).toStrictEqual([
       {
         target,
         permission: invoke.toolName,
@@ -2028,9 +2055,13 @@ describe("Connector tool catalog rollout", () => {
       },
     ]);
     const personal = await detail();
-    expect(personal.permissions).toContainEqual(
-      expect.objectContaining({ name: invoke.toolName }),
-    );
+    expect(
+      personal.permissions
+        .map((tool) => {
+          return tool.name;
+        })
+        .sort(),
+    ).toStrictEqual(["create_filter", "search_threads", "trash_message"]);
     expect(personal.categories?.categories[invoke.toolName]).toBe("Other");
 
     // Turning off Team verification must not share the grant or the pending form.
@@ -2048,10 +2079,6 @@ describe("Connector tool catalog rollout", () => {
     await updateFeatureSwitchesForUser(context, second, {
       [FeatureSwitchKey.McpFormElicitation]: true,
     });
-    await accept(
-      setup.transition("activate", await setup.group(second)),
-      [200],
-    );
     const sessions = createRouteMocks(context).clerk;
     sessions.session(second.userId, second.orgId, second.orgRole);
     const other = await detail();
@@ -2067,18 +2094,17 @@ describe("Connector tool catalog rollout", () => {
       [404],
     );
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
-    const original = await setup.group(actor);
+    // An additional account shares grants but cannot reuse an earlier approval.
     mockGmailConnectorOAuth({
       subject: "additional",
       email: "additional@example.test",
     });
     await workflows.connectConnector(actor, "gmail");
-    await expect(setup.group(actor)).resolves.not.toStrictEqual(original);
-    await expect(readRules()).resolves.toStrictEqual([]);
+    await expect(readRules()).resolves.toStrictEqual(inventoryBefore);
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     await accept(
       answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
-      [404],
+      [409],
     );
     expect(calls).toHaveLength(1);
   });

@@ -48,9 +48,37 @@ function catalogs() {
     ...API_TEST_CONNECTOR_CATALOG,
     catalogVersion: "tools-previous",
     connectors: entries.map((entry) => {
-      return targets.has(entry.slug)
-        ? { ...entry, skill: skill(entry.slug, 4) }
-        : entry;
+      if (!targets.has(entry.slug)) {
+        return entry;
+      }
+      const legacy = { ...entry, skill: skill(entry.slug, 4) };
+      if (entry.slug !== "gmail" || entry.firewall.kind !== "generated") {
+        return legacy;
+      }
+      // An HTTP permission can have the exact same name as a future MCP tool.
+      return {
+        ...legacy,
+        firewall: {
+          ...entry.firewall,
+          config: {
+            ...entry.firewall.config,
+            apis: entry.firewall.config.apis.map((api) => {
+              return {
+                ...api,
+                permissions: api.permissions?.map((permission) => {
+                  if (permission.name === "threads.read") {
+                    return { ...permission, name: "trash_message" };
+                  }
+                  if (permission.name === "messages.detail") {
+                    return { ...permission, name: "create_filter" };
+                  }
+                  return permission;
+                }),
+              };
+            }),
+          },
+        },
+      };
     }),
   };
   const notion = API_TEST_CONNECTOR_CATALOG.connectors.find((item) => {
@@ -215,24 +243,11 @@ export function workspaceCatalog(context: TestContext) {
     sync: () => {
       return accept(cron.sync({ headers }), [200]);
     },
-    transition: (
-      action: CatalogTransition["action"],
-      group?: CatalogTransition["group"],
-    ) => {
+    transition: (action: CatalogTransition["action"]) => {
       return cron.transition({
         headers,
-        body: {
-          action,
-          baselineHash,
-          catalogHash,
-          group,
-        },
+        body: { action, baselineHash, catalogHash },
       });
-    },
-    group: async (actor: { userId: string; orgId: string }, slug = "gmail") => {
-      const body = { userId: actor.userId, orgId: actor.orgId, slug };
-      const result = await accept(cron.binding({ headers, body }), [200]);
-      return { ...body, ...result.body };
     },
   };
 }

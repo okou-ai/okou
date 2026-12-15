@@ -128,6 +128,7 @@ export interface VerifiedToolApproval extends ToolOwner {
   readonly nextRevision: string;
   readonly answeredAt: Date;
   readonly epoch: string;
+  readonly binding: string;
 }
 type ToolPermissionOwner = ConnectorAccessOwner & {
   verifiedTool?: VerifiedToolApproval;
@@ -184,7 +185,8 @@ const applyToolPermissions$ = command(
         (verified.orgId !== owner.orgId ||
           verified.userId !== owner.userId ||
           verified.slug !== owner.target.connectorSlug ||
-          verified.epoch !== view.epoch))
+          verified.epoch !== view.epoch ||
+          verified.binding !== view.binding))
     ) {
       return "Approval expired";
     }
@@ -197,7 +199,12 @@ const applyToolPermissions$ = command(
         schema: connectorPermissionGrants.toolSchema,
       })
       .from(connectorPermissionGrants)
-      .where(connectorPermissionGrantOwner(owner));
+      .where(
+        and(
+          connectorPermissionGrantOwner(owner),
+          isNotNull(connectorPermissionGrants.toolOrigin),
+        ),
+      );
     signal.throwIfAborted();
     const byName = new Map(
       rules.map((row) => {

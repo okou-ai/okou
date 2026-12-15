@@ -24,7 +24,7 @@ import {
 } from "@okouai/api-contracts/contracts/runners";
 import type { FirewallApi } from "@okouai/connectors/firewall-types";
 import { logger } from "../../lib/log";
-import { rawAccessAllowed } from "./connector-tool-route";
+import { httpPolicyCondition } from "./connector-tool-route";
 import { db$ } from "../external/db";
 import { command } from "ccstate";
 import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
@@ -612,11 +612,7 @@ const selectChatRuntimeAccounts$ = command(
 );
 
 const loadBuiltinRuntimeCatalog$ = command(
-  async (
-    { get },
-    builtinConnectorSlugs: readonly string[],
-    scope: ConnectorRuntimeScope,
-  ) => {
+  async ({ get }, builtinConnectorSlugs: readonly string[]) => {
     const db = get(db$);
     const builtinCatalogSelection =
       builtinConnectorSlugs.length > 0
@@ -635,10 +631,7 @@ const loadBuiltinRuntimeCatalog$ = command(
                   connectorCatalogEntries,
                   and(
                     connectorCatalogSlugJoin(builtinConnectorSlugs),
-                    rawAccessAllowed({
-                      ...scope,
-                      slug: connectorCatalogEntries.slug,
-                    }),
+                    httpPolicyCondition,
                   ),
                 )
                 .where(connectorCatalogCurrentWhere())
@@ -781,11 +774,7 @@ const resolveConnectorRuntimeTargetStates$ = command(
       builtinCatalogSelection,
       builtinCatalogConnectorSlugs,
       catalogBuiltinConnectorSlugs,
-    } = await set(
-      loadBuiltinRuntimeCatalog$,
-      builtinConnectorSlugs,
-      args.scope,
-    );
+    } = await set(loadBuiltinRuntimeCatalog$, builtinConnectorSlugs);
     const [builtinRefreshes, builtinAccountResolutions, customSnapshot] =
       await Promise.all([
         builtinCatalogSelection

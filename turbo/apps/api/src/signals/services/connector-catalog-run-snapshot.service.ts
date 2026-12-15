@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 import { gzip, gunzip } from "node:zlib";
 import {
   array,
+  boolean,
   literal,
   object,
   string,
@@ -40,6 +41,7 @@ import {
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
 } from "./connector-catalog-columns";
+import { toolPolicyCondition } from "./connector-tool-route";
 import { connectorCatalogSource } from "./connector-catalog-source";
 
 const MAX_ENTRIES = 320;
@@ -55,6 +57,7 @@ const decompress = promisify(gunzip);
 const { slug, authMethods, label, firewall, mcp } =
   connectorCatalogArtifactConnectorSchema.shape;
 const runCatalogRowSchema = object({
+  usesTools: boolean().optional(),
   entry: object({
     slug,
     authMethods,
@@ -137,6 +140,7 @@ export const publishRunCatalogSnapshot$ = command(
       .with(hotSlugs)
       .select({
         hotSlug: hotSlugs.slug,
+        usesTools: toolPolicyCondition,
         entry: connectorCatalogExecutionColumns,
         bundle: connectorCatalogSkillPublicationColumns.bundle,
         sourceVersionId:
@@ -153,7 +157,7 @@ export const publishRunCatalogSnapshot$ = command(
     signal.throwIfAborted();
     const entries: RunCatalogRow[] = [];
     const absentSlugs: string[] = [];
-    for (const { hotSlug, entry, bundle, sourceVersionId } of rows) {
+    for (const { hotSlug, entry, bundle, sourceVersionId, usesTools } of rows) {
       if (entry === null) {
         const parsed = slug.safeParse(hotSlug);
         if (parsed.success) {
@@ -162,7 +166,11 @@ export const publishRunCatalogSnapshot$ = command(
         continue;
       }
       // An incomplete bundled Skill can be backfilled at this same hash.
-      const row = { entry, skillPublication: { bundle, sourceVersionId } };
+      const row = {
+        entry,
+        ...(capture.schemaVersion === 5 ? { usesTools } : {}),
+        skillPublication: { bundle, sourceVersionId },
+      };
       if (hasPreparedSkill(row)) {
         entries.push(row);
       }
@@ -257,6 +265,7 @@ async function decodeSnapshot(
     }
     const row = runCatalogRowSchema.parse(payload);
     if (
+      (capture.schemaVersion === 5 && row.usesTools === undefined) ||
       rows.has(row.entry.slug) ||
       absentSlugs.has(row.entry.slug) ||
       !hasPreparedSkill(row)

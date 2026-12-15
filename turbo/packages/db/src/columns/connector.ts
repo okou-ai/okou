@@ -17,6 +17,8 @@ export function connectorColumns() {
     isDefault: boolean("is_default").default(true).notNull(),
     chatAccessAllowed: boolean("chat_access_allowed").default(true).notNull(),
     chatAccessExpiresAt: timestamp("chat_access_expires_at"),
+    // Member-wide tool edits rotate this on the oldest connected account, even for an empty reset.
+    toolPermissionRevision: uuid("tool_permission_revision"),
     authMethod: varchar("auth_method", { length: 50 }).notNull(), // "oauth"
     // Builtin Automatic keeps the catalog method ID and records its resolution separately.
     automaticAuthType: varchar("automatic_auth_type", { length: 8 }).$type<

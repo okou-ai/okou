@@ -1,8 +1,5 @@
 import { command } from "ccstate";
-import { and, eq } from "drizzle-orm";
 import { toolAccessEnvironmentName } from "@okouai/connectors/connector-catalog/artifacts/v5";
-import { connectors } from "@okouai/db/runtime/connector";
-import { db$ } from "../external/db";
 import { nowDate } from "../../lib/time";
 import {
   type BuiltinConnectorCredentialConnection,
@@ -32,67 +29,6 @@ function credentialBinding(connection: BuiltinConnectorCredentialConnection) {
   }
   return toolAccessEnvironmentName(access);
 }
-
-// Activation only inspects credentials. It never refreshes, replaces an account
-// or sets needsReconnect when the migration cannot prove compatibility.
-export const canActivateToolGroup$ = command(
-  async ({ get, set }, owner: ToolOwner, signal: AbortSignal) => {
-    const { slug, orgId, userId } = owner;
-    const accounts = await get(db$)
-      .select({ id: connectors.id })
-      .from(connectors)
-      .where(
-        and(
-          eq(connectors.orgId, orgId),
-          eq(connectors.userId, userId),
-          eq(connectors.connectorSlug, slug),
-        ),
-      );
-    signal.throwIfAborted();
-    const snapshot = await set(
-      readConnectorRuntimeAuthSelection$,
-      { connectorSlugs: [slug] },
-      signal,
-    );
-    for (const { id } of accounts) {
-      const loaded = await set(loadBuiltinConnectorCredentialConnection$, {
-        snapshot,
-        orgId,
-        userId,
-        connectorSlug: slug,
-        connectorId: id,
-      });
-      signal.throwIfAborted();
-      if (loaded.kind !== "ok" || !credentialBinding(loaded.connection)) {
-        return false;
-      }
-      const { connection } = loaded;
-      const { access } = connection.runtimeMethod.method;
-      if (access.kind !== "refresh-token") {
-        return false;
-      }
-      const { accessToken } = access.outputs;
-      const { refreshToken } = access.inputs;
-      if (!accessToken || !refreshToken) {
-        return false;
-      }
-      const values = await set(
-        loadBuiltinConnectorCredentialValues$,
-        {
-          connection,
-          connectorUpdatedAt: connection.stateRevision,
-          valueRefs: [accessToken, refreshToken],
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!values.get(accessToken) || !values.get(refreshToken)) {
-        return false;
-      }
-    }
-    return accounts.length > 0;
-  },
-);
 
 export const connectorToolCredential$ = command(
   async (

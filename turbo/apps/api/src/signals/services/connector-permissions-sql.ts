@@ -1,10 +1,8 @@
-import {
-  connectorToolRoutes as routes,
-  connectorCatalog,
-} from "@okouai/db/runtime/connector-catalog";
+import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import {
   currentBinding,
-  groupCondition,
+  permissionAccount,
+  storedToolRevision,
   rawAccessAllowed,
   type ToolView,
 } from "./connector-tool-route";
@@ -125,6 +123,7 @@ export function connectorPermissionMutationSql(
     });
   };
   const savedExpiry = sql`CASE WHEN ${inArray(connectorPermissionGrants.permission, preserveExpiryPermissions)}
+    AND ${connectorPermissionGrants.toolOrigin} IS NOT DISTINCT FROM excluded.tool_origin
     AND ${eq(connectorPermissionGrants.action, "allow")}
     AND ${gt(connectorPermissionGrants.expiresAt, timestamp)}
     THEN ${connectorPermissionGrants.expiresAt} ELSE excluded.expires_at END`;
@@ -134,13 +133,13 @@ export function connectorPermissionMutationSql(
     slug: slug ?? "",
   };
   const guard = tools
-    ? sql`UPDATE ${routes} SET revision=coalesce(${tools.nextRevision ?? null}::uuid,gen_random_uuid()) WHERE ${groupCondition(ownerKey)}
-     AND mode='tools' AND revision=${tools.view.revision} AND generation=${tools.view.generation}
-     AND binding=${currentBinding(ownerKey)} AND catalog_hash=${tools.view.catalogHash}
-     AND EXISTS (SELECT 1 FROM ${connectorCatalog} where schema_version=5 and rollout='active' and revision=${tools.view.epoch})
-     RETURNING revision AS id`
+    ? sql`UPDATE ${connectors} SET tool_permission_revision=coalesce(${tools.nextRevision ?? null}::uuid,gen_random_uuid())
+     WHERE ${connectors.id}=${permissionAccount(ownerKey, sql`${connectors.id}`)}
+     AND ${storedToolRevision}=${tools.view.revision}::uuid AND ${currentBinding(ownerKey)}=${tools.view.binding}
+     AND EXISTS (SELECT 1 FROM ${connectorCatalog} WHERE schema_version=5 AND rollout='active' AND hash=${tools.view.catalogHash} AND revision=${tools.view.epoch})
+     RETURNING tool_permission_revision AS id`
     : sql`SELECT ${connectors.id} FROM ${connectors} WHERE ${connectorAccessAccountOwner(owner)}
-       AND ${slug ? rawAccessAllowed(ownerKey) : sql`true`} LIMIT 1`;
+       AND ${slug ? rawAccessAllowed(slug) : sql`true`} LIMIT 1`;
   const saved =
     values.length === 0
       ? sql`SELECT ${count()} FROM removed_connector_grants`
@@ -151,11 +150,13 @@ export function connectorPermissionMutationSql(
       WHERE EXISTS (SELECT 1 FROM owned_connector)
         AND (SELECT ${count()} FROM removed_connector_grants) >= 0
       ON CONFLICT ${conflict} DO UPDATE SET action = excluded.action,
-        expires_at = ${savedExpiry}
-      WHERE ${connectorPermissionGrants.toolServer} IS NOT DISTINCT FROM excluded.tool_server
+        expires_at = ${savedExpiry},
+        tool_server = excluded.tool_server, tool_origin = excluded.tool_origin, tool_schema = excluded.tool_schema
+      WHERE (${connectorPermissionGrants.toolOrigin} IS NULL AND excluded.tool_origin IS NOT NULL)
+        OR (${connectorPermissionGrants.toolServer} IS NOT DISTINCT FROM excluded.tool_server
         AND ${connectorPermissionGrants.toolOrigin} IS NOT DISTINCT FROM excluded.tool_origin
         AND (${connectorPermissionGrants.action} IS DISTINCT FROM excluded.action
-        OR ${connectorPermissionGrants.expiresAt} IS DISTINCT FROM (${savedExpiry}))
+        OR ${connectorPermissionGrants.expiresAt} IS DISTINCT FROM (${savedExpiry})))
       RETURNING id, ${auditPermission(undefined)} AS audit_event_id`;
   return sql`WITH owned_connector AS MATERIALIZED (
     ${guard}

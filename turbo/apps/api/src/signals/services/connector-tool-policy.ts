@@ -1,9 +1,8 @@
 import { command, computed, type Computed } from "ccstate";
-import { eq, and, asc, isNotNull, sql } from "drizzle-orm";
+import { eq, and, asc, isNotNull } from "drizzle-orm";
 import {
   connectorCatalog,
   connectorCatalogEntries,
-  connectorToolRoutes,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/v5";
@@ -11,11 +10,9 @@ import type {
   PublicConnectorCatalogPermissionDetail,
   PublicConnectorCatalogPermissionSummary,
 } from "@okouai/api-contracts/contracts/connector-catalog";
-import { pgTextDecoder } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
 import {
-  currentBinding,
-  routeJoin,
+  toolPolicyCondition,
   memberRoute,
   toolRouteSelection,
   type ToolOwner,
@@ -114,12 +111,11 @@ export function routeForOwner(scope$: Computed<Promise<ToolOwner | null>>) {
     if (!owner) {
       return { kind: "http" } as const;
     }
-    const plan = toolRouteSelection(owner, [owner.slug]);
+    const plan = toolRouteSelection(owner);
     const [row] = await get(db$)
       .select(plan.columns)
       .from(connectorCatalog)
       .innerJoin(connectorCatalogEntries, plan.entry)
-      .leftJoin(connectorToolRoutes, plan.route)
       .where(plan.where);
     return memberRoute(row);
   });
@@ -127,12 +123,11 @@ export function routeForOwner(scope$: Computed<Promise<ToolOwner | null>>) {
 
 export const currentToolRoute$ = command(
   async ({ get }, owner: ToolOwner): Promise<MemberRoute> => {
-    const plan = toolRouteSelection(owner, [owner.slug]);
+    const plan = toolRouteSelection(owner);
     const [row] = await get(db$)
       .select(plan.columns)
       .from(connectorCatalog)
       .innerJoin(connectorCatalogEntries, plan.entry)
-      .leftJoin(connectorToolRoutes, plan.route)
       .where(plan.where);
     return memberRoute(row);
   },
@@ -230,19 +225,13 @@ export const memberToolSummaries$ = command(
         slug: connectorCatalogEntries.slug,
         definition: connectorCatalogEntries.permissionDefinition,
         personal: grants.permission,
-        binding: connectorToolRoutes.binding,
         rollout: connectorCatalog.rollout,
-        actual:
-          sql`coalesce(${currentBinding({ ...member, slug: connectorCatalogEntries.slug })},'')`.mapWith(
-            pgTextDecoder,
-          ),
       })
       .from(connectorCatalog)
       .innerJoin(
         connectorCatalogEntries,
         eq(connectorCatalogEntries.hash, connectorCatalog.hash),
       )
-      .innerJoin(connectorToolRoutes, routeJoin(member))
       .leftJoin(
         grants,
         and(
@@ -256,25 +245,18 @@ export const memberToolSummaries$ = command(
         and(
           eq(connectorCatalog.schemaVersion, 5),
           eq(connectorCatalog.hash, hash),
-          eq(connectorToolRoutes.mode, "tools"),
+          toolPolicyCondition,
         ),
       );
     const summaries = new Map<
       string,
       PublicConnectorCatalogPermissionSummary
     >();
-    for (const {
-      slug,
-      definition,
-      personal,
-      binding,
-      actual,
-      rollout,
-    } of rows) {
+    for (const { slug, definition, personal, rollout } of rows) {
       if (definition?.kind !== "mcp-tools") {
         continue;
       }
-      if (binding !== actual || rollout !== "active") {
+      if (rollout !== "active") {
         summaries.set(slug, {
           hasPermissions: false,
           permissionCount: 0,

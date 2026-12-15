@@ -218,7 +218,11 @@ export function createWorkspaceToolsFixture(context: TestContext) {
           body: {
             target,
             mode: "patch",
-            grants: [{ permission: "__unknown__", action: "allow" }],
+            grants: [
+              { permission: "__unknown__", action: "allow" },
+              { permission: "create_filter", action: "allow" },
+              { permission: "messages.read", action: "allow" },
+            ],
           },
         }),
         [200],
@@ -226,26 +230,15 @@ export function createWorkspaceToolsFixture(context: TestContext) {
     }
     await accept(setup.transition("stage"), [200]);
     await accept(setup.transition("promote"), [200]);
-    await accept(setup.transition("activate", await setup.group(actor)), [200]);
     if (mixedConnectors) {
       mockGoogleCalendarConnectorOAuth();
       await createWorkflowsBddApi(context).connectConnector(
         actor,
         "google-calendar",
       );
-      await accept(
-        setup.transition(
-          "activate",
-          await setup.group(actor, "google-calendar"),
-        ),
-        [409],
-      );
       mockNotionConnectorOAuth();
       notionProvider();
       await createWorkflowsBddApi(context).connectConnector(actor, "notion");
-      const group = await setup.group(actor, "notion");
-      await accept(setup.transition("enroll", group), [409]);
-      await accept(setup.transition("activate", group), [200]);
     }
     const run = await owner.run(() => {
       return fixture.sendChatRun(actor, {

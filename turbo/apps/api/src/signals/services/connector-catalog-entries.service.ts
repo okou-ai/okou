@@ -11,13 +11,12 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { performance } from "node:perf_hooks";
 import {
   array,
-  literal,
+  boolean,
   number,
-  type infer as Infer,
   object,
   string,
   unknown as zUnknown,
@@ -26,21 +25,14 @@ import { connectors } from "@okouai/db/runtime/connector";
 import {
   connectorCatalog,
   connectorCatalogEntries,
-  connectorToolRoutes,
 } from "@okouai/db/runtime/connector-catalog";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import {
   servingCatalogCondition,
   supportedCatalogGeneration,
 } from "./catalog-generation";
-import {
-  connectorSlugSchema,
-  type ConnectorSlug,
-} from "@okouai/api-contracts/contracts/connector-identity";
-import {
-  contentBundleSchema,
-  type ContentBundle,
-} from "@okouai/api-contracts/contracts/content-bundle";
+import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
+import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import {
   nullableDriverValueDecoder,
   pgTextDecoder,
@@ -84,7 +76,7 @@ import {
   contextProjectionSchema,
 } from "./context-rowset";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
-import { currentBinding, routeJoin } from "./connector-tool-route";
+import { toolPolicyCondition } from "./connector-tool-route";
 import type { ConnectorMember } from "./member-connector-selection";
 
 export interface ImmutableConnectorCatalogCapture {
@@ -126,6 +118,7 @@ const catalogIdentityColumns = Object.freeze({
 const supportedCatalogSchema = servingCatalogCondition();
 export const bootstrapCatalogIdentitySchema = object({
   schemaVersion: number().int(),
+  toolsPaused: boolean(),
   hash: string(),
 });
 const catalogIdentityDecoder = zodDriverValueDecoder(
@@ -134,6 +127,7 @@ const catalogIdentityDecoder = zodDriverValueDecoder(
 
 export const bootstrapCatalogEntriesSchema = array(
   object({
+    usesTools: boolean(),
     entry: contextProjectionSchema(connectorCatalogExecutionEntryColumns).and(
       object({
         skillSourceVersionId: string().nullable(),
@@ -148,67 +142,6 @@ const bootstrapCatalogEntriesDecoder = zodDriverValueDecoder(
   bootstrapCatalogEntriesSchema,
 );
 
-export const memberToolRoutesSchema = array(
-  object({
-    slug: connectorSlugSchema,
-    mode: literal(["http", "tools"]).nullable(),
-    source: string().nullable(),
-    bundle: contentBundleSchema.nullable(),
-  }),
-);
-
-// Read member routing in the same statement as the catalog pointer. Membership
-// can change even on a full hit in the immutable catalog cache.
-export function bootstrapMemberToolRoutesColumn(
-  member: ConnectorMember,
-  catalogIdentity: ReturnType<typeof bootstrapConnectorCatalogIdentityCte>,
-  candidateSlugs: ReturnType<typeof bootstrapMemberCatalogSlugsCte>,
-) {
-  const previous = alias(connectorCatalogEntries, "previous_http_entry");
-  const entries = connectorCatalogEntries;
-  const routes = connectorToolRoutes;
-  const views = new QueryBuilder()
-    .select({
-      payload: sql`jsonb_build_object(
-        'slug', ${entries.slug},
-        'mode', case when ${routes.mode}='http' or ${catalogIdentity.rollout}='active' then ${routes.mode} end,
-        'source', ${previous.skillContentBundleSourceVersionId},
-        'bundle', ${previous.skillContentBundle}
-      )`
-        .mapWith(zodDriverValueDecoder(zUnknown()))
-        .as("payload"),
-    })
-    .from(catalogIdentity)
-    .crossJoin(candidateSlugs)
-    .innerJoin(
-      entries,
-      and(
-        eq(entries.hash, catalogIdentity.hash),
-        eq(entries.slug, candidateSlugs.slug),
-        sql`${entries.permissionDefinition}->>'kind'='mcp-tools'`,
-      ),
-    )
-    .leftJoin(
-      routes,
-      and(
-        routeJoin(member),
-        eq(routes.binding, currentBinding({ ...member, slug: entries.slug })),
-      ),
-    )
-    .leftJoin(
-      previous,
-      and(
-        eq(routes.mode, "http"),
-        eq(previous.hash, catalogIdentity.baselineHash),
-        eq(previous.slug, entries.slug),
-      ),
-    )
-    .where(eq(catalogIdentity.schemaVersion, 5));
-  return contextJsonRows(views).mapWith(
-    zodDriverValueDecoder(memberToolRoutesSchema),
-  );
-}
-
 /** One-row CTE capturing the active catalog generation pointer for bootstrap reads. */
 export function bootstrapConnectorCatalogIdentityCte() {
   const builder = new QueryBuilder();
@@ -216,7 +149,6 @@ export function bootstrapConnectorCatalogIdentityCte() {
     builder
       .select({
         ...catalogIdentityColumns,
-        baselineHash: connectorCatalog.baselineHash,
         rollout: connectorCatalog.rollout,
       })
       .from(connectorCatalog)
@@ -233,7 +165,8 @@ export function bootstrapConnectorCatalogIdentityColumn(
     .select({
       payload: sql`jsonb_build_object(
         'schemaVersion', ${catalogIdentity.schemaVersion},
-        'hash', ${catalogIdentity.hash}
+        'hash', ${catalogIdentity.hash},
+        'toolsPaused', ${catalogIdentity.rollout} is not distinct from 'paused'
       )`.mapWith(catalogIdentityDecoder),
     })
     .from(catalogIdentity)
@@ -313,6 +246,7 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
   const baseQuery = builder
     .select({
       payload: sql`jsonb_build_object(
+        'usesTools', ${toolPolicyCondition},
         'entry', ${contextJsonProjection(connectorCatalogExecutionEntryColumns)} || jsonb_build_object(
           'skillSourceVersionId', ${connectorCatalogSkillSourceVersionId}
         ),
@@ -469,10 +403,11 @@ interface PrefetchedRunCatalog extends RunCatalogBootstrapCapture {
 }
 
 interface CatalogRequest {
-  readonly memberToolRoutes: Infer<typeof memberToolRoutesSchema>;
   readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];
-  readonly capturedCatalog: ImmutableConnectorCatalogCapture | null;
+  readonly capturedCatalog:
+    | (ImmutableConnectorCatalogCapture & { readonly toolsPaused: boolean })
+    | null;
   readonly prefetchedCatalog: PrefetchedRunCatalog;
 }
 
@@ -482,6 +417,7 @@ interface CatalogSkillPublication {
 }
 
 interface CachedRunCatalogEntry {
+  readonly usesTools: boolean;
   readonly execution: ConnectorCatalogExecutionConnector;
   readonly runtimeConnector: ConnectorRuntimeConnector<ConnectorRuntimeCatalogDetail>;
   readonly skillPublication: CatalogSkillPublication | null;
@@ -599,6 +535,7 @@ export interface RunConnectorCatalogCapture {
 }
 
 interface FetchedRunCatalogRow {
+  readonly usesTools?: boolean;
   readonly entry: {
     readonly slug: string;
     readonly authMethods: typeof connectorCatalogEntries.$inferSelect.authMethods;
@@ -646,14 +583,17 @@ function populateGenerationCacheFromRows(args: {
 }): void {
   const { generation, missingSlugs, fetchedRows, capability, resolvedBySlug } =
     args;
-  const materializedRows = fetchedRows.map(({ entry, skillPublication }) => {
-    const execution = materializeConnectorCatalogExecutionRow(entry);
-    return {
-      execution,
-      skillPublication:
-        skillPublication.sourceVersionId !== null ? skillPublication : null,
-    };
-  });
+  const materializedRows = fetchedRows.map(
+    ({ entry, skillPublication, usesTools }) => {
+      const execution = materializeConnectorCatalogExecutionRow(entry);
+      return {
+        execution,
+        usesTools: usesTools ?? false,
+        skillPublication:
+          skillPublication.sourceVersionId !== null ? skillPublication : null,
+      };
+    },
+  );
   const fetchedSlugs = new Set<ConnectorSlug>(
     materializedRows.map(({ execution }) => {
       return execution.slug;
@@ -672,8 +612,9 @@ function populateGenerationCacheFromRows(args: {
       return `${method.connectorSlug}\0${method.authMethodId}`;
     }),
   );
-  for (const { execution, skillPublication } of materializedRows) {
+  for (const { execution, skillPublication, usesTools } of materializedRows) {
     const cachedEntry: CachedRunCatalogEntry = {
+      usesTools,
       execution,
       runtimeConnector: runtimeConnector(
         execution,
@@ -758,42 +699,6 @@ function assembleRunCatalogSelection(args: {
   };
 }
 
-function applyMemberRoutes(
-  views: Infer<typeof memberToolRoutesSchema>,
-  resolvedBySlug: Map<ConnectorSlug, CachedRunCatalogEntry>,
-  toolSlugs: Set<string>,
-) {
-  for (const { slug, mode, source, bundle } of views) {
-    const cached = resolvedBySlug.get(slug);
-    if (!cached || !mode) {
-      resolvedBySlug.delete(slug);
-      continue;
-    }
-    if (mode === "tools") {
-      toolSlugs.add(slug);
-      resolvedBySlug.set(slug, {
-        ...cached,
-        execution: { ...cached.execution, firewall: { kind: "none" } },
-      });
-    } else {
-      if (source && !bundle) {
-        throw new Error("Missing pinned HTTP Skill");
-      }
-      resolvedBySlug.set(slug, {
-        execution: {
-          ...cached.execution,
-          skillSourceVersionId: source,
-        },
-        runtimeConnector: {
-          ...cached.runtimeConnector,
-          skillSourceVersionId: source,
-        },
-        skillPublication: source ? { sourceVersionId: source, bundle } : null,
-      });
-    }
-  }
-}
-
 export function createRunConnectorCatalogCapture(
   requested$: Computed<Promise<CatalogRequest | null>>,
 ): Computed<Promise<RunConnectorCatalogCapture | null>> {
@@ -851,10 +756,17 @@ export function createRunConnectorCatalogCapture(
         resolvedBySlug,
       });
     }
-    // Apply member-specific routing only to this Run's copy, never the shared
-    // cache or the snapshot. Unknown or stale membership gives no capability.
+    // The policy kind is immutable. Pause only affects this Run's selection.
     const toolSlugs = new Set<string>();
-    applyMemberRoutes(requested.memberToolRoutes, resolvedBySlug, toolSlugs);
+    for (const [slug, entry] of resolvedBySlug) {
+      if (entry.usesTools) {
+        if (requested.capturedCatalog?.toolsPaused) {
+          resolvedBySlug.delete(slug);
+        } else {
+          toolSlugs.add(slug);
+        }
+      }
+    }
     const { catalog, skillPublications } = assembleRunCatalogSelection({
       capturedCatalog,
       capabilityDigest: capability.digest,

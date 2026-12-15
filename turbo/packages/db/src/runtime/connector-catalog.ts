@@ -28,30 +28,9 @@ export const connectorCatalog = pgTable("connector_catalog", {
   }),
   catalogVersion: text("catalog_version"),
   baselineHash: text("baseline_hash"),
-  rollout: text("rollout").$type<"staged" | "serving" | "paused" | "active">(),
+  rollout: text("rollout").$type<"staged" | "paused" | "active">(),
   revision: uuid("revision"),
 });
-
-// The owner is the member and slug, even when several accounts share a policy.
-export const connectorToolRoutes = pgTable(
-  "connector_tool_routes",
-  {
-    orgId: text("org_id").notNull(),
-    userId: text("user_id").notNull(),
-    slug: text("slug").notNull(),
-    mode: text("mode").$type<"http" | "tools">().notNull(),
-    catalogHash: text("catalog_hash").notNull(),
-    binding: text("binding").notNull(),
-    generation: uuid("generation").defaultRandom().notNull(),
-    revision: uuid("revision").defaultRandom().notNull(),
-  },
-  (t) => {
-    return [
-      primaryKey({ columns: [t.orgId, t.userId, t.slug] }),
-      check("connector_tool_routes_mode", sql`${t.mode} IN ('http','tools')`),
-    ];
-  },
-);
 
 export const connectorCatalogEntries = pgTable(
   "connector_catalog_entries",

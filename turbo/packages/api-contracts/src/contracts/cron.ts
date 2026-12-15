@@ -12,7 +12,6 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
-import { connectorSlugSchema } from "./connector-identity";
 import { connectorCatalogSyncAttemptReportSchema } from "./connector-catalog-sync";
 import { apiErrorSchema } from "./errors";
 
@@ -589,32 +588,10 @@ export const cronSyncSkillsContract = c.router({
 
 const catalogDigest = string().regex(/^sha256:[a-f0-9]{64}$/u);
 const catalogTransition = object({
-  action: zEnum([
-    "stage",
-    "promote",
-    "enroll",
-    "activate",
-    "pause",
-    "resume",
-    "rollback",
-  ]),
+  action: zEnum(["stage", "promote", "pause", "resume", "rollback"]),
   catalogHash: catalogDigest,
   baselineHash: catalogDigest,
-  group: object({
-    orgId: string().min(1),
-    userId: string().min(1),
-    slug: connectorSlugSchema,
-    binding: string().regex(/^[a-f0-9]{64}$/u),
-  })
-    .strict()
-    .optional(),
-})
-  .strict()
-  .refine((v) => {
-    return (
-      (v.action === "activate" || v.action === "enroll") === Boolean(v.group)
-    );
-  });
+}).strict();
 export type CatalogTransition = zInfer<typeof catalogTransition>;
 
 export const cronConnectorCatalogContract = c.router({
@@ -627,23 +604,6 @@ export const cronConnectorCatalogContract = c.router({
       401: apiErrorSchema,
     },
     summary: "Remove retired connector catalog versions",
-  },
-  binding: {
-    method: "POST",
-    path: "/api/cron/connector-catalog-binding",
-    headers: authHeadersSchema,
-    body: object({
-      orgId: string().min(1),
-      userId: string().min(1),
-      slug: connectorSlugSchema,
-    }).strict(),
-    responses: {
-      200: object({ binding: string().regex(/^[a-f0-9]{64}$/u) }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      409: apiErrorSchema,
-    },
-    summary: "Read the current connector group digest for an operator cutover",
   },
   transition: {
     method: "POST",

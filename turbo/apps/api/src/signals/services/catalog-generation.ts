@@ -9,7 +9,7 @@ export function servingCatalogCondition() {
   return eq(
     connectorCatalog.schemaVersion,
     sql`coalesce((select v.schema_version from ${connectorCatalog} v
-    where v.schema_version = ${CATALOG_V5} and v.rollout in ('serving','active','paused')), ${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}::integer)`,
+    where v.schema_version = ${CATALOG_V5} and v.rollout in ('active','paused')), ${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}::integer)`,
   );
 }
 export function supportedCatalogGeneration(

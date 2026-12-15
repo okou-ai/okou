@@ -11,10 +11,9 @@ import { connectorPermissionGrants } from "@okouai/db/schema/connector-permissio
 import {
   connectorCatalog,
   connectorCatalogEntries,
-  connectorToolRoutes,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
-import { and, eq } from "drizzle-orm";
+import { and, eq, exists, isNotNull, isNull, or } from "drizzle-orm";
 import { command, computed } from "ccstate";
 
 import { badRequestMessage, notFound } from "../../lib/error";
@@ -23,10 +22,10 @@ import { bodyResultOf } from "../context/request";
 import { nowDate } from "../../lib/time";
 import { activeMemberGrantCondition } from "../services/member-connector-selection";
 import {
-  type MemberRoute,
-  memberRoute,
-  toolRouteSelection,
+  httpPolicyCondition,
+  toolPolicyCondition,
 } from "../services/connector-tool-route";
+import { servingCatalogCondition } from "../services/catalog-generation";
 import type { RouteEntry } from "../route-entry";
 
 import {
@@ -97,45 +96,55 @@ const inventory$ = computed(async (get) => {
     }),
   );
   const owner = await get(identity$);
-  const rules = await get(db$)
+  const db = get(db$);
+  const currentPolicy = db
+    .select({ slug: connectorCatalogEntries.slug })
+    .from(connectorCatalog)
+    .innerJoin(
+      connectorCatalogEntries,
+      and(
+        eq(connectorCatalogEntries.hash, connectorCatalog.hash),
+        eq(
+          connectorCatalogEntries.slug,
+          connectorPermissionGrants.connectorSlug,
+        ),
+      ),
+    )
+    .where(
+      and(
+        servingCatalogCondition(),
+        or(
+          and(
+            httpPolicyCondition,
+            isNull(connectorPermissionGrants.toolOrigin),
+          ),
+          and(
+            toolPolicyCondition,
+            eq(connectorCatalog.rollout, "active"),
+            isNotNull(connectorPermissionGrants.toolOrigin),
+          ),
+        ),
+      ),
+    );
+  const rules = await db
     .select({
       connectorSlug: connectorPermissionGrants.connectorSlug,
-      toolOrigin: connectorPermissionGrants.toolOrigin,
       customConnectorId: connectorPermissionGrants.customConnectorId,
       permission: connectorPermissionGrants.permission,
       action: connectorPermissionGrants.action,
       expiresAt: connectorPermissionGrants.expiresAt,
     })
     .from(connectorPermissionGrants)
-    .where(activeMemberGrantCondition(owner, nowDate()));
-  // whoami reports the same per-member view as the editor. Load routes in
-  // one batch only when this inventory contains built-in overrides.
-  const slugs = new Set<string>();
-  for (const { connectorSlug } of rules) {
-    if (connectorSlug) {
-      slugs.add(connectorSlug);
-    }
-  }
-  const routes = new Map<string, MemberRoute["kind"]>();
-  if (slugs.size) {
-    const plan = toolRouteSelection(owner, [...slugs]);
-    const views = await get(db$)
-      .select(plan.columns)
-      .from(connectorCatalog)
-      .innerJoin(connectorCatalogEntries, plan.entry)
-      .leftJoin(connectorToolRoutes, plan.route)
-      .where(plan.where);
-    for (const view of views) {
-      routes.set(view.slug, memberRoute(view).kind);
-    }
-  }
+    .where(
+      and(
+        activeMemberGrantCondition(owner, nowDate()),
+        or(
+          isNotNull(connectorPermissionGrants.customConnectorId),
+          exists(currentPolicy),
+        ),
+      ),
+    );
   const permissionGrants = rules.flatMap((rule) => {
-    if (rule.connectorSlug) {
-      const expected = rule.toolOrigin === null ? "http" : "tools";
-      if (routes.get(rule.connectorSlug) !== expected) {
-        return [];
-      }
-    }
     const target =
       rule.connectorSlug !== null
         ? {

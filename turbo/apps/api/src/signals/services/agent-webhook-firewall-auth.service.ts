@@ -4508,15 +4508,7 @@ const prepareFirewallAuthRequest$ = command(
       body,
       referencedSecretKeys: referenced.secrets,
     });
-    const admitted = and(
-      ...sources.map((slug) => {
-        return rawAccessAllowed({
-          orgId: auth.orgId,
-          userId: auth.userId,
-          slug,
-        });
-      }),
-    );
+    const admitted = and(...sources.map(rawAccessAllowed));
     const [run] = await db
       .select({
         rawAccess: (admitted ?? sql`true`).mapWith(pgBooleanDecoder),

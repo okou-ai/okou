@@ -6,7 +6,6 @@ import { connectors } from "@okouai/db/runtime/connector";
 import {
   connectorCatalog,
   connectorCatalogEntries,
-  connectorToolRoutes as routes,
 } from "@okouai/db/runtime/connector-catalog";
 import { db$ } from "../external/db";
 import { nowDateSql } from "../../lib/time";
@@ -14,7 +13,8 @@ import { chatConnectorExecutionReadPlan } from "./chat-connector-execution";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import {
   currentBinding,
-  groupCondition,
+  currentToolRevision,
+  toolPolicyCondition,
   type ToolOwner,
   type ToolView,
 } from "./connector-tool-route";
@@ -57,49 +57,31 @@ export function runToolConnectors(scope$: Computed<Promise<Run>>) {
     }
     const rows = await get(db$)
       .select({
-        slug: routes.slug,
+        slug: connectorCatalogEntries.slug,
         id: connectors.id,
         name: connectorCatalogEntries.label,
       })
-      .from(routes)
+      .from(connectorCatalog)
       .innerJoin(activeAgentRuns, running(scope))
-      .innerJoin(
-        connectorCatalog,
-        and(
-          eq(connectorCatalog.schemaVersion, 5),
-          eq(connectorCatalog.rollout, "active"),
-          eq(connectorCatalog.hash, routes.catalogHash),
-        ),
-      )
       .innerJoin(
         connectorCatalogEntries,
         and(
-          eq(connectorCatalogEntries.hash, routes.catalogHash),
-          eq(connectorCatalogEntries.slug, routes.slug),
-          sql`${connectorCatalogEntries.permissionDefinition}->>'kind'='mcp-tools'`,
+          eq(connectorCatalogEntries.hash, connectorCatalog.hash),
+          toolPolicyCondition,
         ),
       )
       .innerJoin(
         connectors,
         and(
           owned(scope),
-          eq(connectors.connectorSlug, routes.slug),
+          eq(connectors.connectorSlug, connectorCatalogEntries.slug),
           inArray(connectors.id, accounts),
         ),
       )
       .where(
         and(
-          eq(routes.orgId, scope.orgId),
-          eq(routes.userId, scope.userId),
-          eq(routes.mode, "tools"),
-          eq(
-            routes.binding,
-            currentBinding({
-              orgId: scope.orgId,
-              userId: scope.userId,
-              slug: connectorCatalogEntries.slug,
-            }),
-          ),
+          eq(connectorCatalog.schemaVersion, 5),
+          eq(connectorCatalog.rollout, "active"),
         ),
       );
     return rows.flatMap(({ slug, id, name }): ToolConnector[] => {
@@ -161,7 +143,7 @@ interface Dispatch {
 }
 
 // Check the live account and authorization in one snapshot just before the call.
-// Every permission edit changes the route revision, including a reset.
+// Every permission edit changes the tool revision, including a reset.
 export const canDispatchTool$ = command(
   async (
     { get },
@@ -170,11 +152,7 @@ export const canDispatchTool$ = command(
     const now = nowDateSql(sql`(statement_timestamp() AT TIME ZONE 'UTC')`);
     const [row] = await get(db$)
       .select({ id: connectors.id })
-      .from(routes)
-      .innerJoin(
-        connectorCatalog,
-        eq(connectorCatalog.hash, routes.catalogHash),
-      )
+      .from(connectorCatalog)
       .innerJoin(activeAgentRuns, running(owner))
       .innerJoin(
         connectors,
@@ -186,12 +164,10 @@ export const canDispatchTool$ = command(
       )
       .where(
         and(
-          groupCondition(owner),
-          eq(routes.mode, "tools"),
-          eq(routes.catalogHash, view.catalogHash),
-          eq(routes.generation, view.generation),
-          eq(routes.revision, view.revision),
-          eq(routes.binding, currentBinding(owner)),
+          eq(connectorCatalog.schemaVersion, 5),
+          eq(connectorCatalog.hash, view.catalogHash),
+          sql`${currentToolRevision(owner)}=${view.revision}::uuid`,
+          sql`${currentBinding(owner)}=${view.binding}`,
           eq(connectorCatalog.rollout, "active"),
           eq(connectorCatalog.revision, view.epoch),
           sql`${connectors.updatedAt}::text=${stateRevision}`,

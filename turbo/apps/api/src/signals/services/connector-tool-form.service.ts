@@ -53,7 +53,7 @@ const formState = object({
   server: string(),
   schema: string(),
   connectionId: uuid(),
-  generation: uuid(),
+  binding: string().regex(/^[0-9a-f]{64}$/u),
   epoch: uuid(),
   revision: uuid(),
   arguments: record(string(), json()),

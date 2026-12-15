@@ -2,11 +2,14 @@ import type { ToolPolicy } from "@okouai/connectors/connector-catalog/artifacts/
 import {
   connectorCatalog,
   connectorCatalogEntries as entries,
-  connectorToolRoutes as routes,
 } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
-import { and, eq, sql, inArray, type SQL } from "drizzle-orm";
-import { pgTextDecoder } from "../../lib/db-structured-result";
+import { and, eq, not, sql, type SQL } from "drizzle-orm";
+import {
+  nullableDriverValueDecoder,
+  pgBooleanDecoder,
+  pgTextDecoder,
+} from "../../lib/db-structured-result";
 import { servingCatalogCondition } from "./catalog-generation";
 
 export interface ToolOwner {
@@ -15,9 +18,8 @@ export interface ToolOwner {
   readonly slug: string;
 }
 
-// Normal token rotation never changes this identity. Account replacement,
-// provider identity changes and changes to effective scopes invalidate the group.
-export function accountBindingSql() {
+// Include account identity and effective scopes in pending approvals, but not rotating tokens.
+function accountBindingSql() {
   return sql`encode(sha256(convert_to(jsonb_agg(jsonb_build_array(
     ${connectors.id},${connectors.authMethod},${connectors.storageVersion},
     ${connectors.externalId},${connectors.externalIssuer},
@@ -27,63 +29,53 @@ export function accountBindingSql() {
     order by ${connectors.id})::text,'UTF8')),'hex')`;
 }
 
-type RouteOwner = Pick<ToolOwner, "orgId" | "userId"> & {
-  slug: string | typeof entries.slug;
-};
-export function currentBinding(owner: RouteOwner) {
+export function currentBinding(owner: ToolOwner) {
   return sql`(select ${accountBindingSql()} from ${connectors} where
     ${connectors.orgId}=${owner.orgId} and ${connectors.userId}=${owner.userId}
     and ${connectors.connectorSlug}=${owner.slug})`;
 }
 
-export function groupCondition(owner: RouteOwner) {
-  return and(
-    eq(routes.orgId, owner.orgId),
-    eq(routes.userId, owner.userId),
-    eq(routes.slug, owner.slug),
-  );
+// Permissions are shared across accounts. Use one stable row even when the
+// default account changes, and its unique ID until the first tool edit.
+export function permissionAccount(owner: ToolOwner, value: SQL) {
+  return sql`(select ${value} from ${connectors} where
+    ${connectors.orgId}=${owner.orgId} and ${connectors.userId}=${owner.userId}
+    and ${connectors.connectorSlug}=${owner.slug}
+    order by ${connectors.createdAt}, ${connectors.id} limit 1)`;
 }
 
-function toolRouteColumns() {
-  return {
-    slug: entries.slug,
-    schemaVersion: connectorCatalog.schemaVersion,
-    definition: entries.permissionDefinition,
-    catalogHash: connectorCatalog.hash,
-    rollout: connectorCatalog.rollout,
-    epoch: connectorCatalog.revision,
-    mode: routes.mode,
-    revision: routes.revision,
-    generation: routes.generation,
-    binding: routes.binding,
-  };
-}
-export function routeJoin(owner: { orgId: string; userId: string }) {
-  return and(
-    eq(routes.orgId, owner.orgId),
-    eq(routes.userId, owner.userId),
-    eq(routes.slug, entries.slug),
-    eq(routes.catalogHash, entries.hash),
-  );
+export const storedToolRevision = sql`coalesce(${connectors.toolPermissionRevision},${connectors.id})`;
+export function currentToolRevision(owner: ToolOwner) {
+  return permissionAccount(owner, storedToolRevision);
 }
 
-export function toolRouteSelection(
-  owner: Pick<ToolOwner, "orgId" | "userId">,
-  slugs: readonly string[],
-) {
+export const toolPolicyCondition =
+  sql`${entries.permissionDefinition}->>'kind' is not distinct from 'mcp-tools'`.mapWith(
+    pgBooleanDecoder,
+  );
+export const httpPolicyCondition = not(toolPolicyCondition);
+
+export function toolRouteSelection(owner: ToolOwner) {
   return {
     columns: {
-      ...toolRouteColumns(),
-      actual: sql`case when ${entries.permissionDefinition}->>'kind'='mcp-tools'
-        then coalesce(${currentBinding({ ...owner, slug: entries.slug })},'') else '' end`.mapWith(
-        pgTextDecoder,
-      ),
+      schemaVersion: connectorCatalog.schemaVersion,
+      definition: entries.permissionDefinition,
+      catalogHash: connectorCatalog.hash,
+      rollout: connectorCatalog.rollout,
+      epoch: connectorCatalog.revision,
+      revision:
+        sql`case when ${toolPolicyCondition} then coalesce(${currentToolRevision(owner)},${connectorCatalog.revision}) end`.mapWith(
+          nullableDriverValueDecoder(pgTextDecoder),
+        ),
+      binding:
+        sql`case when ${toolPolicyCondition} then ${currentBinding(owner)} end`.mapWith(
+          nullableDriverValueDecoder(pgTextDecoder),
+        ),
     },
     entry: and(
       eq(entries.hash, connectorCatalog.hash),
-      inArray(entries.slug, [...slugs]),
+      eq(entries.slug, owner.slug),
     ),
-    route: routeJoin(owner),
     where: servingCatalogCondition(),
   };
 }
@@ -92,9 +84,8 @@ export type ToolView = {
   kind: "tools";
   policy: ToolPolicy;
   revision: string;
-  generation: string;
   epoch: string;
-  binding: string;
+  binding: string | null;
   catalogHash: string;
 };
 export type MemberRoute = ToolView | { kind: "http" } | { kind: "unavailable" };
@@ -105,13 +96,10 @@ export function memberRoute(
         readonly schemaVersion: number;
         readonly definition: typeof entries.$inferSelect.permissionDefinition;
         readonly catalogHash: string;
-        readonly mode: string | null;
         readonly revision: string | null;
-        readonly generation: string | null;
         readonly epoch: string | null;
         readonly rollout: string | null;
         readonly binding: string | null;
-        readonly actual: string;
       }
     | undefined,
 ): MemberRoute {
@@ -127,25 +115,16 @@ export function memberRoute(
   }
   if (
     row.definition?.kind !== "mcp-tools" ||
-    !row.binding ||
-    row.binding !== row.actual ||
-    !row.generation ||
+    row.rollout !== "active" ||
     !row.revision ||
     !row.epoch
   ) {
-    return { kind: "unavailable" };
-  }
-  if (row.mode === "http") {
-    return { kind: "http" };
-  }
-  if (row.mode !== "tools" || row.rollout !== "active") {
     return { kind: "unavailable" };
   }
   return {
     kind: "tools",
     policy: row.definition,
     revision: row.revision,
-    generation: row.generation,
     epoch: row.epoch,
     binding: row.binding,
     catalogHash: row.catalogHash,
@@ -153,9 +132,7 @@ export function memberRoute(
 }
 
 /** The final credential boundary also sees previously issued Runner manifests. */
-export function rawAccessAllowed(owner: RouteOwner): SQL {
-  return sql`not exists (select 1 from ${connectorCatalog} c join ${entries} e on e.hash=c.hash and e.slug=${owner.slug}
-    where e.permission_definition->>'kind'='mcp-tools' and c.schema_version=5 and c.rollout in ('serving','active','paused')
-    and not exists (select 1 from ${routes} where ${groupCondition(owner)}
-      and ${routes.catalogHash}=c.hash and ${routes.mode}='http' and ${routes.binding}=${currentBinding(owner)}))`;
+export function rawAccessAllowed(slug: string): SQL {
+  return sql`not exists (select 1 from ${connectorCatalog} c join ${entries} e on e.hash=c.hash and e.slug=${slug}
+    where e.permission_definition->>'kind'='mcp-tools' and c.schema_version=5 and c.rollout in ('active','paused'))`;
 }
