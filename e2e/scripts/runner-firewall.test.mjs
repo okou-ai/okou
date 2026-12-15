@@ -15,7 +15,7 @@ function batch(...events) {
   return { matches: events.map((data) => ({ data })) };
 }
 
-function waitForFirewall(replies, rewrite = "ignore") {
+function runWithAxiom(replies, ...command) {
   // Supply one curl reply per line. Advance Bash's clock on sleep so the last
   // query and sleep have just one second left, without waiting in real time.
   const result = spawnSync(
@@ -30,6 +30,8 @@ unset SECONDS
 SECONDS=0
 sleep() { SECONDS=$((SECONDS + $1)); }
 curl() {
+    # Keep request arguments separate from helper output and diagnostics.
+    printf '%s\\0' "$@" >&3
     local reply
     IFS= read -r reply || return 99
     if [[ "$reply" == timeout ]]; then
@@ -38,15 +40,14 @@ curl() {
     fi
     printf '%s\\n' "$reply"
 }
-runner_e2e_wait_for_firewall_log run-id strapi example.org '["STRAPI_TOKEN"]' "$@"`,
-      "runner-firewall",
-      rewrite,
-      String(2 * replies.length - 1),
-      ...(rewrite === "ignore" ? [strapi.method, strapi.url] : []),
+"$@"`,
+      "runner-axiom",
+      ...command,
     ],
     {
       cwd: new URL("../helpers/", import.meta.url),
       env: { PATH: process.env.PATH, AXIOM_TOKEN_TELEMETRY: "private-token" },
+      stdio: ["pipe", "pipe", "pipe", "pipe"],
       input: replies
         .map(
           (reply) =>
@@ -61,6 +62,49 @@ runner_e2e_wait_for_firewall_log run-id strapi example.org '["STRAPI_TOKEN"]' "$
   assert.doesNotMatch(result.stderr, /private-/);
   return result;
 }
+
+function waitForFirewall(replies, rewrite = "ignore") {
+  return runWithAxiom(
+    replies,
+    "runner_e2e_wait_for_firewall_log",
+    "run-id",
+    "strapi",
+    "example.org",
+    '["STRAPI_TOKEN"]',
+    rewrite,
+    String(2 * replies.length - 1),
+    ...(rewrite === "ignore" ? [strapi.method, strapi.url] : []),
+  );
+}
+
+function assertEdgeQuery(result, dataset, maxTime) {
+  assert.equal(result.status, 0, result.stderr);
+  const args = result.output[3].split("\0");
+  assert.equal(args[args.indexOf("-X") + 1], "POST");
+  assert.ok(args.includes("Authorization: Bearer private-token"));
+  assert.equal(args[args.indexOf("--max-time") + 1], maxTime);
+  const url = new URL(args.find((arg) => arg.startsWith("https://")));
+  assert.equal(url.origin, "https://us-east-1.aws.edge.axiom.co");
+  assert.equal(url.pathname, "/v1/query/_apl");
+  assert.equal(url.searchParams.get("format"), "legacy");
+  assert.equal(url.searchParams.get("nocache"), "true");
+  const { apl } = JSON.parse(args[args.indexOf("-d") + 1]);
+  assert.ok(apl.includes(`['${dataset}']`));
+}
+
+test("completion and network evidence use uncached legacy queries on Axiom Edge", () => {
+  const completion = runWithAxiom(
+    [batch({ status: "completed" })],
+    "runner_e2e_run_completion_summary",
+    "run-id",
+  );
+  assertEdgeQuery(completion, "vm0-run-context-dev", "30");
+  assert.equal(JSON.parse(completion.stdout).status, "completed");
+
+  const network = waitForFirewall([batch(strapi)]);
+  assertEdgeQuery(network, "vm0-sandbox-telemetry-network-dev", "1");
+  assert.equal(JSON.parse(network.stdout)[0].host, strapi.host);
+});
 
 function failure(replies) {
   const result = waitForFirewall(replies);

@@ -4,6 +4,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
 
+import { useAxiomTelemetryHttp } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
@@ -13,7 +14,7 @@ import { usageSubscriptionTokensRoutes } from "../usage-subscription-tokens";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createRouteMocks } from "./helpers/route-test";
 
-const AXIOM_APL_URL = "https://api.axiom.co/v1/datasets/_apl";
+const AXIOM_APL_URL = "https://us-east-1.aws.edge.axiom.co/v1/query/_apl";
 
 const context = testContext();
 const mocks = createRouteMocks(context);
@@ -129,11 +130,15 @@ test("usage-subscription-tokens-003 aggregates today's subscription token usage 
     [FeatureSwitchKey.UsageSubscriptionTokens]: true,
   });
 
+  // Exercise the deployed dataset naming convention at the HTTP boundary.
+  useAxiomTelemetryHttp();
   let capturedApl = "";
   let capturedAuth = "";
+  let capturedFormat: string | null = null;
   server.use(
     http.post(AXIOM_APL_URL, async ({ request }) => {
       capturedAuth = request.headers.get("authorization") ?? "";
+      capturedFormat = new URL(request.url).searchParams.get("format");
       const body = (await request.json()) as { apl: string };
       capturedApl = body.apl;
       return HttpResponse.json(
@@ -178,6 +183,8 @@ test("usage-subscription-tokens-003 aggregates today's subscription token usage 
   );
 
   expect(capturedAuth).toBe("Bearer xaat-test-usage-query");
+  expect(capturedFormat).toBe("tabular");
+  expect(capturedApl).toContain("['vm0-subscription-llm-usage-dev']");
   expect(capturedApl).toContain(actor.orgId);
   expect(capturedApl).toContain(actor.userId);
   expect(capturedApl).toContain("bin(_time, 15m)");

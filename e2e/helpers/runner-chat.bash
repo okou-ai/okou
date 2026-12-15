@@ -431,7 +431,7 @@ _runner_axiom_query() {
         -H "Content-Type: application/json" \
         -H "Accept: application/json" \
         -d "$body" \
-        "https://api.axiom.co/v1/datasets/_apl?format=legacy&nocache=true")" || return
+        "https://us-east-1.aws.edge.axiom.co/v1/query/_apl?format=legacy&nocache=true")" || return
     # Legacy filter queries can omit matches for zero rows. An unreadable
     # or partial response must not count as evidence that an event is absent.
     jq -cse '
