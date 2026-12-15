@@ -24,7 +24,7 @@ import {
 
 /** Inputs captured by the picker before durable Run admission. */
 export interface DirectRunInput {
-  readonly run: Omit<ExecutionPublicationRun, "isFirstRun">;
+  readonly run: Omit<ExecutionPublicationRun, "isFirstRun" | "threadHidden">;
   readonly facts: AdmittedExecutionFacts;
   readonly chatThreadId: string;
   readonly runnerGroup: string;

@@ -13,7 +13,12 @@ import { feedContract } from "@okouai/api-contracts/contracts/feed";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { proactiveSuggestionsContract } from "@okouai/api-contracts/contracts/proactive-suggestions";
-import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
+import {
+  webhookClerkContract,
+  webhookEventsContract,
+  webhookSessionOutputContract,
+  webhookCompleteContract,
+} from "@okouai/api-contracts/contracts/webhooks";
 import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
 import { createStore } from "ccstate";
 
@@ -30,6 +35,9 @@ import { feedRoutes } from "../feed";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
+import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
+import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
+import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi } from "./helpers/api-bdd";
@@ -479,6 +487,114 @@ describe("My Okou proactive settings", () => {
       ).toBeTruthy();
     },
   );
+
+  it("persists hidden Morning Brief output without broadcasting chat updates", async () => {
+    await setupApp({ context, routes: cronProactiveRoutes, isolatePg: true });
+    const { actor, chats, runs, group, visibleThreadId } =
+      await startMorningBriefWorkspace();
+    const visible = await runs.nextReceivedExecution(group);
+    await dispatchMorningBrief();
+    await accept(
+      setupApp({ context, routes: cronCleanupSandboxesRoutes })(
+        cronCleanupSandboxesContract,
+      ).cleanup({ headers: { authorization: `Bearer ${env("CRON_SECRET")}` } }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    const brief = await runs.nextReceivedExecution(group);
+    const threads = await accept(
+      setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadsContract,
+      ).events({ headers, query: {} }),
+      [200],
+    );
+    const hidden = threads.body.events.find((event) => {
+      return event.kind === "created" && event.hidden;
+    });
+    if (!hidden) {
+      throw new Error("Expected hidden Morning Brief");
+    }
+    const session = setupApp({
+      context,
+      routes: webhooksAgentSessionOutputRoutes,
+    })(webhookSessionOutputContract);
+    const events = setupApp({ context, routes: webhooksAgentEventsRoutes })(
+      webhookEventsContract,
+    );
+    const complete = setupApp({ context, routes: webhooksAgentCompleteRoutes })(
+      webhookCompleteContract,
+    );
+    const text = "Daily briefing ready";
+    for (const [run, threadId] of [
+      [visible, visibleThreadId],
+      [brief, hidden.chatThreadId],
+    ] as const) {
+      const { runId, sandboxToken, cliAgentType } = run;
+      const auth = { authorization: `Bearer ${sandboxToken}` };
+      await accept(
+        session.send({
+          headers: auth,
+          body: {
+            runId,
+            threadId,
+            runEventId: randomUUID(),
+            chunkIndex: 0,
+            delta: text,
+          },
+        }),
+        [204],
+      );
+      await accept(
+        events.send({
+          headers: auth,
+          body: {
+            runId,
+            events: [
+              {
+                type: "assistant",
+                sequenceNumber: 1,
+                message: { content: [{ type: "text", text }] },
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      await accept(
+        complete.complete({
+          headers: auth,
+          body: {
+            runId,
+            exitCode: 0,
+            completion: {
+              cliAgentType,
+              cliAgentSessionId: run.piSessionId ?? threadId,
+              cliAgentSessionHistoryDisposition: "native_only",
+            },
+          },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+    }
+    const history = await chats.listThreadEvents(actor, hidden.chatThreadId);
+    expect(history.events).toContainEqual(
+      expect.objectContaining({ runId: brief.runId, content: text }),
+    );
+    const topics = context.mocks.ably.publish.mock.calls.map(([topic]) => {
+      return topic;
+    });
+    expect(topics).toContain(visible.runId);
+    expect(topics).toContain(`chatThreadMessageCreated:${visibleThreadId}`);
+    expect(topics).toContain(`chatThreadUsageChanged:${visibleThreadId}`);
+    expect(topics).not.toContain(brief.runId);
+    expect(topics).not.toContain(
+      `chatThreadMessageCreated:${hidden.chatThreadId}`,
+    );
+    expect(topics).not.toContain(
+      `chatThreadUsageChanged:${hidden.chatThreadId}`,
+    );
+  });
 
   it(
     "launches Morning Brief past a queued user task when the workspace is full",

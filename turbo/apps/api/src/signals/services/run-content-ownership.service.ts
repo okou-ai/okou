@@ -135,6 +135,7 @@ export interface RunContentOwnership {
   readonly triggerSource: string | null;
   readonly thread: {
     readonly chatThreadId: string;
+    readonly hidden: boolean;
     readonly userId: string;
   } | null;
 }
@@ -184,6 +185,7 @@ export const prepareRunOutputOwnership$ = command(
               ? await db
                   .select({
                     chatThreadId: chatThreads.id,
+                    hidden: chatThreads.hidden,
                     userId: chatThreads.userId,
                   })
                   .from(chatThreads)

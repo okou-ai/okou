@@ -87,11 +87,13 @@ const runIdentityPayloadSchema = jwtBaseSchema.extend({
 const sandboxTokenPayloadSchema = runIdentityPayloadSchema.extend({
   scope: literal("sandbox"),
   threadId: uuid().nullable(),
+  threadHidden: boolean().optional(),
   modelBillable: boolean(),
   modelUsageProvider: string().min(1).nullable(),
 });
 
 export interface SandboxTokenBillingClaims {
+  readonly threadHidden?: boolean;
   readonly threadId: string | null;
   readonly modelBillable: boolean;
   readonly modelUsageProvider: string | null;
@@ -319,6 +321,7 @@ export function verifySandboxToken(token: string): SandboxAuth | null {
     runId: parsed.data.runId,
     orgId: parsed.data.orgId,
     threadId: parsed.data.threadId,
+    threadHidden: parsed.data.threadHidden,
     modelBillable: parsed.data.modelBillable,
     modelUsageProvider: parsed.data.modelUsageProvider,
   };
@@ -397,6 +400,7 @@ export function generateSandboxToken(
     runId,
     orgId,
     threadId: billing.threadId,
+    threadHidden: billing.threadHidden,
     modelBillable: billing.modelBillable,
     modelUsageProvider: billing.modelUsageProvider,
     iat: nowSeconds,

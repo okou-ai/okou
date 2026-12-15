@@ -3,6 +3,7 @@ import { usageEvent } from "@okouai/db/runtime/usage-event";
 import { and, asc, eq } from "drizzle-orm";
 import { recordBillingOperationTimings } from "../external/sandbox-op-log";
 import { writeDb$ } from "../external/db";
+import { visibleChatBroadcastTargets$ } from "./chat-event-publication.service";
 import { publishChatThreadUsageChangedSafely } from "../external/realtime";
 import { logger } from "../../lib/log";
 import { safeSync, tapError } from "../utils";
@@ -12,6 +13,30 @@ import { USAGE_SETTLEMENT_BATCH_SIZE } from "./credit-usage-batch";
 import { settleOrgUsage$ } from "./credit-usage-settlement.service";
 import type { ProcessOrgUsageEventsResult } from "./credit-usage-pricing";
 const L = logger("CreditUsage");
+
+export const publishVisibleChatUsage$ = command(
+  async (
+    { set },
+    orgId: string,
+    targets: ProcessOrgUsageEventsResult["threadTargets"],
+    signal: AbortSignal,
+  ) => {
+    const visible = await set(
+      visibleChatBroadcastTargets$,
+      orgId,
+      targets,
+      signal,
+    );
+    for (const target of visible) {
+      await publishChatThreadUsageChangedSafely({
+        userId: target.userId,
+        orgId,
+        threadId: target.threadId,
+      });
+      signal.throwIfAborted();
+    }
+  },
+);
 
 export const completeProcessedOrgUsage$ = command(
   async (
@@ -95,14 +120,7 @@ export const completeProcessedOrgUsage$ = command(
       signal.throwIfAborted();
     }
 
-    for (const target of threadTargets) {
-      await publishChatThreadUsageChangedSafely({
-        userId: target.userId,
-        orgId,
-        threadId: target.threadId,
-      });
-      signal.throwIfAborted();
-    }
+    await set(publishVisibleChatUsage$, orgId, threadTargets, signal);
   },
 );
 

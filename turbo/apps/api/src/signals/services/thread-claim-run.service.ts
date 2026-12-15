@@ -281,6 +281,7 @@ export interface ThreadClaim {
 const queueHeadRejectionResultSchema = strictObject({
   rejected: boolean(),
   assistantEventId: uuid().nullable(),
+  threadHidden: boolean().nullable(),
 });
 const queueRejectionLeaseFailureSchema = object({
   code: literal("23502"),
@@ -351,12 +352,12 @@ function queueHeadRejectionSql(args: {
       SET last_message_at = GREATEST(${chatThreads.lastMessageAt}, assistant.created_at)
       FROM assistant
       WHERE ${eq(chatThreads.id, args.threadId)}
-      RETURNING ${chatThreads.id} AS id, ${chatThreads.userId} AS user_id,
+      RETURNING ${chatThreads.id} AS id, ${chatThreads.hidden} AS hidden, ${chatThreads.userId} AS user_id,
         ${chatThreads.orgId} AS org_id,
         ${chatThreads.lastMessageAt} AS last_message_at
     ), ${queueRejectionSortCtes(randomUUID())}
     SELECT ${exists(sql`(SELECT 1 FROM rejected)`)} AS rejected,
-      (SELECT id FROM assistant) AS "assistantEventId"`;
+      (SELECT id FROM assistant) AS "assistantEventId", (SELECT hidden FROM touched) AS "threadHidden"`;
 }
 
 class QueuedPromptInputInvalidError extends Error {}
@@ -1750,7 +1751,7 @@ export function createThreadClaimRunObjects(
         readonly lease?: ThreadClaim;
       },
       signal: AbortSignal,
-    ): Promise<string | null> => {
+    ) => {
       const source = await get(queuedInput$);
       signal.throwIfAborted();
       if (!source) {
@@ -1816,7 +1817,10 @@ export function createThreadClaimRunObjects(
       if (result.assistantEventId === null) {
         throw new Error("Failed to append queued input rejection");
       }
-      return result.assistantEventId;
+      return {
+        assistantEventId: result.assistantEventId,
+        threadHidden: result.threadHidden,
+      };
     },
   );
 
@@ -1849,15 +1853,16 @@ export function createThreadClaimRunObjects(
                 signal,
               );
       signal.throwIfAborted();
-      const assistantEventId = await set(
+      const committed = await set(
         commitQueueHeadRejection$,
         { errorMarker: error.code.toLowerCase(), displayError, lease },
         signal,
       );
       signal.throwIfAborted();
-      if (assistantEventId === null) {
+      if (committed === null) {
         return;
       }
+      const { assistantEventId, threadHidden } = committed;
       // Business rejections already have durable input.rejected/output.error
       // events. Only internal failures need an additional operational warning.
       if (
@@ -1879,7 +1884,9 @@ export function createThreadClaimRunObjects(
           signal,
         );
       }
-      await set(publishChatQueueHeadConsumed$, head, signal);
+      if (threadHidden === false) {
+        await set(publishChatQueueHeadConsumed$, head, signal);
+      }
       const delivery = rejection.delivery
         ? set(
             deliverQueuedPromptRejection$,
@@ -3426,7 +3433,11 @@ async function pendingLaunchCommitResult(
     threadHidden: persisted.threadHidden,
     admittedLaunch: {
       ...args.dispatchInput,
-      run: { ...args.dispatchInput.run, isFirstRun: persisted.isFirstRun },
+      run: {
+        ...args.dispatchInput.run,
+        isFirstRun: persisted.isFirstRun,
+        threadHidden: persisted.threadHidden,
+      },
       createdAt: persisted.createdAt,
     },
     publicationReturnedAt,
