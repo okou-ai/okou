@@ -266,7 +266,7 @@ internal class OkouLiveTransitionEffectsTest {
     }
 
     @Test
-    fun returningPageBlocksExitingControlsDuringPredictiveExitAndHandlesPressOnceSettled() {
+    fun returningPageHandlesNewPressWhilePredictiveExitIsStillDrawing() {
         val actions = mutableListOf<String>()
         renderUnderlay(Modifier.clickable { actions += "detail" }) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -291,14 +291,11 @@ internal class OkouLiveTransitionEffectsTest {
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
             val home = compose.onNodeWithTag("home-action")
             home.performTouchInput { click() }
-            compose.runOnIdle { assertEquals(listOf("detail"), actions) }
-
-            compose.mainClock.advanceTimeBy(320)
-            compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
-            home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
 
             home.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(320)
+            compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
             home.performTouchInput { up() }
             compose.runOnIdle { assertEquals(listOf("detail", "home", "home"), actions) }
         } finally {

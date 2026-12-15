@@ -430,7 +430,7 @@ class SettingsSheetPredictiveBackTest {
     }
 
     @Test
-    fun returningParentBlocksExitingLayerControlsAndHandlesTapOnceSettled() {
+    fun freshTapOnRevealedParentPassesThroughExitingPredictiveBackLayer() {
         render()
         openNextPage()
         val probe = bodyProbe(1, 0.5f)
@@ -445,13 +445,10 @@ class SettingsSheetPredictiveBackTest {
             assertEquals(clicksBefore, parentClicks)
 
             val button = compose.onNodeWithTag("action-0")
-            button.performTouchInput { click() }
-            compose.waitForIdle()
-            assertEquals(0, compose.runOnIdle { depth })
-
+            button.performTouchInput { down(center) }
             compose.mainClock.advanceTimeBy(240)
             compose.waitForIdle()
-            button.performClick()
+            button.performTouchInput { up() }
             compose.waitForIdle()
             assertEquals(clicksBefore + 1, parentClicks)
             assertEquals(1, compose.runOnIdle { depth })

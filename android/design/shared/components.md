@@ -594,8 +594,8 @@ progress.
 
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
-destination input, accessibility focus and Back. Departing and underlay layers
-remain inert without custom pointer-sharing or ghost exit layers. Conversation
+destination input, accessibility focus and Back, letting new touches reach the
+returning live destination without activating exiting controls. Conversation
 Find uses the same 90ms exit and 160ms entry fades at a fixed horizontal
 position. Keyboard insets can reflow the pane during the fade. Window or pane
 resizing reflows directly in place.
@@ -604,15 +604,14 @@ For [predictive Back on a page](layout-and-navigation.md#primary-page-transition
 `NavDisplay` drives a `SeekableTransitionState` `predictivePopTransitionSpec`
 over the stationary live `STARTED` source: scale the current page from 100% to
 88% and shift it 4% away from the physical swipe edge (or toward the logical end
-when no swipe edge is supplied) with standard easing, fading the departing page
-out as completion finishes. Keep the page and source inside the same viewport,
-and skip drawing the underlay at zero gesture progress until dragged. On cancel,
-reverse to the original position. On completion, finish from the current
-progress. Workspace Search uses its fade-through and toolbar geometry along the
-gesture, revealing live Home content. In-conversation Find results stay at a
-fixed horizontal position at 100% scale, fading linearly as the gesture
-progresses, cancelling back to 100% opacity, and finishing from the current
-opacity on release.
+when no swipe edge is supplied) with standard easing, finishing the predictive
+exit transform from the current progress on completion. Keep the page and source
+inside the same viewport, and skip drawing the underlay at zero gesture progress
+until dragged. On cancel, reverse to the original position. Workspace Search
+uses its fade-through and toolbar geometry along the gesture, revealing live
+Home content. In-conversation Find results stay at a fixed horizontal position
+at 100% scale, fading linearly as the gesture progresses, cancelling back to
+100% opacity, and finishing from the current opacity on release.
 
 ### In-place motion
 

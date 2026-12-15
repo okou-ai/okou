@@ -34,11 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -71,6 +69,7 @@ private const val SharedAxisExitTravelFraction = 0.08f
 private const val ImageViewerScale = 0.98f
 private const val PredictivePopScale = 0.88f
 private const val PredictivePopShiftFraction = 0.04f
+private const val ExitingLayerHitOffsetPx = 100_000
 
 internal enum class WorkspacePageMotion {
     Standard,
@@ -102,10 +101,6 @@ internal fun <T : Any> NavEntry<T>.okouNavRoute(): T? = metadata[OkouNavRouteMet
 
 private val LocalOkouSceneLifecycleOwner = compositionLocalOf<LifecycleOwner?> { null }
 private val LocalOkouParentInteractive = compositionLocalOf<() -> Boolean> { { true } }
-
-private class ExitSnapshotState {
-    var recorded = false
-}
 
 private class OkouNavTransitionTracker<T : Any> {
     var displayEpoch: Int = 0
@@ -216,9 +211,6 @@ private class OkouDecoratedScene<T : Any>(
                 isExiting -> Modifier.drawBehind { drawRect(layerState.background) }
                 else -> Modifier
             }
-        val exitSnapshot = rememberGraphicsLayer()
-        val snapshotState = remember { ExitSnapshotState() }
-        val freezeForExit = isExiting && snapshotState.recorded && !exitSnapshot.isReleased
         val parentInteractive = LocalOkouParentInteractive.current
         val sceneInteractiveCheck =
             remember(sceneKey, layerState, parentInteractive) {
@@ -226,40 +218,20 @@ private class OkouDecoratedScene<T : Any>(
             }
         Layout(
             modifier =
-                Modifier.fillMaxSize().drawBehind {
-                    if (freezeForExit) {
-                        drawRect(layerState.background)
-                        drawLayer(exitSnapshot)
+                Modifier.fillMaxSize().drawWithContent {
+                    if (isExiting) {
+                        translate(left = -ExitingLayerHitOffsetPx.toFloat()) {
+                            this@drawWithContent.drawContent()
+                        }
+                    } else {
+                        drawContent()
                     }
                 },
             content = {
                 LiveTransitionLayer(
                     active = isCurrent,
                     maxLifecycle = maxLifecycle,
-                    modifier =
-                        layerModifier
-                            .fillMaxSize()
-                            .then(
-                                if (isCurrent) {
-                                    Modifier.drawWithCache {
-                                        onDrawWithContent {
-                                            if (
-                                                !exitSnapshot.isReleased &&
-                                                    size.width > 0f &&
-                                                    size.height > 0f
-                                            ) {
-                                                exitSnapshot.record { drawContent() }
-                                                snapshotState.recorded = true
-                                                drawLayer(exitSnapshot)
-                                            } else {
-                                                drawContent()
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                    modifier = layerModifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                     parentLifecycleOwner = layerState.hostLifecycleOwner,
                 ) {
@@ -276,12 +248,11 @@ private class OkouDecoratedScene<T : Any>(
             val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
             val height = placeables.maxOfOrNull { it.height } ?: constraints.minHeight
             layout(width, height) {
-                // Keep exiting scenes composed in-tree (preserving DisposableEffect, Lifecycle
-                // CREATED, and unmerged semantics) while unplaced so AnimatedContent hit-testing
-                // skips this layer and delivers taps directly to the returning live scene beneath.
-                if (!freezeForExit) {
-                    placeables.forEach { it.place(0, 0) }
-                }
+                // Place exiting scenes off-screen for hit testing while translating them back
+                // during draw, so AnimatedContent skips the departing layer on touch without
+                // unplacing children or breaking hardware/software draw passes.
+                val x = if (isExiting) ExitingLayerHitOffsetPx else 0
+                placeables.forEach { it.place(x, 0) }
             }
         }
     }
