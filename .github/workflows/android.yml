@@ -353,7 +353,7 @@ jobs:
           key: ${{ steps.gradle-checksum.outputs.cache-primary-key }}
 
   release-smoke:
-    needs: [detect, release-avd]
+    needs: detect
     if: needs.detect.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -377,17 +377,31 @@ jobs:
       - *android-cache-checksum
       - *android-build-checksums
       - *restore-android-r2
-      - name: Install Android SDK
-        run: bash android/scripts/setup-sdk.sh --accept-licenses
-      - name: Stage the benchmark receipt from the producer
-        env:
-          RECEIPT: ${{ needs.release-avd.outputs.receipt }}
-        run: |
-          test -n "$RECEIPT"
-          echo "$RECEIPT" > "$RUNNER_TEMP/avd-receipt"
+      - name: Stage the clean benchmark receipt on the experiment branch
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/perf/issue-56806-release-quick-boot' && github.actor == 'seven332'
+        id: stage-benchmark
+        run: echo 'a8def37aaa554e2ead6550aec0f5c2d779821ec7bfe0f36decc4a10c628bdd74 8254abaadfc49770b23df68e4cde4ff4d8e7e14155c0332a3b05e071f1928024 1797354378 okou-release-smoke-triocq_6' > "$RUNNER_TEMP/avd-receipt"
+      - name: Save the isolated benchmark receipt
+        if: steps.stage-benchmark.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/avd-receipt
+          key: android-avd-bench-56806-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-producer
+      - name: Require the consumer to get its receipt from Actions cache
+        if: steps.stage-benchmark.outcome == 'success'
+        run: mv "$RUNNER_TEMP/avd-receipt" "$RUNNER_TEMP/staged"
+      - name: Restore the Release emulator snapshot receipt
+        id: avd-receipt
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/avd-receipt
+          key: android-avd-bench-56806-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-avd-bench-56806-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-
       - name: Authorize a single Release emulator snapshot download
+        id: authorize-avd
         if: >-
-          needs.release-avd.outputs.receipt != '' &&
+          steps.avd-receipt.outputs.cache-matched-key != '' &&
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
@@ -402,11 +416,14 @@ jobs:
           set -euo pipefail
           umask 077
           read -r digest _ < "$RUNNER_TEMP/avd-receipt"
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
           [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
           url=$(aws s3 presign "s3://$R2_BUCKET_NAME/android-gradle-dependencies/avd-bench-56806/$digest.tar.zst" \
             --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 600)
           echo "::add-mask::$url"
           printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/avd-url"
+      - name: Install Android SDK
+        run: bash android/scripts/setup-sdk.sh --accept-licenses
       - &android-kvm
         name: Enable emulator hardware acceleration
         run: |
@@ -458,12 +475,14 @@ jobs:
           retention-days: 1
       - *publish-build-cache
 
+  # Refresh only from a clean main runner that never installs the app. Cache
+  # maintenance is outside the Android validation gate.
   release-avd:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/perf/issue-56806-release-quick-boot' && github.actor == 'seven332'
+    needs: release-smoke
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release-smoke.outputs.refresh-avd == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    outputs:
-      receipt: ${{ steps.receipt.outputs.value }}
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -479,11 +498,9 @@ jobs:
           bash android/scripts/setup-sdk.sh --accept-licenses
           "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
             emulator 'system-images;android-35;google_apis;x86_64'
-          python3 android/scripts/release-smoke.py --save-quick-boot || {
-            grep -Ei 'snapshot|boot completed|quit|saving|error|failed to' "$OKOU_AVD_ROOT/release-smoke-emulator.log" | tail -18
-            exit 1
-          }
+          python3 android/scripts/release-smoke.py --save-quick-boot
       - name: Publish the clean Release emulator snapshot
+        id: publish-avd
         env:
           R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
           R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
@@ -494,12 +511,16 @@ jobs:
         run: |
           set -euo pipefail
           read -r digest _ < "$RUNNER_TEMP/avd-receipt"
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
           [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
           aws s3api put-object --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
             --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/avd-bench-56806/$digest.tar.zst" \
             --body "$RUNNER_TEMP/okou-release/avd.tar.zst" >/dev/null
-      - id: receipt
-        run: echo "value=$(cat "$RUNNER_TEMP/avd-receipt")" >> "$GITHUB_OUTPUT"
+      - name: Trust the published emulator snapshot
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/avd-receipt
+          key: android-avd-bench-56806-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   retrace-failure:
     needs: release-smoke

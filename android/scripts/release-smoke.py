@@ -325,21 +325,18 @@ def run(apk, artifacts, avd_home, version, *, seed=False, resume=False):
 
 
 def smoke(apk, artifacts, version, root):
+    restored = False
     if root and (root / "ready").is_file():
         home = root / (root / "ready").read_text()
         try:
             run(apk, artifacts, home, version, resume=True)
+            restored = True
         except SnapshotUnavailable as error:
             print(f"::warning::Quick Boot unavailable, using a fresh AVD ({error})", flush=True)
-        else:
-            if not (root / "refresh").exists():
-                return
-            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                print("refresh-avd=true", file=output)
-            return
-    with tempfile.TemporaryDirectory(prefix="okou-release-smoke-") as temporary:
-        run(apk, artifacts, Path(temporary), version)
-    if root:
+    if not restored:
+        with tempfile.TemporaryDirectory(prefix="okou-release-smoke-") as temporary:
+            run(apk, artifacts, Path(temporary), version)
+    if root and (not restored or (root / "refresh").exists()):
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print("refresh-avd=true", file=output)
 

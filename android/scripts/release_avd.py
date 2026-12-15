@@ -97,7 +97,10 @@ def restore(root):
               f"(download {downloaded - start:.1f}s)")
         if age >= 7 * DAY:
             (root / "refresh").touch()
-        (root / "ready").write_text(name, encoding="ascii")
+        # A timeout or disk error must never expose a partial name to smoke.
+        staged = root / "ready.tmp"
+        staged.write_text(name, encoding="ascii")
+        staged.rename(root / "ready")
     finally:
         archive.unlink(missing_ok=True)
 

@@ -47,7 +47,7 @@ if [[ ${1:-} == --install-emulator ]]; then
         emulator 'system-images;android-35;google_apis;x86_64'
     echo "Release emulator packages installed in $((SECONDS - start))s"
     if [[ -n "${OKOU_AVD_ROOT:-}" ]]; then
-      timeout 270s python3 scripts/release_avd.py || echo "::warning::Release AVD restore unavailable"
+      timeout --foreground 270s python3 scripts/release_avd.py || echo "::warning::Release AVD restore unavailable"
     fi
   }
 
