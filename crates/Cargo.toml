@@ -119,6 +119,7 @@ hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", default-features = false }
 idna = { version = "1", default-features = false }
 libc = { version = "0.2", default-features = false }
+libdeflater = { version = "1.27", default-features = false }
 log = { version = "0.4", default-features = false }
 nix = { version = "0.32", default-features = false }
 pin-project-lite = { version = "0.2", default-features = false }

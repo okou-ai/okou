@@ -4,10 +4,15 @@ use flate2::write::GzEncoder;
 use std::fs::{self, File};
 use std::io::Seek;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use tempfile::TempDir;
 
 fn gzip_archive(path: &str, content: &[u8]) -> Vec<u8> {
-    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    archive_with_compression(path, content, Compression::fast())
+}
+
+fn archive_with_compression(path: &str, content: &[u8], compression: Compression) -> Vec<u8> {
+    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), compression));
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Regular);
     header.set_mode(0o640);
@@ -15,6 +20,78 @@ fn gzip_archive(path: &str, content: &[u8]) -> Vec<u8> {
     header.set_size(content.len() as u64);
     builder.append_data(&mut header, path, content).unwrap();
     builder.into_inner().unwrap().finish().unwrap()
+}
+
+#[test]
+fn skill_output_budget_is_shared_and_released_after_success_and_tar_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let content = vec![42; MIN_COMPRESSED_BYTES as usize];
+    let bytes = archive_with_compression("data/file", &content, Compression::none());
+    let occupied = 8 * 1024 * 1024 - inline_expanded_bytes(&bytes).unwrap() as usize;
+    let used = AtomicUsize::new(occupied + 1);
+    let attempt = || skill::try_extract(&bytes, dir.path(), 2, &used);
+    assert!(attempt().is_none());
+    assert!(!dir.path().join("data").exists());
+    used.store(occupied, Relaxed);
+    attempt().unwrap().unwrap();
+    assert_eq!(used.load(Relaxed), occupied);
+    let path = dir.path().join("data/file");
+    let metadata = fs::metadata(&path).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o640);
+    assert_eq!(metadata.mtime(), 1_730_000_000);
+    assert_eq!(metadata.atime(), metadata.mtime());
+    assert_eq!(fs::read(&path).unwrap(), content);
+
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(attempt().unwrap().is_err());
+    assert_eq!(used.load(Relaxed), occupied);
+}
+
+#[test]
+fn invalid_skill_gzip_preserves_streamed_partial_output_and_retry() {
+    let content = vec![7; MIN_COMPRESSED_BYTES as usize];
+    let bytes = archive_with_compression("file", &content, Compression::none());
+    let mut corrupt = bytes.clone();
+    *corrupt.last_chunk_mut::<8>().unwrap().first_mut().unwrap() ^= 1;
+    let used = AtomicUsize::new(0);
+    for invalid in [corrupt.as_slice(), bytes.split_at(bytes.len() - 3).0] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("file");
+        assert!(skill::try_extract(invalid, dir.path(), 1, &used).is_none());
+        assert_eq!(used.load(Relaxed), 0);
+        assert!(!path.exists());
+        assert!(skill::extract(invalid, dir.path(), 1).is_err());
+        assert_eq!(fs::read(&path).unwrap(), content);
+        skill::extract(&bytes, dir.path(), 1).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), content);
+    }
+}
+
+#[test]
+fn skill_fast_path_skips_small_inputs_optional_headers_and_oversized_hints() {
+    let dir = tempfile::tempdir().unwrap();
+    let used = AtomicUsize::new(0);
+    let skip = |bytes: &[u8]| {
+        assert!(skill::try_extract(bytes, dir.path(), 1, &used).is_none());
+        assert_eq!(used.load(Relaxed), 0);
+    };
+    skip(&gzip_archive("file", b"small"));
+    let mut bytes = archive_with_compression(
+        "file",
+        &vec![7; MIN_COMPRESSED_BYTES as usize],
+        Compression::none(),
+    );
+    // Keep the deflate stream valid and insert an incorrect header CRC.
+    // libdeflate skips these two bytes, but flate2 must reject the member.
+    let mut header_crc = bytes.clone();
+    *header_crc.get_mut(3).unwrap() = 2;
+    header_crc.splice(10..10, [0, 0]);
+    skip(&header_crc);
+    assert!(skill::extract(&header_crc, dir.path(), 1).is_err());
+    *bytes.last_chunk_mut::<4>().unwrap() = (4 * 1024 * 1024 + 1u32).to_le_bytes();
+    skip(&bytes);
+    assert!(!dir.path().join("file").exists());
 }
 
 fn extract(dir: &TempDir, bytes: &[u8], inline: bool) -> Result<(), DownloadError> {

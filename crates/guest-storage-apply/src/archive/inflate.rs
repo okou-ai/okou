@@ -1,4 +1,6 @@
-//! Bounded gzip read-ahead while the archive writer processes tar entries.
+//! Bounded gzip decoding for local archives.
+
+pub(crate) mod skill;
 
 use crate::error::DownloadError;
 use crate::source::{

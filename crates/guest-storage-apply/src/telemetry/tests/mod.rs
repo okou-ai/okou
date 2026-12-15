@@ -148,6 +148,16 @@ fn action_schema() -> Vec<&'static str> {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn skill_storage_excludes_writeback_and_instructions_at_the_same_path() {
+    let path = Path::new("/home/user/.agents/skills/bundle");
+    let url = "file:///tmp/vm0-storage-cache/skill.tar.gz";
+    assert!(DownloadTaskTelemetry::storage(url, path, false).is_skill_storage());
+    assert!(!DownloadTaskTelemetry::storage(url, path, true).is_skill_storage());
+    assert!(!DownloadTaskTelemetry::artifact(url, path).is_skill_storage());
+}
+
+#[test]
 fn task_kind_classification_identifies_instructions_and_skill_children() {
     assert_eq!(
         DownloadTaskKind::FrameworkHomeInstructions.label(),

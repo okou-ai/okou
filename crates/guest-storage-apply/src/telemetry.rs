@@ -170,6 +170,11 @@ impl DownloadTaskTelemetry {
         self.archive_kind == ArchiveKind::Artifact
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn is_skill_storage(self) -> bool {
+        !self.is_artifact() && self.task_kind == DownloadTaskKind::FrameworkSkillChild
+    }
+
     pub(crate) fn remote_metrics(self) -> Option<RemoteArchiveTaskMetrics> {
         self.is_remote().then(RemoteArchiveTaskMetrics::default)
     }

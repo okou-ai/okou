@@ -1005,11 +1005,15 @@ fn download_and_extract(download: &mut StartedDownload<'_>) -> Result<(), Downlo
     };
     download.opened_file_compressed_bytes = reader.compressed_bytes();
     let extract_start = Instant::now();
-    let result = match &task.template_guidance {
-        Some(reference) => {
+    let result = match (&task.template_guidance, task.inline_archive) {
+        (Some(reference), _) => {
             crate::template_guidance::extract(reader, target_path, download.concurrency, reference)
         }
-        None => archive::extract_tar_gz(reader, target_path, download.concurrency),
+        #[cfg(target_os = "linux")]
+        (None, Some(bytes)) if task.telemetry.is_skill_storage() => {
+            archive::inflate::skill::extract(bytes, target_path, download.concurrency)
+        }
+        _ => archive::extract_tar_gz(reader, target_path, download.concurrency),
     };
     let extract_wall = extract_start.elapsed();
     if let (Some(metrics), Some(attempt_metrics)) = (&mut download.remote_metrics, &attempt_metrics)
