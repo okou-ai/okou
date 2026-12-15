@@ -1,7 +1,7 @@
 package ai.okou.android.api
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.InstructionsApiFixture
+import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.testImageContext
@@ -25,7 +25,7 @@ class PersonalInstructionsApiTest {
                 assertEquals("/api/instructions", sent.path)
                 assertEquals("Bearer fixture-token", sent.getHeader("Authorization"))
                 assertEquals("Android", sent.getHeader(ApiHeaders.TYPE_HEADER))
-                assertEquals(BuildConfig.VERSION_NAME, sent.getHeader(ApiHeaders.VERSION_HEADER))
+                assertEquals(TEST_APP_VERSION, sent.getHeader(ApiHeaders.VERSION_HEADER))
                 val body = Json.parseToJsonElement(sent.body.clone().readUtf8()).jsonObject
                 assertEquals(setOf("content", "ifVersion"), body.keys)
                 assertEquals(content, body.getValue("content").jsonPrimitive.content)
@@ -56,6 +56,7 @@ class PersonalInstructionsApiTest {
                         fixture.identity.copy(workspaceId = "another-org"),
                         WorkspaceTokenProvider { "fixture-token" },
                         ::testImageContext,
+                        appVersion = TEST_APP_VERSION,
                     )
                 try {
                     rejected = false

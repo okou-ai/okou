@@ -1,6 +1,5 @@
 package ai.okou.android.updates
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.TestAuthentication
@@ -77,7 +76,7 @@ class UpdateRootApplication : TestOkouApplication() {
         AppUpdates(
             fixture,
             MemoryUpdateStore(),
-            BuildConfig.VERSION_NAME,
+            installedVersion.name,
             Build.VERSION.SDK_INT,
         )
     }
@@ -309,7 +308,7 @@ class UpdateRootTest {
             val header = compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
             val headerBounds = header.getUnclippedBoundsInRoot()
             val title = updateDetailsHeading().assertIsDisplayed()
-            val installed = app.getString(R.string.updates_installed, BuildConfig.VERSION_NAME)
+            val installed = app.getString(R.string.updates_installed, app.installedVersion.name)
             val reader = compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(installed)))
             reader.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val scroll =
@@ -367,7 +366,7 @@ class UpdateRootTest {
             val close = updateDetailText("Close")
             val installed =
                 updateDetailText(
-                    app.getString(R.string.updates_installed, BuildConfig.VERSION_NAME),
+                    app.getString(R.string.updates_installed, app.installedVersion.name),
                 )
             val installedBounds = installed.assertIsDisplayed().getUnclippedBoundsInRoot()
             val headingBounds = heading.assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -408,7 +407,7 @@ class UpdateRootTest {
             val close = updateDetailText("Close")
             val installed =
                 updateDetailText(
-                    app.getString(R.string.updates_installed, BuildConfig.VERSION_NAME),
+                    app.getString(R.string.updates_installed, app.installedVersion.name),
                 )
             val headingBounds = heading.assertIsDisplayed().getUnclippedBoundsInRoot()
             val closeBounds = close.assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -498,7 +497,7 @@ class UpdateRootTest {
             val bounds = action.assertIsDisplayed().getUnclippedBoundsInRoot()
             val installed =
                 compose.onNodeWithText(
-                    app.getString(R.string.updates_installed, BuildConfig.VERSION_NAME),
+                    app.getString(R.string.updates_installed, app.installedVersion.name),
                 )
             installed.performScrollTo().assertIsDisplayed()
             assertEquals(bounds, action.assertIsDisplayed().getUnclippedBoundsInRoot())
@@ -563,7 +562,7 @@ class UpdateRootTest {
             compose.waitUntil(5_000) { scroll.value() > initialOffset }
             val installed =
                 compose.onNodeWithText(
-                    app.getString(R.string.updates_installed, BuildConfig.VERSION_NAME),
+                    app.getString(R.string.updates_installed, app.installedVersion.name),
                 )
             val installedBounds =
                 installed.performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -599,7 +598,7 @@ class UpdateRootTest {
             }
             compose.onNodeWithText("Update Okou to continue").assertIsDisplayed()
             compose
-                .onNodeWithText("Current version: ${BuildConfig.VERSION_NAME}")
+                .onNodeWithText("Current version: ${app.installedVersion.name}")
                 .assertIsDisplayed()
             compose.onNodeWithText("Checking…").assertIsDisplayed()
             compose.onNodeWithText("You are up to date").assertDoesNotExist()

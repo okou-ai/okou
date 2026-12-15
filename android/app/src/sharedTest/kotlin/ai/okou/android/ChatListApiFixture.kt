@@ -331,6 +331,7 @@ class ChatListApiFixture : Closeable {
                     identity,
                     WorkspaceTokenProvider { "fixture-token" },
                     ::testImageContext,
+                    appVersion = TEST_APP_VERSION,
                 )
         } catch (error: Throwable) {
             try {

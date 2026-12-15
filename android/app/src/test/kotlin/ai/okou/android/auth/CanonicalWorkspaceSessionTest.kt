@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TEST_PREFERENCES
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
@@ -29,6 +30,7 @@ class CanonicalWorkspaceSessionTest {
             WorkspaceIdentity(server.url("/").toString(), "user-a", "session-a", "org-a"),
             WorkspaceTokenProvider { "token" },
             ::testImageContext,
+            TEST_APP_VERSION,
             InitializePreferencesRequestLocale.ZH_HANT,
             timezone,
         )

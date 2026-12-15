@@ -81,7 +81,7 @@ class NativeUpdateTest {
                     override fun close() = Unit
                 },
                 EmptyUpdateStore,
-                BuildConfig.VERSION_NAME,
+                app.installedVersion.name,
                 35,
             )
         val previous = app.updateOwner
@@ -179,7 +179,7 @@ class NativeUpdateTest {
         val download = AtomicReference(CompletableDeferred<File>())
         val release = nativeUpdateRelease()
         val failNextCheck = AtomicBoolean(true)
-        val candidate = AtomicReference(release.copy(version = BuildConfig.VERSION_NAME))
+        val candidate = AtomicReference(release.copy(version = app.installedVersion.name))
         val file = File(app.cacheDir, "updates/native-update-fixture.apk")
         val owner =
             AppUpdates(
@@ -211,7 +211,7 @@ class NativeUpdateTest {
                     override fun close() = Unit
                 },
                 EmptyUpdateStore,
-                BuildConfig.VERSION_NAME,
+                app.installedVersion.name,
                 35,
             )
         val previous = app.updateOwner
@@ -505,7 +505,7 @@ class NativeUpdateTest {
             captureState("toolbar-current")
             val updateTarget = app.getString(R.string.updates_version, "99.0.0")
             val installedVersion =
-                app.getString(R.string.updates_installed, BuildConfig.VERSION_NAME)
+                app.getString(R.string.updates_installed, app.installedVersion.name)
             val close = By.pkg(app.packageName).text(app.getString(R.string.updates_close))
             fun detailsBounds() =
                 checkNotNull(text(installedVersion)).visibleBounds to button(close).visibleBounds

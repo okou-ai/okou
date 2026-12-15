@@ -44,6 +44,7 @@ private class PushTargetSession(val userId: String, val sessionId: String) :
 internal class CanonicalAndroidPushService(
     private val apiOrigin: String,
     private val authentication: Authentication,
+    appVersion: String,
     private val onUpdateRequired: (RequiredUpdate) -> Unit = {},
 ) : AndroidPushService {
     private val clientLazy = lazy {
@@ -65,7 +66,7 @@ internal class CanonicalAndroidPushService(
                             }
                     }
                 },
-            version = BuildConfig.VERSION_NAME,
+            version = appVersion,
             onUpdateRequired = onUpdateRequired,
             allowLoopbackCleartext = BuildConfig.DEBUG,
         )
