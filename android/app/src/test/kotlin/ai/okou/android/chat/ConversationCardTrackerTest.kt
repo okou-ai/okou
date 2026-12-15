@@ -1,11 +1,13 @@
 package ai.okou.android.chat
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -75,10 +77,9 @@ class ConversationCardTrackerTest {
             tracker.activate("a")
             val firstGate = CompletableDeferred<Unit>()
             var runs = 0
-            var completions = 0
 
             val started =
-                tracker.launchCoalesced("a", onComplete = { completions++ }) {
+                tracker.launchCoalesced("a") {
                     runs++
                     if (runs == 1) firstGate.await()
                 }
@@ -95,7 +96,7 @@ class ConversationCardTrackerTest {
             firstGate.complete(Unit)
             runCurrent()
             assertEquals(2, runs)
-            assertEquals(1, completions)
+            assertFalse(tracker.hasJob("a"))
             assertFalse(tracker.isRunning("a"))
             assertFalse(tracker.hasPending("a"))
         } finally {
@@ -211,21 +212,45 @@ class ConversationCardTrackerTest {
     }
 
     @Test
-    fun cancelledScopeRejectsNewLaunchesAndClearResetsTrackingState() = runTest {
+    fun cancelledScopeRejectsNewLaunchesAndClearCancelsActiveJobs() = runTest {
         val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
-        val tracker = ConversationCardTracker<String>(scope)
-        tracker.activate("a")
-        tracker.requestPending("a")
-        tracker.keyToEvict("b", retain = true)
-        assertTrue(tracker.hasPending("a"))
+        try {
+            val tracker = ConversationCardTracker<String>(scope)
+            val gate = CompletableDeferred<Unit>()
+            var cancelled = false
+            var finallyCalls = 0
 
-        tracker.clear()
-        assertFalse(tracker.hasPending("a"))
-        assertFalse(tracker.hasJob("a"))
-        assertNull(tracker.keyToEvict("c", retain = true))
+            tracker.activate("a")
+            assertTrue(
+                tracker.launchExclusive("a", onFinally = { finallyCalls++ }) {
+                    try {
+                        gate.await()
+                    } catch (cancelledException: CancellationException) {
+                        cancelled = true
+                        throw cancelledException
+                    }
+                },
+            )
+            runCurrent()
+            tracker.requestPending("a")
+            tracker.keyToEvict("b", retain = true)
+            assertTrue(tracker.isRunning("a"))
+            assertTrue(tracker.hasPending("a"))
 
-        scope.cancel()
-        assertFalse(tracker.launchCoalesced("a") {})
-        assertFalse(tracker.launchExclusive("a") {})
+            tracker.clear()
+            runCurrent()
+            assertTrue(scope.isActive)
+            assertTrue(cancelled)
+            assertEquals(0, finallyCalls)
+            assertFalse(tracker.hasPending("a"))
+            assertFalse(tracker.hasJob("a"))
+            assertNull(tracker.keyToEvict("c", retain = true))
+
+            scope.cancel()
+            assertFalse(tracker.launchCoalesced("a") {})
+            assertFalse(tracker.launchExclusive("a") {})
+        } finally {
+            scope.cancel()
+        }
     }
 }

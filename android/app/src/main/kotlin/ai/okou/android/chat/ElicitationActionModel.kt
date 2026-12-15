@@ -177,9 +177,9 @@ internal constructor(
         if (retired) return
         val key = request.receiptKey
         if (cards.deactivate(key) && entry(key).operation == ElicitationOperation.Reading) {
+            cards.cancel(key)
             queuedReads.remove(key)
             update(key) { it.copy(operation = null) }
-            cards.cancel(key)
             prune(key)
         }
     }
