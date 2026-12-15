@@ -345,8 +345,7 @@ internal fun ConnectorDetailHost(
                 }
             OkouNavDisplay(
                 backStack = backStack,
-                modifier =
-                    modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                 viewport = viewport,
                 enabled = !initialPermissions,
                 onBack =

@@ -433,8 +433,7 @@ internal constructor(
     private fun isOverlayPreview(id: String): Boolean =
         overlayPreviewId == id || id in overlayAdjacentPreviewIds
 
-    private fun isRetainedPreview(id: String): Boolean =
-        isRootPreview(id) || isOverlayPreview(id)
+    private fun isRetainedPreview(id: String): Boolean = isRootPreview(id) || isOverlayPreview(id)
 
     private fun activePreviewContextChatId(): String? =
         previewVisit?.let { it.threadId ?: it.query?.chatThreadId }
@@ -1188,8 +1187,7 @@ internal constructor(
         mountedPreviews.remove(id)
         activePreviews[id] =
             reused?.let { existing ->
-                if (sourceChatId != null) existing.copy(sourceChatId = sourceChatId)
-                else existing
+                if (sourceChatId != null) existing.copy(sourceChatId = sourceChatId) else existing
             } ?: initialPreviewRecord(id, item, sourceChatId, isOverlay = true)
         val currentSave = mutableSaveResult.value
         if (

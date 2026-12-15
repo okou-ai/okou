@@ -3,6 +3,7 @@ package ai.okou.android
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -170,7 +171,7 @@ private fun WorkspacePageTransition?.toContentTransform(
         val spec = tween<Float>(motion.durationMillis, easing = OkouMotion.Standard)
         return if (transition.direction == WorkspacePageDirection.Push) {
             (fadeIn(spec) + scaleIn(spec, initialScale = 0.98f)) togetherWith
-                ExitTransition.KeepUntilTransitionsFinished
+                fadeOut(snap(delayMillis = motion.durationMillis))
         } else {
             EnterTransition.None togetherWith (fadeOut(spec) + scaleOut(spec, targetScale = 0.98f))
         }
@@ -186,8 +187,7 @@ private fun WorkspacePageTransition?.toContentTransform(
     val directionSign = if (transition.direction == WorkspacePageDirection.Push) 1 else -1
     val layoutSign = if (rtl) -1 else 1
     val offsetPx = with(density) { motion.distanceDp.dp.roundToPx() } * directionSign * layoutSign
-    val enterSlide =
-        slideInHorizontally(tween(duration, easing = OkouMotion.Standard)) { offsetPx }
+    val enterSlide = slideInHorizontally(tween(duration, easing = OkouMotion.Standard)) { offsetPx }
     val exitSlide =
         slideOutHorizontally(tween(duration, easing = OkouMotion.Standard)) { -offsetPx }
     return (enterSlide + enterFade) togetherWith (exitSlide + exitFade)
@@ -342,27 +342,25 @@ internal fun <T : Any> OkouNavDisplay(
     val fadeOnlyPredictive =
         currentRoute != null &&
             previousRoute != null &&
-            latestTransition(currentRoute, previousRoute)?.motion ==
-                WorkspacePageMotion.FadeThrough
+            latestTransition(currentRoute, previousRoute)?.motion == WorkspacePageMotion.FadeThrough
 
     val progressProvider =
         remember(displayNavigationEventState) {
             {
-                (displayNavigationEventState.transitionState as?
-                        NavigationEventTransitionState.InProgress)
+                (displayNavigationEventState.transitionState
+                        as? NavigationEventTransitionState.InProgress)
                     ?.latestEvent
                     ?.progress
                     ?.coerceIn(0f, 1f) ?: 0f
             }
         }
-    val onUnderlayDisposed =
-        remember {
-            { disposedKey: Any ->
-                if (retainedUnderlayKey == disposedKey) {
-                    retainedUnderlayKey = null
-                }
+    val onUnderlayDisposed = remember {
+        { disposedKey: Any ->
+            if (retainedUnderlayKey == disposedKey) {
+                retainedUnderlayKey = null
             }
         }
+    }
     val renderState =
         OkouNavRenderState(
             hostLifecycleOwner = hostLifecycleOwner,
@@ -387,16 +385,14 @@ internal fun <T : Any> OkouNavDisplay(
                 val from = initialState.routeKey()
                 val to = targetState.routeKey()
                 val spec =
-                    if (!animate || from == null || to == null) null
-                    else latestTransition(from, to)
+                    if (!animate || from == null || to == null) null else latestTransition(from, to)
                 spec.toContentTransform(rtl, density)
             },
             popTransitionSpec = {
                 val from = initialState.routeKey()
                 val to = targetState.routeKey()
                 val spec =
-                    if (!animate || from == null || to == null) null
-                    else latestTransition(from, to)
+                    if (!animate || from == null || to == null) null else latestTransition(from, to)
                 spec.toContentTransform(rtl, density)
             },
             predictivePopTransitionSpec = { swipeEdge ->
