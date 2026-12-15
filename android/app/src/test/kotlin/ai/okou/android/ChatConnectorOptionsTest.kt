@@ -27,9 +27,11 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentDialog
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -200,7 +202,9 @@ private object EmptyWorkflowService : WorkflowService {
 }
 
 abstract class ChatConnectorOptionsTestFixture {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule
+    val compose =
+        createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
     protected val app
         get() = compose.activity.application as ChatConnectorRootApplication
 

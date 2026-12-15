@@ -6,6 +6,7 @@ import ai.okou.android.auth.SessionUiState
 import ai.okou.android.auth.WorkspaceInvitation
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -39,7 +40,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = PendingAuthenticationApplication::class)
 class SessionRootTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule
+    val compose =
+        createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(inputMode = InputMode.Keyboard))
 
     @Test
     fun pendingAuthenticationShowsBrandWithoutWorkspaceContentAcrossRecreation() {
