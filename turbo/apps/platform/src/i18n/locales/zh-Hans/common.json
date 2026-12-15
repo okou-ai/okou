@@ -4894,7 +4894,6 @@
     "folderAlreadyLinked": "该文件夹已绑定到项目「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隐藏路径",
-    "loadThreadsError": "无法加载全部对话，请重试后再删除。",
     "localFolder": "本地文件夹（可选）",
     "localFolderAccessActive": "已授权访问",
     "localFolderNeedsAccess": "需要授权",

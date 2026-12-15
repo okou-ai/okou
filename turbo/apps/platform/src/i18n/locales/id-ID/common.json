@@ -4894,7 +4894,6 @@
     "folderAlreadyLinked": "Folder ini sudah ditautkan ke \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Sembunyikan jalur",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "Folder lokal (opsional)",
     "localFolderAccessActive": "Akses aktif",
     "localFolderNeedsAccess": "Perlu akses",

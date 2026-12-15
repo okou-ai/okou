@@ -4894,7 +4894,6 @@
     "folderAlreadyLinked": "このフォルダはすでに「{{name}}」に関連付けられています。",
     "fromChat": "Create a Project from this chat",
     "hidePath": "パスを隠す",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "ローカルフォルダ（任意）",
     "localFolderAccessActive": "アクセス有効",
     "localFolderNeedsAccess": "アクセス許可が必要",

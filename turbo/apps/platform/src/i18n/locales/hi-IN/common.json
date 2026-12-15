@@ -4925,7 +4925,6 @@
     "folderAlreadyLinked": "यह फ़ोल्डर पहले से \"{{name}}\" से जुड़ा है।",
     "fromChat": "Create a Project from this chat",
     "hidePath": "पाथ छिपाएँ",
-    "loadThreadsError": "Could not load all threads. Try again before deleting them.",
     "localFolder": "स्थानीय फ़ोल्डर (वैकल्पिक)",
     "localFolderAccessActive": "एक्सेस सक्रिय",
     "localFolderNeedsAccess": "एक्सेस आवश्यक",
