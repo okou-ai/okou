@@ -184,8 +184,6 @@ internal constructor(
 
     private var sourceReturnVisit: ArtifactPreviewVisit? = null
 
-    private var sourceReturnDocument: ArtifactDocumentReturn? = null
-
     internal var documentOverlay by mutableStateOf<ArtifactDocumentOverlay?>(null)
         private set
 
@@ -298,7 +296,6 @@ internal constructor(
         previewPageJob = null
         previewVisit = null
         sourceReturnVisit = null
-        sourceReturnDocument = null
         documentOverlay = null
         documentReturn = null
         selectedPreviewId = null
@@ -1239,17 +1236,13 @@ internal constructor(
 
     internal fun retainSourcePreview() {
         sourceReturnVisit = previewVisit
-        sourceReturnDocument = documentReturn
     }
 
     internal fun finishSourceDetour(restore: Boolean) {
         val retained = sourceReturnVisit
-        val retainedDocument = sourceReturnDocument
         sourceReturnVisit = null
-        sourceReturnDocument = null
         if (restore) {
             showArtifactVisit(retained)
-            documentReturn = retainedDocument
         }
     }
 
@@ -1482,49 +1475,8 @@ internal constructor(
             }
     }
 
-    internal fun openDocumentChat(id: String, revision: ByteString, focus: String) {
-        documentReturn =
-            ArtifactDocumentReturn(
-                artifactId = id,
-                revision = revision,
-                openingFocus = focus,
-            )
-    }
-
-    internal fun openDocumentSourceChat(id: String) {
-        documentReturn = ArtifactDocumentReturn(artifactId = id)
-    }
-
-    internal fun restoreDocumentReturn(returned: ArtifactDocumentReturn) {
-        documentReturn = returned
-    }
-
-    internal fun clearDocumentSourceChat(artifactId: String) {
-        val current = documentReturn ?: return
-        if (
-            current.artifactId == artifactId &&
-                current.openingFocus == null &&
-                current.codeVisit == null &&
-                !current.chatUnavailable
-        ) {
-            documentReturn = null
-        }
-    }
-
-    internal fun reportDocumentChatUnavailable(): Boolean {
-        val current = documentReturn ?: return false
-        documentReturn = current.copy(chatUnavailable = true)
-        return true
-    }
-
-    internal fun consumeDocumentChatUnavailable(artifactId: String) {
-        val current = documentReturn ?: return
-        if (current.chatUnavailable && current.artifactId == artifactId) {
-            documentReturn =
-                if (current.openingFocus != null || current.codeVisit != null)
-                    current.copy(chatUnavailable = false)
-                else null
-        }
+    internal fun clearDocumentReturn() {
+        documentReturn = null
     }
 
     internal fun hasPendingDocumentReturn(artifactId: String): Boolean =
@@ -1541,16 +1493,14 @@ internal constructor(
                 current.openingFocus == returning.openingFocus &&
                 current.codeVisit == returning.codeVisit
         ) {
-            documentReturn =
-                if (current.chatUnavailable) current.copy(openingFocus = null, codeVisit = null)
-                else null
+            documentReturn = null
         }
     }
 
     internal fun finishDocumentCodeReturn(visit: ConversationCodeVisit) {
         val current = documentReturn ?: return
         if (current.codeVisit == visit) {
-            documentReturn = if (current.chatUnavailable) current.copy(codeVisit = null) else null
+            documentReturn = null
         }
     }
 
@@ -1620,7 +1570,6 @@ internal constructor(
         }
         evictDocumentScopedPreviews(scopes)
         if (documentReturn?.artifactId in ids) documentReturn = null
-        if (sourceReturnDocument?.artifactId in ids) sourceReturnDocument = null
     }
 
     private fun hydratePreview(recent: PreviewRecord): ArtifactPreviewState {
@@ -2647,7 +2596,6 @@ internal constructor(
         thumbnails.evictAll()
         thumbnailRevision++
         inlineImages.invalidate()
-        sourceReturnDocument = null
         documentOverlay = null
         documentReturn = null
         cache?.let {

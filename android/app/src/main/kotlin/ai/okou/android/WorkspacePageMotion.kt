@@ -6,7 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -17,9 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
@@ -48,7 +44,6 @@ internal enum class WorkspacePageMotion(
 }
 
 private val ExitFraction = WorkspacePageExitMillis.toFloat() / OkouMotion.Medium1
-private const val PredictiveBackScrim = 0.10f
 
 internal enum class WorkspacePageDirection(val sign: Float) {
     Push(1f),
@@ -284,17 +279,6 @@ private fun Modifier.workspacePredictiveBackLayer(
     }
 }
 
-private fun predictiveScrim(progress: Float) =
-    PredictiveBackScrim * (1f - OkouMotion.Standard.transform(progress))
-
-internal fun Modifier.predictiveBackUnderlay(progress: () -> Float): Modifier = drawWithContent {
-    val current = progress()
-    if (current > 0f) {
-        drawContent()
-        drawRect(Color.Black, alpha = predictiveScrim(current))
-    }
-}
-
 internal class WorkspacePageSegment<T : Any>(
     val from: T,
     val to: T,
@@ -340,17 +324,6 @@ internal fun <T : Any> Modifier.workspacePageLayer(
                 exit = { segment.progress.value },
             )
         } else this
-    }
-    if (segment.motion == WorkspacePageMotion.ImageViewer) {
-        val opening = segment.direction == WorkspacePageDirection.Push
-        if (exits == opening) return this
-        return graphicsLayer {
-            val progress = segment.progress.value
-            val visible = OkouMotion.Standard.transform(if (opening) progress else 1f - progress)
-            alpha = visible
-            scaleX = 0.98f + 0.02f * visible
-            scaleY = scaleX
-        }
     }
     return graphicsLayer {
         val progress = segment.progress.value
@@ -469,11 +442,7 @@ internal fun <T : Any> rememberWorkspacePageFrame(
             val end = if (targetKey == pageKey(segment.to)) 1f else 0f
             val remaining = abs(end - segment.progress.value)
             val commit = segment.predictiveCommit
-            // The shorter image transition applies to ordinary opens and closes.
-            val duration =
-                if (commit != null && segment.motion == WorkspacePageMotion.ImageViewer)
-                    OkouMotion.Medium1
-                else segment.motion.durationMillis
+            val duration = segment.motion.durationMillis
             segment.progress.animateTo(
                 end,
                 tween(
@@ -492,36 +461,4 @@ internal fun <T : Any> rememberWorkspacePageFrame(
         }
     }
     return frame
-}
-
-@Composable
-internal fun <T : Any> Modifier.workspaceLivePageLayer(
-    frame: WorkspacePageFrame<T>,
-    gesture: WorkspacePredictiveBackState?,
-    hasOutgoingLayer: Boolean,
-): Modifier {
-    if (gesture?.previousKey != null) {
-        val background = MaterialTheme.colorScheme.background
-        return workspacePredictiveBackLayer(
-                LocalLayoutDirection.current == LayoutDirection.Rtl,
-                gesture.progress,
-                gesture.swipeEdge,
-                fadeOnly = gesture.fadeOnly,
-            )
-            .drawBehind { if (gesture.progress() > 0f) drawRect(background) }
-    }
-    val segment = frame.segment ?: return this
-    val commit = segment.predictiveCommit
-    if (commit == null) {
-        // An image fades over the source. Show it directly when the source hasn't drawn.
-        if (segment.motion == WorkspacePageMotion.ImageViewer && !hasOutgoingLayer) return this
-        return workspacePageLayer(frame, frame.target)
-    }
-    return drawWithContent {
-        drawContent()
-        drawRect(
-            Color.Black,
-            alpha = predictiveScrim(commit.startProgress) * (1f - segment.progress.value),
-        )
-    }
 }

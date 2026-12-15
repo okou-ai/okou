@@ -203,53 +203,9 @@ class ArtifactDocumentOverlayTest {
     }
 
     @Test
-    fun unavailableChatAndFocusReturnConsumeIndependentlyInEitherOrder() {
+    fun selectingSameRootKeepsOverlayAndSelectingAnotherRootClearsOverlayAndReturn() {
         withLoadedSummary { model, fixture ->
             compose.runOnUiThread {
-                val rev = "rev-1".encodeUtf8()
-                assertFalse(model.reportDocumentChatUnavailable())
-
-                model.openDocumentChat(fixture.summary.id, rev, "link:chat")
-                assertTrue(model.reportDocumentChatUnavailable())
-                assertTrue(model.hasPendingDocumentReturn(fixture.summary.id))
-                assertTrue(model.documentReturn?.chatUnavailable == true)
-
-                // Consuming unavailable feedback first keeps focus return pending.
-                model.consumeDocumentChatUnavailable(fixture.summary.id)
-                assertFalse(model.documentReturn?.chatUnavailable == true)
-                assertEquals("link:chat", model.documentReturn?.openingFocus)
-                model.finishDocumentReturn(model.documentReturn)
-                assertNull(model.documentReturn)
-
-                // Finishing focus return first keeps unavailable feedback pending.
-                model.openDocumentChat(fixture.summary.id, rev, "link:chat")
-                assertTrue(model.reportDocumentChatUnavailable())
-                model.finishDocumentReturn(model.documentReturn)
-                assertNull(model.documentReturn?.openingFocus)
-                assertTrue(model.documentReturn?.chatUnavailable == true)
-                model.consumeDocumentChatUnavailable(fixture.summary.id)
-                assertNull(model.documentReturn)
-            }
-        }
-    }
-
-    @Test
-    fun sourceChatReturnClearsOnNormalReturnAndSurvivesUntilUnavailableFeedbackConsumed() {
-        withLoadedSummary { model, fixture ->
-            compose.runOnUiThread {
-                model.openDocumentSourceChat(fixture.summary.id)
-                assertFalse(model.hasPendingDocumentReturn(fixture.summary.id))
-                model.clearDocumentSourceChat(fixture.summary.id)
-                assertNull(model.documentReturn)
-
-                model.openDocumentSourceChat(fixture.summary.id)
-                assertTrue(model.reportDocumentChatUnavailable())
-                // Normal source-focus completion leaves pending unavailable feedback intact.
-                model.clearDocumentSourceChat(fixture.summary.id)
-                assertTrue(model.documentReturn?.chatUnavailable == true)
-                model.consumeDocumentChatUnavailable(fixture.summary.id)
-                assertNull(model.documentReturn)
-
                 assertTrue(
                     model.openDocumentVisit(
                         fixture.summary.id,
@@ -554,14 +510,15 @@ class ArtifactDocumentOverlayTest {
                 (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
                     ?.markdown != null
             }
-            val doc =
-                checkNotNull(
-                    (model.observePreview(fixture.summary.id).value?.content
-                            as? ArtifactContent.Text)
-                        ?.markdown,
-                )
             compose.runOnUiThread {
-                model.openDocumentChat(fixture.summary.id, doc.revision, "link:chat")
+                assertTrue(
+                    model.openDocumentVisit(
+                        fixture.summary.id,
+                        "link:checklist",
+                        documentVisit(fixture.checklist.id),
+                    ),
+                )
+                model.closeDocumentOverlay()
                 assertNotNull(model.documentReturn)
                 unavailable.value = setOf(CHAT_PERSONAL)
             }

@@ -42,7 +42,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/OkouLiveTransition.kt",
+                "app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
                 "import androidx.activity.compose.BackHandler\n"
                 "fun LiveDestinationBackHandler() { BackHandler {} }\n",
             )
@@ -106,7 +106,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/OkouLiveTransition.kt",
+                "app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt",
                 "fun InteractiveLifecycleStartEffect() {}\n",
             )
             findings = MODULE.violations(root)

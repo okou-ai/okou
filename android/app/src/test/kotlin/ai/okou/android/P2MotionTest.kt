@@ -69,10 +69,10 @@ internal class P2MotionTest {
         compose.setContent {
             OkouTheme(false) {
                 CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                    LivePageHost(
-                        preview.value,
-                        IntSize(240, 240),
-                        Modifier.size(240.dp).testTag("viewport"),
+                    OkouNavDisplay(
+                        backStack = listOf(preview.value),
+                        viewport = IntSize(240, 240),
+                        modifier = Modifier.size(240.dp).testTag("viewport"),
                         transition = { _, opening ->
                             artifactPreviewTransition(
                                 if (opening) WorkspacePageDirection.Push

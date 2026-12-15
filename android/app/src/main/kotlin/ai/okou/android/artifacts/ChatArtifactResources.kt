@@ -63,8 +63,9 @@ internal fun ChatArtifactLinkPreview(
     onClose: () -> Unit,
     threadId: String? = null,
     threads: List<ConfirmedChat> = emptyList(),
-    onSource: ((ConversationLink.Chat) -> Unit)? = null,
+    onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
     handleSystemBack: Boolean = true,
+    chatReturn: ArtifactChatReturnChannel? = null,
 ) {
     val initialMode =
         remember(model, link, threadId) {
@@ -94,6 +95,7 @@ internal fun ChatArtifactLinkPreview(
             threads = threads,
             onSource = onSource,
             openingMode = initialMode,
+            chatReturn = chatReturn,
         )
     }
 }
@@ -108,12 +110,13 @@ internal fun ChatArtifactResources(
     resourceFocusKey: String?,
     availableRelatedChats: Map<String, String?>,
     threads: List<ConfirmedChat>,
-    onSource: (ConversationLink.Chat) -> Unit,
+    onSource: (ArtifactChatSourceRequest) -> Unit,
     onResourceFocusTaken: () -> Unit,
     onOpenLink: (ConversationLink, String) -> Unit,
     onOpenWorkflow: ((String, String) -> Unit)?,
     viewport: IntSize = currentWindowSizeDp(),
     handleRootBack: Boolean = true,
+    chatReturn: ArtifactChatReturnChannel? = null,
 ) {
     val query = remember(threadId) { ArtifactQuery(chatThreadId = threadId) }
     val state by
@@ -146,6 +149,7 @@ internal fun ChatArtifactResources(
             page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
+            chatReturn?.onArtifactSelected(null)
             model.showArtifactVisit(null)
         }
     }
@@ -189,6 +193,7 @@ internal fun ChatArtifactResources(
             page.openingRow = null
             page.catalogOpening = null
             page.restoreSourceArtifactId = null
+            chatReturn?.onArtifactSelected(null)
             model.showArtifactVisit(null)
             model.select(null)
         }
@@ -259,6 +264,7 @@ internal fun ChatArtifactResources(
                     onSource = onSource,
                     scopeTitle = stringResource(R.string.chat_resources),
                     openingMode = entry.openingMode,
+                    chatReturn = chatReturn,
                 )
             ResourcesPage.List ->
                 ChatResourcesList(

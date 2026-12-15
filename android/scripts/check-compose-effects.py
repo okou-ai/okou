@@ -12,7 +12,7 @@ ROOT_SKIP_DIRS = frozenset({"design", "gradle", "screenshots", "scripts"})
 
 BACK_HANDLER_ALLOWED = frozenset(
     {
-        Path("app/src/main/kotlin/ai/okou/android/OkouLiveTransition.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt"),
         Path("app/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
     }
 )

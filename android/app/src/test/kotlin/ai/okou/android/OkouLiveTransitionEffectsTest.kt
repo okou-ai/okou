@@ -309,11 +309,11 @@ internal class OkouLiveTransitionEffectsTest {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
-                LivePageHost(
-                    target = page,
+                OkouNavDisplay(
+                    backStack = listOf(parent, page),
                     viewport = IntSize(360, 640),
                     modifier = Modifier.size(360.dp, 640.dp),
-                    predictiveBack = LivePredictiveBackSpec(parent) { page = parent },
+                    onBack = { page = parent },
                     transition = { from, to ->
                         WorkspacePageTransition(
                             if (to > from) WorkspacePageDirection.Push
@@ -357,10 +357,7 @@ internal class OkouLiveTransitionEffectsTest {
                     composerKey = chat,
                     predictiveBack =
                         if (showList) null
-                        else
-                            LivePredictiveBackSpec(WorkspacePane.Start) {
-                                showList = true
-                            },
+                        else WorkspacePaneBack(WorkspacePane.Start) { showList = true },
                     list = { Box(it.testTag("chat-list")) },
                     detail = { Box(it.testTag(chat)) },
                 )
@@ -408,13 +405,13 @@ internal class OkouLiveTransitionEffectsTest {
                 workspaceMounted = true
                 onDispose { workspaceMounted = false }
             }
-            LivePageHost(
-                showingConversation,
-                IntSize(360, 640),
-                Modifier.fillMaxSize(),
-                predictiveBack =
+            OkouNavDisplay(
+                backStack = if (showingConversation) listOf(false, true) else listOf(false),
+                viewport = IntSize(360, 640),
+                modifier = Modifier.fillMaxSize(),
+                onBack =
                     if (showingConversation) {
-                        LivePredictiveBackSpec(false) { showingConversation = false }
+                        { showingConversation = false }
                     } else null,
                 transition = { _, to ->
                     WorkspacePageTransition(
@@ -1125,13 +1122,13 @@ internal class OkouLiveTransitionEffectsTest {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
         compose.setContent {
             MaterialTheme {
-                LivePageHost(
-                    showingDetail,
-                    IntSize(360, 640),
-                    Modifier.size(360.dp, 640.dp).testTag("viewport"),
-                    predictiveBack =
+                OkouNavDisplay(
+                    backStack = if (showingDetail) listOf(false, true) else listOf(false),
+                    viewport = IntSize(360, 640),
+                    modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
+                    onBack =
                         if (showingDetail) {
-                            LivePredictiveBackSpec(false) { showingDetail = false }
+                            { showingDetail = false }
                         } else null,
                     transition = { _, to ->
                         WorkspacePageTransition(

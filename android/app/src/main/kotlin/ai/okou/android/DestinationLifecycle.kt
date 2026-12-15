@@ -12,12 +12,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -26,7 +24,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -266,8 +263,6 @@ internal fun LiveTransitionLayer(
     }
 }
 
-internal data class LivePredictiveBackSpec<T : Any>(val previous: T, val onBack: () -> Unit)
-
 private class LivePageContent<T>(var value: T)
 
 // Route parameters can disappear on pop while the outgoing composition still draws.
@@ -276,94 +271,6 @@ internal fun <T> retainLivePageContent(active: Boolean, content: T): T {
     val last = remember { LivePageContent(content) }
     if (active) SideEffect { last.value = content }
     return if (active) content else last.value
-}
-
-@Composable
-internal fun <T : Any> LivePageHost(
-    target: T,
-    viewport: IntSize,
-    modifier: Modifier,
-    enabled: Boolean = true,
-    contentKey: (T) -> Any = { it },
-    predictiveBack: LivePredictiveBackSpec<T>? = null,
-    backVisitKey: Any? = null,
-    pauseOnDrag: Boolean = false,
-    transition: (from: T, to: T) -> WorkspacePageTransition?,
-    content: @Composable (T) -> Unit,
-) {
-    val targetKey = contentKey(target)
-    val back = predictiveBack?.let {
-        WorkspacePredictiveBackSpec(
-            contentKey(it.previous),
-            it.onBack,
-            fadeOnly = transition(target, it.previous)?.motion == WorkspacePageMotion.FadeThrough,
-        )
-    }
-    val gesture =
-        rememberWorkspacePredictiveBack(targetKey, enabled, back, routeVisitKey = backVisitKey)
-    val frame =
-        rememberWorkspacePageFrame(
-            target,
-            viewport,
-            enabled = enabled,
-            pageKey = contentKey,
-            predictiveBack = gesture,
-            transition = transition,
-        )
-    val underlay =
-        predictiveBack?.previous?.takeIf {
-            val previousKey = contentKey(it)
-            previousKey == gesture.previousKey && previousKey != targetKey
-        }
-    val outgoing = frame.outgoing?.takeIf { underlay == null && contentKey(it) != targetKey }
-    val commit = frame.segment?.predictiveCommit
-    val exitOnTop =
-        commit != null ||
-            frame.segment?.motion == WorkspacePageMotion.ImageViewer &&
-                frame.direction == WorkspacePageDirection.Pop
-    val background = MaterialTheme.colorScheme.background
-    var heldExitKey by remember(targetKey) { mutableStateOf<Any?>(null) }
-    val other = underlay ?: outgoing
-    val otherKey = other?.let(contentKey) ?: heldExitKey
-    Box(if (other != null) modifier.clipToBounds() else modifier) {
-        for (pageKey in listOfNotNull(otherKey, targetKey)) {
-            key(pageKey) {
-                val active = pageKey == targetKey
-                val page = if (active) target else other
-                val layer =
-                    when {
-                        other == null -> Modifier
-                        active ->
-                            Modifier.zIndex(if (underlay != null || !exitOnTop) 1f else 0f)
-                                .workspaceLivePageLayer(frame, gesture, outgoing != null)
-                        underlay != null -> Modifier.predictiveBackUnderlay(gesture.progress)
-                        else ->
-                            Modifier.zIndex(if (exitOnTop) 1f else 0f)
-                                .workspacePageLayer(frame, other)
-                                .background(background)
-                    }
-                val input =
-                    if (!active && (exitOnTop || page == null)) {
-                        ShareLayerHits { pressed -> heldExitKey = if (pressed) pageKey else null }
-                    } else Modifier
-                val maxLifecycle =
-                    when {
-                        // Media must pause immediately. Other pages must not restart foreground
-                        // work (such as checking conversation cards) on a cancelled gesture.
-                        active && !(pauseOnDrag && gesture.dragging) -> Lifecycle.State.RESUMED
-                        underlay != null -> Lifecycle.State.STARTED
-                        else -> Lifecycle.State.CREATED
-                    }
-                LiveTransitionLayer(
-                    active,
-                    maxLifecycle,
-                    layer.then(input).fillMaxSize(),
-                    Alignment.Center,
-                    content = page?.let { entry -> @Composable { content(entry) } },
-                )
-            }
-        }
-    }
 }
 
 @Composable

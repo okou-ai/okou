@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.artifactPreviewTransition
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -13,21 +12,16 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
@@ -37,28 +31,15 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.movableContentOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -290,198 +271,4 @@ internal fun WorkspaceDetailTopBar(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
-}
-
-@Composable
-internal fun WorkspaceTwoPaneLayout(
-    listWidth: Int?,
-    showList: Boolean,
-    showDetail: Boolean,
-    modifier: Modifier = Modifier,
-    contextualHub: Boolean = false,
-    hubDetail: Boolean = false,
-    hubImagePreview: Boolean = false,
-    composerKey: String? = null,
-    showingFullCode: Boolean = false,
-    animateNavigation: Boolean = true,
-    predictiveBack: LivePredictiveBackSpec<WorkspacePane>? = null,
-    expandedCodeContent: (@Composable (Modifier) -> Unit)? = null,
-    list: @Composable (Modifier) -> Unit,
-    detail: @Composable (Modifier) -> Unit,
-) {
-    val expandedCode = listWidth != null && showingFullCode && !showList
-    val pane =
-        when {
-            expandedCode -> WorkspacePane.ExpandedCode
-            showList && contextualHub -> WorkspacePane.ContextualHub
-            showList -> WorkspacePane.Start
-            hubDetail && hubImagePreview -> WorkspacePane.ImagePreview
-            hubDetail -> WorkspacePane.HubDetail
-            else -> WorkspacePane.Detail
-        }
-    val target = WorkspacePage(pane, composerKey, showDetail)
-    val back = predictiveBack?.let {
-        LivePredictiveBackSpec(
-            WorkspacePage(it.previous, composerKey, listWidth != null || !it.previous.start),
-            it.onBack,
-        )
-    }
-    val expandHost = remember { WideDetailExpandHost() }
-    val listPane = remember {
-        movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
-    }
-    val detailPane = remember {
-        movableContentOf<@Composable (Modifier) -> Unit> { it(Modifier.fillMaxSize()) }
-    }
-    LivePageHost(
-        target,
-        currentWindowSizeDp(),
-        modifier.fillMaxSize(),
-        enabled = animateNavigation,
-        contentKey = WorkspacePage::pane,
-        predictiveBack = back,
-        // Keep the pane mounted when switching chats, but retire the previous chat's Back gesture.
-        backVisitKey = composerKey,
-        pauseOnDrag = hubDetail,
-        transition = { from, to ->
-            when {
-                listWidth == null -> workspacePhoneTransition(from, to)
-                from.pane == WorkspacePane.ExpandedCode &&
-                    to.pane == WorkspacePane.Start &&
-                    !showingFullCode -> WorkspacePageTransition(WorkspacePageDirection.Pop)
-                else -> null
-            }
-        },
-    ) { page ->
-        val active = page.pane == pane
-        val listContent = retainLivePageContent(active, list)
-        val detailContent = retainLivePageContent(active, detail)
-        val detailExpanded =
-            active && listWidth != null && page.pane.start && page.showDetail && expandHost.expanded
-        Box(Modifier.fillMaxSize()) {
-            if (page.pane == WorkspacePane.ExpandedCode && expandedCodeContent != null) {
-                expandedCodeContent(Modifier.fillMaxSize())
-            } else {
-                if (page.pane.start) {
-                    val bounds =
-                        if (listWidth == null) Modifier.fillMaxSize()
-                        else Modifier.width((listWidth - 1).dp).fillMaxHeight()
-                    val listFocus = LocalFocusManager.current
-                    val listFocusPresence = remember { WideListFocusPresence() }
-                    LaunchedEffect(detailExpanded) {
-                        if (detailExpanded && listFocusPresence.hasFocus) {
-                            listFocus.clearFocus(force = true)
-                        }
-                    }
-                    val listModifier =
-                        bounds
-                            .align(Alignment.CenterStart)
-                            .then(
-                                if (detailExpanded) {
-                                    Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .onFocusChanged { listFocusPresence.hasFocus = it.hasFocus }
-                            .focusProperties {
-                                canFocus = false
-                                if (detailExpanded) onEnter = { cancelFocusChange() }
-                            }
-                            .focusGroup()
-                    Box(listModifier) {
-                        listPane(listContent)
-                        if (detailExpanded) {
-                            Spacer(Modifier.matchParentSize().then(WidePaneHitTarget))
-                        }
-                    }
-                    if (listWidth != null && !detailExpanded) {
-                        VerticalDivider(
-                            modifier =
-                                Modifier.align(Alignment.CenterStart)
-                                    .offset(x = (listWidth - 1).dp),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-                    }
-                }
-                if (page.showDetail) {
-                    val detailModifier =
-                        Modifier.fillMaxSize()
-                            .padding(
-                                start =
-                                    if (page.pane.start && listWidth != null && !detailExpanded) {
-                                        listWidth.dp
-                                    } else {
-                                        0.dp
-                                    },
-                            )
-                            .then(if (detailExpanded) WidePaneHitTarget else Modifier)
-                    Box(detailModifier) {
-                        CompositionLocalProvider(LocalWideDetailExpandHost provides expandHost) {
-                            detailPane(detailContent)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-internal class WideDetailExpandHost {
-    private var activeTokens by mutableStateOf<Set<Any>>(emptySet())
-
-    val expanded: Boolean
-        get() = activeTokens.isNotEmpty()
-
-    fun acquire(): Any = Any().also { token -> activeTokens = activeTokens + token }
-
-    fun release(token: Any) {
-        if (token in activeTokens) activeTokens = activeTokens - token
-    }
-}
-
-internal val LocalWideDetailExpandHost = compositionLocalOf<WideDetailExpandHost?> { null }
-
-private class WideListFocusPresence {
-    var hasFocus = false
-}
-
-private val WidePaneHitTarget = Modifier.pointerInput(Unit) {}
-
-internal enum class WorkspacePane(val start: Boolean) {
-    Start(true),
-    ContextualHub(true),
-    Detail(false),
-    HubDetail(false),
-    ExpandedCode(false),
-    ImagePreview(false),
-}
-
-private data class WorkspacePage(
-    val pane: WorkspacePane,
-    val composerKey: String?,
-    val showDetail: Boolean,
-)
-
-private fun workspacePhoneTransition(
-    from: WorkspacePage,
-    to: WorkspacePage,
-): WorkspacePageTransition? {
-    val direction =
-        when {
-            from.pane == WorkspacePane.Detail && to.pane == WorkspacePane.ContextualHub ->
-                WorkspacePageDirection.Push
-            from.pane == WorkspacePane.ContextualHub && to.pane == WorkspacePane.Detail -> {
-                // A search result can leave the contextual hub for a different conversation.
-                if (from.composerKey == null || from.composerKey != to.composerKey) return null
-                WorkspacePageDirection.Pop
-            }
-            from.pane.start == to.pane.start -> return null
-            from.pane.start -> WorkspacePageDirection.Push
-            else -> WorkspacePageDirection.Pop
-        }
-    return artifactPreviewTransition(
-        direction,
-        from.pane == WorkspacePane.ImagePreview || to.pane == WorkspacePane.ImagePreview,
-    )
 }

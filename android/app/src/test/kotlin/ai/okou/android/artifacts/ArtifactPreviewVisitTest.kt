@@ -36,8 +36,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import okhttp3.mockwebserver.MockResponse
-import okio.ByteString.Companion.encodeUtf8
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -276,32 +274,22 @@ class ArtifactPreviewVisitTest {
 
             compose.runOnUiThread {
                 model.showArtifactVisit(visit)
-                model.openDocumentChat(summary.id, "rev-1".encodeUtf8(), "link:chat")
                 model.retainSourcePreview()
                 model.showArtifactVisit(null)
                 assertNull(model.previewVisit)
-                assertNull(model.documentReturn)
 
                 model.finishSourceDetour(restore = true)
                 assertSame(visit, model.previewVisit)
-                assertEquals(summary.id, model.documentReturn?.artifactId)
-                assertEquals("link:chat", model.documentReturn?.openingFocus)
 
                 model.retainSourcePreview()
                 model.showArtifactVisit(null)
                 model.finishSourceDetour(restore = false)
                 assertNull(model.previewVisit)
-                assertNull(model.documentReturn)
 
-                model.openDocumentChat(summary.id, "rev-1".encodeUtf8(), "link:hub")
                 model.retainSourcePreview()
                 model.showArtifactVisit(null)
-                assertNull(model.documentReturn)
-
                 model.finishSourceDetour(restore = true)
                 assertNull(model.previewVisit)
-                assertEquals(summary.id, model.documentReturn?.artifactId)
-                assertEquals("link:hub", model.documentReturn?.openingFocus)
             }
         }
     }

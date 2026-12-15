@@ -90,8 +90,48 @@ internal data class ArtifactDocumentReturn(
     val revision: ByteString? = null,
     val openingFocus: String? = null,
     val codeVisit: ConversationCodeVisit? = null,
-    val chatUnavailable: Boolean = false,
 )
+
+internal data class ArtifactDocumentChatOrigin(
+    val artifactId: String,
+    val revision: ByteString? = null,
+    val openingFocus: String? = null,
+)
+
+internal data class ArtifactChatSourceRequest(
+    val chat: ConversationLink.Chat,
+    val origin: ArtifactDocumentChatOrigin,
+)
+
+internal data class ArtifactChatReturn(
+    val artifactId: String,
+    val revision: ByteString? = null,
+    val openingFocus: String? = null,
+    val chatUnavailable: Boolean = false,
+) {
+    fun hasPendingFocus(id: String): Boolean = artifactId == id && openingFocus != null
+}
+
+internal interface ArtifactChatReturnChannel {
+    val pending: ArtifactChatReturn?
+
+    fun consumeFocus(returning: ArtifactChatReturn?)
+
+    fun consumeUnavailable(artifactId: String)
+
+    fun clearSourceChat(artifactId: String)
+
+    fun clearOnOverlayOpen()
+
+    fun onArtifactSelected(artifactId: String?)
+
+    fun reconcile(
+        artifactId: String,
+        markdownRevision: ByteString?,
+        hasContent: Boolean,
+        unavailable: Boolean,
+    )
+}
 
 internal fun artifactDocumentImageScope(id: String): String = "document:$id"
 
@@ -213,10 +253,11 @@ internal fun rememberDocumentActions(
     expanded: Boolean,
     export: ArtifactExportControls,
     threads: List<ConfirmedChat>,
-    onSource: ((ConversationLink.Chat) -> Unit)?,
+    onSource: ((ArtifactChatSourceRequest) -> Unit)?,
     active: Boolean,
     allowDocumentOverlay: Boolean = true,
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
+    chatReturn: ArtifactChatReturnChannel? = null,
 ): ArtifactDocumentActions {
     val context = LocalContext.current
     val sharedMermaid = LocalConversationMermaidRenderer.current
@@ -229,7 +270,7 @@ internal fun rememberDocumentActions(
     val resumed = active && rememberDestinationResumed()
     val latestInteractive by rememberUpdatedState(interactive)
     val latestExpanded by rememberUpdatedState(expanded)
-    val returning =
+    val returningOverlay =
         model.documentReturn?.takeIf {
             resumed &&
                 allowDocumentOverlay &&
@@ -237,6 +278,16 @@ internal fun rememberDocumentActions(
                 it.revision == revision &&
                 it.openingFocus != null
         }
+    val returningChat =
+        if (returningOverlay == null) {
+            chatReturn?.pending?.takeIf {
+                resumed &&
+                    allowDocumentOverlay &&
+                    it.artifactId == id &&
+                    it.revision == revision &&
+                    it.openingFocus != null
+            }
+        } else null
     val returningCode =
         model.documentReturn
             ?.takeIf {
@@ -250,11 +301,15 @@ internal fun rememberDocumentActions(
     fun failure(message: Int) {
         export.onLinkCopyFeedback(CopyFeedbackNotice(message, isError = true))
     }
-    val restore = returning?.openingFocus
-    val restored = { model.finishDocumentReturn(returning) }
+    val restore = returningOverlay?.openingFocus ?: returningChat?.openingFocus
+    val restored = {
+        if (returningOverlay != null) model.finishDocumentReturn(returningOverlay)
+        else if (returningChat != null) chatReturn?.consumeFocus(returningChat)
+    }
     fun open(visit: ArtifactPreviewVisit, focus: String) {
         if (!latestInteractive) return
         if (model.openDocumentVisit(id, focus, visit, latestExpanded)) {
+            chatReturn?.clearOnOverlayOpen()
             export.leavePreview()
         } else {
             failure(R.string.artifact_link_unavailable)
@@ -277,7 +332,12 @@ internal fun rememberDocumentActions(
             } else {
                 false
             }
-        if (opened) export.leavePreview() else failure(R.string.artifact_link_unavailable)
+        if (opened) {
+            chatReturn?.clearOnOverlayOpen()
+            export.leavePreview()
+        } else {
+            failure(R.string.artifact_link_unavailable)
+        }
     }
     fun artifact(link: String, focus: String) {
         if (!latestInteractive) return
@@ -299,6 +359,7 @@ internal fun rememberDocumentActions(
                         if (
                             latestInteractive && model.openDocumentImages(id, focus, latestExpanded)
                         ) {
+                            chatReturn?.clearOnOverlayOpen()
                             export.leavePreview()
                         }
                     }
@@ -315,6 +376,7 @@ internal fun rememberDocumentActions(
                                     autoPlay = true,
                                 )
                         ) {
+                            chatReturn?.clearOnOverlayOpen()
                             export.leavePreview()
                         }
                     }
@@ -339,9 +401,14 @@ internal fun rememberDocumentActions(
                             sourceAction != null &&
                                 threads.any { it.id == link.threadId && it.hidden != true }
                         ) {
-                            model.openDocumentChat(id, revision, focus)
+                            model.clearDocumentReturn()
                             export.leavePreview()
-                            sourceAction(link)
+                            sourceAction(
+                                ArtifactChatSourceRequest(
+                                    link,
+                                    ArtifactDocumentChatOrigin(id, revision, focus),
+                                ),
+                            )
                         } else failure(R.string.conversation_link_unavailable)
                     }
                     is ConversationLink.Mail ->
@@ -360,6 +427,7 @@ internal fun rememberDocumentActions(
                             latestInteractive &&
                                 model.openDocumentFullCode(id, target, offset, latestExpanded)
                         ) {
+                            chatReturn?.clearOnOverlayOpen()
                             export.leavePreview()
                         }
                     }

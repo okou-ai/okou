@@ -71,8 +71,11 @@ import kotlin.reflect.KClass
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private const val OkouNavRouteMetadataKey = "ai.okou.android.OkouNavRoute"
+internal const val OkouNavRouteMetadataKey = "ai.okou.android.OkouNavRoute"
 private const val OkouNavPredictiveScrim = 0.10f
+
+@Suppress("UNCHECKED_CAST")
+internal fun <T : Any> NavEntry<T>.okouNavRoute(): T? = metadata[OkouNavRouteMetadataKey] as? T
 
 @Immutable private data class OkouSceneKey(val sceneClass: KClass<*>, val key: Any)
 
@@ -82,6 +85,7 @@ private data class OkouPredictiveSession(
     val toKey: OkouSceneKey,
     val swipeEdge: Int,
     val fadeOnly: Boolean,
+    val registration: Any,
 )
 
 @Immutable
@@ -210,9 +214,7 @@ private class OkouNavSceneDecoratorStrategy<T : Any> : SceneDecoratorStrategy<T>
 private fun <T : Any> Scene<T>.sceneKey(): OkouSceneKey =
     OkouSceneKey(if (this is OkouDecoratedScene<*>) sceneType else this::class, key)
 
-@Suppress("UNCHECKED_CAST")
-private fun <T : Any> Scene<T>.routeKey(): T? =
-    entries.lastOrNull()?.metadata?.get(OkouNavRouteMetadataKey) as? T
+private fun <T : Any> Scene<T>.routeKey(): T? = entries.lastOrNull()?.okouNavRoute()
 
 private fun WorkspacePageTransition?.toContentTransform(
     rtl: Boolean,
@@ -426,6 +428,7 @@ internal fun <T : Any> OkouNavDisplay(
                 toKey = previousSceneKey,
                 swipeEdge = gestureSwipeEdge,
                 fadeOnly = fadeOnlyPredictive,
+                registration = backRegistration,
             )
         } else {
             null
@@ -511,7 +514,7 @@ internal fun <T : Any> OkouNavDisplay(
             transitionState.seekTo(gestureProgress, previousSceneKey)
         }
     } else {
-        LaunchedEffect(currentSceneKey, animate, viewport) {
+        LaunchedEffect(currentSceneKey, animate, viewport, backRegistration) {
             if (transitionState.currentState != currentSceneKey) {
                 val continuePredictive =
                     effectivePredictiveSession != null &&
@@ -536,7 +539,10 @@ internal fun <T : Any> OkouNavDisplay(
                     transitionState.snapTo(currentSceneKey)
                 }
             } else if (transitionState.targetState != currentSceneKey) {
-                if (!animate) {
+                val retiredPredictive =
+                    effectivePredictiveSession != null &&
+                        effectivePredictiveSession.registration !== backRegistration
+                if (!animate || retiredPredictive) {
                     transitionState.snapTo(currentSceneKey)
                 } else {
                     val remainingMs =
