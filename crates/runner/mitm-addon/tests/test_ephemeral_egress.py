@@ -1251,9 +1251,11 @@ async def test_ephemeral_capture_response_body_truncation_and_post_eof(
         assert mitm_addon.error(post_eof) is None
 
     summary = owner.unregister(_IDENTITY)["egress"]
+    assert isinstance(summary, dict)
     assert summary["requestsTruncated"] is False
     assert summary["deniedCount"] == 0
     requests = summary["requests"]
+    assert isinstance(requests, list)
     assert len(requests) == 8
     for entry in requests[:7]:
         assert "responseBody" not in entry
@@ -1330,7 +1332,12 @@ def test_ephemeral_capture_response_body_enforces_cumulative_and_control_frame_b
             status_request() | {"method": "ephemeral.unregister", "params": _IDENTITY},
         )
     assert unreg["type"] == "result"
-    requests = unreg["data"]["egress"]["requests"]
+    unreg_data = unreg["data"]
+    assert isinstance(unreg_data, dict)
+    egress = unreg_data["egress"]
+    assert isinstance(egress, dict)
+    requests = egress["requests"]
+    assert isinstance(requests, list)
     assert len(requests) == 4
     assert requests[0]["responseBody"] == body_15k
     assert "responseBodyTruncated" not in requests[0]
