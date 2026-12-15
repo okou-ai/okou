@@ -34,8 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
@@ -64,10 +68,9 @@ import kotlin.reflect.KClass
 internal const val WorkspacePageExitMillis = 90
 private const val SharedAxisTravelFraction = 0.12f
 private const val SharedAxisExitTravelFraction = 0.08f
-private const val ImageViewerScale = 0.94f
+private const val ImageViewerScale = 0.98f
 private const val PredictivePopScale = 0.88f
 private const val PredictivePopShiftFraction = 0.04f
-private const val PredictivePopFadeTailMillis = 20
 
 internal enum class WorkspacePageMotion {
     Standard,
@@ -98,6 +101,19 @@ internal fun <T : Any> NavEntry<T>.okouNavRoute(): T? = metadata[OkouNavRouteMet
 @Immutable private data class OkouSceneKey(val sceneClass: KClass<*>, val key: Any)
 
 private val LocalOkouSceneLifecycleOwner = compositionLocalOf<LifecycleOwner?> { null }
+private val LocalOkouParentInteractive = compositionLocalOf<() -> Boolean> { { true } }
+
+private class ExitSnapshotState {
+    var recorded = false
+}
+
+private class OkouNavTransitionTracker<T : Any> {
+    var displayEpoch: Int = 0
+    var lastSceneKey: OkouSceneKey? = null
+    var lastRoute: T? = null
+    var lastBackVisitKey: Any? = null
+    var wasDragging: Boolean = false
+}
 
 private fun <T : Any> Scene<T>.rawSceneKey(): OkouSceneKey =
     if (this is OkouDecoratedScene<T>) sceneKey else OkouSceneKey(this::class, key)
@@ -115,11 +131,11 @@ private class OkouNavLayerState<T : Any>(
     var previousDelegate by mutableStateOf<Scene<T>?>(null, referentialEqualityPolicy())
     var settledSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
-    var hostInteractive by mutableStateOf(true)
     var dragging by mutableStateOf(false)
     var dragProgress by mutableFloatStateOf(0f)
     var hadDragProgress by mutableStateOf(false)
     var dragOriginSceneKey by mutableStateOf<OkouSceneKey?>(null)
+    var dragTargetSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var swipeEdge by mutableIntStateOf(NavigationEvent.EDGE_NONE)
     var pauseOnDrag by mutableStateOf(false)
     var background by mutableStateOf(initialBackground)
@@ -161,6 +177,10 @@ private class OkouDecoratedScene<T : Any>(
                 layerState.settledSceneKey = sceneKey
                 layerState.hadDragProgress = false
                 layerState.dragOriginSceneKey = null
+                layerState.dragTargetSceneKey = null
+                layerState.routesBySceneKey.keys.retainAll(
+                    setOfNotNull(layerState.currentSceneKey, layerState.previousSceneKey),
+                )
             }
         }
         val previewActive =
@@ -173,7 +193,6 @@ private class OkouDecoratedScene<T : Any>(
         val renderedDelegate = retainLivePageContent(live != null, live ?: delegate)
         val maxLifecycle =
             when {
-                !layerState.hostInteractive -> Lifecycle.State.CREATED
                 isCurrent && layerState.pauseOnDrag && layerState.dragging ->
                     Lifecycle.State.STARTED
                 isCurrent -> Lifecycle.State.RESUMED
@@ -197,18 +216,73 @@ private class OkouDecoratedScene<T : Any>(
                 isExiting -> Modifier.drawBehind { drawRect(layerState.background) }
                 else -> Modifier
             }
-        LiveTransitionLayer(
-            active = isCurrent,
-            maxLifecycle = maxLifecycle,
-            modifier = layerModifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-            parentLifecycleOwner = layerState.hostLifecycleOwner,
-        ) {
-            val sceneLifecycleOwner = LocalLifecycleOwner.current
-            CompositionLocalProvider(
-                LocalOkouSceneLifecycleOwner provides sceneLifecycleOwner,
-                content = renderedDelegate.content,
-            )
+        val exitSnapshot = rememberGraphicsLayer()
+        val snapshotState = remember { ExitSnapshotState() }
+        val freezeForExit = isExiting && snapshotState.recorded && !exitSnapshot.isReleased
+        val parentInteractive = LocalOkouParentInteractive.current
+        val sceneInteractiveCheck =
+            remember(sceneKey, layerState, parentInteractive) {
+                { parentInteractive() && sceneKey == layerState.currentSceneKey }
+            }
+        Layout(
+            modifier =
+                Modifier.fillMaxSize().drawBehind {
+                    if (freezeForExit) {
+                        drawRect(layerState.background)
+                        drawLayer(exitSnapshot)
+                    }
+                },
+            content = {
+                LiveTransitionLayer(
+                    active = isCurrent,
+                    maxLifecycle = maxLifecycle,
+                    modifier =
+                        layerModifier
+                            .fillMaxSize()
+                            .then(
+                                if (isCurrent) {
+                                    Modifier.drawWithCache {
+                                        onDrawWithContent {
+                                            if (
+                                                !exitSnapshot.isReleased &&
+                                                    size.width > 0f &&
+                                                    size.height > 0f
+                                            ) {
+                                                exitSnapshot.record { drawContent() }
+                                                snapshotState.recorded = true
+                                                drawLayer(exitSnapshot)
+                                            } else {
+                                                drawContent()
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    contentAlignment = Alignment.Center,
+                    parentLifecycleOwner = layerState.hostLifecycleOwner,
+                ) {
+                    val sceneLifecycleOwner = LocalLifecycleOwner.current
+                    CompositionLocalProvider(
+                        LocalOkouSceneLifecycleOwner provides sceneLifecycleOwner,
+                        LocalOkouParentInteractive provides sceneInteractiveCheck,
+                        content = renderedDelegate.content,
+                    )
+                }
+            },
+        ) { measurables, constraints ->
+            val placeables = measurables.map { it.measure(constraints) }
+            val width = placeables.maxOfOrNull { it.width } ?: constraints.minWidth
+            val height = placeables.maxOfOrNull { it.height } ?: constraints.minHeight
+            layout(width, height) {
+                // Keep exiting scenes composed in-tree (preserving DisposableEffect, Lifecycle
+                // CREATED, and unmerged semantics) while unplaced so AnimatedContent hit-testing
+                // skips this layer and delivers taps directly to the returning live scene beneath.
+                if (!freezeForExit) {
+                    placeables.forEach { it.place(0, 0) }
+                }
+            }
         }
     }
 
@@ -334,15 +408,7 @@ private fun <T : Any> resolvePredictivePopContentTransform(
                         else -> if (layerState.layoutDirection == LayoutDirection.Rtl) -1 else 1
                     }
                 (fullWidth * PredictivePopShiftFraction * sign).roundToInt()
-            } +
-            fadeOut(
-                animationSpec =
-                    tween(
-                        durationMillis = PredictivePopFadeTailMillis,
-                        delayMillis = OkouMotion.Medium1 - PredictivePopFadeTailMillis,
-                        easing = OkouMotion.Exit,
-                    ),
-            ))
+            })
 }
 
 @Composable
@@ -366,7 +432,8 @@ internal fun <T : Any> OkouNavDisplay(
     val latestTransition by rememberReferentiallyUpdatedState(transition)
 
     val hostLifecycleOwner = LocalLifecycleOwner.current
-    val hostInteractive = LocalDestinationInteractive.current
+    val hostInteractive =
+        LocalDestinationInteractive.current && LocalOkouParentInteractive.current()
     val background = MaterialTheme.colorScheme.background
     val layoutDirection = LocalLayoutDirection.current
     val reducedMotion = rememberReducedMotion()
@@ -422,6 +489,7 @@ internal fun <T : Any> OkouNavDisplay(
 
     val currentScene = sceneState.currentScene
     val currentSceneKey = currentScene.rawSceneKey()
+    val currentRoute = currentScene.routeKey()
     val previousScene = sceneState.previousScenes.lastOrNull()
     val previousSceneKey = previousScene?.rawSceneKey()
 
@@ -434,11 +502,10 @@ internal fun <T : Any> OkouNavDisplay(
     layerState.previousDelegate =
         (previousScene as? OkouDecoratedScene<T>)?.delegate ?: previousScene
     layerState.hostLifecycleOwner = hostLifecycleOwner
-    layerState.hostInteractive = hostInteractive
     layerState.pauseOnDrag = pauseOnDrag
     layerState.background = background
     layerState.layoutDirection = layoutDirection
-    currentScene.routeKey()?.let { layerState.routesBySceneKey[currentSceneKey] = it }
+    currentRoute?.let { layerState.routesBySceneKey[currentSceneKey] = it }
     if (previousScene != null && previousSceneKey != null) {
         previousScene.routeKey()?.let { layerState.routesBySceneKey[previousSceneKey] = it }
     }
@@ -476,22 +543,65 @@ internal fun <T : Any> OkouNavDisplay(
         )
     }
 
-    val canSeekCurrentScene = layerState.settledSceneKey == currentSceneKey
-    val allowPreviewDrag =
-        backEnabled && enabled && !imeVisible && !reducedMotion && canSeekCurrentScene
+    val allowPreviewDrag = backEnabled && enabled && !imeVisible && !reducedMotion
     val backEvent =
         if (allowPreviewDrag) rawNavigationEventState.transitionState.workspaceBackEvent() else null
+    val animate = enabled && hostInteractive && !reducedMotion
+
+    val tracker = remember { OkouNavTransitionTracker<T>() }
+    val sceneChanged = tracker.lastSceneKey != null && tracker.lastSceneKey != currentSceneKey
+    val isPredictiveCommit =
+        sceneChanged &&
+            layerState.hadDragProgress &&
+            layerState.dragOriginSceneKey == tracker.lastSceneKey &&
+            layerState.dragTargetSceneKey == currentSceneKey
+    val previousRoute = tracker.lastRoute
+    val instantSceneChange =
+        sceneChanged &&
+            (!animate ||
+                (!isPredictiveCommit &&
+                    previousRoute != null &&
+                    currentRoute != null &&
+                    latestTransition(previousRoute, currentRoute) == null))
+    val visitChangedDuringRewind =
+        !sceneChanged &&
+            tracker.lastBackVisitKey != backVisitKey &&
+            backEvent == null &&
+            layerState.hadDragProgress &&
+            layerState.dragOriginSceneKey == currentSceneKey
+    val dragInterruptedTransition =
+        backEvent != null &&
+            !tracker.wasDragging &&
+            layerState.settledSceneKey != currentSceneKey &&
+            layerState.dragOriginSceneKey != currentSceneKey
+    val resetNavDisplay =
+        instantSceneChange || visitChangedDuringRewind || dragInterruptedTransition
+    val displayEpoch = if (resetNavDisplay) tracker.displayEpoch + 1 else tracker.displayEpoch
+
+    if (resetNavDisplay) {
+        layerState.settledSceneKey = currentSceneKey
+        layerState.hadDragProgress = false
+        layerState.dragOriginSceneKey = null
+        layerState.dragTargetSceneKey = null
+    }
     layerState.dragging = backEvent != null
     layerState.dragProgress = backEvent?.progress?.coerceIn(0f, 1f) ?: 0f
     if (backEvent != null) {
         layerState.dragOriginSceneKey = currentSceneKey
+        layerState.dragTargetSceneKey = previousSceneKey
         layerState.swipeEdge = backEvent.swipeEdge
         if (layerState.dragProgress > 0f) {
             layerState.hadDragProgress = true
         }
     }
+    SideEffect {
+        tracker.displayEpoch = displayEpoch
+        tracker.lastSceneKey = currentSceneKey
+        tracker.lastRoute = currentRoute
+        tracker.lastBackVisitKey = backVisitKey
+        tracker.wasDragging = backEvent != null
+    }
 
-    val animate = enabled && hostInteractive && !reducedMotion
     val resolveTransition: AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform = {
         if (!animate) {
             EnterTransition.None togetherWith ExitTransition.None
@@ -504,32 +614,42 @@ internal fun <T : Any> OkouNavDisplay(
                 } else {
                     null
                 }
-            resolveStandardContentTransform(spec, layerState.layoutDirection)
+            val commitFromDrag =
+                layerState.hadDragProgress &&
+                    layerState.dragOriginSceneKey == initialState.rawSceneKey() &&
+                    layerState.dragTargetSceneKey == targetState.rawSceneKey()
+            if (commitFromDrag) {
+                resolvePredictivePopContentTransform(spec, layerState.swipeEdge, layerState)
+            } else {
+                resolveStandardContentTransform(spec, layerState.layoutDirection)
+            }
         }
     }
 
-    NavDisplay(
-        sceneState = sceneState,
-        navigationEventState =
-            if (allowPreviewDrag) rawNavigationEventState else idleNavigationEventState,
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-        transitionSpec = resolveTransition,
-        popTransitionSpec = resolveTransition,
-        predictivePopTransitionSpec = { swipeEdge ->
-            if (!animate) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else {
-                val fromRoute = layerState.routeFor(initialState)
-                val toRoute = layerState.routeFor(targetState)
-                val spec =
-                    if (fromRoute != null && toRoute != null) {
-                        latestTransition(fromRoute, toRoute)
-                    } else {
-                        null
-                    }
-                resolvePredictivePopContentTransform(spec, swipeEdge, layerState)
-            }
-        },
-    )
+    key(displayEpoch) {
+        NavDisplay(
+            sceneState = sceneState,
+            navigationEventState =
+                if (allowPreviewDrag) rawNavigationEventState else idleNavigationEventState,
+            modifier = modifier,
+            contentAlignment = Alignment.Center,
+            transitionSpec = resolveTransition,
+            popTransitionSpec = resolveTransition,
+            predictivePopTransitionSpec = { swipeEdge ->
+                if (!animate) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    val fromRoute = layerState.routeFor(initialState)
+                    val toRoute = layerState.routeFor(targetState)
+                    val spec =
+                        if (fromRoute != null && toRoute != null) {
+                            latestTransition(fromRoute, toRoute)
+                        } else {
+                            null
+                        }
+                    resolvePredictivePopContentTransform(spec, swipeEdge, layerState)
+                }
+            },
+        )
+    }
 }

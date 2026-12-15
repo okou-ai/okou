@@ -85,7 +85,6 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
 import kotlin.math.roundToInt
 
 // Dialogs and full-screen panels have no sheet expansion to wait for.
@@ -282,27 +281,13 @@ internal fun rememberSettingsModalBack(
         SettingsDialogBackHandler { if (confirmNavigation()) onBack() }
     }
     if (!canSeek) return null
-    val dialogNavigationOwner = LocalView.current.findViewTreeNavigationEventDispatcherOwner()
-    var result: SettingsSheetBackState? = null
-    val content: @Composable () -> Unit = {
-        result =
-            rememberSettingsSheetBack(
-                currentKey = pageKey,
-                parentKey = parentKey.takeIf { canHandlePredictiveBack },
-                onBack = onBack.takeIf { canHandlePredictiveBack },
-                confirmNavigation = confirmNavigation,
-                animate = animate,
-            )
-    }
-    if (dialogNavigationOwner != null) {
-        CompositionLocalProvider(
-            LocalNavigationEventDispatcherOwner provides dialogNavigationOwner,
-            content = content,
-        )
-    } else {
-        content()
-    }
-    return result
+    return rememberSettingsSheetBack(
+        currentKey = pageKey,
+        parentKey = parentKey.takeIf { canHandlePredictiveBack },
+        onBack = onBack.takeIf { canHandlePredictiveBack },
+        confirmNavigation = confirmNavigation,
+        animate = animate,
+    )
 }
 
 @Composable

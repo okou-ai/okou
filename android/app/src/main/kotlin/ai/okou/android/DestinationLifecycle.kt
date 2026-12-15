@@ -32,10 +32,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -186,6 +192,41 @@ private class FocusPresence {
 // An inert hit target. Detaching it cancels the entire pointer path below it, including
 // long presses that could otherwise fire before the next pointer event.
 private val LayerHitTarget = Modifier.pointerInput(Unit) {}
+
+// Compose tracks a shared hit as one path. Removing the exit's hit surface mid-press
+// would cancel the gesture on the destination too. Keep only the surface until release.
+internal data class ShareLayerHits(val onPressedChange: (Boolean) -> Unit) :
+    ModifierNodeElement<ShareLayerHitsNode>() {
+    override fun create() = ShareLayerHitsNode(onPressedChange)
+
+    override fun update(node: ShareLayerHitsNode) {
+        node.onPressedChange = onPressedChange
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "shareLayerHits"
+    }
+}
+
+internal class ShareLayerHitsNode(var onPressedChange: (Boolean) -> Unit) :
+    Modifier.Node(), PointerInputModifierNode {
+    override fun sharePointerInputWithSiblings() = true
+
+    override fun onPointerEvent(
+        pointerEvent: PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize,
+    ) {
+        if (pass != PointerEventPass.Initial) return
+        if (pointerEvent.changes.any { it.pressed != it.previousPressed }) {
+            onPressedChange(pointerEvent.changes.any { it.pressed })
+        }
+    }
+
+    override fun onCancelPointerInput() {
+        onPressedChange(false)
+    }
+}
 
 @Composable
 internal fun LiveTransitionLayer(

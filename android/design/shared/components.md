@@ -628,7 +628,7 @@ keyword changes and Home list filters update directly.
 
 For [image viewer routes](../features/artifacts-and-sharing.md#image-viewer),
 use 200ms (Short4) with standard easing. Fade the viewer in over its stationary
-source while scaling from 94% to 100% about the center. On ordinary dismissal,
+source while scaling from 98% to 100% about the center. On ordinary dismissal,
 reverse the same treatment over the restored source. Preserve the existing
 predictive Back treatment when a gesture owns the transition. Show the
 destination directly if its source is unavailable.

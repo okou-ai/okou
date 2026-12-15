@@ -132,12 +132,13 @@ internal class OkouNavDisplayTest {
     }
 
     @Test
-    fun midPopAndPredictiveCommitBlockExitingControlsAndAcceptClicksOnceSettled() {
+    fun midPopAndPredictiveCommitClicksHitActiveDestinationWithoutTriggeringExitingControls() {
         render()
         backStack = listOf(0, 1)
         compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
 
-        // Normal Pop keeps the exiting page on top and non-interactive until exit finishes.
+        // Normal Pop keeps the exiting page non-interactive and lets clicks reach the live
+        // destination beneath it immediately.
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {
@@ -147,18 +148,17 @@ internal class OkouNavDisplayTest {
             compose.mainClock.advanceTimeBy(48)
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
             compose.onNodeWithTag("nav-page-0").performClick()
-            assertEquals(null, clicksByPage[1])
             compose.mainClock.advanceTimeBy(300)
         } finally {
             compose.mainClock.autoAdvance = true
         }
-        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithTag("nav-page-0").performClick()
         assertEquals(1, clicksByPage[0])
         assertEquals(null, clicksByPage[1])
+        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
 
-        // Predictive back commit keeps the exiting page non-interactive until it unmounts,
-        // then hands clicks cleanly to the returning destination.
+        // Predictive back commit keeps the exiting page visually on top while letting touches
+        // hit the returning destination beneath it without cancelling if the exit finishes
+        // mid-press.
         backStack = listOf(0, 1)
         compose.onNodeWithTag("nav-page-1").assertIsDisplayed()
         drag(progress = 0.5f)
@@ -170,17 +170,15 @@ internal class OkouNavDisplayTest {
             }
             compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
             compose.onNodeWithTag("nav-page-0").performTouchInput { down(center) }
-            compose.onNodeWithTag("nav-page-0").performTouchInput { up() }
-            assertEquals(null, clicksByPage[1])
             compose.mainClock.advanceTimeBy(250)
+            compose.onNodeWithTag("nav-page-0").performTouchInput { up() }
         } finally {
             compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithTag("nav-page-0").performClick()
         assertEquals(2, clicksByPage[0])
         assertEquals(null, clicksByPage[1])
+        compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

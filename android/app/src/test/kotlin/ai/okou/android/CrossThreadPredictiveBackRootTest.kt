@@ -27,6 +27,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
     fun resourcesDocumentToLinkedChatPreviewsReadOnlyResourcesAndCommits() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
+        installSourceAndPeerThreads(fixture.sourceTitle)
         val respond = app.fixture.commandResponse
         val sourceReads = CopyOnWriteArrayList<String>()
         app.fixture.commandResponse = { request ->
@@ -87,6 +88,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
     fun inlineArtifactToLinkedChatPreviewsReadOnlyInlineArtifactAndCommits() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
+        installSourceAndPeerThreads(fixture.sourceTitle)
         fixture.installInlineHistory()
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
@@ -172,6 +174,17 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
     @Test
     fun revokedSourceThreadFailsClosedWithoutPreviewingHiddenUnderlay() {
+        val events = app.fixture.rowEventTail()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (
+                request.method == "DELETE" &&
+                    request.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL"
+            ) {
+                events.add(24L to request.rowEvent(24, CHAT_PERSONAL, "deleted"))
+                MockResponse().setResponseCode(204)
+            } else respond(request)
+        }
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
         app.fixture.setHistoryEvents(
             CHAT_IN_PROJECT,
@@ -278,5 +291,16 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         compose.onNodeWithText("Project update", substring = true).assertDoesNotExist()
         back.commit()
         awaitText("Project update", partial = true)
+    }
+
+    private fun installSourceAndPeerThreads(sourceTitle: String) {
+        val fallback = app.fixture.events
+        app.fixture.events = { request ->
+            if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
+                jsonResponse(
+                    """{"events":[${chatEventWire(title = sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")}],"hasMore":false}""",
+                )
+            } else fallback(request)
+        }
     }
 }

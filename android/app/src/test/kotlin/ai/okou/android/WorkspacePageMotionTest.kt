@@ -571,8 +571,10 @@ internal class WorkspacePageMotionTest {
                 compose.waitForIdle()
             }
             compose.onNodeWithTag("change page").performClick()
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            repeat(2) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
             assertFalse(disposed)
             assertEquals(Lifecycle.State.CREATED, observedLifecycle)
             compose.onNodeWithText("Outgoing dialog").assertDoesNotExist()
