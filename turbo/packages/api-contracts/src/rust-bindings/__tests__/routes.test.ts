@@ -71,30 +71,6 @@ const expectedBindings = [
   },
   {
     method: "GET",
-    path: "/api/runners/runs/:runId/subscription-usage",
-    rustModulePath: [
-      "runners",
-      "runs",
-      "by_run_id",
-      "subscription_usage",
-      "status",
-    ],
-    rustConstName: "STATUS",
-  },
-  {
-    method: "POST",
-    path: "/api/runners/runs/:runId/subscription-usage",
-    rustModulePath: [
-      "runners",
-      "runs",
-      "by_run_id",
-      "subscription_usage",
-      "publish",
-    ],
-    rustConstName: "PUBLISH",
-  },
-  {
-    method: "GET",
     path: "/api/runners/builtin-firewalls",
     rustModulePath: ["runners", "builtin_firewalls"],
     rustConstName: "GET",

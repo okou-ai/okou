@@ -725,16 +725,15 @@ async fn run_start_observed(
             hostname.clone(),
         ))
     };
-    let (provider, group_name, connector_runtime_sync, subscription_usage_handle): (
+    let (provider, group_name, connector_runtime_sync): (
         Arc<dyn JobProvider>,
         String,
         Option<ConnectorRuntimeSyncHandle>,
-        Option<runner_provider::SubscriptionUsageHandle>,
     ) = if let Some(group_dir) = local_group_dir {
         let profiles: Vec<String> = runner_config.profiles.keys().cloned().collect();
         let provider =
             LocalProvider::new(group_dir, profiles, cancel.clone(), cancel_tokens.clone());
-        (provider, group, None, None)
+        (provider, group, None)
     } else {
         let group_name = group.clone();
         let provider = ApiProvider::new(
@@ -755,26 +754,12 @@ async fn run_start_observed(
             cancel_tokens.clone(),
         );
         let connector_runtime_sync = provider.connector_runtime_sync_handle();
-        let subscription_usage_handle = provider.subscription_usage_handle();
-        (
-            provider,
-            group_name,
-            Some(connector_runtime_sync),
-            Some(subscription_usage_handle),
-        )
+        (provider, group_name, Some(connector_runtime_sync))
     };
 
-    let subscription_usage_runtime =
-        subscription_usage_handle.map(runner_remote::subscription_usage::Runtime::new);
-
-    let guest_rpc = guest_rpc.map(|mut runtime| {
-        if let Some(sync) = &connector_runtime_sync {
-            runtime = runtime.with_connector_runtime_sync(sync.clone());
-        }
-        if let Some(subscription_usage) = &subscription_usage_runtime {
-            runtime = runtime.with_subscription_usage(subscription_usage.clone());
-        }
-        runtime
+    let guest_rpc = guest_rpc.map(|runtime| match &connector_runtime_sync {
+        Some(sync) => runtime.with_connector_runtime_sync(sync.clone()),
+        None => runtime,
     });
     let mut home_cache = HomeImageCache::shared(paths.clone(), &home, &group_name)
         .with_promotion_host_cpus(host_cpus);
@@ -826,15 +811,6 @@ async fn run_start_observed(
             },
         )
         .await?;
-
-    let subscription_usage_observations = mitm.take_subscription_usage_observations();
-    let subscription_usage_forwarder = subscription_usage_runtime
-        .zip(subscription_usage_observations)
-        .map(|(runtime, rx)| {
-            let forwarder_cancel = cancel.child_token();
-            let task = runtime.spawn_observation_forwarder(rx, forwarder_cancel.clone());
-            (forwarder_cancel, task)
-        });
 
     let config = RunConfig {
         ingress,
@@ -917,12 +893,6 @@ async fn run_start_observed(
         async {
             if let Some((_, guard)) = run_context_mounts {
                 guard.shutdown().await;
-            }
-        },
-        async {
-            if let Some((forwarder_cancel, task)) = subscription_usage_forwarder {
-                forwarder_cancel.cancel();
-                let _ = task.await;
             }
         },
     );

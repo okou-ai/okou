@@ -39,7 +39,6 @@ import {
   runnerHeartbeatGenerationSchema,
   runnerHostnameSchema,
 } from "./runner-primitives";
-import { subscriptionUsageObservedBodySchema } from "./subscription-usage-observation";
 
 export {
   MIN_EPOCH_MS_TIMESTAMP,
@@ -1031,71 +1030,6 @@ export const runnersConnectorRuntimeSyncContract = c.router({
   },
 });
 
-const runnerSubscriptionUsageStatusResponseSchema = discriminatedUnion(
-  "action",
-  [
-    object({
-      action: literal("collect"),
-    }).strict(),
-    object({
-      action: literal("skip"),
-      nextCheckAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    }).strict(),
-    object({
-      action: literal("stop"),
-    }).strict(),
-  ],
-);
-
-const runnerSubscriptionUsagePublishRequestSchema = object({
-  accountId: uuid(),
-  observedAtMs: number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  httpStatus: number().int().min(100).max(599),
-  body: subscriptionUsageObservedBodySchema.optional(),
-}).strict();
-
-const runnerSubscriptionUsagePublishResponseSchema = object({
-  status: zEnum(["published", "auth_rejected", "ignored"]),
-}).strict();
-
-export const runnersSubscriptionUsageContract = c.router({
-  status: {
-    method: "GET",
-    path: "/api/runners/runs/:runId/subscription-usage",
-    headers: authHeadersSchema,
-    pathParams: object({
-      runId: uuid(),
-    }),
-    responses: {
-      200: runnerSubscriptionUsageStatusResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      500: apiErrorSchema,
-    },
-    summary:
-      "Check whether a running sandbox should trigger a subscription usage read",
-  },
-  publish: {
-    method: "POST",
-    path: "/api/runners/runs/:runId/subscription-usage",
-    headers: authHeadersSchema,
-    pathParams: object({
-      runId: uuid(),
-    }),
-    body: runnerSubscriptionUsagePublishRequestSchema,
-    responses: {
-      200: runnerSubscriptionUsagePublishResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      500: apiErrorSchema,
-    },
-    summary:
-      "Publish a host-observed running-sandbox subscription usage snapshot",
-  },
-});
-
 export const runnersBuiltinFirewallCatalogContract = c.router({
   get: {
     method: "GET",
@@ -1172,15 +1106,6 @@ export const runnersHeartbeatContract = c.router({
 export type RunnersSteerContract = typeof runnersSteerContract;
 export type RunnersConnectorRuntimeSyncContract =
   typeof runnersConnectorRuntimeSyncContract;
-export type RunnerSubscriptionUsageStatusResponse = zInfer<
-  typeof runnerSubscriptionUsageStatusResponseSchema
->;
-export type RunnerSubscriptionUsagePublishRequest = zInfer<
-  typeof runnerSubscriptionUsagePublishRequestSchema
->;
-export type RunnerSubscriptionUsagePublishResponse = zInfer<
-  typeof runnerSubscriptionUsagePublishResponseSchema
->;
 export type RunnersHeartbeatContract = typeof runnersHeartbeatContract;
 export type RunnersBuiltinFirewallCatalogContract =
   typeof runnersBuiltinFirewallCatalogContract;

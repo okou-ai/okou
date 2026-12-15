@@ -61,7 +61,6 @@ mod reasoning_effort;
 mod record_labels;
 mod session_output;
 mod startup_timing;
-mod subscription_usage_monitor;
 mod termination;
 #[cfg(feature = "test-support")]
 #[doc(hidden)]

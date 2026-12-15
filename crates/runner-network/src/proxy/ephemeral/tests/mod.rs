@@ -33,35 +33,10 @@ try:
     assert sys.stdin.readline() == 'observe\n'
     entry = registry.lookup('10.200.0.1')
     assert entry is not None
+    assert entry.observation_token == 'vm0_sub_usage_fixture'
     assert registry.admit(entry, 'api.example.com', 'GET', '/v1/usage') == (True, 0)
     registry.finish(entry.client_ip, entry.registration, 0, 429, retry_after_seconds=45)
     assert registry.admit(entry, 'api.example.com', 'GET', '/v1/usage') == (True, 1)
-    registry.finish(
-        entry.client_ip,
-        entry.registration,
-        1,
-        200,
-        subscription_usage_body={
-            'planType': 'pro',
-            'primaryWindow': {
-                'usedPercent': 25.5,
-                'limitWindowSeconds': 18000,
-                'resetAtEpochSeconds': 1900000000,
-                'resetAfterSeconds': 3600,
-            },
-            'credits': {'unlimited': False, 'balance': 12.5},
-            'resetCreditsAvailableCount': 2,
-        },
-    )
-    assert registry.admit(entry, 'api.example.com', 'GET', '/v1/exact') == (True, 2)
-    registry.finish(
-        entry.client_ip,
-        entry.registration,
-        2,
-        200,
-        reset_credit_details={'nextExpiresAt': '2030-06-01T13:00:00Z'},
-    )
-    assert registry.admit(entry, 'api.example.com', 'GET', '/v1/usage') == (True, 3)
     registry.deny(entry)
     print('observed')
     assert sys.stdin.readline() == 'stop\n'
@@ -108,7 +83,14 @@ finally:
         strip_headers: vec!["x-old-token".into()],
     }];
     owner
-        .register(task_id, client_ip, 60_000, &rules, deadline())
+        .register(
+            task_id,
+            client_ip,
+            60_000,
+            &rules,
+            Some("vm0_sub_usage_fixture"),
+            deadline(),
+        )
         .await
         .unwrap();
     assert!(
@@ -141,46 +123,6 @@ finally:
                     path: "/v1/usage".into(),
                     status: Some(429),
                     retry_after_seconds: Some(45),
-                    subscription_usage_body: None,
-                    reset_credit_details: None,
-                },
-                EphemeralEgressObservation {
-                    host: "api.example.com".into(),
-                    method: "GET".into(),
-                    path: "/v1/usage".into(),
-                    status: Some(200),
-                    retry_after_seconds: None,
-                    subscription_usage_body: Some(ObservedSubscriptionUsageBody {
-                        plan_type: Some("pro".into()),
-                        primary_window: Some(
-                            runner_types::subscription_usage::ObservedSubscriptionUsageWindow {
-                                used_percent: Some(25.5),
-                                limit_window_seconds: Some(18_000),
-                                reset_at_epoch_seconds: Some(1_900_000_000),
-                                reset_after_seconds: Some(3_600),
-                            },
-                        ),
-                        secondary_window: None,
-                        credits: Some(
-                            runner_types::subscription_usage::ObservedSubscriptionUsageCredits {
-                                unlimited: false,
-                                balance: Some(12.5),
-                            },
-                        ),
-                        reset_credits_available_count: Some(2),
-                    }),
-                    reset_credit_details: None,
-                },
-                EphemeralEgressObservation {
-                    host: "api.example.com".into(),
-                    method: "GET".into(),
-                    path: "/v1/exact".into(),
-                    status: Some(200),
-                    retry_after_seconds: None,
-                    subscription_usage_body: None,
-                    reset_credit_details: Some(ObservedResetCreditDetails {
-                        next_expires_at: Some("2030-06-01T13:00:00Z".into()),
-                    }),
                 },
                 EphemeralEgressObservation {
                     host: "api.example.com".into(),
@@ -188,8 +130,6 @@ finally:
                     path: "/v1/usage".into(),
                     status: None,
                     retry_after_seconds: None,
-                    subscription_usage_body: None,
-                    reset_credit_details: None,
                 },
             ],
             requests_truncated: false,

@@ -27,7 +27,6 @@ const expectedBindings = [
   "runners::runs::by_run_id::cancellation::RESPONSE",
   "runners::runs::by_run_id::connector_runtime::sync::RESPONSE",
   "runners::runs::by_run_id::steerable_inputs::next::RESPONSE",
-  "runners::runs::by_run_id::subscription_usage::status::RESPONSE",
 ] as const;
 
 function binding(

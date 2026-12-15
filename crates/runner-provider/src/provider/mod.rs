@@ -9,7 +9,6 @@ mod api_cancellation_reconciliation;
 mod builtin_firewall_catalog;
 mod connector_runtime_sync;
 mod local;
-mod subscription_usage;
 mod worker_join;
 
 pub use api::ApiClient;
@@ -17,9 +16,6 @@ pub use api::decode_execution_publication;
 pub use api::{ApiProvider, ApiProviderConfig, BuiltinFirewallCatalogCachePaths};
 pub use connector_runtime_sync::{ConnectorRuntimeSyncHandle, ConnectorRuntimeSyncRegistration};
 pub use local::LocalProvider;
-pub use subscription_usage::{
-    PublishSubscriptionUsageRequest, SubscriptionUsageHandle, SubscriptionUsageStatusResponse,
-};
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

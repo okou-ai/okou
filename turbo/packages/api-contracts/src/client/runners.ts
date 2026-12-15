@@ -7,7 +7,6 @@ import type {
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract as OriginalRunnersHeartbeatContract,
   runnersSteerContract as OriginalRunnersSteerContract,
-  runnersSubscriptionUsageContract as OriginalRunnersSubscriptionUsageContract,
 } from "../contracts/runners";
 import type { ClientDescriptor } from "./types";
 
@@ -98,33 +97,6 @@ export const runnersSteerContract: ClientDescriptor<
       403: true,
       404: true,
       409: true,
-      500: true,
-    },
-  },
-};
-
-export const runnersSubscriptionUsageContract: ClientDescriptor<
-  typeof OriginalRunnersSubscriptionUsageContract
-> = {
-  status: {
-    method: "GET",
-    path: "/api/runners/runs/:runId/subscription-usage",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      500: true,
-    },
-  },
-  publish: {
-    method: "POST",
-    path: "/api/runners/runs/:runId/subscription-usage",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
       500: true,
     },
   },

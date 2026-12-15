@@ -18,6 +18,7 @@ export const ephemeralTaskTypeBindings = [
       stderrMaxBytes: "u32",
       injectHeaders:
         "std::collections::BTreeMap<String, crate::SecretUtf8Text<8192>>",
+      observationToken: "crate::SecretUtf8Text<2048>",
     },
     declarations: [
       {
@@ -65,7 +66,12 @@ export const ephemeralTaskTypeBindings = [
       {
         rustTypeName: "RequestEgress",
         rustDoc: ["Policy installed in the Runner's host proxy."],
-        fields: { rules: ["Allowed HTTPS destinations, checked in order."] },
+        fields: {
+          rules: ["Allowed HTTPS destinations, checked in order."],
+          observationToken: [
+            "Optional host-only bearer token used by the proxy to forward matched usage responses to the API.",
+          ],
+        },
       },
       {
         rustTypeName: "RequestEgressRule",
@@ -108,7 +114,6 @@ export const ephemeralTaskTypeBindings = [
     direction: "response",
     fieldTypeOverrides: {
       retryAfterSeconds: "u32",
-      limitWindowSeconds: "u64",
     },
     declarations: [
       {
@@ -172,77 +177,6 @@ export const ephemeralTaskTypeBindings = [
           status: ["Observed HTTP status, or null without a response."],
           retryAfterSeconds: [
             "Optional bounded Retry-After delay in whole seconds observed on 429 or 503 responses.",
-          ],
-          subscriptionUsageBody: [
-            "Optional host-observed allowlisted subscription-usage fields extracted from an HTTP 200 usage response.",
-          ],
-          resetCreditDetails: [
-            "Optional host-observed allowlisted reset-credit expiry details extracted from an HTTP 200 details response.",
-          ],
-        },
-      },
-      {
-        rustTypeName: "ResponseEgressRequestSubscriptionUsageBody",
-        rustDoc: [
-          "Allowlisted upstream body fields observed by the host proxy from a subscription-usage response.",
-        ],
-        fields: {
-          planType: ["Observed upstream plan identifier."],
-          primaryWindow: ["Observed primary quota window."],
-          secondaryWindow: ["Observed secondary quota window."],
-          credits: ["Observed credit balance summary."],
-          resetCreditsAvailableCount: [
-            "Observed count of available rate-limit reset credits.",
-          ],
-        },
-      },
-      {
-        rustTypeName: "ResponseEgressRequestSubscriptionUsageBodyPrimaryWindow",
-        rustDoc: [
-          "Allowlisted quota window fields observed by the host proxy.",
-        ],
-        fields: {
-          usedPercent: [
-            "Percentage of the window consumed, clamped to 0..=100.",
-          ],
-          limitWindowSeconds: ["Duration of the quota window in seconds."],
-          resetAtEpochSeconds: ["Unix epoch seconds when the window resets."],
-          resetAfterSeconds: ["Seconds remaining until the window resets."],
-        },
-      },
-      {
-        rustTypeName:
-          "ResponseEgressRequestSubscriptionUsageBodySecondaryWindow",
-        rustDoc: [
-          "Allowlisted quota window fields observed by the host proxy.",
-        ],
-        fields: {
-          usedPercent: [
-            "Percentage of the window consumed, clamped to 0..=100.",
-          ],
-          limitWindowSeconds: ["Duration of the quota window in seconds."],
-          resetAtEpochSeconds: ["Unix epoch seconds when the window resets."],
-          resetAfterSeconds: ["Seconds remaining until the window resets."],
-        },
-      },
-      {
-        rustTypeName: "ResponseEgressRequestSubscriptionUsageBodyCredits",
-        rustDoc: [
-          "Allowlisted credit balance fields observed by the host proxy.",
-        ],
-        fields: {
-          unlimited: ["Whether the account has unlimited credits."],
-          balance: ["Finite non-negative credit balance, or null if absent."],
-        },
-      },
-      {
-        rustTypeName: "ResponseEgressRequestResetCreditDetails",
-        rustDoc: [
-          "Allowlisted reset-credit expiry metadata observed by the host proxy.",
-        ],
-        fields: {
-          nextExpiresAt: [
-            "Earliest strictly-future RFC 3339 UTC expiry among available reset credits, or null.",
           ],
         },
       },

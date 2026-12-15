@@ -1,25 +1,37 @@
-"""Tests for bounded allowlisted Codex subscription-usage MITM observation."""
+"""Tests for bounded MITM JSON passthrough of Codex subscription-usage reads."""
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
 from compression import zstd
+from email.message import Message
 from unittest.mock import patch
 
 import pytest
 from mitmproxy.test import tflow
 
 import codex_subscription_usage
+import ephemeral_registry
 import flow_metadata_keys as metadata_keys
+import platform_http_transport
 
 RUN_ID = "11111111-1111-4111-8111-111111111111"
 ACCOUNT_ID = "22222222-2222-4222-8222-222222222222"
 OTHER_ACCOUNT_ID = "33333333-3333-4333-8333-333333333333"
 USER_ID = "user_alpha"
 ORG_ID = "org_alpha"
+FIREWALL_TOKEN = "vm0_firewall_fixture"
+OBSERVATION_TOKEN = "vm0_sub_usage_fixture"
 FIREWALL = "model-provider:codex-oauth-token"
-DEFAULT_VALID_BODY = b'{"plan_type":"pro"}'
+DEFAULT_VALID_BODY = b'{"plan_type": "pro"}'
+
+
+def _ok_response() -> platform_http_transport.HttpResponse:
+    return platform_http_transport.HttpResponse(
+        status=200, reason="OK", headers=Message(), body=b'{"status":"updated"}'
+    )
 
 
 def _sandbox(
@@ -28,6 +40,7 @@ def _sandbox(
     account_id: str = ACCOUNT_ID,
     user_id: str = USER_ID,
     provider_type: str = "codex-oauth-token",
+    firewall_token: str | None = FIREWALL_TOKEN,
     observe_subscription_usage: bool | None = True,
     metadata_map: dict | None = None,
 ) -> dict:
@@ -58,6 +71,8 @@ def _sandbox(
             }
         ),
     }
+    if firewall_token is not None:
+        entry["firewallToken"] = firewall_token
     if observe_subscription_usage is not None:
         entry["observeSubscriptionUsage"] = observe_subscription_usage
     return entry
@@ -94,7 +109,7 @@ def _make_flow(
     return flow
 
 
-def _run_and_capture(
+async def _run_and_capture(
     flow,
     *,
     sandbox: dict | None = None,
@@ -102,12 +117,26 @@ def _run_and_capture(
     stream_chunks: list[bytes] | None = None,
     confirm_auth: bool = True,
     release_before_finalize: bool = False,
-) -> list[dict[str, object]]:
-    emitted: list[bytes] = []
-    with patch.object(
-        codex_subscription_usage.addon_process_logging,
-        "write_addon_pipe_record",
-        side_effect=emitted.append,
+) -> list[tuple[str, str, dict[str, object]]]:
+    sent: list[tuple[str, str, dict[str, object]]] = []
+
+    async def fake_send(request, body: bytes, _progress):
+        sent.append(
+            (
+                request.full_url,
+                request.get_header("Authorization") or "",
+                json.loads(body.decode("utf-8")),
+            )
+        )
+        return _ok_response()
+
+    with (
+        patch.object(
+            codex_subscription_usage.platform_api, "get_api_url", return_value="https://api.okou.ai"
+        ),
+        patch.object(
+            codex_subscription_usage.platform_http_transport, "send", side_effect=fake_send
+        ),
     ):
         codex_subscription_usage.prepare_flow(
             flow, firewall_name, sandbox if sandbox is not None else _sandbox()
@@ -122,75 +151,54 @@ def _run_and_capture(
         if release_before_finalize:
             codex_subscription_usage.release_flow(flow)
         codex_subscription_usage.finalize_response(flow)
+        if codex_subscription_usage._run_forward_tasks:
+            await asyncio.gather(*tuple(codex_subscription_usage._run_forward_tasks))
 
-    parsed: list[dict[str, object]] = []
-    for raw in emitted:
-        assert raw.startswith(codex_subscription_usage.PREFIX)
-        assert raw.endswith(b"\n")
-        parsed.append(json.loads(raw.removeprefix(codex_subscription_usage.PREFIX).decode("utf-8")))
-    return parsed
+    return sent
 
 
-def test_emits_allowlisted_fields_and_strips_raw_pii() -> None:
+async def test_forwards_compact_json_response_body_with_firewall_token() -> None:
     payload = {
         "plan_type": "pro",
-        "email": "secret@example.com",
-        "account_name": "Should Not Appear",
         "rate_limit": {
             "primary_window": {
                 "used_percent": 42.5,
                 "limit_window_seconds": 18000,
                 "reset_at": 1_800_000_000,
                 "reset_after_seconds": 3600,
-            },
-            "secondary_window": {
-                "used_percent": 0,
-                "limit_window_seconds": 604800,
-                "reset_at": 1_800_600_000,
-            },
+            }
         },
         "credits": {"unlimited": False, "balance": "12.50"},
         "rate_limit_reset_credits": {"available_count": 3},
     }
-    flow = _make_flow(content=json.dumps(payload).encode("utf-8"))
-    records = _run_and_capture(flow)
-    assert len(records) == 1
-    record = records[0]
-    assert record["runId"] == RUN_ID
-    assert record["accountId"] == ACCOUNT_ID
-    assert record["httpStatus"] == 200
-    assert isinstance(record["observedAtMs"], int)
-    assert record["body"] == {
-        "planType": "pro",
-        "primaryWindow": {
-            "usedPercent": 42.5,
-            "limitWindowSeconds": 18000,
-            "resetAtEpochSeconds": 1_800_000_000,
-            "resetAfterSeconds": 3600,
-        },
-        "secondaryWindow": {
-            "usedPercent": 0.0,
-            "limitWindowSeconds": 604800,
-            "resetAtEpochSeconds": 1_800_600_000,
-        },
-        "credits": {"unlimited": False, "balance": 12.5},
-        "resetCreditsAvailableCount": 3,
-    }
+    raw = json.dumps(payload, indent=2).encode("utf-8")
+    sent = await _run_and_capture(_make_flow(content=raw))
+    assert len(sent) == 1
+    url, auth_header, body = sent[0]
+    assert url == "https://api.okou.ai/api/webhooks/subscription-usage"
+    assert auth_header == f"Bearer {FIREWALL_TOKEN}"
+    assert body["accountId"] == ACCOUNT_ID
+    assert body["endpoint"] == "usage"
+    assert body["httpStatus"] == 200
+    assert isinstance(body["observedAtMs"], int)
+    assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
-def test_skips_observation_when_sandbox_is_not_opted_in() -> None:
+async def test_skips_observation_when_sandbox_is_not_opted_in_or_missing_token() -> None:
     for sandbox in (
         _sandbox(observe_subscription_usage=False),
         _sandbox(observe_subscription_usage=None),
+        _sandbox(firewall_token=None),
+        _sandbox(firewall_token=""),
     ):
         flow = _make_flow()
         codex_subscription_usage.prepare_flow(flow, FIREWALL, sandbox)
         codex_subscription_usage.confirm_auth_injected(flow)
         assert codex_subscription_usage.response_stream_observer(flow) is None
-        assert _run_and_capture(_make_flow(), sandbox=sandbox) == []
+        assert await _run_and_capture(_make_flow(), sandbox=sandbox) == []
 
 
-def test_accepts_transparent_proxy_ipv4_and_ipv6_requests() -> None:
+async def test_accepts_transparent_proxy_ipv4_and_ipv6_requests() -> None:
     for raw_host in ("104.18.32.47", "2606:4700::1"):
         flow = _make_flow(
             url="https://chatgpt.com/backend-api/wham/usage",
@@ -198,132 +206,89 @@ def test_accepts_transparent_proxy_ipv4_and_ipv6_requests() -> None:
         )
         flow.request.host = raw_host
         flow.request.host_header = "chatgpt.com"
-        records = _run_and_capture(flow)
-        assert len(records) == 1
-        assert records[0]["body"] == {"planType": "pro"}
+        sent = await _run_and_capture(flow)
+        assert len(sent) == 1
+        assert sent[0][2]["responseBody"] == '{"plan_type":"pro"}'
 
 
-def test_streams_gzip_chunks_and_discards_overflow_and_unsupported_encoding() -> None:
+async def test_streams_gzip_zstd_and_rejects_overflow_bombs_and_oversized_compact_json() -> None:
     compressed = gzip.compress(json.dumps({"plan_type": "plus"}).encode("utf-8"))
     flow = _make_flow(content=b"", headers={"content-encoding": "gzip"})
-    records = _run_and_capture(
-        flow,
-        stream_chunks=[compressed[:10], compressed[10:], b""],
-    )
-    assert len(records) == 1
-    assert records[0]["body"] == {"planType": "plus"}
+    sent = await _run_and_capture(flow, stream_chunks=[compressed[:10], compressed[10:], b""])
+    assert len(sent) == 1
+    assert sent[0][2]["responseBody"] == '{"plan_type":"plus"}'
 
-    oversized = b'{"plan_type":"' + b"a" * (codex_subscription_usage.MAX_DECODED_BYTES + 64) + b'"}'
-    flow_big = _make_flow(content=b"")
-    assert (
-        _run_and_capture(flow_big, stream_chunks=[oversized[:32768], oversized[32768:], b""]) == []
+    zstd_compressed = zstd.compress(json.dumps({"plan_type": "team"}).encode("utf-8"))
+    zstd_flow = _make_flow(content=b"", headers={"content-encoding": "zstd"})
+    zstd_sent = await _run_and_capture(
+        zstd_flow, stream_chunks=[zstd_compressed[:8], zstd_compressed[8:], b""]
     )
+    assert len(zstd_sent) == 1
+    assert zstd_sent[0][2]["responseBody"] == '{"plan_type":"team"}'
+
+    zstd_buffered = _make_flow(content=zstd_compressed, headers={"content-encoding": "zstd"})
+    zstd_buf_sent = await _run_and_capture(zstd_buffered)
+    assert len(zstd_buf_sent) == 1
+    assert zstd_buf_sent[0][2]["responseBody"] == '{"plan_type":"team"}'
+
+    # Truncated zstd must be discarded.
+    truncated = _make_flow(content=b"", headers={"content-encoding": "zstd"})
+    assert await _run_and_capture(truncated, stream_chunks=[zstd_compressed[:-3], b""]) == []
+
+    # Decoded size > 64 KiB (plain or zstd bomb) is discarded.
+    oversized = b'{"plan_type":"' + b"a" * (codex_subscription_usage.MAX_DECODED_BYTES + 64) + b'"}'
+    assert (
+        await _run_and_capture(
+            _make_flow(content=b""), stream_chunks=[oversized[:32768], oversized[32768:], b""]
+        )
+        == []
+    )
+    bomb = zstd.compress(oversized)
+    assert len(bomb) < codex_subscription_usage.MAX_DECODED_BYTES
+    assert (
+        await _run_and_capture(
+            _make_flow(content=b"", headers={"content-encoding": "zstd"}),
+            stream_chunks=[bomb, b""],
+        )
+        == []
+    )
+
+    # Decoded <= 64 KiB but compact JSON > 16 KiB is discarded.
+    over_compact = (
+        b'{"pad":"' + b"x" * (codex_subscription_usage.MAX_COMPACT_JSON_BYTES + 1) + b'"}'
+    )
+    assert len(over_compact) <= codex_subscription_usage.MAX_DECODED_BYTES
+    assert await _run_and_capture(_make_flow(content=over_compact)) == []
 
     # Unsupported encoding fails in response_stream_observer and must not re-decode in finalize.
     flow_bad_enc = _make_flow(
         content=DEFAULT_VALID_BODY,
         headers={"content-encoding": "unsupported-codec"},
     )
-    assert _run_and_capture(flow_bad_enc, stream_chunks=[DEFAULT_VALID_BODY, b""]) == []
+    assert await _run_and_capture(flow_bad_enc, stream_chunks=[DEFAULT_VALID_BODY, b""]) == []
 
 
-def test_decodes_streamed_and_buffered_zstd_and_rejects_truncated_or_bomb() -> None:
-    compressed = zstd.compress(json.dumps({"plan_type": "team"}).encode("utf-8"))
-    streamed = _make_flow(content=b"", headers={"content-encoding": "zstd"})
-    records = _run_and_capture(
-        streamed,
-        stream_chunks=[compressed[:8], compressed[8:], b""],
-    )
-    assert len(records) == 1
-    assert records[0]["body"] == {"planType": "team"}
+async def test_forwards_401_without_body_and_rejects_non_object_or_invalid_json() -> None:
+    sent_401 = await _run_and_capture(_make_flow(status_code=401, content=b'{"error":"expired"}'))
+    assert len(sent_401) == 1
+    assert sent_401[0][2]["httpStatus"] == 401
+    assert "responseBody" not in sent_401[0][2]
 
-    buffered = _make_flow(content=compressed, headers={"content-encoding": "zstd"})
-    buffered_records = _run_and_capture(buffered)
-    assert len(buffered_records) == 1
-    assert buffered_records[0]["body"] == {"planType": "team"}
-
-    truncated = _make_flow(content=b"", headers={"content-encoding": "zstd"})
-    assert _run_and_capture(truncated, stream_chunks=[compressed[:-3], b""]) == []
-
-    # Small compressed payload expanding beyond MAX_DECODED_BYTES must be rejected.
-    bomb_plain = (
-        b'{"plan_type":"' + b"a" * (codex_subscription_usage.MAX_DECODED_BYTES + 256) + b'"}'
-    )
-    bomb = zstd.compress(bomb_plain)
-    assert len(bomb) < codex_subscription_usage.MAX_DECODED_BYTES
-    flow_bomb = _make_flow(content=b"", headers={"content-encoding": "zstd"})
-    assert _run_and_capture(flow_bomb, stream_chunks=[bomb, b""]) == []
-
-
-def test_malformed_credits_does_not_discard_valid_windows() -> None:
-    payload = {
-        "plan_type": "unknown",
-        "rate_limit": {"primary_window": {"used_percent": 15, "limit_window_seconds": 18000}},
-        "credits": {"unlimited": False, "balance": "not-a-number"},
-    }
-    records = _run_and_capture(_make_flow(content=json.dumps(payload).encode("utf-8")))
-    assert len(records) == 1
-    assert records[0]["body"] == {
-        "primaryWindow": {"usedPercent": 15.0, "limitWindowSeconds": 18000},
-        "credits": {"unlimited": False, "balance": None},
-    }
-
-
-def test_out_of_range_window_timing_omits_optional_fields_without_dropping_quota() -> None:
-    payload = {
-        "plan_type": "pro",
-        "rate_limit": {
-            "primary_window": {
-                "used_percent": 100,
-                "limit_window_seconds": 0,
-                "reset_at": 1_800_000_000.9,
-                "reset_after_seconds": -1,
-            },
-            "secondary_window": {
-                "used_percent": 40,
-                "limit_window_seconds": 604800,
-                "reset_after_seconds": 12.5,
-            },
-        },
-    }
-    records = _run_and_capture(_make_flow(content=json.dumps(payload).encode("utf-8")))
-    assert len(records) == 1
-    assert records[0]["body"] == {
-        "planType": "pro",
-        "primaryWindow": {
-            "usedPercent": 100.0,
-            "resetAtEpochSeconds": 1_800_000_000,
-        },
-        "secondaryWindow": {
-            "usedPercent": 40.0,
-            "limitWindowSeconds": 604800,
-            "resetAfterSeconds": 12,
-        },
-    }
-
-
-def test_emits_401_without_body_and_ignores_non_200_401_and_invalid_200() -> None:
-    records_401 = _run_and_capture(_make_flow(status_code=401, content=b'{"error":"expired"}'))
-    assert len(records_401) == 1
-    assert records_401[0]["httpStatus"] == 401
-    assert "body" not in records_401[0]
-
-    assert _run_and_capture(_make_flow(status_code=429)) == []
-    assert _run_and_capture(_make_flow(status_code=503)) == []
+    assert await _run_and_capture(_make_flow(status_code=429)) == []
+    assert await _run_and_capture(_make_flow(status_code=503)) == []
     for bad_body in (
+        b"",
         b"not-json",
-        b"{}",
-        b'{"plan_type":"unknown"}',
-        b'{"plan_type":"pro\\nnewline"}',
-        b'{"rate_limit":{"primary_window":{}}}',
-        b'{"rate_limit":{"primary_window":{"limit_window_seconds":18000}}}',
-        b'{"rate_limit":{"primary_window":{"used_percent":50,"reset_after_seconds":"soon"}}}',
-        b'{"rate_limit":{"primary_window":{"used_percent":50,"limit_window_seconds":true}}}',
-        b'{"plan_type":"pro","plan_type":"plus"}',
-        b'{"rate_limit":{"primary_window":{"used_percent":NaN}}}',
-        b'{"rate_limit":{"primary_window":{"used_percent":Infinity}}}',
+        b"\xff\xfe",
+        b"[]",
+        b'"string"',
+        b"123",
+        b"null",
+        b'{"used_percent":NaN}',
+        b'{"used_percent":Infinity}',
+        b'{"used_percent":-Infinity}',
     ):
-        assert _run_and_capture(_make_flow(status_code=200, content=bad_body)) == []
+        assert await _run_and_capture(_make_flow(status_code=200, content=bad_body)) == []
 
 
 @pytest.mark.parametrize(
@@ -342,36 +307,28 @@ def test_emits_401_without_body_and_ignores_non_200_401_and_invalid_200() -> Non
         {"original_url": "https://chatgpt.com:8443/backend-api/wham/usage"},
     ],
 )
-def test_rejects_non_exact_request(overrides: dict) -> None:
-    flow = _make_flow(**overrides)
-    assert _run_and_capture(flow) == []
+async def test_rejects_non_exact_request(overrides: dict) -> None:
+    assert await _run_and_capture(_make_flow(**overrides)) == []
 
 
-def test_rejects_scoped_ipv6_and_post_auth_mutation_and_release() -> None:
+async def test_rejects_scoped_ipv6_post_auth_mutation_ambiguous_auth_and_release() -> None:
     flow_scoped = _make_flow()
     flow_scoped.request.host = "fe80::1%eth0"
     flow_scoped.request.host_header = "chatgpt.com"
-    assert _run_and_capture(flow_scoped) == []
+    assert await _run_and_capture(flow_scoped) == []
 
     # Post-auth mutation before finalize must be rejected.
     flow_mutated = _make_flow()
-    emitted: list[bytes] = []
-    with patch.object(
-        codex_subscription_usage.addon_process_logging,
-        "write_addon_pipe_record",
-        side_effect=emitted.append,
-    ):
+    with patch.object(codex_subscription_usage.platform_http_transport, "send") as send_mock:
         codex_subscription_usage.prepare_flow(flow_mutated, FIREWALL, _sandbox())
         codex_subscription_usage.confirm_auth_injected(flow_mutated)
         flow_mutated.request.path = "/backend-api/wham/usage?mutated=1"
         codex_subscription_usage.finalize_response(flow_mutated)
-    assert emitted == []
+        assert not codex_subscription_usage._run_forward_tasks
+        send_mock.assert_not_called()
 
-    # Release before finalize discards state without emitting.
-    assert _run_and_capture(_make_flow(), release_before_finalize=True) == []
+    assert await _run_and_capture(_make_flow(), release_before_finalize=True) == []
 
-
-def test_rejects_ambiguous_missing_or_uninjected_auth() -> None:
     partial_map = {
         "CHATGPT_ACCESS_TOKEN": {
             "sourceType": "model-provider",
@@ -380,7 +337,7 @@ def test_rejects_ambiguous_missing_or_uninjected_auth() -> None:
             "metadataKey": "codex-oauth-token",
         }
     }
-    assert _run_and_capture(_make_flow(), sandbox=_sandbox(metadata_map=partial_map)) == []
+    assert await _run_and_capture(_make_flow(), sandbox=_sandbox(metadata_map=partial_map)) == []
 
     ambiguous_map = {
         **_sandbox()["secretConnectorMetadataMap"],
@@ -391,21 +348,20 @@ def test_rejects_ambiguous_missing_or_uninjected_auth() -> None:
             "metadataKey": "codex-oauth-token",
         },
     }
-    assert _run_and_capture(_make_flow(), sandbox=_sandbox(metadata_map=ambiguous_map)) == []
+    assert await _run_and_capture(_make_flow(), sandbox=_sandbox(metadata_map=ambiguous_map)) == []
+    assert await _run_and_capture(_make_flow(), confirm_auth=False) == []
 
-    assert _run_and_capture(_make_flow(), confirm_auth=False) == []
-
-    flow = _make_flow()
-    flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["CHATGPT_ACCESS_TOKEN"]
-    assert _run_and_capture(flow) == []
+    flow_partial_resolved = _make_flow()
+    flow_partial_resolved.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = ["CHATGPT_ACCESS_TOKEN"]
+    assert await _run_and_capture(flow_partial_resolved) == []
 
     flow_rw = _make_flow()
     flow_rw.metadata[metadata_keys.AUTH_URL_REWRITE] = True
-    assert _run_and_capture(flow_rw) == []
+    assert await _run_and_capture(flow_rw) == []
 
     flow_err = _make_flow()
     flow_err.metadata[metadata_keys.FIREWALL_ACTION] = "DENY"
-    assert _run_and_capture(flow_err) == []
+    assert await _run_and_capture(flow_err) == []
 
 
 def _make_ephemeral_rule(
@@ -417,8 +373,8 @@ def _make_ephemeral_rule(
         (b"authorization", b"Bearer secret-token"),
         (b"chatgpt-account-id", b"acct-123"),
     ),
-) -> codex_subscription_usage.ephemeral_registry.Rule:
-    return codex_subscription_usage.ephemeral_registry.Rule(
+) -> ephemeral_registry.Rule:
+    return ephemeral_registry.Rule(
         host=host,
         port=port,
         methods=frozenset({"GET"}),
@@ -426,6 +382,22 @@ def _make_ephemeral_rule(
         exact_paths=frozenset({path}),
         inject_headers=inject_headers,
         strip_headers=frozenset({b"cookie"}),
+    )
+
+
+def _make_ephemeral_entry(
+    *,
+    rule: ephemeral_registry.Rule,
+    observation_token: str | None = OBSERVATION_TOKEN,
+) -> ephemeral_registry.Entry:
+    return ephemeral_registry.Entry(
+        registration=1,
+        task_id="00000000-0000-0000-0000-000000000001",
+        client_ip="10.200.0.1",
+        ttl_ms=60_000,
+        expires_at=999_999_999.0,
+        rules=(rule,),
+        observation_token=observation_token,
     )
 
 
@@ -448,187 +420,206 @@ def _make_ephemeral_flow(
     return flow
 
 
-def test_ephemeral_observes_usage_and_reset_credit_details_streamed_and_buffered() -> None:
-    usage_payload = {
-        "plan_type": "pro",
-        "email": "private@example.com",
-        "rate_limit": {
-            "primary_window": {"used_percent": 30, "limit_window_seconds": 18000},
-        },
-        "credits": {"unlimited": False, "balance": "12.50"},
-        "rate_limit_reset_credits": {"available_count": 2},
-    }
-    compressed = gzip.compress(json.dumps(usage_payload).encode("utf-8"))
-    flow = _make_ephemeral_flow(content=b"", headers={"content-encoding": "gzip"})
-    rule = _make_ephemeral_rule(path="/backend-api/wham/usage")
-    codex_subscription_usage.prepare_ephemeral_flow(flow, rule, "/backend-api/wham/usage")
-    observer = codex_subscription_usage.ephemeral_response_stream_observer(flow)
-    assert observer is not None
-    observer(compressed[:12])
-    observer(compressed[12:])
-    observer(b"")
-    usage_body, details = codex_subscription_usage.finalize_ephemeral_response(flow)
-    assert details is None
-    assert usage_body == {
-        "planType": "pro",
-        "primaryWindow": {"usedPercent": 30.0, "limitWindowSeconds": 18000},
-        "credits": {"unlimited": False, "balance": 12.5},
-        "resetCreditsAvailableCount": 2,
-    }
+async def test_ephemeral_forwards_usage_401_and_reset_credit_details() -> None:
+    sent: list[tuple[str, str, dict[str, object]]] = []
 
-    details_payload = {
-        "credits": [
-            {"status": "used", "expires_at": "2099-01-01T00:00:00Z"},
-            {"status": "available", "expires_at": "2020-01-01T00:00:00Z"},
-            {"status": "available", "expires_at": "2099-06-02T12:00:00Z"},
-            {"status": "available", "expires_at": "2099-06-01T12:00:00+00:00"},
-            {"status": "available", "expires_at": None},
-        ]
-    }
-    zstd_details = zstd.compress(json.dumps(details_payload).encode("utf-8"))
-    details_flow = _make_ephemeral_flow(
-        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-        content=b"",
-        headers={"content-encoding": "zstd"},
-    )
-    details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
+    async def fake_send(request, body: bytes, _progress):
+        sent.append(
+            (
+                request.full_url,
+                request.get_header("Authorization") or "",
+                json.loads(body.decode("utf-8")),
+            )
+        )
+        return _ok_response()
+
+    with (
+        patch.object(
+            codex_subscription_usage.platform_api, "get_api_url", return_value="https://api.okou.ai"
+        ),
+        patch.object(
+            codex_subscription_usage.platform_http_transport, "send", side_effect=fake_send
+        ),
+    ):
+        usage_payload = {"plan_type": "pro", "rate_limit_reset_credits": {"available_count": 2}}
+        compressed = gzip.compress(json.dumps(usage_payload).encode("utf-8"))
+        flow = _make_ephemeral_flow(
+            content=b"",
+            headers={"content-encoding": "gzip", "transfer-encoding": "chunked"},
+        )
+        flow.response.headers.pop("content-length", None)
+        rule = _make_ephemeral_rule(path="/backend-api/wham/usage")
+        entry = _make_ephemeral_entry(rule=rule)
+        codex_subscription_usage.prepare_ephemeral_flow(
+            flow, entry, rule, "/backend-api/wham/usage"
+        )
+        assert not codex_subscription_usage.should_buffer_ephemeral_response(flow)
+        observer = codex_subscription_usage.ephemeral_response_stream_observer(flow)
+        assert observer is not None
+        observer(compressed[:12])
+        observer(compressed[12:])
+        observer(b"")
+        awaitable = codex_subscription_usage.finalize_ephemeral_response(flow)
+        assert awaitable is not None
+        await awaitable
+
+        # Known-length <= 64 KiB should buffer before releasing response to guest.
+        details_payload = {
+            "credits": [{"status": "available", "expires_at": "2099-06-01T12:00:00Z"}]
+        }
+        zstd_details = zstd.compress(json.dumps(details_payload).encode("utf-8"))
+        details_flow = _make_ephemeral_flow(
+            url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+            content=zstd_details,
+            headers={"content-encoding": "zstd", "content-length": str(len(zstd_details))},
+        )
+        details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
+        details_entry = _make_ephemeral_entry(rule=details_rule)
+        codex_subscription_usage.prepare_ephemeral_flow(
+            details_flow, details_entry, details_rule, "/backend-api/wham/rate-limit-reset-credits"
+        )
+        assert codex_subscription_usage.should_buffer_ephemeral_response(details_flow)
+        awaitable2 = codex_subscription_usage.finalize_ephemeral_response(details_flow)
+        assert awaitable2 is not None
+        await awaitable2
+
+        # 401 on /wham/usage forwards without body.
+        unauth_flow = _make_ephemeral_flow(status_code=401, content=b'{"error":"expired"}')
+        codex_subscription_usage.prepare_ephemeral_flow(
+            unauth_flow, entry, rule, "/backend-api/wham/usage"
+        )
+        assert codex_subscription_usage.should_buffer_ephemeral_response(unauth_flow)
+        awaitable3 = codex_subscription_usage.finalize_ephemeral_response(unauth_flow)
+        assert awaitable3 is not None
+        await awaitable3
+
+    assert len(sent) == 3
+    assert sent[0][0] == "https://api.okou.ai/api/webhooks/subscription-usage"
+    assert sent[0][1] == f"Bearer {OBSERVATION_TOKEN}"
+    assert sent[0][2]["endpoint"] == "usage"
+    assert sent[0][2]["httpStatus"] == 200
+    assert "accountId" not in sent[0][2]
+    assert sent[0][2]["responseBody"] == json.dumps(usage_payload, separators=(",", ":"))
+
+    assert sent[1][2]["endpoint"] == "reset_credit_details"
+    assert sent[1][2]["httpStatus"] == 200
+    assert sent[1][2]["responseBody"] == json.dumps(details_payload, separators=(",", ":"))
+
+    assert sent[2][2]["endpoint"] == "usage"
+    assert sent[2][2]["httpStatus"] == 401
+    assert "responseBody" not in sent[2][2]
+
+
+def test_ephemeral_rejects_missing_token_unauth_query_oversized_and_401_details() -> None:
+    rule = _make_ephemeral_rule()
+    entry_no_token = _make_ephemeral_entry(rule=rule, observation_token=None)
+    flow_no_token = _make_ephemeral_flow()
     codex_subscription_usage.prepare_ephemeral_flow(
-        details_flow, details_rule, "/backend-api/wham/rate-limit-reset-credits"
+        flow_no_token, entry_no_token, rule, "/backend-api/wham/usage"
     )
-    details_observer = codex_subscription_usage.ephemeral_response_stream_observer(details_flow)
-    assert details_observer is not None
-    details_observer(zstd_details)
-    details_observer(b"")
-    usage_body2, details2 = codex_subscription_usage.finalize_ephemeral_response(details_flow)
-    assert usage_body2 is None
-    assert details2 == {"nextExpiresAt": "2099-06-01T12:00:00Z"}
+    assert not codex_subscription_usage.should_buffer_ephemeral_response(flow_no_token)
+    assert codex_subscription_usage.ephemeral_response_stream_observer(flow_no_token) is None
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_no_token) is None
 
-    # Empty credits list is a valid fetched result with nextExpiresAt=None.
-    empty_flow = _make_ephemeral_flow(
-        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-        content=b'{"credits":[]}',
-    )
-    codex_subscription_usage.prepare_ephemeral_flow(
-        empty_flow, details_rule, "/backend-api/wham/rate-limit-reset-credits"
-    )
-    assert codex_subscription_usage.finalize_ephemeral_response(empty_flow) == (
-        None,
-        {"nextExpiresAt": None},
-    )
-
-
-def test_ephemeral_rejects_unauthenticated_query_malformed_and_released_flows() -> None:
     # Missing required injected headers must not attach observation.
     missing_auth = _make_ephemeral_rule(inject_headers=((b"authorization", b"Bearer token"),))
+    entry_missing_auth = _make_ephemeral_entry(rule=missing_auth)
     flow_unauth = _make_ephemeral_flow()
     codex_subscription_usage.prepare_ephemeral_flow(
-        flow_unauth, missing_auth, "/backend-api/wham/usage"
+        flow_unauth, entry_missing_auth, missing_auth, "/backend-api/wham/usage"
     )
-    assert codex_subscription_usage.ephemeral_response_stream_observer(flow_unauth) is None
-    assert codex_subscription_usage.finalize_ephemeral_response(flow_unauth) == (None, None)
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_unauth) is None
 
     # Query string must not be observed.
+    entry = _make_ephemeral_entry(rule=rule)
     flow_query = _make_ephemeral_flow(url="https://chatgpt.com/backend-api/wham/usage?foo=1")
     codex_subscription_usage.prepare_ephemeral_flow(
-        flow_query, _make_ephemeral_rule(), "/backend-api/wham/usage"
+        flow_query, entry, rule, "/backend-api/wham/usage"
     )
-    assert codex_subscription_usage.finalize_ephemeral_response(flow_query) == (None, None)
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_query) is None
 
-    # Malformed reset-credit details body returns None (unavailable, not cached).
+    # Content-Length > 64 KiB must not buffer or observe.
+    flow_oversized = _make_ephemeral_flow(
+        content=b"",
+        headers={"content-length": str(codex_subscription_usage.MAX_DECODED_BYTES + 1)},
+    )
+    codex_subscription_usage.prepare_ephemeral_flow(
+        flow_oversized, entry, rule, "/backend-api/wham/usage"
+    )
+    assert not codex_subscription_usage.should_buffer_ephemeral_response(flow_oversized)
+    assert codex_subscription_usage.ephemeral_response_stream_observer(flow_oversized) is None
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_oversized) is None
+
+    # 401 on reset-credit details is not forwarded.
     details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
-    for bad_body in (b"not-json", b'{"credits":"bad"}', b'{"credits":[123]}'):
-        flow_bad = _make_ephemeral_flow(
-            url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-            content=bad_body,
-        )
-        codex_subscription_usage.prepare_ephemeral_flow(
-            flow_bad, details_rule, "/backend-api/wham/rate-limit-reset-credits"
-        )
-        assert codex_subscription_usage.finalize_ephemeral_response(flow_bad) == (None, None)
+    details_entry = _make_ephemeral_entry(rule=details_rule)
+    flow_details_401 = _make_ephemeral_flow(
+        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
+        status_code=401,
+    )
+    codex_subscription_usage.prepare_ephemeral_flow(
+        flow_details_401, details_entry, details_rule, "/backend-api/wham/rate-limit-reset-credits"
+    )
+    assert not codex_subscription_usage.should_buffer_ephemeral_response(flow_details_401)
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_details_401) is None
 
     # Release discards buffered state before finalize.
     flow_released = _make_ephemeral_flow()
     codex_subscription_usage.prepare_ephemeral_flow(
-        flow_released, _make_ephemeral_rule(), "/backend-api/wham/usage"
+        flow_released, entry, rule, "/backend-api/wham/usage"
     )
     codex_subscription_usage.release_ephemeral_flow(flow_released)
-    assert codex_subscription_usage.finalize_ephemeral_response(flow_released) == (None, None)
+    assert codex_subscription_usage.finalize_ephemeral_response(flow_released) is None
 
 
-def test_handles_overflowing_json_integers_and_rfc3339_boundary_offsets_without_crashing() -> None:
-    huge_int = "1" + ("0" * 310)
+async def test_ephemeral_chunked_stream_schedules_at_eof_and_drains_on_wait() -> None:
+    rule = _make_ephemeral_rule()
+    entry = _make_ephemeral_entry(rule=rule)
+    payload = {"plan_type": "pro", "rate_limit": {"primary_window": {"used_percent": 31}}}
+    raw = json.dumps(payload).encode("utf-8")
+    flow = _make_ephemeral_flow(content=b"", headers={"transfer-encoding": "chunked"})
+    codex_subscription_usage.prepare_ephemeral_flow(flow, entry, rule, "/backend-api/wham/usage")
+    assert not codex_subscription_usage.should_buffer_ephemeral_response(flow)
 
-    # Overflowing JSON integer in used_percent is rejected cleanly without raising OverflowError.
-    bad_percent_body = (
-        f'{{"rate_limit":{{"primary_window":{{"used_percent":{huge_int}}}}}}}'.encode()
-    )
-    assert _run_and_capture(_make_flow(content=bad_percent_body)) == []
+    gate = asyncio.Event()
+    sent: list[dict[str, object]] = []
 
-    flow_ephemeral_percent = _make_ephemeral_flow(content=bad_percent_body)
-    codex_subscription_usage.prepare_ephemeral_flow(
-        flow_ephemeral_percent, _make_ephemeral_rule(), "/backend-api/wham/usage"
-    )
-    assert codex_subscription_usage.finalize_ephemeral_response(flow_ephemeral_percent) == (
-        None,
-        None,
-    )
+    async def fake_send(
+        _req: object, body: bytes, _progress: object
+    ) -> platform_http_transport.HttpResponse:
+        await gate.wait()
+        sent.append(json.loads(body.decode("utf-8")))
+        return _ok_response()
 
-    # Overflowing JSON integer in credits.balance degrades to None while preserving windows.
-    huge_balance_body = (
-        f'{{"rate_limit":{{"primary_window":{{"used_percent":42}}}},'
-        f'"credits":{{"unlimited":false,"balance":{huge_int}}}}}'.encode()
-    )
-    flow_ephemeral_balance = _make_ephemeral_flow(content=huge_balance_body)
-    codex_subscription_usage.prepare_ephemeral_flow(
-        flow_ephemeral_balance, _make_ephemeral_rule(), "/backend-api/wham/usage"
-    )
-    assert codex_subscription_usage.finalize_ephemeral_response(flow_ephemeral_balance) == (
-        {
-            "primaryWindow": {"usedPercent": 42.0},
-            "credits": {"unlimited": False, "balance": None},
-        },
-        None,
-    )
+    with (
+        patch.object(
+            codex_subscription_usage.platform_api, "get_api_url", return_value="https://api.okou.ai"
+        ),
+        patch.object(
+            codex_subscription_usage.platform_http_transport, "send", side_effect=fake_send
+        ),
+    ):
+        observer = codex_subscription_usage.ephemeral_response_stream_observer(flow)
+        assert observer is not None
+        observer(raw[:20])
+        observer(raw[20:])
+        observer(b"")
 
-    # Boundary RFC 3339 offsets that overflow UTC datetime year bounds are ignored cleanly.
-    details_rule = _make_ephemeral_rule(path="/backend-api/wham/rate-limit-reset-credits")
-    overflow_only_details = json.dumps(
-        {
-            "credits": [
-                {"status": "available", "expires_at": "9999-12-31T23:59:59-05:00"},
-                {"status": "available", "expires_at": "0001-01-01T00:00:00+05:00"},
-            ]
-        }
-    ).encode("utf-8")
-    flow_overflow_only = _make_ephemeral_flow(
-        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-        content=overflow_only_details,
-    )
-    codex_subscription_usage.prepare_ephemeral_flow(
-        flow_overflow_only, details_rule, "/backend-api/wham/rate-limit-reset-credits"
-    )
-    assert codex_subscription_usage.finalize_ephemeral_response(flow_overflow_only) == (
-        None,
-        {"nextExpiresAt": None},
-    )
+        # wait_ephemeral_forwards drains the EOF-scheduled task even before finalize runs.
+        drain_task = asyncio.create_task(
+            codex_subscription_usage.wait_ephemeral_forwards(entry.task_id)
+        )
+        await asyncio.sleep(0.02)
+        assert not drain_task.done()
 
-    overflow_with_valid_details = json.dumps(
-        {
-            "credits": [
-                {"status": "available", "expires_at": "9999-12-31T23:59:59-05:00"},
-                {"status": "available", "expires_at": "0001-01-01T00:00:00+05:00"},
-                {"status": "available", "expires_at": "2099-07-01T00:00:00Z"},
-            ]
-        }
-    ).encode("utf-8")
-    flow_details = _make_ephemeral_flow(
-        url="https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
-        content=overflow_with_valid_details,
-    )
-    codex_subscription_usage.prepare_ephemeral_flow(
-        flow_details, details_rule, "/backend-api/wham/rate-limit-reset-credits"
-    )
-    assert codex_subscription_usage.finalize_ephemeral_response(flow_details) == (
-        None,
-        {"nextExpiresAt": "2099-07-01T00:00:00Z"},
-    )
+        # Finalize returns the same tracked task without scheduling a duplicate webhook.
+        finalize_awaitable = codex_subscription_usage.finalize_ephemeral_response(flow)
+        assert finalize_awaitable is not None
+        gate.set()
+        await drain_task
+        await finalize_awaitable
+
+    assert len(sent) == 1
+    assert sent[0]["endpoint"] == "usage"
+    assert sent[0]["httpStatus"] == 200
+    assert sent[0]["responseBody"] == json.dumps(payload, separators=(",", ":"))

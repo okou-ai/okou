@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use runner_types::{ids::RunId, types::ExecutionContext};
 
-use crate::{browser, run_usage, subscription_usage};
+use crate::{browser, run_usage};
 
 const RUN_REQUEST_CAPACITY: usize = 8;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -64,7 +64,6 @@ pub struct Runtime {
     pub usage: Option<run_usage::Runtime>,
     pub debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
-    subscription_usage: Option<subscription_usage::Runtime>,
 }
 
 impl runner_provider::AblySideMessageHandler for Runtime {
@@ -94,7 +93,6 @@ struct Consumers {
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
-    subscription_usage: Option<Arc<subscription_usage::Run>>,
 }
 
 #[derive(Default)]
@@ -102,7 +100,6 @@ struct RunServices {
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
     browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
-    subscription_usage: Option<Arc<subscription_usage::Run>>,
 }
 
 impl Runtime {
@@ -112,7 +109,6 @@ impl Runtime {
             usage,
             connectors: None,
             debug_events: None,
-            subscription_usage: None,
         }
     }
 
@@ -126,11 +122,6 @@ impl Runtime {
         sync: runner_provider::ConnectorRuntimeSyncHandle,
     ) -> Self {
         self.connectors = Some(sync);
-        self
-    }
-
-    pub fn with_subscription_usage(mut self, runtime: subscription_usage::Runtime) -> Self {
-        self.subscription_usage = Some(runtime);
         self
     }
 
@@ -157,10 +148,6 @@ impl Runtime {
         } else {
             None
         };
-        let subscription_usage = self
-            .subscription_usage
-            .as_ref()
-            .and_then(|runtime| runtime.for_context(context));
         Some(self.start_assigned(
             acceptor,
             sandbox.id().to_owned(),
@@ -170,7 +157,6 @@ impl Runtime {
                 usage,
                 debug_events,
                 browser_endpoint,
-                subscription_usage,
             },
         ))
     }
@@ -219,7 +205,6 @@ impl Runtime {
             usage,
             debug_events,
             browser_endpoint,
-            subscription_usage,
         } = services;
         let cancel = cancel.child_token();
         let browser = self
@@ -237,7 +222,6 @@ impl Runtime {
                 usage,
                 debug_events,
                 connectors: self.connectors.clone(),
-                subscription_usage,
             },
         ));
         Run {
@@ -316,7 +300,6 @@ async fn dispatch(
         usage,
         debug_events,
         connectors,
-        subscription_usage,
     } = consumers;
     let _cancel_on_drop = scope.cancelled.clone().drop_guard();
     let started = Instant::now();
@@ -375,23 +358,6 @@ async fn dispatch(
     } else if matches!(request.method.as_str(), "run.usage" | "run.diagnostics") {
         if let Some(usage) = usage {
             usage
-                .dispatch(Request {
-                    input,
-                    lease,
-                    run,
-                    started,
-                    deadline: scope.deadline,
-                    cancelled: scope.cancelled,
-                    sandbox_cancelled: scope.sandbox_cancelled,
-                    request,
-                })
-                .await;
-        } else {
-            scope.error(input, ErrorCode::Unavailable).await;
-        }
-    } else if request.method == "subscription_usage.check" {
-        if let Some(subscription_usage) = subscription_usage {
-            subscription_usage
                 .dispatch(Request {
                     input,
                     lease,

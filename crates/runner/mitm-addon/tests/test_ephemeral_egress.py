@@ -951,17 +951,19 @@ async def test_ephemeral_observation_records_bounded_retry_after_seconds(
     }
 
 
-async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress_summary(
+async def test_ephemeral_forwards_codex_observations_via_webhook_without_body_in_summary(
     owner: ephemeral_registry.EphemeralRegistry,
     real_flow,
     headers,
     mitm_ctx,
 ) -> None:
+    observation_token = "vm0_sub_usage_test_token"
     owner.register(
         _IDENTITY
         | {
             "ttlMs": 1000,
             "egress": {
+                "observationToken": observation_token,
                 "rules": [
                     {
                         "scheme": "https",
@@ -985,12 +987,28 @@ async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress
                         },
                         "stripHeaders": ["Cookie"],
                     },
-                ]
+                ],
             },
         }
     )
 
-    with mitm_ctx():
+    forwarded: list[tuple[str, str, dict[str, object]]] = []
+
+    async def fake_send(request, body: bytes, _progress):
+        forwarded.append(
+            (
+                request.full_url,
+                request.get_header("Authorization") or "",
+                json.loads(body.decode("utf-8")),
+            )
+        )
+        return SimpleNamespace(ok=True, status=200)
+
+    with (
+        mitm_ctx(api_url="https://api.okou.ai"),
+        patch("platform_http_transport.send", side_effect=fake_send),
+    ):
+        # Chunked usage response streams chunks and awaits webhook on response().
         usage_flow = real_flow(
             client_ip=CLIENT_IP,
             host="203.0.113.10",
@@ -1004,7 +1022,10 @@ async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress
         usage_flow.server_conn.state = connection.ConnectionState.CLOSED
         assert mitm_addon.requestheaders(usage_flow) is None
         await mitm_addon.request(usage_flow)
-        usage_flow.response = http.Response.make(200, b"")
+        usage_flow.response = http.Response.make(
+            200, b"", headers(("Transfer-Encoding", "chunked"))
+        )
+        usage_flow.response.headers.pop("content-length", None)
         mitm_addon.responseheaders(usage_flow)
         assert callable(usage_flow.response.stream)
         usage_chunk = (
@@ -1013,8 +1034,12 @@ async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress
         )
         assert usage_flow.response.stream(usage_chunk) == usage_chunk
         assert usage_flow.response.stream(b"") == b""
-        assert mitm_addon.response(usage_flow) is None
+        pending_usage = mitm_addon.response(usage_flow)
+        assert pending_usage is not None
+        await pending_usage
 
+        # Bounded Content-Length details response buffers (stream=False) until webhook completes.
+        details_chunk = b'{"credits":[{"status":"available","expires_at":"2099-07-01T00:00:00Z"}]}'
         details_flow = real_flow(
             client_ip=CLIENT_IP,
             host="203.0.113.10",
@@ -1028,15 +1053,14 @@ async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress
         details_flow.server_conn.state = connection.ConnectionState.CLOSED
         assert mitm_addon.requestheaders(details_flow) is None
         await mitm_addon.request(details_flow)
-        details_flow.response = http.Response.make(200, b"")
+        details_flow.response = http.Response.make(200, details_chunk)
         mitm_addon.responseheaders(details_flow)
-        assert callable(details_flow.response.stream)
-        details_chunk = b'{"credits":[{"status":"available","expires_at":"2099-07-01T00:00:00Z"}]}'
-        assert details_flow.response.stream(details_chunk) == details_chunk
-        assert details_flow.response.stream(b"") == b""
-        assert mitm_addon.response(details_flow) is None
+        assert details_flow.response.stream is False
+        pending_details = mitm_addon.response(details_flow)
+        assert pending_details is not None
+        await pending_details
 
-        # Interrupted error flow must not record partial subscriptionUsageBody.
+        # Interrupted error flow must not forward partial payload.
         interrupted = real_flow(
             client_ip=CLIENT_IP,
             host="203.0.113.10",
@@ -1055,6 +1079,16 @@ async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress
         interrupted.error = Error("reset by peer")
         assert mitm_addon.error(interrupted) is None
 
+    assert len(forwarded) == 2
+    assert forwarded[0][0] == "https://api.okou.ai/api/webhooks/subscription-usage"
+    assert forwarded[0][1] == f"Bearer {observation_token}"
+    assert forwarded[0][2]["endpoint"] == "usage"
+    assert forwarded[0][2]["httpStatus"] == 200
+    assert forwarded[0][2]["responseBody"] == usage_chunk.decode("utf-8")
+    assert forwarded[1][2]["endpoint"] == "reset_credit_details"
+    assert forwarded[1][2]["httpStatus"] == 200
+    assert forwarded[1][2]["responseBody"] == details_chunk.decode("utf-8")
+
     summary = owner.unregister(_IDENTITY)["egress"]
     assert summary == {
         "requests": [
@@ -1063,18 +1097,12 @@ async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress
                 "method": "GET",
                 "path": "/backend-api/wham/usage",
                 "status": 200,
-                "subscriptionUsageBody": {
-                    "planType": "pro",
-                    "primaryWindow": {"usedPercent": 25.0, "limitWindowSeconds": 18000},
-                    "resetCreditsAvailableCount": 2,
-                },
             },
             {
                 "host": "chatgpt.com",
                 "method": "GET",
                 "path": "/backend-api/wham/rate-limit-reset-credits",
                 "status": 200,
-                "resetCreditDetails": {"nextExpiresAt": "2099-07-01T00:00:00Z"},
             },
             {
                 "host": "chatgpt.com",
@@ -1086,3 +1114,22 @@ async def test_ephemeral_observes_codex_usage_and_reset_credit_details_in_egress
         "requestsTruncated": False,
         "deniedCount": 0,
     }
+
+
+@pytest.mark.parametrize("bad_token", ["", "has space", "bad\ntoken", "a" * 2049, 123, None])
+def test_invalid_observation_token_is_rejected_on_control_socket(
+    tmp_path: Path, owner: ephemeral_registry.EphemeralRegistry, bad_token: object
+) -> None:
+    params = _IDENTITY | {
+        "ttlMs": 1000,
+        "egress": {"rules": [_RULE], "observationToken": bad_token},
+    }
+    with running_control_server(
+        runner_control.ControlServer(tmp_path, "generation-1", ephemeral_owner=owner)
+    ):
+        actual = exchange(
+            tmp_path,
+            status_request() | {"method": "ephemeral.register", "params": params},
+        )
+    assert actual["code"] == "invalid_request"
+    assert owner.lookup(CLIENT_IP) is None

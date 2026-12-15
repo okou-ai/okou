@@ -27,6 +27,9 @@ _MAX_RULES = 16
 _MAX_REQUESTS = 32
 _MAX_DENIED_COUNT = (1 << 32) - 1
 _MAX_ENTRIES = 256
+_MAX_OBSERVATION_TOKEN_LENGTH = 2_048
+_OBSERVATION_TOKEN_MIN = 0x21
+_OBSERVATION_TOKEN_MAX = 0x7E
 _MAX_RETRY_AFTER_LENGTH = 128
 _MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60
 _TWO_DIGIT_YEAR_WINDOW = 50
@@ -287,8 +290,19 @@ class Observation(TypedDict):
     path: str
     status: int | None
     retryAfterSeconds: NotRequired[int]
-    subscriptionUsageBody: NotRequired[dict[str, object]]
-    resetCreditDetails: NotRequired[dict[str, object]]
+
+
+def _parse_observation_token(egress: dict[str, object]) -> str | None:
+    if "observationToken" not in egress:
+        return None
+    token = egress["observationToken"]
+    if (
+        not isinstance(token, str)
+        or not 1 <= len(token) <= _MAX_OBSERVATION_TOKEN_LENGTH
+        or not all(_OBSERVATION_TOKEN_MIN <= ord(ch) <= _OBSERVATION_TOKEN_MAX for ch in token)
+    ):
+        raise ValueError("invalid observation token")
+    return token
 
 
 @dataclass(repr=False)
@@ -299,6 +313,7 @@ class Entry:
     ttl_ms: int
     expires_at: float
     rules: tuple[Rule, ...]
+    observation_token: str | None = field(default=None, repr=False)
     requests: list[Observation] = field(default_factory=list)
     requests_truncated: bool = False
     denied_count: int = 0
@@ -329,12 +344,17 @@ class EphemeralRegistry:
         egress = params["egress"]
         if type(ttl) is not int or not _MIN_TTL_MS <= ttl <= _MAX_TTL_MS:
             raise ValueError("invalid TTL")
-        if not isinstance(egress, dict) or set(egress) != {"rules"}:
+        if (
+            not isinstance(egress, dict)
+            or "rules" not in egress
+            or (egress.keys() - {"rules", "observationToken"})
+        ):
             raise ValueError("invalid egress policy")
         raw_rules = egress["rules"]
         if not isinstance(raw_rules, list) or len(raw_rules) > _MAX_RULES:
             raise ValueError("invalid egress rules")
         rules = tuple(_rule(rule) for rule in raw_rules)
+        observation_token = _parse_observation_token(egress)
         with self._lock:
             now = time.monotonic()
             for entry in self._entries.values():
@@ -342,12 +362,14 @@ class EphemeralRegistry:
                     # Release stale credentials. Preserve deny ownership: the
                     # control server cannot prove the sandbox has stopped.
                     entry.rules = ()
+                    entry.observation_token = None
             existing = self._entries.get(client_ip)
             if existing is not None:
                 if (
                     existing.task_id != task_id
                     or now >= existing.expires_at
                     or existing.rules != rules
+                    or existing.observation_token != observation_token
                     or existing.ttl_ms != ttl
                 ):
                     raise RegistrationConflictError
@@ -356,7 +378,13 @@ class EphemeralRegistry:
                     raise RegistryFullError
                 self._registration += 1
                 self._entries[client_ip] = Entry(
-                    self._registration, task_id, client_ip, ttl, now + ttl / 1_000, rules
+                    self._registration,
+                    task_id,
+                    client_ip,
+                    ttl,
+                    now + ttl / 1_000,
+                    rules,
+                    observation_token=observation_token,
                 )
         return {"registered": True, "taskId": task_id, "clientIp": client_ip}
 
@@ -372,6 +400,7 @@ class EphemeralRegistry:
                 raise RegistrationConflictError
             del self._entries[client_ip]
             entry.rules = ()
+            entry.observation_token = None
             return {
                 "removed": True,
                 "egress": {
@@ -406,8 +435,6 @@ class EphemeralRegistry:
         status: int,
         *,
         retry_after_seconds: int | None = None,
-        subscription_usage_body: dict[str, object] | None = None,
-        reset_credit_details: dict[str, object] | None = None,
     ) -> None:
         with self._lock:
             entry = self.lookup(client_ip)
@@ -415,10 +442,6 @@ class EphemeralRegistry:
                 entry.requests[index]["status"] = status
                 if retry_after_seconds is not None:
                     entry.requests[index]["retryAfterSeconds"] = retry_after_seconds
-                if subscription_usage_body is not None:
-                    entry.requests[index]["subscriptionUsageBody"] = subscription_usage_body
-                if reset_credit_details is not None:
-                    entry.requests[index]["resetCreditDetails"] = reset_credit_details
 
 
 registry = EphemeralRegistry()

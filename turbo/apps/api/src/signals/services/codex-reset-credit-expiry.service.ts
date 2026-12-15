@@ -7,7 +7,7 @@ import { array, object, string } from "zod";
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
-import { awaitWithSignal, onRejection, settle } from "../utils";
+import { awaitWithSignal, onRejection, safeJsonParse, settle } from "../utils";
 
 interface CodexExpiryOwner {
   readonly orgId: string;
@@ -149,6 +149,53 @@ const detailsSchema = object({
     .optional(),
 });
 
+function extractEarliestFutureResetCreditExpiry(
+  credits:
+    | readonly {
+        readonly status?: string | null;
+        readonly expires_at?: string | null;
+      }[]
+    | null
+    | undefined,
+  nowMs: number,
+): Date | null {
+  let expiresAt: Date | null = null;
+  for (const credit of credits ?? []) {
+    if (credit.status !== "available" || !credit.expires_at) {
+      continue;
+    }
+    const candidate = new Date(credit.expires_at);
+    if (
+      !Number.isNaN(candidate.getTime()) &&
+      candidate.getTime() > nowMs &&
+      (!expiresAt || candidate < expiresAt)
+    ) {
+      expiresAt = candidate;
+    }
+  }
+  return expiresAt;
+}
+
+export function parseCodexResetCreditDetailsJson(
+  rawJson: string,
+  nowMs: number = now(),
+):
+  | { readonly ok: true; readonly expiresAt: Date | null }
+  | { readonly ok: false } {
+  const raw = safeJsonParse(rawJson);
+  const parsed = detailsSchema.safeParse(raw);
+  if (!parsed.success) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    expiresAt: extractEarliestFutureResetCreditExpiry(
+      parsed.data.credits,
+      nowMs,
+    ),
+  };
+}
+
 async function fetchDetails(args: Credentials, signal: AbortSignal) {
   const response = await accept(
     fetch(DETAILS_URL, {
@@ -185,17 +232,13 @@ async function fetchDetails(args: Credentials, signal: AbortSignal) {
   if (!parsed.success) {
     throw new Error("Codex reset credit details response shape unrecognized");
   }
-  let expiresAt: Date | null = null;
-  for (const credit of parsed.data.credits ?? []) {
-    if (credit.status !== "available" || !credit.expires_at) {
-      continue;
-    }
-    const candidate = new Date(credit.expires_at);
-    if (candidate.getTime() > now() && (!expiresAt || candidate < expiresAt)) {
-      expiresAt = candidate;
-    }
-  }
-  return { outcome: "success" as const, expiresAt };
+  return {
+    outcome: "success" as const,
+    expiresAt: extractEarliestFutureResetCreditExpiry(
+      parsed.data.credits,
+      now(),
+    ),
+  };
 }
 
 async function load(
@@ -299,15 +342,14 @@ export function prepareCodexResetCreditExpiryRead(
 interface EphemeralResetCreditDetailsObservation {
   readonly status: number | null;
   readonly retryAfterSeconds?: number;
-  readonly resetCreditDetails?: {
-    readonly nextExpiresAt: string | null;
-  };
 }
 
 interface EphemeralResetCreditAfterDispatchInput {
   readonly excludeDetails: boolean;
   readonly availableCount?: number | null;
   readonly egressObservation?: EphemeralResetCreditDetailsObservation | null;
+  readonly detailsObserved?: boolean;
+  readonly committedExpiresAt?: string | null;
 }
 
 function parseFutureExpiry(value: string | null | undefined): Date | null {
@@ -428,21 +470,15 @@ export function prepareCodexEphemeralResetCreditExpiry(
       }
       if (input.availableCount === 0) {
         if (observation?.status === 200) {
-          record(
-            observation.resetCreditDetails !== undefined
-              ? "success"
-              : "unexpected_failure",
-          );
+          record(input.detailsObserved ? "success" : "unexpected_failure");
         }
         return null;
       }
       if (input.excludeDetails) {
         return cachedValue();
       }
-      if (observation?.resetCreditDetails !== undefined) {
-        entry.expiresAt = parseFutureExpiry(
-          observation.resetCreditDetails.nextExpiresAt,
-        );
+      if (input.detailsObserved) {
+        entry.expiresAt = parseFutureExpiry(input.committedExpiresAt);
         entry.trustedUntil = now() + TTL_MS;
         record("success");
         return entry.expiresAt;

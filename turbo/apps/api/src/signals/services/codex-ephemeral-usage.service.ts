@@ -13,6 +13,7 @@ import type { infer as zInfer } from "zod";
 
 import { env, optionalEnv } from "../../lib/env";
 import { now, nowDate } from "../../lib/time";
+import { generateEphemeralSubscriptionUsageToken } from "../auth/tokens";
 import { db$ } from "../external/db";
 import {
   fetchRunnerControl,
@@ -24,14 +25,8 @@ import {
   startUntrackedBestEffortCleanup,
   throwIfAbort,
 } from "../utils";
-import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
-import { buildObservedCodexUsage } from "./codex-observed-usage";
 import type { prepareCodexEphemeralResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { createCodexUsageRequestError } from "./codex-usage.service";
-import type {
-  SubscriptionCreditsMetadata,
-  SubscriptionUsageMetadata,
-} from "./model-provider-subscription-usage.types";
 import { runSubscriptionQuery$ } from "./personal-subscription-refresh-persistence.service";
 import {
   isOfficialRunnerGroup,
@@ -77,13 +72,11 @@ export interface CodexEphemeralUsageMetrics {
   providerCalls: number;
 }
 
-interface CodexEphemeralUsageMetadata {
-  readonly accountEmail: string | null;
-  readonly planType: string | null;
-  readonly subscriptionUsage: SubscriptionUsageMetadata | null;
-  readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
-  readonly subscriptionResetCredits: number | null;
-  readonly subscriptionResetCreditsNextExpiresAt: Date | null;
+export interface CodexEphemeralUsageTaskOutcome {
+  readonly excludeDetails: boolean;
+  readonly usageObservation: EphemeralEgressObservation | null;
+  readonly detailsObservation: EphemeralEgressObservation | null;
+  readonly taskError: Error | null;
 }
 
 function isValidAccountId(value: string): boolean {
@@ -156,6 +149,7 @@ function buildEphemeralTaskRequest(args: {
   readonly taskId: string;
   readonly accountId: string;
   readonly accessToken: string;
+  readonly observationToken: string;
   readonly excludeDetails: boolean;
   readonly taskTimeoutMs: number;
   readonly guestTimeoutMs: number;
@@ -198,6 +192,7 @@ function buildEphemeralTaskRequest(args: {
     },
     egress: {
       rules,
+      observationToken: args.observationToken,
     },
     capture: {
       stdoutMaxBytes: 0,
@@ -255,11 +250,19 @@ async function dispatchEphemeralTaskAttempt(
     readonly secret: string;
     readonly accountId: string;
     readonly accessToken: string;
+    readonly observationToken: string;
     readonly excludeDetails: boolean;
   },
   signal: AbortSignal,
 ): Promise<{ readonly taskId: string; readonly response: Response }> {
-  const { targets, secret, accountId, accessToken, excludeDetails } = args;
+  const {
+    targets,
+    secret,
+    accountId,
+    accessToken,
+    observationToken,
+    excludeDetails,
+  } = args;
   const deadlineMs = now() + OVERALL_DEADLINE_MS;
   const maxAttempts = Math.min(MAX_ATTEMPTS, targets.length);
   let lastPreAdmissionError: Error | undefined;
@@ -294,6 +297,7 @@ async function dispatchEphemeralTaskAttempt(
         taskId,
         accountId,
         accessToken,
+        observationToken,
         excludeDetails,
         taskTimeoutMs,
         guestTimeoutMs,
@@ -403,21 +407,8 @@ async function parseAndValidateTaskResponse(
   return { task, usageObservation, detailsObservation };
 }
 
-function recordFailedDetailsObservation(
-  expiry: CodexEphemeralExpiry,
-  excludeDetails: boolean,
-  detailsObservation: EphemeralEgressObservation | null,
-): void {
-  if (!excludeDetails && detailsObservation) {
-    expiry.afterDispatch({
-      excludeDetails: false,
-      egressObservation: detailsObservation,
-    });
-  }
-}
-
-// Trust only the Runner host proxy observation for upstream HTTP status and
-// payload so untrusted guest output never affects auth backoff or cache state.
+// Trust only the Runner host proxy observation for upstream HTTP status so
+// untrusted guest output never affects auth backoff or cache state.
 function resolveErrorUpstreamStatus(
   usageObservation: EphemeralEgressObservation | null,
 ): number | null {
@@ -431,98 +422,48 @@ function resolveErrorUpstreamStatus(
   return null;
 }
 
-function resolveHostObservedMetadata(args: {
-  readonly task: EphemeralTaskResponse;
-  readonly usageObservation: EphemeralEgressObservation | null;
-  readonly detailsObservation: EphemeralEgressObservation | null;
-  readonly idToken?: string | null;
-  readonly excludeDetails: boolean;
-  readonly expiry: CodexEphemeralExpiry;
-}): CodexEphemeralUsageMetadata {
-  const {
-    task,
-    usageObservation,
-    detailsObservation,
-    idToken,
-    excludeDetails,
-    expiry,
-  } = args;
-  const recordDetailsFailure = () => {
-    recordFailedDetailsObservation(expiry, excludeDetails, detailsObservation);
-  };
-
+function resolveTaskError(
+  task: EphemeralTaskResponse,
+  usageObservation: EphemeralEgressObservation | null,
+): Error | null {
   if (task.status !== "completed") {
-    recordDetailsFailure();
-    throw new Error(
+    return new Error(
       `Codex ephemeral usage task did not complete cleanly (status=${task.status}, exitCode=${String(task.exitCode)})`,
     );
   }
-
   const upstreamErrorStatus = resolveErrorUpstreamStatus(usageObservation);
   if (upstreamErrorStatus !== null) {
-    recordDetailsFailure();
-    throw createCodexUsageRequestError(upstreamErrorStatus);
+    return createCodexUsageRequestError(upstreamErrorStatus);
   }
-
   if (task.exitCode !== 0) {
-    recordDetailsFailure();
-    throw new Error(
+    return new Error(
       `Codex ephemeral usage task exited with code ${String(task.exitCode)}`,
     );
   }
-
-  if (
-    usageObservation?.status !== 200 ||
-    usageObservation.subscriptionUsageBody === undefined
-  ) {
-    recordDetailsFailure();
-    throw new Error(
-      "Codex ephemeral usage response missing host-observed usage body",
+  if (usageObservation?.status !== 200) {
+    return new Error(
+      "Codex ephemeral usage task completed without host-observed usage 200",
     );
   }
-
-  const nowMs = now();
-  const observed = buildObservedCodexUsage(
-    usageObservation.subscriptionUsageBody,
-    nowMs,
-    nowMs,
-  );
-  if (!observed.hasUsableData) {
-    recordDetailsFailure();
-    throw new Error(
-      "Codex ephemeral usage host-observed body contained no usable data",
-    );
-  }
-
-  const nextExpiresAt = expiry.afterDispatch({
-    excludeDetails,
-    availableCount: observed.resetCredits,
-    egressObservation: detailsObservation,
-  });
-
-  return {
-    accountEmail: extractCodexAccountEmailFromIdToken(idToken),
-    planType: observed.planType,
-    subscriptionUsage: observed.usage,
-    subscriptionCredits: observed.credits,
-    subscriptionResetCredits: observed.resetCredits,
-    subscriptionResetCreditsNextExpiresAt: nextExpiresAt,
-  };
+  return null;
 }
 
-export const readCodexEphemeralUsage$ = command(
+export const runCodexEphemeralUsageTask$ = command(
   async (
     { set },
     args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly accountRowId: string;
+      readonly readId: string;
       readonly accessToken: string;
       readonly accountId: string;
-      readonly idToken?: string | null;
       readonly expiry: CodexEphemeralExpiry;
       readonly runnerTargets?: readonly RunnerControlTarget[];
       readonly metrics?: CodexEphemeralUsageMetrics;
     },
     signal: AbortSignal,
-  ): Promise<CodexEphemeralUsageMetadata> => {
+  ): Promise<CodexEphemeralUsageTaskOutcome> => {
     signal.throwIfAborted();
     if (!isValidAccountId(args.accountId)) {
       throw new Error("Codex accountId is invalid for ephemeral usage task");
@@ -546,6 +487,13 @@ export const readCodexEphemeralUsage$ = command(
       accountId: args.accountId,
       accessToken: args.accessToken,
     });
+    const observationToken = generateEphemeralSubscriptionUsageToken({
+      userId: args.userId,
+      orgId: args.orgId,
+      accountId: args.accountRowId,
+      readId: args.readId,
+      allowDetails: !excludeDetails,
+    });
 
     const settledResponse = await dispatchEphemeralTaskAttempt(
       {
@@ -553,6 +501,7 @@ export const readCodexEphemeralUsage$ = command(
         secret,
         accountId: args.accountId,
         accessToken: args.accessToken,
+        observationToken,
         excludeDetails,
       },
       signal,
@@ -572,13 +521,11 @@ export const readCodexEphemeralUsage$ = command(
         signal,
       );
 
-    return resolveHostObservedMetadata({
-      task,
+    return {
+      excludeDetails,
       usageObservation,
       detailsObservation,
-      idToken: args.idToken,
-      excludeDetails,
-      expiry: args.expiry,
-    });
+      taskError: resolveTaskError(task, usageObservation),
+    };
   },
 );

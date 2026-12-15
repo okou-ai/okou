@@ -30,6 +30,7 @@ import { safeJsonParse } from "../utils";
 import {
   AgentAuth,
   CliAuth,
+  EphemeralSubscriptionUsageAuth,
   FirewallAuth,
   SandboxAuth,
   SkillImportAuth,
@@ -37,6 +38,7 @@ import {
 import { singleton } from "../../lib/singleton";
 
 const SKILL_IMPORT_SESSION_TTL_SECONDS = 24 * 60 * 60;
+const EPHEMERAL_SUBSCRIPTION_USAGE_TOKEN_TTL_SECONDS = 90;
 
 const SANDBOX_TOKEN_PREFIX = "vm0_sandbox_";
 const FIREWALL_TOKEN_PREFIX = "vm0_firewall_";
@@ -45,6 +47,7 @@ const PAT_TOKEN_PREFIX = "vm0_pat_";
 // only code that can accept them. They are never registered as a general auth
 // token type, so no other route can be reached with one.
 const SKILL_IMPORT_TOKEN_PREFIX = "vm0_skillimport_v2_";
+const EPHEMERAL_SUBSCRIPTION_USAGE_TOKEN_PREFIX = "vm0_sub_usage_";
 // Covers the runner's two-hour execution budget plus claim, startup,
 // finalization, and terminal report time.
 const RUN_CONTROL_TOKEN_TTL_SECONDS = 3 * 60 * 60;
@@ -149,13 +152,22 @@ const skillImportTokenPayloadSchema = jwtBaseSchema.extend({
   sessionId: uuid(),
 });
 
+const ephemeralSubscriptionUsageTokenPayloadSchema = jwtBaseSchema.extend({
+  scope: literal("ephemeral-subscription-usage"),
+  orgId: string().min(1),
+  accountId: uuid(),
+  readId: uuid(),
+  allowDetails: boolean(),
+});
+
 type JwtPayloadInput =
   | input<typeof sandboxTokenPayloadSchema>
   | input<typeof firewallTokenPayloadSchema>
   | input<typeof okouTokenPayloadSchema>
   | input<typeof cliTokenPayloadSchema>
   | input<typeof composeJobTokenPayloadSchema>
-  | input<typeof skillImportTokenPayloadSchema>;
+  | input<typeof skillImportTokenPayloadSchema>
+  | input<typeof ephemeralSubscriptionUsageTokenPayloadSchema>;
 
 function base64UrlEncode(data: Buffer | string): string {
   const buffer = typeof data === "string" ? Buffer.from(data) : data;
@@ -521,6 +533,46 @@ export function generateSkillImportToken(
     token: SKILL_IMPORT_TOKEN_PREFIX + signJwt(payload),
     expiresAt: new Date(expiresAtSeconds * 1000),
   };
+}
+
+export function verifyEphemeralSubscriptionUsageToken(
+  token: string,
+): EphemeralSubscriptionUsageAuth | null {
+  const parsed = ephemeralSubscriptionUsageTokenPayloadSchema.safeParse(
+    verifyPrefixedToken(token, EPHEMERAL_SUBSCRIPTION_USAGE_TOKEN_PREFIX),
+  );
+  if (!parsed.success) {
+    return null;
+  }
+  return {
+    userId: parsed.data.userId,
+    orgId: parsed.data.orgId,
+    accountId: parsed.data.accountId,
+    readId: parsed.data.readId,
+    allowDetails: parsed.data.allowDetails,
+  };
+}
+
+export function generateEphemeralSubscriptionUsageToken(args: {
+  readonly userId: string;
+  readonly orgId: string;
+  readonly accountId: string;
+  readonly readId: string;
+  readonly allowDetails: boolean;
+}): string {
+  const nowSeconds = Math.floor(now() / 1000);
+  const payload: zInfer<typeof ephemeralSubscriptionUsageTokenPayloadSchema> = {
+    scope: "ephemeral-subscription-usage",
+    userId: args.userId,
+    orgId: args.orgId,
+    accountId: args.accountId,
+    readId: args.readId,
+    allowDetails: args.allowDetails,
+    iat: nowSeconds,
+    exp: nowSeconds + EPHEMERAL_SUBSCRIPTION_USAGE_TOKEN_TTL_SECONDS,
+  };
+
+  return EPHEMERAL_SUBSCRIPTION_USAGE_TOKEN_PREFIX + signJwt(payload);
 }
 
 export function generateCliToken(

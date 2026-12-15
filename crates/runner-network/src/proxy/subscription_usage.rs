@@ -1,17 +1,13 @@
-//! Best-effort delivery of per-inference subscription usage and host MITM
-//! Codex quota observations from the addon stderr pipe.
+//! Best-effort delivery of per-inference subscription usage from the addon.
 
 use std::time::Duration;
 
-use runner_types::subscription_usage::MitmSubscriptionUsageObservation;
 use tokio::sync::mpsc;
 
 use crate::axiom_ingest::{AxiomIngest, IngestFailure, IngestGuard, IngestItem};
 
 const PREFIX: &str = "VM0_SUBSCRIPTION_LLM_USAGE_V1 ";
-const OBSERVATION_PREFIX: &str = "VM0_SUBSCRIPTION_USAGE_OBSERVATION_V1 ";
 const MAX_RECORD_BYTES: usize = 4096;
-const MAX_QUANTITY: u64 = (1 << 53) - 1;
 
 struct UsageRecord(Vec<u8>);
 
@@ -78,36 +74,10 @@ fn report_ingest_failure(failure: IngestFailure) {
     tracing::warn!(?failure, "subscription usage Axiom batch delivery failed");
 }
 
-/// Strip and validate a host MITM Codex subscription-usage observation envelope.
-///
-/// Returns `Some(Some(obs))` for a valid envelope, `Some(None)` for a malformed
-/// or oversized envelope (still consumed so it never leaks into general logs),
-/// and `None` when the line does not carry this envelope prefix.
-pub(super) fn parse_observation_envelope(
-    line: &str,
-) -> Option<Option<MitmSubscriptionUsageObservation>> {
-    let payload = line.strip_prefix(OBSERVATION_PREFIX)?;
-    if line.len() + 1 > MAX_RECORD_BYTES {
-        return Some(None);
-    }
-    let Ok(observation) = serde_json::from_str::<MitmSubscriptionUsageObservation>(payload) else {
-        return Some(None);
-    };
-    let valid = observation.observed_at_ms > 0
-        && observation.observed_at_ms <= MAX_QUANTITY
-        && matches!(
-            (observation.http_status, observation.body.is_some()),
-            (200, true) | (401, false)
-        );
-    Some(valid.then_some(observation))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use httpmock::prelude::{MockServer, POST};
-    use runner_types::ids::RunId;
-    use uuid::Uuid;
 
     #[tokio::test]
     async fn flushes_subscription_envelope_as_an_axiom_event() {
@@ -147,87 +117,5 @@ mod tests {
         sink.shutdown().await;
 
         receipt.assert_calls_async(1).await;
-    }
-
-    #[test]
-    fn parses_valid_observation_envelopes_and_consumes_invalid_ones() {
-        let run_id = RunId::new_v4();
-        let account_id = Uuid::new_v4();
-
-        assert_eq!(parse_observation_envelope("ordinary stderr line"), None);
-
-        let ok_line = format!(
-            "{OBSERVATION_PREFIX}{}",
-            serde_json::json!({
-                "runId": run_id,
-                "accountId": account_id,
-                "observedAtMs": 1_700_000_000_000_u64,
-                "httpStatus": 200,
-                "body": {
-                    "planType": "pro",
-                    "primaryWindow": {
-                        "usedPercent": 42.5,
-                        "limitWindowSeconds": 18000,
-                        "resetAtEpochSeconds": 1_800_000_000_u64,
-                        "resetAfterSeconds": 9000
-                    },
-                    "credits": { "unlimited": false, "balance": 12.5 },
-                    "resetCreditsAvailableCount": 1
-                }
-            })
-        );
-        let parsed = parse_observation_envelope(&ok_line).unwrap().unwrap();
-        assert_eq!(parsed.run_id, run_id);
-        assert_eq!(parsed.account_id, account_id);
-        assert_eq!(parsed.http_status, 200);
-        assert_eq!(parsed.body.unwrap().plan_type.as_deref(), Some("pro"));
-
-        let auth_line = format!(
-            "{OBSERVATION_PREFIX}{}",
-            serde_json::json!({
-                "runId": run_id,
-                "accountId": account_id,
-                "observedAtMs": 1_700_000_000_000_u64,
-                "httpStatus": 401
-            })
-        );
-        let parsed_auth = parse_observation_envelope(&auth_line).unwrap().unwrap();
-        assert_eq!(parsed_auth.http_status, 401);
-        assert!(parsed_auth.body.is_none());
-
-        // Invalid combinations are consumed (`Some(None)`) rather than logged raw.
-        for invalid in [
-            format!("{OBSERVATION_PREFIX}not-json"),
-            format!(
-                "{OBSERVATION_PREFIX}{}",
-                serde_json::json!({
-                    "runId": run_id,
-                    "accountId": account_id,
-                    "observedAtMs": 1_700_000_000_000_u64,
-                    "httpStatus": 200
-                })
-            ),
-            format!(
-                "{OBSERVATION_PREFIX}{}",
-                serde_json::json!({
-                    "runId": run_id,
-                    "accountId": account_id,
-                    "observedAtMs": 1_700_000_000_000_u64,
-                    "httpStatus": 401,
-                    "body": { "planType": "pro" }
-                })
-            ),
-            format!(
-                "{OBSERVATION_PREFIX}{}",
-                serde_json::json!({
-                    "runId": run_id,
-                    "accountId": account_id,
-                    "observedAtMs": 1_700_000_000_000_u64,
-                    "httpStatus": 500
-                })
-            ),
-        ] {
-            assert_eq!(parse_observation_envelope(&invalid), Some(None));
-        }
     }
 }

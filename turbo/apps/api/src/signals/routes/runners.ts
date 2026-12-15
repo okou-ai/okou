@@ -6,7 +6,6 @@ import {
   runnersConnectorRuntimeSyncContract,
   runnersHeartbeatContract,
   runnersSteerContract,
-  runnersSubscriptionUsageContract,
   STEERED_INPUT_ALREADY_CONSUMED_ERROR_CODE,
   STEERED_INPUT_RUN_NOT_RUNNING_ERROR_CODE,
   type HeldSandboxState,
@@ -44,10 +43,6 @@ import {
   connectorRunnerFirewallCatalogETag$,
 } from "../services/connector-runner-firewall-catalog.service";
 import { resolveConnectorRuntimeTargets$ } from "../services/connector-runtime-sync.service";
-import {
-  getRunnerSubscriptionUsageStatus$,
-  publishRunnerSubscriptionUsage$,
-} from "../services/runner-subscription-usage.service";
 
 const unauthorizedNotAuthenticated = Object.freeze({
   status: 401 as const,
@@ -491,54 +486,6 @@ const declareSteeredInputInner$ = command(
   },
 );
 
-const subscriptionUsagePublishBody$ = bodyResultOf(
-  runnersSubscriptionUsageContract.publish,
-);
-
-const subscriptionUsageStatusInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    if (!isOfficialRunnerAuthorization(get(authorization$))) {
-      return unauthorizedAuthenticationRequired;
-    }
-
-    const { runId } = get(
-      pathParamsOf(runnersSubscriptionUsageContract.status),
-    );
-    const result = await set(
-      getRunnerSubscriptionUsageStatus$,
-      { runId },
-      signal,
-    );
-    signal.throwIfAborted();
-    return { status: 200 as const, body: result };
-  },
-);
-
-const subscriptionUsagePublishInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    if (!isOfficialRunnerAuthorization(get(authorization$))) {
-      return unauthorizedAuthenticationRequired;
-    }
-
-    const body = await get(subscriptionUsagePublishBody$);
-    signal.throwIfAborted();
-    if (!body.ok) {
-      return body.response;
-    }
-
-    const { runId } = get(
-      pathParamsOf(runnersSubscriptionUsageContract.publish),
-    );
-    const result = await set(
-      publishRunnerSubscriptionUsage$,
-      { runId, body: body.data },
-      signal,
-    );
-    signal.throwIfAborted();
-    return { status: 200 as const, body: result };
-  },
-);
-
 export const runnersRoutes: readonly RouteEntry[] = [
   {
     route: runnersHeartbeatContract.heartbeat,
@@ -569,13 +516,5 @@ export const runnersRoutes: readonly RouteEntry[] = [
   {
     route: runnerRealtimeTokenContract.create,
     handler: runnerRealtimeTokenInner$,
-  },
-  {
-    route: runnersSubscriptionUsageContract.status,
-    handler: subscriptionUsageStatusInner$,
-  },
-  {
-    route: runnersSubscriptionUsageContract.publish,
-    handler: subscriptionUsagePublishInner$,
   },
 ];

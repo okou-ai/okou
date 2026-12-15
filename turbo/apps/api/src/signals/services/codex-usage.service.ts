@@ -1,10 +1,11 @@
-import { settle } from "../utils";
+import { safeJsonParse, settle } from "../utils";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   boolean,
   number,
   object,
   string,
+  union,
   enum as zEnum,
   unknown as zUnknown,
   type infer as zInfer,
@@ -29,6 +30,8 @@ const CHATGPT_RESET_CREDITS_CONSUME_URL =
   "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits/consume";
 const CODEX_ORIGINATOR = "codex_cli_rs";
 const CODEX_USER_AGENT = "codex_cli_rs/0.0.0";
+const MAX_EPOCH_SECONDS = 253_402_300_799;
+const MAX_PLAN_TYPE_BYTES = 64;
 const rateLimitWindowSchema = object({
   limit_window_seconds: number().nullable().optional(),
   reset_after_seconds: number().nullable().optional(),
@@ -50,11 +53,14 @@ const creditStatusSchema = object({
   balance: zUnknown().optional(),
 });
 
-const creditBalanceSchema = string()
-  .trim()
-  .regex(/^\d+(?:\.\d+)?$/u)
-  .transform(Number)
-  .pipe(number().nonnegative());
+const creditBalanceSchema = union([
+  number().finite().nonnegative(),
+  string()
+    .trim()
+    .regex(/^\d+(?:\.\d+)?$/u)
+    .transform(Number)
+    .pipe(number().finite().nonnegative()),
+]);
 
 const namedMetadataSchema = object({
   title: string().nullable().optional(),
@@ -153,6 +159,24 @@ function nonEmptyString(value: string | null | undefined): string | null {
   return trimmed && trimmed.length > 0 ? trimmed : null;
 }
 
+function normalizePlanType(value: string | null | undefined): string | null {
+  const trimmed = nonEmptyString(value);
+  if (
+    !trimmed ||
+    trimmed.toLowerCase() === "unknown" ||
+    Buffer.byteLength(trimmed, "utf8") > MAX_PLAN_TYPE_BYTES
+  ) {
+    return null;
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code > 0x7e) {
+      return null;
+    }
+  }
+  return trimmed;
+}
+
 function nameFromMetadata(
   metadata: CodexNamedMetadata | null | undefined,
 ): string | null {
@@ -190,13 +214,23 @@ function dateFromResetWindow(
   receivedAtMs: number,
 ): Date | null {
   if (typeof window.reset_at === "number" && Number.isFinite(window.reset_at)) {
-    return new Date(window.reset_at * 1000);
+    const epochSeconds = Math.trunc(window.reset_at);
+    if (epochSeconds >= 0 && epochSeconds <= MAX_EPOCH_SECONDS) {
+      return new Date(epochSeconds * 1000);
+    }
   }
   if (
     typeof window.reset_after_seconds === "number" &&
-    Number.isFinite(window.reset_after_seconds)
+    Number.isFinite(window.reset_after_seconds) &&
+    window.reset_after_seconds >= 0
   ) {
-    return new Date(receivedAtMs + window.reset_after_seconds * 1000);
+    const resetAtMs = receivedAtMs + window.reset_after_seconds * 1000;
+    if (
+      Number.isFinite(resetAtMs) &&
+      resetAtMs <= MAX_EPOCH_SECONDS * 1000
+    ) {
+      return new Date(resetAtMs);
+    }
   }
   return null;
 }
@@ -205,13 +239,84 @@ function parseCodexWindow(
   window: RateLimitWindow | null | undefined,
   receivedAtMs: number,
 ) {
-  return window
-    ? providerUsageWindow({
-        usedPercent: window.used_percent,
-        resetAt: dateFromResetWindow(window, receivedAtMs),
-        windowSeconds: window.limit_window_seconds,
-      })
-    : null;
+  if (!window) {
+    return null;
+  }
+  const windowSeconds =
+    typeof window.limit_window_seconds === "number" &&
+    Number.isFinite(window.limit_window_seconds) &&
+    window.limit_window_seconds > 0
+      ? window.limit_window_seconds
+      : null;
+  return providerUsageWindow({
+    usedPercent: window.used_percent,
+    resetAt: dateFromResetWindow(window, receivedAtMs),
+    windowSeconds,
+  });
+}
+
+export interface ParsedCodexUsageResponse {
+  readonly planType: string | null;
+  readonly workspaceName: string | null;
+  readonly subscriptionResetPeriod: string | null;
+  readonly subscriptionNextResetAt: Date | null;
+  readonly subscriptionUsage: SubscriptionUsageMetadata | null;
+  readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
+  readonly subscriptionResetCredits: number | null;
+}
+
+function extractCodexUsageFields(
+  data: CodexUsageResponse,
+  receivedAtMs: number,
+  windowReferenceMs: number,
+): ParsedCodexUsageResponse {
+  const primary = parseCodexWindow(
+    data.rate_limit?.primary_window,
+    receivedAtMs,
+  );
+  const secondary = parseCodexWindow(
+    data.rate_limit?.secondary_window,
+    receivedAtMs,
+  );
+  const subscriptionUsage = codexUsageFromWindows(
+    primary,
+    secondary,
+    windowReferenceMs,
+  );
+  const resetWindow = codexResetWindow(
+    subscriptionUsage?.fiveHour ?? null,
+    subscriptionUsage?.weekly ?? null,
+  );
+  return {
+    planType: normalizePlanType(data.plan_type),
+    workspaceName: workspaceNameFromUsage(data),
+    subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
+    subscriptionNextResetAt: resetWindow?.resetAt ?? null,
+    subscriptionUsage,
+    subscriptionCredits: subscriptionCreditsFromUsage(data.credits),
+    subscriptionResetCredits:
+      data.rate_limit_reset_credits?.available_count ?? null,
+  };
+}
+
+export function parseCodexUsageResponseJson(
+  rawJson: string,
+  observedAtMs: number,
+  nowMs: number,
+): ParsedCodexUsageResponse | null {
+  const raw = safeJsonParse(rawJson);
+  const parsed = codexUsageResponseSchema.safeParse(raw);
+  if (!parsed.success) {
+    return null;
+  }
+  const fields = extractCodexUsageFields(parsed.data, observedAtMs, nowMs);
+  const hasUsableData =
+    fields.planType !== null ||
+    fields.workspaceName !== null ||
+    fields.subscriptionUsage !== null ||
+    fields.subscriptionCredits !== null ||
+    fields.subscriptionResetCredits !== null;
+  return hasUsableData ? fields : null;
 }
 
 export async function fetchCodexUsageMetadata(
@@ -267,33 +372,14 @@ export async function fetchCodexUsageMetadata(
   }
 
   signal.throwIfAborted();
-  const primary = parseCodexWindow(
-    parsed.data.rate_limit?.primary_window,
+  const fields = extractCodexUsageFields(
+    parsed.data,
     receivedAtMs,
-  );
-  const secondary = parseCodexWindow(
-    parsed.data.rate_limit?.secondary_window,
-    receivedAtMs,
-  );
-  const subscriptionUsage = codexUsageFromWindows(
-    primary,
-    secondary,
     startedAtMs,
-  );
-  const resetWindow = codexResetWindow(
-    subscriptionUsage?.fiveHour ?? null,
-    subscriptionUsage?.weekly ?? null,
   );
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
-    planType: nonEmptyString(parsed.data.plan_type),
-    workspaceName: workspaceNameFromUsage(parsed.data),
-    subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
-    subscriptionNextResetAt: resetWindow?.resetAt ?? null,
-    subscriptionUsage,
-    subscriptionCredits: subscriptionCreditsFromUsage(parsed.data.credits),
-    subscriptionResetCredits:
-      parsed.data.rate_limit_reset_credits?.available_count ?? null,
+    ...fields,
     subscriptionResetCreditsNextExpiresAt: resetCreditExpiry(),
   };
 }

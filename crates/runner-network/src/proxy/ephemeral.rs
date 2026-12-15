@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::io;
 use std::net::Ipv4Addr;
 
-use runner_types::subscription_usage::{ObservedResetCreditDetails, ObservedSubscriptionUsageBody};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -61,8 +60,11 @@ struct RegisterParams<'a> {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct EgressPolicy<'a> {
     rules: &'a [EphemeralEgressRule],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observation_token: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
@@ -90,10 +92,6 @@ pub struct EphemeralEgressObservation {
     pub status: Option<u16>,
     #[serde(default)]
     pub retry_after_seconds: Option<u32>,
-    #[serde(default)]
-    pub subscription_usage_body: Option<ObservedSubscriptionUsageBody>,
-    #[serde(default)]
-    pub reset_credit_details: Option<ObservedResetCreditDetails>,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -112,7 +110,11 @@ impl MitmEphemeralControl {
     }
 
     /// Check the registration's independent control-frame budget at intake.
-    pub fn registration_fits_frame(ttl_ms: u32, rules: &[EphemeralEgressRule]) -> bool {
+    pub fn registration_fits_frame(
+        ttl_ms: u32,
+        rules: &[EphemeralEgressRule],
+        observation_token: Option<&str>,
+    ) -> bool {
         control::request_fits_frame(
             "ephemeral.register",
             RegisterParams {
@@ -122,7 +124,10 @@ impl MitmEphemeralControl {
                     client_ip: Ipv4Addr::BROADCAST,
                 },
                 ttl_ms,
-                egress: EgressPolicy { rules },
+                egress: EgressPolicy {
+                    rules,
+                    observation_token,
+                },
             },
         )
     }
@@ -148,6 +153,7 @@ impl MitmEphemeralControl {
         client_ip: Ipv4Addr,
         ttl_ms: u32,
         rules: &[EphemeralEgressRule],
+        observation_token: Option<&str>,
         deadline: Instant,
     ) -> io::Result<()> {
         let result: Registered = self
@@ -156,7 +162,10 @@ impl MitmEphemeralControl {
                 RegisterParams {
                     identity: TaskIdentity { task_id, client_ip },
                     ttl_ms,
-                    egress: EgressPolicy { rules },
+                    egress: EgressPolicy {
+                        rules,
+                        observation_token,
+                    },
                 },
                 deadline,
             )

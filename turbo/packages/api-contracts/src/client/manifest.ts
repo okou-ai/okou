@@ -701,7 +701,6 @@ export const clientDescriptorManifest = [
       "runnersConnectorRuntimeSyncContract",
       "runnersHeartbeatContract",
       "runnersSteerContract",
-      "runnersSubscriptionUsageContract",
     ],
   },
   {
@@ -862,6 +861,7 @@ export const clientDescriptorManifest = [
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",
       "webhookStripeContract",
+      "webhookSubscriptionUsageContract",
       "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",

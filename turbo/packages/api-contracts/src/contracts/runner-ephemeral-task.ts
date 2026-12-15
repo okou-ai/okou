@@ -8,13 +8,10 @@ import {
   string,
   uuid,
 } from "zod";
-import {
-  subscriptionUsageObservedBodySchema,
-  subscriptionUsageObservedResetCreditDetailsSchema,
-} from "./subscription-usage-observation";
 
 export const RUNNER_EPHEMERAL_TASK_MAX_BODY_BYTES = 128 * 1024;
 export const RUNNER_EPHEMERAL_TASK_HEADER_VALUE_MAX_BYTES = 8 * 1024;
+export const RUNNER_EPHEMERAL_TASK_OBSERVATION_TOKEN_MAX_BYTES = 2048;
 const RUNNER_EPHEMERAL_TASK_MIN_TIMEOUT_MS = 1_000;
 const RUNNER_EPHEMERAL_TASK_MAX_TIMEOUT_MS = 60_000;
 const RUNNER_EPHEMERAL_TASK_MAX_RETRY_AFTER_SECONDS = 24 * 60 * 60;
@@ -72,7 +69,13 @@ export const ephemeralTaskRequestSchema = object({
       .max(16)
       .optional(),
   }).strict(),
-  egress: object({ rules: array(ephemeralEgressRuleSchema).max(16) })
+  egress: object({
+    rules: array(ephemeralEgressRuleSchema).max(16),
+    observationToken: string()
+      .min(1)
+      .max(RUNNER_EPHEMERAL_TASK_OBSERVATION_TOKEN_MAX_BYTES)
+      .optional(),
+  })
     .strict()
     .optional(),
   capture: object({
@@ -102,9 +105,6 @@ export const ephemeralEgressObservationSchema = object({
     .min(0)
     .max(RUNNER_EPHEMERAL_TASK_MAX_RETRY_AFTER_SECONDS)
     .optional(),
-  subscriptionUsageBody: subscriptionUsageObservedBodySchema.optional(),
-  resetCreditDetails:
-    subscriptionUsageObservedResetCreditDetailsSchema.optional(),
 }).strict();
 
 export const ephemeralTaskResponseSchema = object({

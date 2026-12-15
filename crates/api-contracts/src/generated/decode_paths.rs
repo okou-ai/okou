@@ -612,27 +612,6 @@ pub mod runners {
                         crate::DecodePathSchema::new(NODES, FIELDS);
                 }
             }
-
-            /// Generated decode-path schemas under `runners::runs::by_run_id::subscription_usage`.
-            pub mod subscription_usage {
-                /// Generated decode-path schemas under `runners::runs::by_run_id::subscription_usage::status`.
-                pub mod status {
-                    const NODES: &[crate::decode_path::DecodePathNode] = &[
-                        crate::decode_path::DecodePathNode::Object(0, 2),
-                        crate::decode_path::DecodePathNode::Leaf,
-                        crate::decode_path::DecodePathNode::Leaf,
-                    ];
-
-                    const FIELDS: &[crate::decode_path::DecodePathField] = &[
-                        crate::decode_path::DecodePathField::new("action", 1),
-                        crate::decode_path::DecodePathField::new("nextCheckAtMs", 2),
-                    ];
-
-                    /// Decode-path schema for the subscription usage status response.
-                    pub static RESPONSE: crate::DecodePathSchema =
-                        crate::DecodePathSchema::new(NODES, FIELDS);
-                }
-            }
         }
     }
 }

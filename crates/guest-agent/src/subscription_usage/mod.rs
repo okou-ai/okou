@@ -1,12 +1,10 @@
-//! Shared subscription-usage probe module and pre-init CLI helper.
+//! Isolated subscription-usage trigger module and pre-init CLI helper.
 //!
-//! Running sandboxes call [`collect_codex`] directly in-process with a
-//! [`CancellationToken`]. EphemeralTasks invoke the packaged rootfs entry point
+//! EphemeralTasks invoke the packaged rootfs entry point
 //! `/usr/local/bin/guest-agent subscription-usage codex`, dispatched before
-//! ordinary Guest Agent initialization via [`run_from_args`].
-//!
-//! Both entry points run the official provider CLI in an isolated workspace so
-//! the host MITM proxy observes and extracts the upstream response.
+//! ordinary Guest Agent initialization via [`run_from_args`], which runs the
+//! official provider CLI in an isolated workspace so the host MITM proxy
+//! observes and forwards the upstream response to the API.
 
 mod codex;
 mod workspace;

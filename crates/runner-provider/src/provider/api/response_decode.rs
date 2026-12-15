@@ -12,7 +12,6 @@ use serde::de::DeserializeOwned;
 
 use crate::error::{ProviderError, ProviderResult};
 use crate::provider::builtin_firewall_catalog::BuiltinFirewallCatalog;
-use crate::provider::subscription_usage::SubscriptionUsageStatusResponse;
 
 pub(super) trait ApiDecodePath: DeserializeOwned {
     const DECODE_PATH_SCHEMA: &'static api_contracts::DecodePathSchema;
@@ -41,11 +40,6 @@ impl ApiDecodePath for ConnectorRuntimeSyncBatchResponse {
 impl ApiDecodePath for BuiltinFirewallCatalog {
     const DECODE_PATH_SCHEMA: &'static api_contracts::DecodePathSchema =
         &decode_paths::runners::builtin_firewalls::RESPONSE;
-}
-
-impl ApiDecodePath for SubscriptionUsageStatusResponse {
-    const DECODE_PATH_SCHEMA: &'static api_contracts::DecodePathSchema =
-        &decode_paths::runners::runs::by_run_id::subscription_usage::status::RESPONSE;
 }
 
 pub(super) async fn decode_api_json<T: ApiDecodePath>(

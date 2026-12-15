@@ -165,62 +165,6 @@ export function usageAuthRetryAfterMs(nowMs: number): number {
   return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
 }
 
-function earliestLiveResetMs(
-  usage: NonNullable<StoredSnapshot>["subscriptionUsage"],
-  nowMs: number,
-  upperBoundMs: number,
-): number {
-  let nextCheckAtMs = upperBoundMs;
-  const windows = [
-    usage?.fiveHour,
-    usage?.weekly,
-    ...(usage?.modelWindows ?? []),
-  ];
-  for (const window of windows) {
-    if (!window?.resetAt) {
-      continue;
-    }
-    const resetMs = Date.parse(window.resetAt);
-    if (
-      Number.isFinite(resetMs) &&
-      resetMs > nowMs &&
-      resetMs < nextCheckAtMs
-    ) {
-      nextCheckAtMs = resetMs;
-    }
-  }
-  return nextCheckAtMs;
-}
-
-/**
- * Compute the next epoch-ms timestamp when an account's subscription usage
- * becomes eligible for collection again, combining active pendingRead leases,
- * usageRetryAfterMs cooldowns, the 5-minute freshness TTL, and the earliest
- * live quota window resetAt.
- */
-export function nextSubscriptionUsageCheckAtMs(
-  stored: StoredSubscription,
-  nowMs: number,
-): number {
-  const pendingExpiresAtMs =
-    stored.account.subscriptionUsageCache?.pendingRead?.expiresAtMs;
-  if (pendingExpiresAtMs !== undefined && pendingExpiresAtMs > nowMs) {
-    return pendingExpiresAtMs;
-  }
-  const retryAfterMs = stored.snapshot?.usageRetryAfterMs;
-  if (retryAfterMs !== undefined && retryAfterMs > nowMs) {
-    return retryAfterMs;
-  }
-  if (freshQuota(stored, nowMs) && stored.cachedAtMs !== undefined) {
-    return earliestLiveResetMs(
-      stored.snapshot?.subscriptionUsage,
-      nowMs,
-      stored.cachedAtMs + SUBSCRIPTION_USAGE_CACHE_TTL_MS,
-    );
-  }
-  return nowMs;
-}
-
 export function subscriptionUsageDue(
   stored: StoredSubscription,
   nowMs: number,

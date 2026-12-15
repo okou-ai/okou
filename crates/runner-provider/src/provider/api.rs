@@ -7,9 +7,6 @@ use super::builtin_firewall_catalog::{
     BuiltinFirewallCatalog, BuiltinFirewallCatalogRefreshController,
 };
 use super::connector_runtime_sync::ConnectorRuntimeSyncHandle;
-use super::subscription_usage::{
-    PublishSubscriptionUsageRequest, SubscriptionUsageHandle, SubscriptionUsageStatusResponse,
-};
 use super::{
     CompletionAuth, CompletionAuthError, CompletionReportTiming, ExecutionJob, JobProvider,
 };
@@ -237,10 +234,6 @@ impl ApiProvider {
 
     pub fn connector_runtime_sync_handle(&self) -> ConnectorRuntimeSyncHandle {
         self.connector_runtime_sync.clone()
-    }
-
-    pub fn subscription_usage_handle(&self) -> SubscriptionUsageHandle {
-        SubscriptionUsageHandle::new(self.api.clone())
     }
 
     async fn ensure_ably_supervisor_started(&self) {
@@ -722,61 +715,6 @@ impl ApiClient {
                 &self.token,
             )
             .json(&serde_json::json!({ "targets": targets }))
-    }
-
-    pub(super) async fn get_subscription_usage_status(
-        &self,
-        run_id: RunId,
-        timeout: Duration,
-    ) -> ProviderResult<SubscriptionUsageStatusResponse> {
-        const LABEL: &str = "subscription usage status";
-        let run_id = run_id.to_string();
-        let resp = send_api(
-            self.http
-                .request_resolved_route(
-                    routes::runners::runs::by_run_id::subscription_usage::status::route(
-                        routes::runners::runs::by_run_id::subscription_usage::status::Params {
-                            run_id: run_id.as_str(),
-                        },
-                    ),
-                    &self.token,
-                )
-                .timeout(timeout)
-                .idempotent(),
-            LABEL,
-        )
-        .await?;
-
-        let resp = check_api_status(resp, LABEL).await?;
-        decode_api_json(resp, LABEL).await
-    }
-
-    pub(super) async fn publish_subscription_usage(
-        &self,
-        run_id: RunId,
-        request: &PublishSubscriptionUsageRequest,
-        timeout: Duration,
-    ) -> ProviderResult<()> {
-        const LABEL: &str = "subscription usage publish";
-        let run_id = run_id.to_string();
-        let resp = send_api(
-            self.http
-                .request_resolved_route(
-                    routes::runners::runs::by_run_id::subscription_usage::publish::route(
-                        routes::runners::runs::by_run_id::subscription_usage::publish::Params {
-                            run_id: run_id.as_str(),
-                        },
-                    ),
-                    &self.token,
-                )
-                .json(request)
-                .timeout(timeout),
-            LABEL,
-        )
-        .await?;
-
-        check_api_status(resp, LABEL).await?;
-        Ok(())
     }
 
     pub(super) async fn get_builtin_firewall_catalog(

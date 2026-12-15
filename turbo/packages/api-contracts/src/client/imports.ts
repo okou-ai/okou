@@ -1645,7 +1645,6 @@ export const clientContractImportManifest = [
       "runnersConnectorRuntimeSyncContract",
       "runnersHeartbeatContract",
       "runnersSteerContract",
-      "runnersSubscriptionUsageContract",
     ],
     bindings: [
       {
@@ -1966,6 +1965,7 @@ export const clientContractImportManifest = [
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",
       "webhookStripeContract",
+      "webhookSubscriptionUsageContract",
       "webhookTelemetryContract",
       "webhookUsageEventContract",
       "webhookWorkflowAutomationContract",

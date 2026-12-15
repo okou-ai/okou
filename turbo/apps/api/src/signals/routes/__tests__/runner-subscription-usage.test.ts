@@ -4,12 +4,11 @@ import {
   personalModelProviderAccountsByIdContract,
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
-import {
-  runnersSubscriptionUsageContract,
-  type RunnerSubscriptionUsagePublishRequest,
-} from "@okouai/api-contracts/contracts/runners";
-import type { SubscriptionUsageObservedBody } from "@okouai/api-contracts/contracts/subscription-usage-observation";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import {
+  webhookSubscriptionUsageContract,
+  type WebhookSubscriptionUsageRequest,
+} from "@okouai/api-contracts/contracts/webhooks";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
@@ -33,7 +32,7 @@ import {
   meThirdPartySubscriptionsListRoutes,
 } from "../me-model-providers-list";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
-import { runnersRoutes } from "../runners";
+import { webhooksSubscriptionUsageRoutes } from "../webhooks-subscription-usage";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
@@ -70,38 +69,20 @@ const routes = Object.freeze([
   ...meThirdPartySubscriptionsListRoutes,
   ...meModelProviderAccountRoutes,
   ...meModelProvidersUpsertRoutes,
-  ...runnersRoutes,
+  ...webhooksSubscriptionUsageRoutes,
 ]);
-
-function officialRunnerHeaders() {
-  return {
-    authorization: `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
-  };
-}
 
 function app() {
   return setupApp({ context, routes });
 }
 
-async function getUsageStatus(runId: string) {
-  const res = await accept(
-    app()(runnersSubscriptionUsageContract).status({
-      headers: officialRunnerHeaders(),
-      params: { runId },
-    }),
-    [200],
-  );
-  return res.body;
-}
-
 async function publishUsage(
-  runId: string,
-  body: RunnerSubscriptionUsagePublishRequest,
+  token: string,
+  body: WebhookSubscriptionUsageRequest,
 ) {
   const res = await accept(
-    app()(runnersSubscriptionUsageContract).publish({
-      headers: officialRunnerHeaders(),
-      params: { runId },
+    app()(webhookSubscriptionUsageContract).publish({
+      headers: { authorization: `Bearer ${token}` },
       body,
     }),
     [200],
@@ -120,44 +101,79 @@ async function listSubscription(actor: ApiTestUser, accountId: string) {
   });
 }
 
-function makeUsageBody(options: {
+function makeChatgptUsageJson(options: {
   readonly baseMs: number;
   readonly planType?: string;
   readonly fiveHourUsed?: number;
   readonly weeklyUsed?: number;
   readonly balance?: number;
   readonly availableCount?: number;
-}): SubscriptionUsageObservedBody {
-  return {
-    planType: options.planType ?? "pro",
-    primaryWindow: {
-      usedPercent: options.fiveHourUsed ?? 45,
-      limitWindowSeconds: FIVE_HOURS,
-      resetAtEpochSeconds: Math.floor((options.baseMs + 3_600_000) / 1000),
-      resetAfterSeconds: 3600,
-    },
-    secondaryWindow: {
-      usedPercent: options.weeklyUsed ?? 30,
-      limitWindowSeconds: WEEK,
-      resetAtEpochSeconds: Math.floor(
-        (options.baseMs + 3 * 24 * 3_600_000) / 1000,
-      ),
-      resetAfterSeconds: 3 * 24 * 3600,
+}): string {
+  return JSON.stringify({
+    plan_type: options.planType ?? "pro",
+    rate_limit: {
+      primary_window: {
+        used_percent: options.fiveHourUsed ?? 45,
+        limit_window_seconds: FIVE_HOURS,
+        reset_at: Math.floor((options.baseMs + 3_600_000) / 1000),
+        reset_after_seconds: 3600,
+      },
+      secondary_window: {
+        used_percent: options.weeklyUsed ?? 30,
+        limit_window_seconds: WEEK,
+        reset_at: Math.floor((options.baseMs + 3 * 24 * 3_600_000) / 1000),
+        reset_after_seconds: 3 * 24 * 3600,
+      },
     },
     credits: {
       unlimited: false,
-      balance: options.balance ?? 18.5,
+      balance: String(options.balance ?? 18.5),
     },
-    resetCreditsAvailableCount: options.availableCount ?? 2,
-  };
+    rate_limit_reset_credits: {
+      available_count: options.availableCount ?? 2,
+    },
+  });
 }
 
-function completedEphemeralTaskResponse(
-  taskId: string,
+async function completeEphemeralTaskWithWebhooks(
+  body: {
+    readonly taskId: string;
+    readonly egress?: { readonly observationToken?: string };
+  },
   options: { readonly usedPercent: number; readonly availableCount: number },
 ) {
+  const token = body.egress?.observationToken;
+  expect(token).toMatch(/^vm0_sub_usage_/u);
+  await expect(
+    publishUsage(token!, {
+      endpoint: "usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: JSON.stringify({
+        plan_type: "pro",
+        rate_limit: {
+          primary_window: {
+            used_percent: options.usedPercent,
+            limit_window_seconds: FIVE_HOURS,
+            reset_at: Math.floor((now() + 3_600_000) / 1000),
+          },
+        },
+        credits: { balance: "10", unlimited: false },
+        rate_limit_reset_credits: { available_count: options.availableCount },
+      }),
+    }),
+  ).resolves.toStrictEqual({ status: "published" });
+  await expect(
+    publishUsage(token!, {
+      endpoint: "reset_credit_details",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: JSON.stringify({ credits: [] }),
+    }),
+  ).resolves.toStrictEqual({ status: "published" });
+
   return HttpResponse.json({
-    taskId,
+    taskId: body.taskId,
     status: "completed",
     exitCode: 0,
     stdout: "",
@@ -172,25 +188,12 @@ function completedEphemeralTaskResponse(
           method: "GET",
           path: "/backend-api/wham/usage",
           status: 200,
-          subscriptionUsageBody: {
-            planType: "pro",
-            primaryWindow: {
-              usedPercent: options.usedPercent,
-              limitWindowSeconds: FIVE_HOURS,
-              resetAtEpochSeconds: Math.floor((now() + 3_600_000) / 1000),
-            },
-            credits: { balance: 10, unlimited: false },
-            resetCreditsAvailableCount: options.availableCount,
-          },
         },
         {
           host: "chatgpt.com",
           method: "GET",
           path: "/backend-api/wham/rate-limit-reset-credits",
           status: 200,
-          resetCreditDetails: {
-            nextExpiresAt: null,
-          },
         },
       ],
       requestsTruncated: false,
@@ -354,13 +357,13 @@ function seedDirectCodexServer(start: number, expiryIso: string) {
   };
 }
 
-describe("Runner running-sandbox Codex subscription usage routes", () => {
+describe("Unified MITM subscription usage webhook", () => {
   afterEach(() => {
     clearMockNow();
   });
 
   it(
-    "enforces Official Runner auth, feature switch, active Run status, and A->B switch isolation",
+    "enforces host firewall-token auth, feature switch, active Run status, and A->B switch isolation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 1, 10, 0, 0);
@@ -375,40 +378,33 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         tokens,
         "Run on Codex Account A",
       );
+      const validBody: WebhookSubscriptionUsageRequest = {
+        accountId: accountA.providerId,
+        endpoint: "usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({ baseMs: now() }),
+      };
 
-      // Non-Official Runner auth is rejected on both GET and POST.
-      await accept(
-        app()(runnersSubscriptionUsageContract).status({
-          headers: { authorization: "Bearer not-official" },
-          params: { runId },
-        }),
-        [401, 403],
-      );
-      await accept(
-        app()(runnersSubscriptionUsageContract).publish({
-          headers: { authorization: "Bearer not-official" },
-          params: { runId },
-          body: {
-            accountId: accountA.providerId,
-            observedAtMs: now(),
-            httpStatus: 200,
-            body: makeUsageBody({ baseMs: now() }),
-          },
-        }),
-        [401, 403],
-      );
+      // Non-firewall/non-ephemeral tokens (including sandbox & official runner tokens) are rejected with 401.
+      for (const badAuth of [
+        undefined,
+        "Bearer not-valid",
+        `Bearer ${execution.sandboxToken}`,
+        `Bearer vm0_official_${env("OFFICIAL_RUNNER_SECRET")}`,
+      ]) {
+        await accept(
+          app()(webhookSubscriptionUsageContract).publish({
+            headers: badAuth ? { authorization: badAuth } : {},
+            body: validBody,
+          }),
+          [401],
+        );
+      }
 
-      // Feature switch disabled stops status checks and ignores observations.
-      await expect(getUsageStatus(runId)).resolves.toStrictEqual({
-        action: "stop",
-      });
+      // Feature switch disabled ignores observations.
       await expect(
-        publishUsage(runId, {
-          accountId: accountA.providerId,
-          observedAtMs: now(),
-          httpStatus: 200,
-          body: makeUsageBody({ baseMs: now() }),
-        }),
+        publishUsage(execution.firewallToken, validBody),
       ).resolves.toStrictEqual({ status: "ignored" });
 
       // Enable flag and switch active default to Account B.
@@ -431,24 +427,37 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
 
       // Run bound to A cannot publish to B even though B is now default.
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: accountBId,
+          endpoint: "usage",
           observedAtMs: now(),
           httpStatus: 200,
-          body: makeUsageBody({ baseMs: now(), fiveHourUsed: 99 }),
+          responseBody: makeChatgptUsageJson({
+            baseMs: now(),
+            fiveHourUsed: 99,
+          }),
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
-      // Run bound to A collects and publishes strictly to A.
-      await expect(getUsageStatus(runId)).resolves.toStrictEqual({
-        action: "collect",
-      });
+      // Running-sandbox firewall token ignores reset_credit_details endpoint.
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: accountA.providerId,
+          endpoint: "reset_credit_details",
           observedAtMs: now(),
           httpStatus: 200,
-          body: makeUsageBody({
+          responseBody: JSON.stringify({ credits: [] }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Run bound to A publishes strictly to A.
+      await expect(
+        publishUsage(execution.firewallToken, {
+          accountId: accountA.providerId,
+          endpoint: "usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({
             baseMs: now(),
             planType: "plus",
             fiveHourUsed: 33,
@@ -456,7 +465,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         }),
       ).resolves.toStrictEqual({ status: "published" });
 
-      // After Run completion, status stops and post-end observations are ignored.
+      // After Run completion, post-end observations are ignored.
       await webhooks.requestAgentComplete(
         { runId, exitCode: 0 },
         { authorization: `Bearer ${execution.sandboxToken}` },
@@ -465,22 +474,14 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       tokens.delete(runId);
       await flushWaitUntilForTest();
 
-      await expect(getUsageStatus(runId)).resolves.toStrictEqual({
-        action: "stop",
-      });
       await expect(
-        publishUsage(runId, {
-          accountId: accountA.providerId,
-          observedAtMs: now(),
-          httpStatus: 200,
-          body: makeUsageBody({ baseMs: now() }),
-        }),
+        publishUsage(execution.firewallToken, validBody),
       ).resolves.toStrictEqual({ status: "ignored" });
     },
   );
 
   it(
-    "populates fresh cache with zero EphemeralTasks, skips overlapping Runs while fresh, reschedules after TTL, and rolls back cleanly when disabled",
+    "populates fresh cache with zero EphemeralTasks, falls back to EphemeralTask after TTL via webhook, and rolls back cleanly when disabled",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 2, 10, 0, 0);
@@ -500,8 +501,11 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           if (!ephemeralSucceeds) {
             return HttpResponse.json({}, { status: 500 });
           }
-          const body = (await request.json()) as { readonly taskId: string };
-          return completedEphemeralTaskResponse(body.taskId, {
+          const body = (await request.json()) as {
+            readonly taskId: string;
+            readonly egress?: { readonly observationToken?: string };
+          };
+          return await completeEphemeralTaskWithWebhooks(body, {
             usedPercent: 12,
             availableCount: 1,
           });
@@ -539,17 +543,13 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           FeatureSwitchKey.SandboxSubscriptionUsage
         ],
       ).toBeTruthy();
-      const run2 = await launchCodexRun(actor, tokens, "Second Codex run");
 
-      await expect(getUsageStatus(run1.runId)).resolves.toStrictEqual({
-        action: "collect",
-      });
-
-      const published = await publishUsage(run1.runId, {
+      const published = await publishUsage(run1.execution.firewallToken, {
         accountId: account.providerId,
+        endpoint: "usage",
         observedAtMs: now(),
         httpStatus: 200,
-        body: makeUsageBody({
+        responseBody: makeChatgptUsageJson({
           baseMs: now(),
           planType: "pro",
           fiveHourUsed: 45,
@@ -568,21 +568,9 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       expect(item?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
       expect(item?.subscriptionResetCredits).toBe(2);
 
-      // Both Runs skip while fresh; advancing past 5m TTL allows collect again.
-      await expect(getUsageStatus(run1.runId)).resolves.toMatchObject({
-        action: "skip",
-      });
-      await expect(getUsageStatus(run2.runId)).resolves.toMatchObject({
-        action: "skip",
-      });
-
+      // After 5m TTL, a stale list read without a newer running-sandbox publish
+      // falls back to an isolated EphemeralTask read that posts via observationToken.
       mockNow(start + FIVE_MINUTES_MS + 1000);
-      await expect(getUsageStatus(run1.runId)).resolves.toStrictEqual({
-        action: "collect",
-      });
-
-      // While enabled, a stale list read without a new running-sandbox publish
-      // falls back to an isolated EphemeralTask read.
       ephemeralSucceeds = true;
       ephemeralCalls = 0;
       await refreshRunnerHeartbeat();
@@ -596,15 +584,21 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         12,
       );
 
-      // Disabling the flag stops running-sandbox checks and rolls back
+      // Disabling the flag ignores running-sandbox webhooks and rolls back
       // immediately to direct API reads.
       mockNow(start + 2 * FIVE_MINUTES_MS + 2000);
       await setFeatureSwitches(actor, {
         [FeatureSwitchKey.SandboxSubscriptionUsage]: false,
       });
-      await expect(getUsageStatus(run1.runId)).resolves.toStrictEqual({
-        action: "stop",
-      });
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({ baseMs: now() }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
       directSucceeds = true;
       ephemeralCalls = 0;
       directCalls = 0;
@@ -616,7 +610,7 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
   );
 
   it(
-    "enforces host-MITM body validation, freshness monotonicity, expiry preservation vs zero clear, and 401 cooldown",
+    "enforces raw JSON validation, freshness monotonicity, expiry preservation vs zero clear, and 401 cooldown",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 3, 10, 0, 0);
@@ -644,65 +638,103 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           return HttpResponse.json({}, { status: 500 });
         }),
       );
-      const { runId } = await launchCodexRun(actor, tokens, "Validation run");
+      const { execution } = await launchCodexRun(
+        actor,
+        tokens,
+        "Validation run",
+      );
       upstream.disable();
 
       let t = start + 121_000;
       mockNow(t);
 
-      // Missing or empty body on 200, non-200/401 status, stale (>5m) and future (>60s) timestamps are ignored.
-      for (const bad of [
-        { accountId: account.providerId, observedAtMs: t, httpStatus: 200 },
+      // Missing/invalid/empty responseBody on 200, expired-only windows, non-200/401,
+      // stale (>5m) and future (>60s) timestamps are ignored.
+      const invalidPayloads: readonly WebhookSubscriptionUsageRequest[] = [
         {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: {},
         },
         {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: { primaryWindow: {} },
+          responseBody: "not-json",
         },
         {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: {
-            primaryWindow: {
-              usedPercent: 50,
-              limitWindowSeconds: FIVE_HOURS,
-              resetAtEpochSeconds: Math.floor((t - 1000) / 1000),
+          responseBody: "[1,2,3]",
+        },
+        {
+          accountId: account.providerId,
+          endpoint: "usage",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: "{}",
+        },
+        {
+          accountId: account.providerId,
+          endpoint: "usage",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: JSON.stringify({ rate_limit: { primary_window: {} } }),
+        },
+        {
+          accountId: account.providerId,
+          endpoint: "usage",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: JSON.stringify({
+            rate_limit: {
+              primary_window: {
+                used_percent: 50,
+                limit_window_seconds: FIVE_HOURS,
+                reset_at: Math.floor((t - 1000) / 1000),
+              },
             },
-          },
+          }),
         },
-        { accountId: account.providerId, observedAtMs: t, httpStatus: 500 },
         {
           accountId: account.providerId,
+          endpoint: "usage",
+          observedAtMs: t,
+          httpStatus: 500,
+        },
+        {
+          accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t - FIVE_MINUTES_MS - 1,
           httpStatus: 200,
-          body: makeUsageBody({ baseMs: t }),
+          responseBody: makeChatgptUsageJson({ baseMs: t }),
         },
         {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t + 61_000,
           httpStatus: 200,
-          body: makeUsageBody({ baseMs: t }),
+          responseBody: makeChatgptUsageJson({ baseMs: t }),
         },
-      ]) {
-        await expect(publishUsage(runId, bad)).resolves.toStrictEqual({
-          status: "ignored",
-        });
+      ];
+      for (const bad of invalidPayloads) {
+        await expect(
+          publishUsage(execution.firewallToken, bad),
+        ).resolves.toStrictEqual({ status: "ignored" });
       }
 
-      // Valid 200 with availableCount>0 updates windows/plan/credits and preserves expiry.
+      // Valid 200 with available_count>0 updates windows/plan/credits and preserves expiry.
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: makeUsageBody({
+          responseBody: makeChatgptUsageJson({
             baseMs: t,
             planType: "pro",
             fiveHourUsed: 65,
@@ -713,11 +745,12 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
 
       // Out-of-order observation at or before subscriptionUsageCachedAt is ignored.
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: makeUsageBody({ baseMs: t, fiveHourUsed: 15 }),
+          responseBody: makeChatgptUsageJson({ baseMs: t, fiveHourUsed: 15 }),
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
@@ -730,15 +763,16 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         subscriptionResetCreditsNextExpiresAt: initialExpiryIso,
       });
 
-      // availableCount === 0 clears stale expiry.
+      // available_count === 0 clears stale expiry.
       t += FIVE_MINUTES_MS + 1000;
       mockNow(t);
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: makeUsageBody({
+          responseBody: makeChatgptUsageJson({
             baseMs: t,
             fiveHourUsed: 75,
             availableCount: 0,
@@ -756,18 +790,17 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       t += 10_000;
       mockNow(t);
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 401,
         }),
       ).resolves.toStrictEqual({ status: "auth_rejected" });
-      await expect(getUsageStatus(runId)).resolves.toMatchObject({
-        action: "skip",
-      });
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t + 1000,
           httpStatus: 401,
         }),
@@ -810,22 +843,27 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
           return HttpResponse.json({}, { status: 500 });
         }),
       );
-      const { runId } = await launchCodexRun(actor, tokens, "Race guards run");
+      const { execution } = await launchCodexRun(
+        actor,
+        tokens,
+        "Race guards run",
+      );
       upstream.disable();
 
       // 1. Metadata-only publish with credits + resetCredits > 0 updates both and keeps expiry.
       let t = start + 121_000;
       mockNow(t);
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: {
-            planType: "pro",
-            credits: { unlimited: false, balance: 18.5 },
-            resetCreditsAvailableCount: 1,
-          },
+          responseBody: JSON.stringify({
+            plan_type: "pro",
+            credits: { unlimited: false, balance: "18.5" },
+            rate_limit_reset_credits: { available_count: 1 },
+          }),
         }),
       ).resolves.toStrictEqual({ status: "published" });
       await expect(
@@ -839,15 +877,16 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       // Delayed out-of-order metadata-only observation older than metadataObservedAtMs
       // (even though newer than subscriptionUsageCachedAt) must be ignored.
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t - 1000,
           httpStatus: 200,
-          body: {
-            planType: "pro",
-            credits: { unlimited: false, balance: 99 },
-            resetCreditsAvailableCount: 9,
-          },
+          responseBody: JSON.stringify({
+            plan_type: "pro",
+            credits: { unlimited: false, balance: "99" },
+            rate_limit_reset_credits: { available_count: 9 },
+          }),
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
       await expect(
@@ -862,14 +901,15 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
       t += FIVE_MINUTES_MS + 1000;
       mockNow(t);
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: {
-            planType: "pro",
+          responseBody: JSON.stringify({
+            plan_type: "pro",
             credits: { unlimited: false, balance: 15 },
-          },
+          }),
         }),
       ).resolves.toStrictEqual({ status: "published" });
       const afterAbsentReset = await listSubscription(
@@ -902,21 +942,26 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         [200],
       );
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: beforeResetMs,
           httpStatus: 200,
-          body: makeUsageBody({ baseMs: beforeResetMs, fiveHourUsed: 95 }),
+          responseBody: makeChatgptUsageJson({
+            baseMs: beforeResetMs,
+            fiveHourUsed: 95,
+          }),
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
       // Post-reset observation succeeds.
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: t,
           httpStatus: 200,
-          body: makeUsageBody({ baseMs: t, fiveHourUsed: 5 }),
+          responseBody: makeChatgptUsageJson({ baseMs: t, fiveHourUsed: 5 }),
         }),
       ).resolves.toStrictEqual({ status: "published" });
 
@@ -941,15 +986,23 @@ describe("Runner running-sandbox Codex subscription usage routes", () => {
         [200, 201],
       );
       await expect(
-        publishUsage(runId, {
+        publishUsage(execution.firewallToken, {
           accountId: account.providerId,
+          endpoint: "usage",
           observedAtMs: beforeReconnectMs,
           httpStatus: 401,
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
-      await expect(getUsageStatus(runId)).resolves.toStrictEqual({
-        action: "collect",
-      });
+
+      // Post-reconnect 401 is NOT suppressed by the ignored pre-reconnect 401.
+      await expect(
+        publishUsage(execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "usage",
+          observedAtMs: t + 1000,
+          httpStatus: 401,
+        }),
+      ).resolves.toStrictEqual({ status: "auth_rejected" });
     },
   );
 });

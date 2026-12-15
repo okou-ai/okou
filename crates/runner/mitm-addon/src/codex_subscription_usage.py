@@ -1,45 +1,53 @@
-"""Bounded, allowlisted MITM observation for Codex subscription-usage reads.
+"""Bounded MITM JSON passthrough for Codex subscription-usage reads.
 
-Single host-side observation/extraction engine shared by both trigger modes:
-- **Running sandboxes**: observes ``GET https://chatgpt.com/backend-api/wham/usage``
+Single host-side observation forwarder shared by both trigger modes:
+- **Running sandboxes**: passively observes ``GET https://chatgpt.com/backend-api/wham/usage``
   authorized by ``model-provider:codex-oauth-token`` with unambiguous account-bound
-  credentials injected by this proxy, and emits ``VM0_SUBSCRIPTION_USAGE_OBSERVATION_V1``
-  records over the host-only addon stderr pipe.
+  credentials injected by this proxy, and posts a bounded best-effort webhook to
+  ``POST /api/webhooks/subscription-usage`` using the host-only ``firewallToken``.
 - **EphemeralTasks**: observes ``GET https://chatgpt.com/backend-api/wham/usage``
   and ``GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits`` on
-  admitted ephemeral flows where host egress rules inject both ``authorization``
-  and ``chatgpt-account-id``, returning the allowlisted extracted payload to the
-  ephemeral registry for synchronous delivery back to the API.
+  admitted ephemeral flows with host-injected credentials and a task-scoped
+  ``observationToken``, awaiting delivery to ``POST /api/webhooks/subscription-usage``
+  before releasing the response to the guest.
 
-Raw response bytes are decoded incrementally up to ``MAX_DECODED_BYTES`` and
-discarded immediately on overflow, release, or finalization.
+MITM performs no provider-specific schema parsing: it decodes up to
+``MAX_DECODED_BYTES``, validates a UTF-8 JSON object compacting to at most
+``MAX_COMPACT_JSON_BYTES``, and forwards the raw compact JSON string to the API.
+Raw response bytes are discarded immediately on overflow, release, or finalization.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import ipaddress
 import json
-import math
 import re
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 
 from mitmproxy import http
 
-import addon_process_logging
 import body_decoding
 import content_encoding
 import ephemeral_registry
 import flow_metadata
 import flow_metadata_keys as metadata_keys
+import platform_api
+import platform_http_transport
 import runtime_url_parsing
+from logging_utils import log_proxy_entry
 
-PREFIX = b"VM0_SUBSCRIPTION_USAGE_OBSERVATION_V1 "
 MAX_DECODED_BYTES = 64 * 1024
-MAX_SAFE_INT = (1 << 53) - 1
+MAX_COMPACT_JSON_BYTES = 16 * 1024
 
+_WEBHOOK_PATH = "/api/webhooks/subscription-usage"
+_FORWARD_TIMEOUT_SECONDS = 5.0
+_EPHEMERAL_DRAIN_TIMEOUT_SECONDS = 3.5
+_MAX_IN_FLIGHT_RUN_FORWARDS = 4
 _FLOW_STATE = "_codex_subscription_usage_state"
 _EPHEMERAL_FLOW_STATE = "_ephemeral_subscription_usage_state"
 _CODEX_FIREWALL_NAME = "model-provider:codex-oauth-token"
@@ -52,14 +60,11 @@ _RESET_CREDITS_PATH = "/backend-api/wham/rate-limit-reset-credits"
 _HTTPS_PORT = 443
 _HTTP_STATUS_OK = 200
 _HTTP_STATUS_UNAUTHORIZED = 401
-_PRINTABLE_ASCII_MIN = 0x21
-_PRINTABLE_ASCII_MAX = 0x7E
-_MAX_PLAN_TYPE_BYTES = 64
-_MAX_RESET_CREDIT_ENTRIES = 512
-_MIN_RFC3339_YEAR = 1970
-_MAX_RFC3339_YEAR = 9999
 _IDENTIFIER_RE = re.compile(r"[a-zA-Z0-9_.:/-]{1,192}")
-_CREDIT_BALANCE_RE = re.compile(r"^\d+(?:\.\d+)?$")
+
+_run_forward_tasks: set[asyncio.Task[None]] = set()
+_ephemeral_forwards_lock = threading.Lock()
+_ephemeral_forwards: dict[str, set[asyncio.Task[None]]] = {}
 
 
 @dataclass(slots=True)
@@ -84,24 +89,31 @@ class _BodyState:
 class _FlowState(_BodyState):
     run_id: str = ""
     account_id: str = ""
+    firewall_token: str = field(default="", repr=False)
     auth_injected: bool = False
 
 
 @dataclass(slots=True)
 class _EphemeralFlowState(_BodyState):
+    task_id: str = ""
     path: str = ""
+    observation_token: str = field(default="", repr=False)
+    forward_task: asyncio.Task[None] | None = None
 
 
 def _valid_identifier(value: object) -> str | None:
     return value if isinstance(value, str) and _IDENTIFIER_RE.fullmatch(value) else None
 
 
-def _extract_codex_binding(sandbox: dict) -> tuple[str, str] | None:
-    """Return ``(run_id, account_id)`` when opted-in Codex bindings are unambiguous."""
+def _extract_codex_binding(sandbox: dict) -> tuple[str, str, str] | None:
+    """Return ``(run_id, account_id, firewall_token)`` for opted-in Codex runs."""
     if sandbox.get("observeSubscriptionUsage") is not True:
         return None
     run_id = _valid_identifier(sandbox.get("runId"))
     if run_id is None:
+        return None
+    firewall_token = sandbox.get("firewallToken")
+    if not isinstance(firewall_token, str) or not firewall_token:
         return None
     identity = sandbox.get("subscriptionUsageIdentity")
     if not isinstance(identity, dict) or identity.get("providerType") != _CODEX_PROVIDER_TYPE:
@@ -132,7 +144,7 @@ def _extract_codex_binding(sandbox: dict) -> tuple[str, str] | None:
     ):
         return None
 
-    return run_id, account_id
+    return run_id, account_id, firewall_token
 
 
 def _is_expected_request_host(raw_host: str) -> bool:
@@ -220,11 +232,13 @@ def prepare_flow(flow: http.HTTPFlow, firewall_name: str, sandbox_info: dict) ->
     binding = _extract_codex_binding(sandbox_info)
     if binding is None:
         return
-    run_id, account_id = binding
+    run_id, account_id, firewall_token = binding
     flow_run_id = flow_metadata.run_id(flow.metadata)
     if flow_run_id and flow_run_id != run_id:
         return
-    flow.metadata[_FLOW_STATE] = _FlowState(run_id=run_id, account_id=account_id)
+    flow.metadata[_FLOW_STATE] = _FlowState(
+        run_id=run_id, account_id=account_id, firewall_token=firewall_token
+    )
 
 
 def confirm_auth_injected(flow: http.HTTPFlow) -> None:
@@ -360,229 +374,110 @@ def response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | N
     return _make_stream_observer(state, flow.response)
 
 
-def _strict_object_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate JSON object key")
-        result[key] = value
-    return result
-
-
 def _reject_constant(_value: str) -> object:
     raise ValueError("non-finite JSON constant")
 
 
-def _parse_int(value: object, *, minimum: int) -> int:
-    if isinstance(value, bool):
-        raise TypeError("boolean is not an integer")
-    if isinstance(value, int):
-        result = value
-    elif isinstance(value, float) and math.isfinite(value) and value.is_integer():
-        result = int(value)
-    else:
-        raise TypeError("expected integer")
-    if result < minimum or result > MAX_SAFE_INT:
-        raise ValueError("integer out of range")
-    return result
-
-
-def _parse_used_percent(value: object) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError("expected number")
-    try:
-        numeric = float(value)
-    except OverflowError as exc:
-        raise ValueError("expected finite number") from exc
-    if not math.isfinite(numeric):
-        raise ValueError("expected finite number")
-    return min(100.0, max(0.0, numeric)) + 0.0
-
-
-def _normalize_plan_type(value: object) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise TypeError("plan_type must be a string")
-    trimmed = value.strip()
-    if (
-        not trimmed
-        or len(trimmed) > _MAX_PLAN_TYPE_BYTES
-        or trimmed.lower() == "unknown"
-        or not all(_PRINTABLE_ASCII_MIN <= ord(ch) <= _PRINTABLE_ASCII_MAX for ch in trimmed)
-    ):
-        return None
-    return trimmed
-
-
-def _parse_optional_window_int(value: object, *, minimum: int) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError("expected number")
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError("expected finite number")
-    if value < minimum:
-        return None
-    truncated = value if isinstance(value, int) else math.trunc(value)
-    if truncated > MAX_SAFE_INT:
-        return None
-    return truncated
-
-
-def _extract_window(raw: object) -> dict[str, object] | None:
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        raise TypeError("window must be an object")
-    window: dict[str, object] = {}
-    if raw.get("used_percent") is not None:
-        window["usedPercent"] = _parse_used_percent(raw["used_percent"])
-    if raw.get("limit_window_seconds") is not None:
-        limit_window_seconds = _parse_optional_window_int(raw["limit_window_seconds"], minimum=1)
-        if limit_window_seconds is not None:
-            window["limitWindowSeconds"] = limit_window_seconds
-    if raw.get("reset_at") is not None:
-        reset_at = _parse_optional_window_int(raw["reset_at"], minimum=0)
-        if reset_at is not None:
-            window["resetAtEpochSeconds"] = reset_at
-    if raw.get("reset_after_seconds") is not None:
-        reset_after_seconds = _parse_optional_window_int(raw["reset_after_seconds"], minimum=0)
-        if reset_after_seconds is not None:
-            window["resetAfterSeconds"] = reset_after_seconds
-    if not any(
-        key in window for key in ("usedPercent", "resetAtEpochSeconds", "resetAfterSeconds")
-    ):
-        return None
-    return window
-
-
-def _extract_credits(raw: object) -> dict[str, object] | None:
-    if not isinstance(raw, dict) or not isinstance(raw.get("unlimited"), bool):
-        return None
-    out: dict[str, object] = {"unlimited": raw["unlimited"], "balance": None}
-    balance = raw.get("balance")
-    if isinstance(balance, str):
-        trimmed = balance.strip()
-        if _CREDIT_BALANCE_RE.fullmatch(trimmed):
-            numeric = float(trimmed)
-            if math.isfinite(numeric) and numeric >= 0.0:
-                out["balance"] = numeric + 0.0
-    elif isinstance(balance, (int, float)) and not isinstance(balance, bool):
-        try:
-            numeric = float(balance)
-        except OverflowError:
-            numeric = math.inf
-        if math.isfinite(numeric) and numeric >= 0.0:
-            out["balance"] = numeric + 0.0
-    return out
-
-
-def _extract_body(raw_bytes: bytes) -> dict[str, object] | None:
+def _compact_json_object(raw_bytes: bytes) -> str | None:
     try:
         parsed: object = json.loads(
             raw_bytes.decode("utf-8"),
-            object_pairs_hook=_strict_object_pairs,
             parse_constant=_reject_constant,
         )
         if not isinstance(parsed, dict):
             return None
-
-        body: dict[str, object] = {}
-        plan_type = _normalize_plan_type(parsed.get("plan_type"))
-        if plan_type is not None:
-            body["planType"] = plan_type
-
-        rate_limit = parsed.get("rate_limit")
-        if rate_limit is not None:
-            if not isinstance(rate_limit, dict):
-                return None
-            primary = _extract_window(rate_limit.get("primary_window"))
-            if primary is not None:
-                body["primaryWindow"] = primary
-            secondary = _extract_window(rate_limit.get("secondary_window"))
-            if secondary is not None:
-                body["secondaryWindow"] = secondary
-
-        credits_out = _extract_credits(parsed.get("credits"))
-        if credits_out is not None:
-            body["credits"] = credits_out
-
-        reset_credits = parsed.get("rate_limit_reset_credits")
-        if reset_credits is not None:
-            if not isinstance(reset_credits, dict):
-                return None
-            count = reset_credits.get("available_count")
-            if count is not None:
-                body["resetCreditsAvailableCount"] = _parse_int(count, minimum=0)
-
-        return body or None
+        compact = json.dumps(parsed, separators=(",", ":"), allow_nan=False)
     except TypeError, ValueError, OverflowError, UnicodeDecodeError, RecursionError:
         return None
-
-
-def _parse_rfc3339_utc(value: str) -> datetime | None:
-    if not value or ("T" not in value and "t" not in value):
+    if len(compact.encode("utf-8")) > MAX_COMPACT_JSON_BYTES:
         return None
+    return compact
+
+
+async def _forward_observation(token: str, body: bytes, *, log_path: str = "") -> None:
     try:
-        parsed = datetime.fromisoformat(value)
-        if parsed.tzinfo is None:
-            return None
-        utc = parsed.astimezone(UTC)
-    except ValueError, OverflowError:
-        return None
-    if not _MIN_RFC3339_YEAR <= utc.year <= _MAX_RFC3339_YEAR:
-        return None
-    return utc
-
-
-def _extract_reset_credit_details(
-    raw_bytes: bytes, *, now_epoch: float | None = None
-) -> dict[str, object] | None:
-    try:
-        parsed: object = json.loads(
-            raw_bytes.decode("utf-8"),
-            object_pairs_hook=_strict_object_pairs,
-            parse_constant=_reject_constant,
-        )
-        if not isinstance(parsed, dict):
-            return None
-        raw_credits = parsed.get("credits")
-        if raw_credits is None:
-            return {"nextExpiresAt": None}
-        if not isinstance(raw_credits, list) or len(raw_credits) > _MAX_RESET_CREDIT_ENTRIES:
-            return None
-
-        now_dt = datetime.fromtimestamp(time.time() if now_epoch is None else now_epoch, tz=UTC)
-        earliest: datetime | None = None
-        for entry in raw_credits:
-            if not isinstance(entry, dict):
-                return None
-            status = entry.get("status")
-            if status is not None and not isinstance(status, str):
-                return None
-            raw_expires = entry.get("expires_at")
-            if raw_expires is not None and not isinstance(raw_expires, str):
-                return None
-            if status != "available" or not raw_expires:
-                continue
-            candidate = _parse_rfc3339_utc(raw_expires)
-            if (
-                candidate is not None
-                and candidate > now_dt
-                and (earliest is None or candidate < earliest)
-            ):
-                earliest = candidate
-
-        return {
-            "nextExpiresAt": (
-                earliest.isoformat().replace("+00:00", "Z") if earliest is not None else None
+        url = f"{platform_api.get_api_url()}{_WEBHOOK_PATH}"
+        request = platform_api.make_api_request(url, body, token)
+        async with asyncio.timeout(_FORWARD_TIMEOUT_SECONDS):
+            response = await platform_http_transport.send(
+                request, body, platform_http_transport.RequestProgress()
             )
-        }
-    except TypeError, ValueError, OverflowError, UnicodeDecodeError, RecursionError:
+        if not response.ok and log_path:
+            log_proxy_entry(
+                log_path,
+                "warn",
+                "Subscription usage observation rejected",
+                status=response.status,
+            )
+    except Exception as error:
+        if log_path:
+            log_proxy_entry(
+                log_path,
+                "warn",
+                "Subscription usage observation unavailable",
+                error=type(error).__name__,
+            )
+
+
+def _schedule_run_forward(token: str, body: bytes, *, log_path: str) -> None:
+    if len(_run_forward_tasks) >= _MAX_IN_FLIGHT_RUN_FORWARDS:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(_forward_observation(token, body, log_path=log_path))
+    _run_forward_tasks.add(task)
+    task.add_done_callback(_run_forward_tasks.discard)
+
+
+def _schedule_ephemeral_forward(task_id: str, token: str, body: bytes) -> asyncio.Task[None] | None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
         return None
+    task = loop.create_task(_forward_observation(token, body))
+    with _ephemeral_forwards_lock:
+        _ephemeral_forwards.setdefault(task_id, set()).add(task)
+
+    def _discard(done_task: asyncio.Task[None]) -> None:
+        with _ephemeral_forwards_lock:
+            tasks = _ephemeral_forwards.get(task_id)
+            if tasks is not None:
+                tasks.discard(done_task)
+                if not tasks:
+                    _ephemeral_forwards.pop(task_id, None)
+
+    task.add_done_callback(_discard)
+    return task
+
+
+async def wait_ephemeral_forwards(task_id: str) -> None:
+    """Wait until in-flight webhook forwards for ``task_id`` finish or time out."""
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(_EPHEMERAL_DRAIN_TIMEOUT_SECONDS):
+            while True:
+                with _ephemeral_forwards_lock:
+                    pending = tuple(_ephemeral_forwards.get(task_id, ()))
+                if not pending:
+                    return
+                await asyncio.wait(pending)
+
+
+def shutdown() -> None:
+    """Cancel any pending subscription-usage forwards on addon exit."""
+    for task in tuple(_run_forward_tasks):
+        task.cancel()
+    _run_forward_tasks.clear()
+    with _ephemeral_forwards_lock:
+        pending = [task for tasks in _ephemeral_forwards.values() for task in tasks]
+        _ephemeral_forwards.clear()
+    for task in pending:
+        task.cancel()
 
 
 def finalize_response(flow: http.HTTPFlow) -> None:
-    """Emit one allowlisted Codex usage observation over the host-only addon pipe."""
+    """Schedule one best-effort webhook forward for an observed Codex usage response."""
     state = flow.metadata.pop(_FLOW_STATE, None)
     if not isinstance(state, _FlowState):
         return
@@ -596,29 +491,31 @@ def finalize_response(flow: http.HTTPFlow) -> None:
             return
 
         status_code = flow.response.status_code
-        extracted_body: dict[str, object] | None = None
+        response_body: str | None = None
         if status_code == _HTTP_STATUS_OK:
             decoded_bytes = _resolve_decoded_body(state, flow.response)
             if decoded_bytes is None:
                 return
-            extracted_body = _extract_body(decoded_bytes)
-            if extracted_body is None:
+            response_body = _compact_json_object(decoded_bytes)
+            if response_body is None:
                 return
         elif status_code != _HTTP_STATUS_UNAUTHORIZED:
             return
 
         payload: dict[str, object] = {
-            "runId": state.run_id,
             "accountId": state.account_id,
+            "endpoint": "usage",
             "observedAtMs": time.time_ns() // 1_000_000,
             "httpStatus": status_code,
         }
-        if extracted_body is not None:
-            payload["body"] = extracted_body
-        record = (
-            PREFIX + json.dumps(payload, separators=(",", ":"), allow_nan=False).encode() + b"\n"
+        if response_body is not None:
+            payload["responseBody"] = response_body
+        encoded = json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
+        _schedule_run_forward(
+            state.firewall_token,
+            encoded,
+            log_path=flow_metadata.proxy_log_path(flow.metadata),
         )
-        addon_process_logging.write_addon_pipe_record(record)
     finally:
         state.clear_buffer()
 
@@ -648,59 +545,144 @@ def _matches_exact_ephemeral_codex_request(
     return _REQUIRED_EPHEMERAL_INJECTED_HEADERS.issubset(injected_names)
 
 
-def prepare_ephemeral_flow(flow: http.HTTPFlow, rule: ephemeral_registry.Rule, path: str) -> None:
-    """Attach bounded allowlisted observation to admitted Codex ephemeral requests."""
+def _ephemeral_request_invariants_hold(flow: http.HTTPFlow, state: _EphemeralFlowState) -> bool:
+    return (
+        flow.request.method.upper() == "GET"
+        and flow.request.path == state.path
+        and not bool(flow.request.query)
+    )
+
+
+def _single_content_length(headers: http.Headers) -> int | None:
+    if headers.get_all("transfer-encoding"):
+        return None
+    values = headers.get_all("content-length")
+    if len(values) != 1:
+        return None
+    raw = values[0].strip()
+    if not raw or not raw.isascii() or not raw.isdigit():
+        return None
+    return int(raw)
+
+
+def prepare_ephemeral_flow(
+    flow: http.HTTPFlow,
+    entry: ephemeral_registry.Entry,
+    rule: ephemeral_registry.Rule,
+    path: str,
+) -> None:
+    """Attach bounded webhook observation to admitted Codex ephemeral requests."""
     release_ephemeral_flow(flow)
-    if not _matches_exact_ephemeral_codex_request(flow, rule, path):
+    if not entry.observation_token or not _matches_exact_ephemeral_codex_request(flow, rule, path):
         return
-    flow.metadata[_EPHEMERAL_FLOW_STATE] = _EphemeralFlowState(path=path)
+    flow.metadata[_EPHEMERAL_FLOW_STATE] = _EphemeralFlowState(
+        task_id=entry.task_id,
+        path=path,
+        observation_token=entry.observation_token,
+    )
+
+
+def should_buffer_ephemeral_response(flow: http.HTTPFlow) -> bool:
+    """Buffer bounded known-length Codex ephemeral responses until webhook delivery completes."""
+    state = flow.metadata.get(_EPHEMERAL_FLOW_STATE)
+    if not isinstance(state, _EphemeralFlowState) or flow.response is None:
+        return False
+    if not _ephemeral_request_invariants_hold(flow, state):
+        release_ephemeral_flow(flow)
+        return False
+    status_code = flow.response.status_code
+    is_observed_status = status_code == _HTTP_STATUS_OK or (
+        state.path == _EXPECTED_PATH and status_code == _HTTP_STATUS_UNAUTHORIZED
+    )
+    if not is_observed_status:
+        return False
+    content_length = _single_content_length(flow.response.headers)
+    return content_length is not None and content_length <= MAX_DECODED_BYTES
+
+
+def _encode_ephemeral_payload(state: _EphemeralFlowState, response: http.Response) -> bytes | None:
+    status_code = response.status_code
+    response_body: str | None = None
+    if status_code == _HTTP_STATUS_OK:
+        decoded_bytes = _resolve_decoded_body(state, response)
+        if decoded_bytes is None:
+            return None
+        response_body = _compact_json_object(decoded_bytes)
+        if response_body is None:
+            return None
+    elif not (state.path == _EXPECTED_PATH and status_code == _HTTP_STATUS_UNAUTHORIZED):
+        return None
+
+    endpoint = "usage" if state.path == _EXPECTED_PATH else "reset_credit_details"
+    payload: dict[str, object] = {
+        "endpoint": endpoint,
+        "observedAtMs": time.time_ns() // 1_000_000,
+        "httpStatus": status_code,
+    }
+    if response_body is not None:
+        payload["responseBody"] = response_body
+    return json.dumps(payload, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
 def ephemeral_response_stream_observer(flow: http.HTTPFlow) -> Callable[[bytes], None] | None:
-    """Return a bounded stream observer for admitted HTTP 200 Codex ephemeral responses."""
+    """Return a bounded stream observer for admitted Codex ephemeral responses."""
     state = flow.metadata.get(_EPHEMERAL_FLOW_STATE)
     if not isinstance(state, _EphemeralFlowState) or flow.response is None:
         return None
-    if (
-        flow.request.method.upper() != "GET"
-        or flow.request.path != state.path
-        or bool(flow.request.query)
-    ):
+    if not _ephemeral_request_invariants_hold(flow, state):
         release_ephemeral_flow(flow)
         return None
-    return _make_stream_observer(state, flow.response)
+    response = flow.response
+    if state.path == _EXPECTED_PATH and response.status_code == _HTTP_STATUS_UNAUTHORIZED:
+        encoded = _encode_ephemeral_payload(state, response)
+        if encoded is not None:
+            state.forward_task = _schedule_ephemeral_forward(
+                state.task_id, state.observation_token, encoded
+            )
+        return None
+    content_length = _single_content_length(response.headers)
+    if content_length is not None and content_length > MAX_DECODED_BYTES:
+        state.invalidate_body()
+        return None
+    base_observer = _make_stream_observer(state, response)
+    if base_observer is None:
+        return None
+
+    def observe_and_forward_at_eof(chunk: bytes) -> None:
+        base_observer(chunk)
+        if not chunk and state.forward_task is None:
+            encoded = _encode_ephemeral_payload(state, response)
+            if encoded is not None:
+                state.forward_task = _schedule_ephemeral_forward(
+                    state.task_id, state.observation_token, encoded
+                )
+                if state.forward_task is not None:
+                    state.clear_buffer()
+
+    return observe_and_forward_at_eof
 
 
-def finalize_ephemeral_response(
-    flow: http.HTTPFlow,
-) -> tuple[dict[str, object] | None, dict[str, object] | None]:
-    """Return ``(subscription_usage_body, reset_credit_details)`` for an ephemeral flow."""
+def finalize_ephemeral_response(flow: http.HTTPFlow) -> Awaitable[None] | None:
+    """Return an awaitable webhook forward for a completed Codex ephemeral response."""
     state = flow.metadata.pop(_EPHEMERAL_FLOW_STATE, None)
     if not isinstance(state, _EphemeralFlowState):
-        return None, None
+        return None
     try:
-        if (
-            flow.response is None
-            or flow.response.status_code != _HTTP_STATUS_OK
-            or flow.request.method.upper() != "GET"
-            or flow.request.path != state.path
-            or bool(flow.request.query)
-        ):
-            return None, None
-        decoded_bytes = _resolve_decoded_body(state, flow.response)
-        if decoded_bytes is None:
-            return None, None
-        if state.path == _EXPECTED_PATH:
-            return _extract_body(decoded_bytes), None
-        if state.path == _RESET_CREDITS_PATH:
-            return None, _extract_reset_credit_details(decoded_bytes)
-        return None, None
+        if state.forward_task is not None:
+            return state.forward_task
+        if flow.response is None or not _ephemeral_request_invariants_hold(flow, state):
+            return None
+        encoded = _encode_ephemeral_payload(state, flow.response)
+        if encoded is None:
+            return None
+        task = _schedule_ephemeral_forward(state.task_id, state.observation_token, encoded)
+        return task if task is not None else _forward_observation(state.observation_token, encoded)
     finally:
         state.clear_buffer()
 
 
 def release_ephemeral_flow(flow: http.HTTPFlow) -> None:
-    """Discard ephemeral observation buffers without recording a partial body."""
+    """Discard ephemeral observation buffers without forwarding a partial body."""
     state = flow.metadata.pop(_EPHEMERAL_FLOW_STATE, None)
     if isinstance(state, _EphemeralFlowState):
         state.clear_buffer()

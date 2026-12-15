@@ -404,7 +404,6 @@ async fn run_codex_app_server(
         );
         let mut active_input_open = true;
         let mut turn_started_observed = false;
-        let mut _subscription_usage_monitor = None;
         notification_state.allow_historical_usage = can_replay_historical_usage;
 
         #[cfg(feature = "test-support")]
@@ -444,11 +443,8 @@ async fn run_codex_app_server(
                         &mut notification_state,
                     )
                     .await?;
-                    if !turn_started_observed && ingest_result.active_input_ready {
-                        turn_started_observed = true;
-                        _subscription_usage_monitor =
-                            super::subscription_usage_monitor::maybe_start(runtime);
-                    }
+                    turn_started_observed =
+                        turn_started_observed || ingest_result.active_input_ready;
                     if let Some(exit_code) = ingest_result.terminal_exit_code {
                         active_input.close_terminal();
                         break exit_code;

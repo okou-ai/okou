@@ -12,7 +12,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, isNull, or, sql } from "drizzle-orm";
 import { delay } from "signal-timers";
 
 import {
@@ -28,7 +28,7 @@ import {
   prepareCodexResetCreditExpiryRead,
 } from "./codex-reset-credit-expiry.service";
 import {
-  readCodexEphemeralUsage$,
+  runCodexEphemeralUsageTask$,
   selectOfficialEphemeralRunnerTargets$,
   type CodexEphemeralUsageMetrics,
 } from "./codex-ephemeral-usage.service";
@@ -225,22 +225,10 @@ const readProviderUsage$ = command(
     }
 
     if (account.type === "codex-oauth-token") {
-      const owner = { orgId: account.orgId, userId: account.userId };
-      const resetCreditRead = isFeatureEnabled(
-        FeatureSwitchKey.SandboxSubscriptionUsage,
-        args.featureSwitchContext,
-      )
-        ? {
-            ephemeral: true as const,
-            expiry: prepareCodexEphemeralResetCreditExpiry(owner, account),
-          }
-        : {
-            ephemeral: false as const,
-            readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
-              owner,
-              account,
-            ),
-          };
+      const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
+        { orgId: account.orgId, userId: account.userId },
+        account,
+      );
       const bundle = await set(
         resolveCurrentPersonalSubscriptionBundleForApi$,
         credentialRequest(args, "CHATGPT_ACCESS_TOKEN"),
@@ -255,26 +243,12 @@ const readProviderUsage$ = command(
         return null;
       }
       const idToken = bundle.values.get("CHATGPT_ID_TOKEN");
-      if (resetCreditRead.ephemeral) {
-        return await set(
-          readCodexEphemeralUsage$,
-          {
-            accessToken,
-            accountId,
-            idToken,
-            expiry: resetCreditRead.expiry,
-            runnerTargets: args.codexRunnerTargets,
-            metrics: args.metrics,
-          },
-          signal,
-        );
-      }
       return await fetchCodexUsageMetadata(
         {
           accessToken,
           accountId,
           idToken,
-          readResetCreditExpiry: resetCreditRead.readResetCreditExpiry,
+          readResetCreditExpiry,
         },
         signal,
       );
@@ -350,6 +324,15 @@ function subscriptionReadStatus(
   }
   if (!previous) {
     return "available";
+  }
+  // An ephemeral webhook may publish usage before the task finalizes (and
+  // before the sibling reset-credit-details webhook settles). Keep waiting
+  // callers pending until finalization strips pendingRead.
+  if (
+    account.subscriptionUsageCache?.pendingRead?.usageObserved &&
+    readInProgress(account, nowMs)
+  ) {
+    return "pending";
   }
   // Every successful quota publication strictly advances subscriptionUsageCachedAt.
   if (
@@ -447,6 +430,199 @@ const startSubscriptionReads$ = command(
   },
 );
 
+const finalizeEphemeralSubscriptionRead$ = command(
+  async (
+    { get, set },
+    args: {
+      readonly request: SubscriptionRequest;
+      readonly account: AccountRow;
+      readonly pendingRead: PendingRead;
+      readonly nowMs: number;
+      readonly codexAuthRejected: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<{
+    readonly committedRow: AccountRow | undefined;
+    readonly usageObserved: boolean;
+    readonly detailsObserved: boolean;
+  }> => {
+    const { request, account, pendingRead, nowMs, codexAuthRejected } = args;
+    const db = set(writeDb$);
+    const cache = modelProviderAccounts.subscriptionUsageCache;
+    const ownedPendingRead = and(
+      connectedPersonalAccounts(request, account.id),
+      eq(modelProviderAccounts.type, account.type),
+      eq(modelProviderAccounts.needsReconnect, false),
+      sql`${cache}->'pendingRead'->>'id' = ${pendingRead.id}`,
+      sql`${nowDateSql()} < ${timestampWithoutTimeZone(new Date(pendingRead.expiresAtMs))}::timestamp`,
+    );
+    const finalPatch: Partial<ModelProviderSubscriptionUsageCache> = {
+      lastAttemptId: pendingRead.id,
+      ...(codexAuthRejected
+        ? { usageRetryAfterMs: usageAuthRetryAfterMs(nowMs) }
+        : {}),
+    };
+    const previous = db
+      .$with("ephemeral_read_previous")
+      .as(
+        db
+          .select({
+            id: modelProviderAccounts.id,
+            previousCache: modelProviderAccounts.subscriptionUsageCache,
+          })
+          .from(modelProviderAccounts)
+          .where(ownedPendingRead)
+          .for("no key update"),
+      );
+    const [finalized] = await get(runSubscriptionQuery$)(
+      db
+        .with(previous)
+        .update(modelProviderAccounts)
+        .set({
+          subscriptionUsageCache: sql`(${cache} - 'pendingRead') || ${sql.param(finalPatch, cache)}::jsonb`,
+          ...(codexAuthRejected ? { tokenExpiresAt: null } : {}),
+        })
+        .from(previous)
+        .where(eq(modelProviderAccounts.id, previous.id))
+        .returning({
+          row: getTableColumns(modelProviderAccounts),
+          previousCache: previous.previousCache,
+        }),
+      signal,
+    );
+    signal.throwIfAborted();
+    const previousPending = finalized?.previousCache?.pendingRead;
+    return {
+      committedRow: finalized?.row,
+      usageObserved: Boolean(previousPending?.usageObserved),
+      detailsObserved: Boolean(previousPending?.detailsObserved),
+    };
+  },
+);
+
+function extractCodexCredentials(
+  account: AccountRow,
+  bundleResult:
+    | {
+        readonly ok: true;
+        readonly value:
+          | {
+              readonly status: "available";
+              readonly values: ReadonlyMap<string, string>;
+            }
+          | { readonly status: "unavailable" };
+      }
+    | { readonly ok: false; readonly error: unknown },
+): { readonly accountId: string; readonly accessToken: string } | null {
+  if (!bundleResult.ok) {
+    logRefreshProviderError(account, bundleResult.error);
+    return null;
+  }
+  if (bundleResult.value.status !== "available") {
+    return null;
+  }
+  const accountId = bundleResult.value.values.get("CHATGPT_ACCOUNT_ID");
+  const accessToken = bundleResult.value.values.get("CHATGPT_ACCESS_TOKEN");
+  return accountId && accessToken ? { accountId, accessToken } : null;
+}
+
+const refreshCodexEphemeralSubscription$ = command(
+  async (
+    { set },
+    args: RefreshProviderArgs & {
+      readonly request: SubscriptionRequest;
+      readonly pendingRead: PendingRead;
+    },
+    signal: AbortSignal,
+  ): Promise<AccountRow | undefined> => {
+    const { pendingRead, credentials, request } = args;
+    const { account } = credentials;
+    const expiry = prepareCodexEphemeralResetCreditExpiry(
+      { orgId: account.orgId, userId: account.userId },
+      account,
+    );
+    const bundleResult = await settle(
+      set(
+        resolveCurrentPersonalSubscriptionBundleForApi$,
+        credentialRequest(args, "CHATGPT_ACCESS_TOKEN"),
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    const codexCreds = extractCodexCredentials(account, bundleResult);
+
+    if (!codexCreds) {
+      const { committedRow } = await set(
+        finalizeEphemeralSubscriptionRead$,
+        {
+          request,
+          account,
+          pendingRead,
+          nowMs: now(),
+          codexAuthRejected: false,
+        },
+        signal,
+      );
+      return request.accountId !== undefined ? committedRow : undefined;
+    }
+
+    const result = await settle(
+      set(
+        runCodexEphemeralUsageTask$,
+        {
+          orgId: account.orgId,
+          userId: account.userId,
+          accountRowId: account.id,
+          readId: pendingRead.id,
+          accessToken: codexCreds.accessToken,
+          accountId: codexCreds.accountId,
+          expiry,
+          runnerTargets: args.codexRunnerTargets,
+          metrics: args.metrics,
+        },
+        signal,
+      ),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      logRefreshProviderError(account, result.error);
+    } else if (result.value.taskError !== null) {
+      logRefreshProviderError(account, result.value.taskError);
+    }
+
+    const taskResult = result.ok ? result.value : null;
+    const codexAuthRejected = taskResult?.usageObservation?.status === 401;
+    const { committedRow, usageObserved, detailsObserved } = await set(
+      finalizeEphemeralSubscriptionRead$,
+      {
+        request,
+        account,
+        pendingRead,
+        nowMs: now(),
+        codexAuthRejected,
+      },
+      signal,
+    );
+
+    if (taskResult !== null) {
+      const committedCache = committedRow?.subscriptionUsageCache;
+      expiry.afterDispatch({
+        excludeDetails: taskResult.excludeDetails,
+        availableCount: usageObserved
+          ? committedCache?.subscriptionResetCredits
+          : undefined,
+        egressObservation: taskResult.detailsObservation,
+        detailsObserved,
+        committedExpiresAt:
+          committedCache?.subscriptionResetCreditsNextExpiresAt,
+      });
+    }
+    return request.accountId !== undefined ? committedRow : undefined;
+  },
+);
+
 const refreshSubscription$ = command(
   async (
     { get, set },
@@ -460,6 +636,15 @@ const refreshSubscription$ = command(
     // when an empty account was rebound before admission.
     const { pendingRead, credentials, request } = args;
     const { account } = credentials;
+    if (
+      account.type === "codex-oauth-token" &&
+      isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        args.featureSwitchContext,
+      )
+    ) {
+      return await set(refreshCodexEphemeralSubscription$, args, signal);
+    }
     const result = await settle(set(readProviderUsage$, args, signal), signal);
     signal.throwIfAborted();
     if (
