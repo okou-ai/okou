@@ -255,7 +255,7 @@ export async function runPiSandboxAgentLoop(args: {
     sessionRole: "parent",
     ...(args.config.liveContext
       ? {
-          onContextReady(read) {
+          onContextReady(read, steer) {
             const controller = new AbortController();
             let subagentsDirectory: string | undefined;
             try {
@@ -267,7 +267,7 @@ export async function runPiSandboxAgentLoop(args: {
             void publishSandbox(
               {
                 ports: [],
-                context: piContextService(read, subagentsDirectory),
+                context: piContextService(read, subagentsDirectory, steer),
                 log: console.error,
                 ready: () => {
                   return undefined;

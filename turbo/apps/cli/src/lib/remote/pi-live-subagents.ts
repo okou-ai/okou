@@ -12,6 +12,7 @@ import { normalizeSubagentLabel } from "../pi-subagents";
 
 const ID_PATTERN = /^[1-9]\d*$/u;
 const MAX_AGENTS = 32;
+const MAX_RESULT_CHARS = 512;
 const MAX_LINE_BYTES = 16 * 1024 * 1024;
 const DEFAULT_POLL_MS = 250;
 
@@ -59,6 +60,30 @@ function parseSubagentIndex(dirName: string): number | undefined {
   return Number(numeric);
 }
 
+// Only the final assistant text is eligible for the separate Pi control feed.
+function finalText(content: unknown): string | undefined {
+  if (!Array.isArray(content)) return undefined;
+  const visible: string[] = [];
+  for (const block of content) {
+    if (
+      !isRecord(block) ||
+      block.type !== "text" ||
+      typeof block.text !== "string"
+    )
+      continue;
+    const text = block.text.trim();
+    if (!text) continue;
+    if (visible.length) visible.push(" ");
+    for (const char of text) {
+      if (visible.length >= MAX_RESULT_CHARS) {
+        return visible.slice(0, MAX_RESULT_CHARS - 1).join("") + "…";
+      }
+      visible.push(char);
+    }
+  }
+  return visible.join("") || undefined;
+}
+
 class TrackedSubagent {
   readonly id: number;
   readonly directory: string;
@@ -70,6 +95,8 @@ class TrackedSubagent {
   finishedElapsed?: number;
   sawAgentStart = false;
   lastAssistantStopReason?: string;
+  private answer?: string;
+
   streamActivity: SubagentActivity | null = null;
   readonly activeTools = new Map<string, SubagentActivity>();
   stdout?: FileHandle;
@@ -82,6 +109,11 @@ class TrackedSubagent {
     this.id = id;
     this.directory = directory;
     this.startedAt = now;
+  }
+
+  result(): string | undefined {
+    if (this.status === "failed") return "Subagent failed.";
+    return this.status === "completed" ? this.answer : undefined;
   }
 
   activity(): SubagentActivity | null {
@@ -114,6 +146,7 @@ class TrackedSubagent {
       this.task,
       this.status,
       this.activity(),
+      this.result(),
     ]);
   }
 
@@ -231,6 +264,8 @@ class TrackedSubagent {
   private ingestMessageEnd(message: unknown): void {
     if (!isRecord(message) || message.role !== "assistant") return;
     this.streamActivity = null;
+    this.answer =
+      message.stopReason === "stop" ? finalText(message.content) : undefined;
     if (typeof message.stopReason === "string") {
       this.lastAssistantStopReason = message.stopReason;
     }
@@ -266,6 +301,7 @@ class TrackedSubagent {
       case "turn_start": {
         this.sawAgentStart = true;
         this.streamActivity = null;
+        this.answer = undefined;
         this.lastAssistantStopReason = undefined;
         break;
       }
@@ -295,6 +331,7 @@ class TrackedSubagent {
         if (event.willRetry === true) {
           this.activeTools.clear();
           this.streamActivity = null;
+          this.answer = undefined;
           this.lastAssistantStopReason = undefined;
           break;
         }
@@ -399,7 +436,10 @@ async function drainStdout(
 export async function streamPiSubagents(
   runDirectory: string,
   signal: AbortSignal,
-  update: (progress: { subagents: LiveSubagents }) => void,
+  update: (
+    progress: { subagents: LiveSubagents },
+    results: ReadonlyMap<number, string>,
+  ) => void,
   pollIntervalMs = DEFAULT_POLL_MS,
 ): Promise<void> {
   const agents = new Map<string, TrackedSubagent>();
@@ -477,11 +517,13 @@ export async function streamPiSubagents(
           .join("|");
         if (key !== lastKey) {
           lastKey = key;
-          update({
-            subagents: list.map((agent) => {
-              return agent.snapshot(now);
-            }),
+          const results = new Map<number, string>();
+          const subagents = list.map((agent) => {
+            const result = agent.result();
+            if (result) results.set(agent.id, result);
+            return agent.snapshot(now);
           });
+          update({ subagents }, results);
         }
       }
 

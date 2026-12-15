@@ -33,6 +33,9 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { piControlFixture } from "../../../test/fixtures/pi-control";
+import { piContextService } from "../../../lib/remote/agent-context";
+import { publishSandbox } from "../../../lib/remote/sandbox-node";
 import { createSubagentCommand } from "../index";
 import {
   buildProcessEntry,
@@ -47,6 +50,8 @@ vi.mock("node:child_process", async (importOriginal) => {
   return {
     ...original,
     spawn(file: string, args: string[], options: SpawnOptions) {
+      if (file === "/usr/local/bin/runner-rpc-client")
+        return original.spawn(join(helper.root, "missing-rpc"), args, options);
       expect(file).toBe("/usr/local/bin/guest-task-exec");
       if (helper.mode === "missing-helper")
         return original.spawn(
@@ -422,6 +427,112 @@ describe("okou subagent", () => {
     await run("kill", "1");
     await expect(access(dirname(first.stdout))).rejects.toThrow();
     expect((await run("list")).join("\n")).not.toContain(`${first.pid}`);
+  });
+
+  it("routes svc:agent edits by live index and returns final text only to control viewers", async () => {
+    const node = await piControlFixture();
+    vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+    const controller = new AbortController();
+    const publishing = publishSandbox(
+      {
+        ports: [],
+        context: piContextService(
+          () => {
+            return undefined;
+          },
+          join(root, "run-one"),
+          async () => {
+            throw new Error("No active main turn");
+          },
+        ),
+        log: console.error,
+        ready: () => {
+          return undefined;
+        },
+      },
+      controller.signal,
+    );
+    try {
+      await node.register();
+      await run("start", "check the weather");
+      const first = await nextRequest();
+      await run("start", "check the sales");
+      const second = await nextRequest();
+      const viewer = node.connect();
+      const progress = node.connect("S");
+      const schema = object({
+        subagents: array(
+          object({
+            id: number(),
+            status: string(),
+            result: string().optional(),
+          }),
+        ),
+      });
+      const snapshot = async (status: string) => {
+        for (;;) {
+          const frame = schema.parse(await viewer.next("subagents"));
+          if (frame.subagents[1]?.status === status) return frame.subagents;
+        }
+      };
+      await snapshot("running");
+      const edit = (requestId: string, target: number) => {
+        return (
+          JSON.stringify({
+            type: "delegate",
+            requestId,
+            target,
+            message: "use Tuesday sales",
+          }) + "\n"
+        );
+      };
+      viewer.socket.write(edit("sales", 1) + edit("unknown", 999));
+      expect(await viewer.next("delegate")).toMatchObject({
+        requestId: "sales",
+        status: "accepted",
+      });
+      expect(await viewer.next("delegate")).toMatchObject({
+        requestId: "unknown",
+        status: "rejected",
+      });
+      await waitForFile(join(root, "run-one", "2", "stdout"), (text) => {
+        return text.includes("use Tuesday sales");
+      });
+      completion(second.response, "intermediate");
+      const edited = await nextRequest();
+      expect(JSON.stringify(edited.body.messages)).toContain(
+        "use Tuesday sales",
+      );
+      completion(edited.response, "Tuesday: 55 cups");
+      expect(await snapshot("completed")).toEqual([
+        { id: 0, status: "running" },
+        { id: 1, status: "completed", result: "Tuesday: 55 cups" },
+      ]);
+      viewer.socket.write(edit("late", 1));
+      expect(await viewer.next("delegate")).toMatchObject({
+        requestId: "late",
+        status: "rejected",
+      });
+      for (;;) {
+        const frame = schema.parse(await progress.next(undefined));
+        if (frame.subagents[1]?.status === "completed") {
+          expect(frame.subagents[1]).toEqual({ id: 1, status: "completed" });
+          break;
+        }
+      }
+      completion(first.response, "sunny");
+      await waitForRemoval(join(root, "run-one", "1"));
+      expect((await node.connect().next("subagents")).subagents).toContainEqual(
+        expect.objectContaining({
+          id: 1,
+          status: "completed",
+          result: "Tuesday: 55 cups",
+        }),
+      );
+    } finally {
+      controller.abort();
+      await publishing;
+    }
   });
 
   it("uses autonomous model/tool turns, queues repeated steering, and removes temporary logs on completion", async () => {
