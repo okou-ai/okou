@@ -480,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       menu.addItem(item("Logs", action: #selector(showLogs)))
       menu.addItem(item("Settings...", action: #selector(showSettings)))
     }
-    if !model.signedIn {
+    if !model.preparing && !model.signedIn {
       menu.addItem(item("Sign in to Okou", action: #selector(signIn), enabled: !model.busy))
     }
     menu.addItem(.separator())
