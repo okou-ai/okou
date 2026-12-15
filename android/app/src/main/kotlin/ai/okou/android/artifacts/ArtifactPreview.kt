@@ -511,7 +511,7 @@ private fun PreviewContent(
             )
         checkingLocalAudio -> Unit
         (content is ArtifactContent.Media && !content.video) || readableLocalAudio ->
-            key(preview.id) {
+            key(preview?.id) {
                 val audioSource =
                     if (
                         source is ViewerMediaSource.Artifact &&

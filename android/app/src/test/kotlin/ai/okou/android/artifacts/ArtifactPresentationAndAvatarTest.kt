@@ -800,7 +800,7 @@ class ArtifactPresentationAndAvatarTest {
     @Test
     fun sequenceWidePresentationPreservesWebScrollAcrossExpandAndCollapse() =
         withSlidesFixture(includeImage = true) { _, _, _, visit, model, lifecycle ->
-            val page = ArtifactPageState(selectedId = fixture.slides.id)
+            val page = ArtifactPageState(selectedId = visit.entries.first().source)
             compose.setContent { SlidesSequenceHost(model, visit, page, lifecycle, wide = true) }
             val initialView = awaitLoadedWebView(scrollY = 120)
             assertWebScrollAcrossExpandCollapse(initialView)

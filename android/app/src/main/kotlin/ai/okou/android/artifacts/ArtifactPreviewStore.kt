@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.R
+import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.markContentReadStart
@@ -1673,7 +1674,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 readable && canUseLocalPdf(id)
             } else false
         if (image && access.isRasterImage) {
-            holdPinnedContent(
+            holdPinnedContent<ArtifactImageFile>(
                 id = id,
                 access = access,
                 initialAccess = initialAccess,
@@ -1684,7 +1685,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                         access.version,
                         cachedOnly = prepareImage,
                         fallbackCacheKey = access.uploadedImageCacheKey,
-                        block = useFile,
+                        use = useFile,
                     )
                 },
                 buildContent = { state, file, neighboring ->
@@ -1696,7 +1697,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 },
             )
         } else if (pdf && !readableLocalPdf) {
-            holdPinnedContent(
+            holdPinnedContent<ArtifactPdfFile>(
                 id = id,
                 access = access,
                 initialAccess = initialAccess,
@@ -1706,7 +1707,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                         checkNotNull(access.url),
                         access.version,
                         cachedOnly = preparePdf,
-                        block = useFile,
+                        use = useFile,
                     )
                 },
                 buildContent = { _, file, neighboring ->
@@ -1747,7 +1748,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         access: ArtifactAccess,
         initialAccess: ArtifactAccess,
         releaseHandoffPins: () -> Unit,
-        withFile: suspend (suspend (F) -> Unit) -> Unit,
+        withFile: suspend (suspend (F) -> Unit) -> Unit?,
         buildContent: (ArtifactPreviewState, F, Boolean) -> ArtifactContent,
         onAttached: ((ArtifactPreviewState, F) -> Unit)? = null,
     ) {
