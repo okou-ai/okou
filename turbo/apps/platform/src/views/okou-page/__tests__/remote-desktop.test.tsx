@@ -23,7 +23,6 @@ import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockMonotonicNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { waitForAnimationFrame } from "../../../signals/utils.ts";
 
 const context = testContext();
 const pairingKey = Buffer.alloc(32).toString("base64url");
@@ -106,8 +105,10 @@ async function openScreen(stream: TestStream, feedback?: Buffer[]) {
       feedback.push(message);
     }
   }
-  return () => {
-    return send(Buffer.of(1, 0, 0, 0, 4, 255, 216, 255, 217));
+  return async () => {
+    await send(Buffer.of(1, 0, 0, 0, 4, 255, 216, 255, 217));
+    // The peer can advance its frame window after the browser confirms decode.
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
   };
 }
 
@@ -166,17 +167,16 @@ function arrangeDesktop(
     stream: TestStream,
   ) => Promise<(() => Promise<void>) | undefined> = openScreen,
 ) {
-  const decoded: ArrayBuffer[] = [];
   if (!terminal) {
-    context.mocks.browser.dedicatedWorker((message) => {
+    context.mocks.browser.dedicatedWorker((message, emit) => {
       if (
         message &&
         typeof message === "object" &&
         "data" in message &&
         message.data instanceof ArrayBuffer
       ) {
-        decoded.push(message.data);
-        return Promise.resolve(open === openScreen ? "paint" : "ack");
+        emit("ack");
+        return Promise.resolve("paint");
       }
       return Promise.resolve(undefined);
     });
@@ -264,7 +264,6 @@ function arrangeDesktop(
     },
   );
   return {
-    decoded,
     ready: ready.promise,
     disconnect: () => {
       sockets.disconnect(pipeUrl, { code: 1006, wasClean: false });
@@ -272,9 +271,9 @@ function arrangeDesktop(
   };
 }
 
-test("a paired native desktop renders a frame and can switch to view only", async () => {
+test("a paired desktop acknowledges frames and takes keyboard focus only on explicit control", async () => {
   context.mocks.browser.secureContext();
-  const { ready, decoded } = arrangeDesktop();
+  const { ready } = arrangeDesktop();
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
@@ -283,15 +282,14 @@ test("a paired native desktop renders a frame and can switch to view only", asyn
   await (
     await ready
   )();
-  await waitFor(() => {
-    expect(
-      decoded.map((frame) => {
-        return Array.from(new Uint8Array(frame));
-      }),
-    ).toStrictEqual([[255, 216, 255, 217]]);
-  });
+  const display = screen.getByRole("application");
+  expect(display).not.toHaveFocus();
   click(control);
   expect(control).toHaveAttribute("aria-pressed", "false");
+  click(control);
+  expect(display).toHaveFocus();
+  click(control);
+  expect(display).not.toHaveFocus();
 });
 
 test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
@@ -357,7 +355,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   }, context.signal);
   context.mocks.browser.secureContext();
   const visibility = context.mocks.browser.visibilityState("visible");
-  const { ready, disconnect, decoded } = arrangeDesktop();
+  const { ready, disconnect } = arrangeDesktop();
   await setupPage({
     context,
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
@@ -376,14 +374,6 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   );
   const draw = await ready;
   await draw();
-  await waitFor(() => {
-    expect(
-      decoded.map((frame) => {
-        return Array.from(new Uint8Array(frame));
-      }),
-    ).toStrictEqual([[255, 216, 255, 217]]);
-  });
-  await waitForAnimationFrame(context.signal);
   elapsed = 1000;
   await panel.findByText("1 FPS");
   expect(panel.getByText(/^[0-9]+ ms$/u)).toBeInTheDocument();

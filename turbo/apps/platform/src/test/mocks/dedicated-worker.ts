@@ -1,8 +1,11 @@
 import { detach, Reason } from "../../signals/utils.ts";
 
-/** Browser transport boundary; page tests still run the real export command. */
+/** Browser transport boundary; the worker can publish multiple messages per request. */
 export function mockDedicatedWorker(
-  respond: (message: unknown) => Promise<unknown>,
+  respond: (
+    message: unknown,
+    emit: (value: unknown) => void,
+  ) => Promise<unknown>,
   signal: AbortSignal,
 ): () => void {
   const canvas = HTMLCanvasElement.prototype;
@@ -29,7 +32,13 @@ export function mockDedicatedWorker(
     }
 
     private async deliver(message: unknown): Promise<void> {
-      const data = await respond(message);
+      const data = await respond(message, (value) => {
+        this.emit(value);
+      });
+      this.emit(data);
+    }
+
+    private emit(data: unknown) {
       if (data !== undefined && !this.terminated && !signal.aborted) {
         this.dispatchEvent(new MessageEvent("message", { data }));
       }
