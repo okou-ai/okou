@@ -19014,6 +19014,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant1Service {
     @SerialName("resources") RESOURCES,
     @SerialName("all") ALL,
     @SerialName("mac") MAC,
+    @SerialName("control") CONTROL,
 }
 
 @Serializable
@@ -19046,6 +19047,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant2Service {
     @SerialName("resources") RESOURCES,
     @SerialName("all") ALL,
     @SerialName("mac") MAC,
+    @SerialName("control") CONTROL,
 }
 
 @Serializable
@@ -19068,6 +19070,7 @@ enum class SetRemoteDeviceServiceAccessRequestVariant3Service {
     @SerialName("resources") RESOURCES,
     @SerialName("all") ALL,
     @SerialName("mac") MAC,
+    @SerialName("control") CONTROL,
 }
 
 @Serializable
