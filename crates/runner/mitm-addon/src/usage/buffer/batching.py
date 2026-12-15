@@ -18,14 +18,6 @@ from .models import (
 )
 
 
-def resource_event_fits(run_id: str, event: UsageEvent) -> bool:
-    """Reject an oversized immutable source before it enters buffer ownership."""
-    return event.get("protocol") != "x-resource-v1" or (
-        len(event.get("resources", [])) <= MAX_RESOURCE_IDS_PER_BATCH
-        and _payload_size(run_id, [event]) <= MAX_RESOURCE_BATCH_BYTES
-    )
-
-
 def _batch_payload[Event](run_id: str, events: list[Event]) -> dict[str, str | list[Event]]:
     return {"runId": run_id, "events": events}
 
@@ -34,9 +26,16 @@ def _payload_size(run_id: str, events: list[UsageEvent]) -> int:
     return len(encode_webhook_json(_batch_payload(run_id, events)))
 
 
-def source_event_size(event: UsageEvent) -> int:
-    """Size the buffer-owned copy once; legacy batches have no resource byte cap."""
-    return len(encode_webhook_json(event)) if event.get("protocol") else 0
+def source_event_size(run_id: str, event: UsageEvent) -> int | None:
+    """Return the event bytes for packing, zero for legacy, or None if it cannot fit."""
+    if event.get("protocol") != "x-resource-v1":
+        return 0
+    if len(event.get("resources", [])) > MAX_RESOURCE_IDS_PER_BATCH:
+        return None
+    event_bytes = len(encode_webhook_json(event))
+    if _payload_size(run_id, []) + event_bytes > MAX_RESOURCE_BATCH_BYTES:
+        return None
+    return event_bytes
 
 
 def source_event_batches(
