@@ -61,12 +61,16 @@ dependencies, applies database migrations, and seeds development data. Use it
 when setting up local development or repairing that environment; it is not a
 prerequisite for documentation work.
 
-To install dependencies and apply pending migrations separately:
+To initialize a local database manually, set the API environment first.
+The seed step uses development R2 credentials to load the connector catalog
+and `DEV_MODEL_OPENROUTER_KEY` to configure chat. Without that key the seed
+installs a placeholder. Rerun the seed after correcting the credentials.
 
 ```bash
 cd turbo
-pnpm install
+pnpm install --frozen-lockfile
 pnpm -F @okouai/db db:migrate
+pnpm -F api db:dev-seed
 ```
 
 Start the workspace development services from `turbo` with `pnpm dev`. For API
@@ -93,7 +97,7 @@ alive. Vercel owns its separate function lifecycle; this policy does not change 
 
 ### Browser on the host
 
-For a local stack without callback tunnels, keep the browser on the host.
+Use the host browser for both local modes.
 The container publishes only Caddy on `127.0.0.1:8443`. Make sure the two
 development names below resolve to loopback on the host. With a trusted
 [mkcert](https://github.com/FiloSottile/mkcert) CA on the host, generate the
@@ -113,12 +117,11 @@ to enter an existing container.
 Set both Clerk publishable keys in the Platform environment file. In the API
 environment file, set `OKOU_BROWSER_USE_EXTENSION_ID` to the published extension
 UUID as described in the [extension guide](turbo/apps/browser-extension/README.md).
-This is configuration for the managed browser provider. Then run in the container:
+This setting identifies the managed browser provider. After the database setup
+above, start the App and API without a public tunnel or webhook listeners:
 
 ```bash
 cd /workspaces/vm0/turbo
-pnpm install --frozen-lockfile
-pnpm -F @okouai/db db:migrate
 pnpm dev:local
 ```
 
@@ -126,6 +129,36 @@ Open https://app.vm7.ai:8443 in the host browser. Use `pnpm dev:status` to
 check the routes. Stop the stack with Ctrl+C. If another workspace owns 8443,
 set `OKOU_DEV_PORT` to a free port when creating a secondary container.
 Use `dcpf <workspace>` once 8443 is free to forward the canonical port.
+
+### End-to-end chat with a development Runner
+
+Use development credentials and a Stripe sandbox. For a new checkout, run
+`scripts/sync-env.sh` from the repository root before database setup. It
+overwrites local environment files, provisions the SSH key, and sets a shared
+Runner secret and group for the API and deployment script. For manual setup,
+set the same `RUNNER_DEFAULT_GROUP` (`vm0/local-<user>-<machine>`) and random
+`OFFICIAL_RUNNER_SECRET` (`openssl rand -hex 32`) in `scripts/.env.local` and
+`turbo/apps/api/.env.local`. Check the development host, Cloudflare and R2
+settings in [the scripts template](scripts/.env.local.tpl).
+
+1. Stop any existing local stack. From `turbo/`, run `pnpm dev:local --full`.
+   This exposes the development API through a named Cloudflare tunnel to
+   Caddy on loopback port 3043. The API dev script starts the Clerk and Stripe
+   listeners when their CLIs are installed. Check the startup logs for both.
+2. Before signing up, register the URL from `turbo/.dev-clerk-webhook-url`
+   in the Clerk development instance for `organization.created`. If you change
+   `CLERK_WEBHOOK_SIGNING_SECRET`, restart the stack. Check that
+   `curl -fsS "$(cat .dev-tunnel-url)/health"` returns `{"status":"ok"}` from
+   `turbo/`.
+3. In a second terminal in `turbo/`, run `pnpm runner`. It builds the CLI and
+   Runner, deploys to `RUNNER_LOCAL_HOST`, and checks service health. Allow
+   space for the image build plus at least 74 GiB and 8 KiB free afterwards
+   for the first sandbox. The Runner service is transient. Redeploy after
+   a host reboot or a change to the group or secret.
+4. Open the App, sign up with a Clerk test address, complete onboarding and
+   send `hi`. Verify that a reply appears and the Run completes. If the workspace
+   has no credits, check Clerk event delivery. For test top-ups, verify the
+   Stripe sandbox webhook reached `/api/webhooks/stripe` and the balance changed.
 
 ## Verification and Pull Requests
 
