@@ -1836,33 +1836,26 @@ test("Computers is unavailable by direct URL without the beta", async () => {
 });
 
 test("Computers separates workspace capacity from personal chats and opens a device beside the list", async () => {
+  const chat = mockChatLifecycle(context, {
+    threadId: context.resourceId,
+    threadTitle: "Review launch notes",
+    activeRunIds: [runId],
+  });
   mockResourceDevice();
   mockResourceHost();
-  context.mocks.api(runsQueueContract.getQueue, ({ query, respond }) => {
+  context.mocks.api(runsQueueContract.getQueue, ({ respond }) => {
     return respond(200, {
       concurrency: {
         tier: "team",
         limit: 10,
-        active: 2,
-        available: 8,
+        active: 3,
+        available: 7,
         memberUsage: [
-          { userId: "self", displayName: "Alex", active: 1 },
+          { userId: "test-user-123", displayName: "Alex", active: 2 },
           { userId: "peer", displayName: "Jules", active: 1 },
         ],
       },
       runningTasks: [],
-      ...(query.computers === "1"
-        ? {
-            myComputers: [
-              {
-                runId,
-                threadId: deviceId,
-                title: "Review launch notes",
-                activeSince: "2026-10-01T12:00:00.000Z",
-              },
-            ],
-          }
-        : {}),
     });
   });
   await setupPage({
@@ -1870,10 +1863,15 @@ test("Computers separates workspace capacity from personal chats and opens a dev
     path: "/computers",
     featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
-  await screen.findByText("2 / 10 active in workspace");
+  await screen.findByText("3 / 10 active in workspace");
+  await screen.findByText("You · 2");
+  await screen.findByRole("heading", { name: "My active Okou Computers 1" });
   await expect(
-    findFastControl("link", /Review launch notes/),
-  ).resolves.toHaveAttribute("href", "/chats/" + deviceId);
+    findFastControl("link", "Review launch notes"),
+  ).resolves.toHaveAttribute("href", "/chats/" + context.resourceId);
+  chat.completeRun();
+  await screen.findByText("No active Okou Computers");
+  expect(screen.getByText("You · 2")).toBeInTheDocument();
   const usage = await findFastControl("button", "View usage");
   await click(usage);
   expect(usage).toHaveAttribute("aria-expanded", "true");
