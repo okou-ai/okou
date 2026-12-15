@@ -5044,6 +5044,7 @@
     "latency": "Round trip",
     "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
     "offline": "Device unavailable. Check that it’s online.",
+    "options": "Desktop options",
     "popout": "Open in a new tab",
     "received": "Received",
     "release": "Stop control",
@@ -5053,6 +5054,7 @@
     "title": "Desktop",
     "unsupported": "Update Okou Node or Okou Desktop on this computer to use remote desktop.",
     "upload": "Upload",
+    "visibility": "Anyone with access to this computer can see this desktop.",
     "watching": "View only"
   },
   "remoteDevices": {
@@ -6076,6 +6078,7 @@
     "take": "Take control",
     "title": "Terminal",
     "unavailable": "Cannot open this terminal. Choose another or end an unused session.",
+    "visibility": "Anyone with access to this computer can see this terminal.",
     "watching": "Watching"
   },
   "workflows": {

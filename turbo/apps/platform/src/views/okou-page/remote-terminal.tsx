@@ -1,3 +1,4 @@
+import { RemoteSessionBar } from "./remote-session-bar.tsx";
 import {
   Button,
   DropdownMenu,
@@ -265,25 +266,62 @@ function Sessions({
           {tabs[0]?.title}
         </Button>
       )}
-      {current && !control && (
-        <div className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
-          {t(($) => {
-            return $.webTerminal.watching;
-          })}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              send({ type: "take", id: current });
-            }}
-          >
-            {t(($) => {
-              return $.webTerminal.take;
-            })}
-          </Button>
-        </div>
+      {current && (
+        <TerminalSessionBar signals={signals} id={current} control={control} />
       )}
     </>
+  );
+}
+
+function TerminalSessionBar({
+  signals,
+  id,
+  control,
+}: {
+  readonly signals: TerminalSignals;
+  readonly id: string;
+  readonly control: boolean;
+}) {
+  const { t } = useTranslation();
+  const send = useSet(signals.terminalAction$);
+  const take = () => {
+    send({ type: "take", id });
+  };
+  const takeLabel = t(($) => {
+    return $.webTerminal.take;
+  });
+  const create = t(($) => {
+    return $.webTerminal.create;
+  });
+  return (
+    <RemoteSessionBar
+      session="terminal"
+      controlling={control}
+      menu={
+        <>
+          {!control && (
+            <DropdownMenuItem onClick={take}>
+              <SquareTerminal />
+              {takeLabel}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            onClick={() => {
+              send({ type: "create" });
+            }}
+          >
+            <Plus />
+            {create}
+          </DropdownMenuItem>
+        </>
+      }
+    >
+      {!control && (
+        <Button size="sm" variant="outline" onClick={take}>
+          {takeLabel}
+        </Button>
+      )}
+    </RemoteSessionBar>
   );
 }
 

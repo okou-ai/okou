@@ -5015,6 +5015,7 @@
     "latency": "왕복 지연 시간",
     "nativeUnavailable": "화면을 공유할 수 없습니다. 컴퓨터의 데스크톱 세션과 화면 제어 권한을 확인하세요.",
     "offline": "기기가 온라인인지 확인하세요.",
+    "options": "데스크톱 옵션",
     "popout": "새 탭에서 열기",
     "received": "수신량",
     "release": "제어 중지",
@@ -5024,6 +5025,7 @@
     "title": "데스크톱",
     "unsupported": "원격 데스크톱을 사용하려면 이 컴퓨터에서 Okou Node 또는 Okou Desktop을 업데이트하세요.",
     "upload": "업로드",
+    "visibility": "이 컴퓨터에 액세스할 수 있는 사람은 누구나 이 데스크톱의 내용을 볼 수 있습니다.",
     "watching": "보기 전용"
   },
   "remoteDevices": {
@@ -6045,6 +6047,7 @@
     "take": "제어권 가져오기",
     "title": "터미널",
     "unavailable": "다른 터미널을 선택하거나 사용하지 않는 세션을 종료하세요.",
+    "visibility": "이 컴퓨터에 액세스할 수 있는 사람은 누구나 이 터미널의 내용을 볼 수 있습니다.",
     "watching": "보기 전용"
   },
   "workflows": {

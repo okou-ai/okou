@@ -486,7 +486,21 @@ test("switching away from the desktop shortcut releases control without discardi
   });
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
-  expect(input).toHaveAttribute("aria-pressed", "false");
+  expect(input).toHaveAttribute("aria-pressed", "true");
+  const notice = screen.getByText(
+    "Anyone with access to this computer can see this desktop.",
+  );
+  expect(screen.getByText("In control")).toBeVisible();
+  click(await findFastControl("button", "Desktop options"));
+  const remoteInput = await screen.findByText("Remote input");
+  expect(remoteInput).toBeChecked();
+  const stats = await findFastControl("menuitem", "Connection stats");
+  expect(stats).toHaveAttribute("aria-expanded", "false");
+  click(stats);
+  await expect(screen.findByText("Round trip")).resolves.toBeVisible();
+  click(remoteInput);
+  expect(screen.getByText("View only")).toBeVisible();
+  expect(notice).toBeVisible();
   click(input);
   expect(input).toHaveAttribute("aria-pressed", "true");
   click(await findFastControl("button", "Dashboard"));

@@ -5106,6 +5106,7 @@
     "latency": "Andata e ritorno",
     "nativeUnavailable": "Impossibile condividere lo schermo. Controlla la sessione desktop e i permessi di controllo sul computer.",
     "offline": "Verifica che il dispositivo sia online.",
+    "options": "Opzioni desktop",
     "popout": "Apri in una nuova scheda",
     "received": "Ricevuti",
     "release": "Rilascia",
@@ -5115,6 +5116,7 @@
     "title": "Desktop",
     "unsupported": "Aggiorna Okou Node o Okou Desktop su questo computer per usare il desktop remoto.",
     "upload": "Upload",
+    "visibility": "Chiunque abbia accesso a questo computer può vedere questo desktop.",
     "watching": "Sola lettura"
   },
   "remoteDevices": {
@@ -6145,6 +6147,7 @@
     "take": "Prendi il controllo",
     "title": "Terminale",
     "unavailable": "Scegli un altro terminale o chiudi una sessione inutilizzata.",
+    "visibility": "Chiunque abbia accesso a questo computer può vedere questo terminale.",
     "watching": "Osservazione"
   },
   "workflows": {
