@@ -213,7 +213,7 @@ type ReviewRead = (
   id: string,
 ) => MailDraft | undefined | Promise<MailDraft | undefined>;
 
-export function mailReviewStream(ids: readonly string[], read: ReviewRead) {
+function mailReviewStream(ids: readonly string[], read: ReviewRead) {
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const encoder = new TextEncoder();
