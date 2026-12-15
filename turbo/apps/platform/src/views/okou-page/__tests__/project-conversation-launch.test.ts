@@ -412,7 +412,7 @@ test("prompt-link-018 A file-only handoff opens a chat with the privately import
 
 test("the project picker keeps the draft and sends it to the selected cloud project", async () => {
   const campaign = project("⏰ Campaign");
-  const ws = await projectEditor(context, [campaign], { projectPicker: true });
+  const ws = await projectEditor(context, [campaign], { computers: true });
   const message = "Prepare the spring campaign";
   await fill(await findComposerEditor(), message);
   click(await findFastControl("button", "Project"));

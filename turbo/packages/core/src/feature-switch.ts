@@ -69,13 +69,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ComposerProjectPicker]: {
-    maintainer: "ethan@okou.ai",
-    description:
-      "Choose a project above the new chat composer and show its location beside the collapsed automation queue in existing chats.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.ComposerTrayCategories]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -91,7 +84,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.Computers]: {
     maintainer: "ethan@okou.ai",
     description:
-      "View active Okou Computers, manage personal and shared computers, and open connectors and computer controls in the chat sidebar.",
+      "Manage personal and shared computers, view active Okou Computers, open connections in the chat sidebar, and choose projects above the composer.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },

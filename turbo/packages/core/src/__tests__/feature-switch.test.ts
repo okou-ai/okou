@@ -43,7 +43,6 @@ describe("isFeatureEnabled", () => {
   );
   it.each([
     FeatureSwitchKey.ChannelAppDownloads,
-    FeatureSwitchKey.ComposerProjectPicker,
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.HideEmptyForYou,
     FeatureSwitchKey.ChatResponseFeedback,
