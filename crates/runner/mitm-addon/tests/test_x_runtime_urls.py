@@ -151,7 +151,7 @@ def test_x_response_hooks_preserve_billing_without_caching_runtime_urls(
     flow = make_x_pipeline_flow(
         real_flow,
         tmp_path,
-        path=f"{path}?{query}",
+        path=f"{path}{params}?{query}",
         original_url=f"https://api.x.com{path}{params}?{query}#fragment",
         permission=permission,
     )
