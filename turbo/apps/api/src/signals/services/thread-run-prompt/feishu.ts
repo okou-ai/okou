@@ -33,12 +33,16 @@ export function createFeishuThreadPrompt(
       identity.push(`${providerName} open ID: ${context.senderOpenId}`);
     }
     const { prompt, appendSystemPrompt } = feishuPromptFromContext(
-      context,
+      { ...context, conversationHistory: "" },
       await get(featureSwitches$),
     );
     return {
-      userPromptVariables: { message: prompt },
+      userPromptVariables: {
+        channelHistory: context.conversationHistory ?? "",
+        message: prompt,
+      },
       systemPromptVariables: {
+        platform: context.platform,
         integrationContext: appendSystemPrompt,
         channelUserIdentity: identity.join("\n"),
       },

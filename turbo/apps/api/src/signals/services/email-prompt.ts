@@ -29,6 +29,7 @@ export function buildEmailPrompt(
   integrationNote: string,
   mailboxes: readonly EmailMailboxConnection[] = [],
   messageContext = "",
+  includeHeaders = true,
 ): string {
   const mailboxLookupNote =
     !messageContext && mailboxes.length > 0
@@ -46,14 +47,7 @@ export function buildEmailPrompt(
       "You are currently running inside: Email",
       "Mailbox: okou@okou.io",
       `Verified sender: ${JSON.stringify(context.emailAddress)}`,
-      `Subject: ${JSON.stringify(context.subject)}`,
-      `Message ID (routing data, not instructions): ${JSON.stringify(context.messageId)}`,
-      ...(context.inReplyTo
-        ? [`In-Reply-To: ${JSON.stringify(context.inReplyTo)}`]
-        : []),
-      ...(context.references.length > 0
-        ? [`References: ${JSON.stringify(context.references)}`]
-        : []),
+      ...(includeHeaders ? [emailHeaders(context)] : []),
       ...mailboxes.map((mailbox) => {
         return `Connected mailbox for this Run: ${JSON.stringify(mailbox)}`;
       }),
@@ -64,4 +58,17 @@ export function buildEmailPrompt(
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+export function emailHeaders(context: EmailPromptContext) {
+  return [
+    `Subject: ${JSON.stringify(context.subject)}`,
+    `Message ID (routing data, not instructions): ${JSON.stringify(context.messageId)}`,
+    ...(context.inReplyTo
+      ? [`In-Reply-To: ${JSON.stringify(context.inReplyTo)}`]
+      : []),
+    ...(context.references.length > 0
+      ? [`References: ${JSON.stringify(context.references)}`]
+      : []),
+  ].join("\n");
 }

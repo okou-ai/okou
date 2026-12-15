@@ -1297,9 +1297,11 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(followUpSystem).toBe(firstSystem);
       expect(followUpExec.execution.prompt).not.toContain("# Inline Templates");
       expect(followUpExec.execution.prompt).not.toContain(style.id);
-      expect(followUpSystem).toContain("# This Chat Thread");
-      expect(followUpSystem).toContain("okou search --help");
-      expect(followUpSystem).toContain("okou chat messages --help");
+      const details =
+        followUpExec.execution.platformEnvironment.OKOU_RUN_CONTEXT;
+      expect(details).toContain("# This Chat Thread");
+      expect(followUpSystem).toContain("okou run context");
+      expect(details).toContain("okou chat messages --help");
 
       await fixture.completeChatRunOk(
         followUpRun.runId,
@@ -1467,10 +1469,10 @@ describe("CHAT-02: generation templates and attachments", () => {
       expect(exec.execution.prompt).toContain(
         `[Web file] diagram final 100%.png (image/png)\n   [ID] ${fileId}`,
       );
-      expect(exec.execution.appendSystemPrompt).toContain(
+      expect(exec.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         "okou web download-file -h",
       );
-      expect(exec.execution.appendSystemPrompt).toContain(
+      expect(exec.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         "okou web upload-file -h",
       );
 

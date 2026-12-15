@@ -22,7 +22,7 @@ export function createTeamsThreadPrompt(
       return null;
     }
     const material = teamsPromptFromContext(
-      context,
+      { ...context, threadContext: "" },
       await get(featureSwitches$),
     );
     const identity: string[] = [];
@@ -39,6 +39,7 @@ export function createTeamsThreadPrompt(
     }
     return {
       userPromptVariables: {
+        channelHistory: context.threadContext ?? "",
         message: material.prompt,
       },
       systemPromptVariables: {

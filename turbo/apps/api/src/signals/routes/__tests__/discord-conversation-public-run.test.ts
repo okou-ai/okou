@@ -211,7 +211,7 @@ test(
     expect((await inbox.receive(mention)).body.outcome).toBe("accepted");
     const execution = await inbox.nextExecution();
     expect(execution.prompt).toContain("Summarize the release decisions");
-    const history = execution.appendSystemPrompt ?? "";
+    const [history = ""] = execution.prompt.split("# Current message\n");
     expect(history.match(/Decision \d{2}/gu)).toStrictEqual(
       Array.from({ length: 10 }, (_, index) => {
         return `Decision ${String(index + 2).padStart(2, "0")}`;
@@ -289,10 +289,8 @@ test(
     };
     expect((await inbox.receive(referenced)).body.outcome).toBe("accepted");
     const execution = await inbox.nextExecution();
-    expect(execution.appendSystemPrompt).toContain(
-      "Approved rollback checklist",
-    );
-    expect(execution.appendSystemPrompt).not.toMatch(
+    expect(execution.prompt).toContain("Approved rollback checklist");
+    expect(execution.prompt).not.toMatch(
       /Unavailable parent discussion|Unrelated team draft/u,
     );
     await completeDiscordRun(execution);
@@ -560,9 +558,9 @@ test(
     expect((await inbox.receive(referenced)).body.outcome).toBe("accepted");
     const execution = await inbox.nextExecution();
     expect(execution.prompt).toContain(prompt);
-    const [parentHistory, threadHistory] = (
-      execution.appendSystemPrompt ?? ""
-    ).split("# Discord Thread Context");
+    const [parentHistory, threadHistory] = (execution.prompt ?? "").split(
+      "# Discord Thread Context",
+    );
     expect(parentHistory).toContain("# Recent Channel Messages");
     expect(parentHistory?.match(/Prior planning \d{2}/gu)).toHaveLength(10);
     expect(threadHistory?.match(/- RELATIVE_INDEX: -\d+/gu)).toHaveLength(100);

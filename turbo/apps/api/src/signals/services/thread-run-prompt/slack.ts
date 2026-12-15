@@ -22,7 +22,7 @@ export function createSlackThreadPrompt(
       return null;
     }
     const material = slackPromptFromContext({
-      context,
+      context: { ...context, conversationContext: "" },
       featureSwitchContext: await get(featureSwitches$),
     });
     const identity: string[] = [];
@@ -34,6 +34,7 @@ export function createSlackThreadPrompt(
     }
     return {
       userPromptVariables: {
+        channelHistory: context.conversationContext ?? "",
         message: material.prompt,
       },
       systemPromptVariables: {

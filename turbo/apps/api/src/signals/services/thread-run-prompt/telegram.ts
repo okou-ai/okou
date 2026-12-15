@@ -27,7 +27,7 @@ export function createTelegramThreadPrompt(
       return null;
     }
     const material = telegramPromptFromContext(
-      context,
+      { ...context, threadContext: "" },
       { botId, botUsername },
       await get(featureSwitches$),
     );
@@ -45,7 +45,10 @@ export function createTelegramThreadPrompt(
       identity.push(`Telegram language: ${context.senderLanguage}`);
     }
     return {
-      userPromptVariables: { message: material.prompt },
+      userPromptVariables: {
+        channelHistory: context.threadContext ?? "",
+        message: material.prompt,
+      },
       systemPromptVariables: {
         integrationContext: material.appendSystemPrompt,
         channelUserIdentity: identity.join("\n"),

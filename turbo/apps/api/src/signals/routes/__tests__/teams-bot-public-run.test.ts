@@ -485,7 +485,7 @@ test(
         text: "<at>Nova</at> read the historical note",
       }),
     );
-    const history = execution.appendSystemPrompt ?? "";
+    const history = execution.prompt ?? "";
     expect(history).toContain("[Teams file] historical note.txt (text/plain)");
     expect(history).toContain("[Teams attachment ID] historical-attachment");
     const fileId = /\[ID\] (teams_file_[\w-]+)/u.exec(history)?.[1];
@@ -565,7 +565,7 @@ test(
     );
     expect(execution.prompt).toContain("[Web file] spec.png (image/png)");
     expect(execution.prompt).not.toContain(sourceLink);
-    expect(execution.appendSystemPrompt).toContain(
+    expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
       "okou teams download-file -h",
     );
     const fileId = /\[ID\] ([\da-f-]{36})/u.exec(execution.prompt)?.[1];
@@ -738,7 +738,9 @@ test(
     const execution = await fixture.receive(
       inbox.personal("Run after connection commands"),
     );
-    expect(execution.prompt).toBe("Run after connection commands");
+    expect(
+      execution.prompt.endsWith("Run after connection commands"),
+    ).toBeTruthy();
     expect(execution.appendSystemPrompt).toContain("Your name is Okou.");
     await deliver(inbox.personal("/disconnect", "command-disconnect"));
     expect(inbox.userNotices()).toContainEqual(
@@ -820,7 +822,9 @@ test(
     );
     await runs.requestCancelRun(inbox.actor, first.runId, [200]);
     await complete(first);
-    expect((await fixture.next()).prompt).toBe("Wait until a slot frees");
+    expect(
+      (await fixture.next()).prompt.endsWith("Wait until a slot frees"),
+    ).toBeTruthy();
   },
 );
 
@@ -944,14 +948,14 @@ test(
         replyToId: null,
       }),
     );
-    expect(execution.prompt).toBe("@Nova");
-    expect(execution.appendSystemPrompt).toContain("Recent Channel Messages");
-    expect(execution.appendSystemPrompt).toContain("api channel planning");
+    expect(execution.prompt.endsWith("@Nova")).toBeTruthy();
+    expect(execution.prompt).toContain("Recent Channel Messages");
+    expect(execution.prompt).toContain("api channel planning");
     for (const excluded of [
       "start another topic",
       "Microsoft Teams Thread Context",
     ]) {
-      expect(execution.appendSystemPrompt).not.toContain(excluded);
+      expect(execution.prompt).not.toContain(excluded);
     }
     expect(inbox.messages).toStrictEqual([]);
     expect(inbox.reactions).toStrictEqual([
@@ -993,8 +997,9 @@ test(
     expect(execution.prompt).toContain(
       "[Teams file] current-task.txt (text/plain)",
     );
-    expect(execution.prompt).not.toContain("deployment-plan.pdf");
-    expect(execution.prompt).not.toContain("release-checklist.txt");
+    expect(execution.appendSystemPrompt).not.toContain("deployment-plan.pdf");
+    expect(execution.appendSystemPrompt).not.toContain("release-checklist.txt");
+
     for (const expected of [
       "Microsoft Teams Thread Context",
       "Recent Channel Messages",
@@ -1004,10 +1009,16 @@ test(
       "api channel planning",
       "prior-plan",
       "prior-list",
+    ]) {
+      expect(execution.prompt).toContain(expected);
+    }
+    for (const expected of [
       installation.teamsUserPrincipalName,
       installation.teamsThreadId,
     ]) {
-      expect(execution.appendSystemPrompt).toContain(expected);
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        expected,
+      );
     }
     expect(inbox.reactions).toContainEqual({
       id: installation.teamsActivityId,
@@ -1035,9 +1046,9 @@ test(
     );
     const fixture = await inbox.entitled();
     const execution = await fixture.receive(inbox.personal(prompt));
-    expect(execution.prompt).toBe(prompt);
+    expect(execution.prompt.endsWith(prompt)).toBeTruthy();
     for (const text of earlier) {
-      expect(execution.appendSystemPrompt).toContain(text);
+      expect(execution.prompt).toContain(text);
     }
     expect(execution.appendSystemPrompt).not.toContain(prompt);
   },
@@ -1675,7 +1686,7 @@ test(
     expect(outcome).toMatchObject({
       status: "running",
     });
-    expect(execution.prompt).toBe(prompt);
+    expect(execution.prompt.endsWith(prompt)).toBeTruthy();
     for (const field of [
       `Tenant ID: ${tenantId}`,
       `Conversation ID: ${conversation}`,
@@ -1683,7 +1694,7 @@ test(
       `Thread ID: ${activityId}`,
       `Activity ID: ${activityId}`,
     ]) {
-      expect(execution.appendSystemPrompt).toContain(field);
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(field);
     }
     const input = events.find((event) => {
       return (

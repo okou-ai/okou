@@ -846,7 +846,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         }),
       );
       const execution = await envActor.nextExecution();
-      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       const integrationBlock = [
         "# Current Integration",
         "You are currently running inside: Telegram",
@@ -858,8 +858,8 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         "Message thread ID: 9201",
       ].join("\n");
 
-      expect(execution.prompt).toBe(promptText);
-      expect(systemPrompt).toContain(integrationBlock);
+      expect(execution.prompt.endsWith(promptText)).toBeTruthy();
+      expect(runContext).toContain(integrationBlock);
 
       await envActor.completeRun(execution, "Forum topic completed");
       expect(envActor.sent).toHaveLength(1);
@@ -1103,7 +1103,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
           event.eventType === "input.prompt" && event.runId === execution.runId
         );
       });
-      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       const integrationBlock = [
         "# Current Integration",
         "You are currently running inside: Telegram",
@@ -1115,7 +1115,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       ].join("\n");
 
       expect(run.status).toBe("running");
-      expect(execution.prompt).toBe("@official_okou_bot");
+      expect(execution.prompt.endsWith("@official_okou_bot")).toBeTruthy();
       if (promptEvent?.eventType !== "input.prompt") {
         throw new Error("Expected input.prompt event");
       }
@@ -1124,11 +1124,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         kind: "telegram",
         href: "https://t.me/c/99002/101",
       });
-      expect(systemPrompt).toContain("https://example.com/broken-article");
-      expect(systemPrompt).toContain(integrationBlock);
-      expect(systemPrompt).toContain("Telegram username: @alice");
-      expect(systemPrompt).not.toContain("Root message ID:");
-      expect(systemPrompt).not.toContain("Message thread ID:");
+      expect(execution.prompt).toContain("https://example.com/broken-article");
+      expect(runContext).toContain(integrationBlock);
+      expect(runContext).toContain("Telegram username: @alice");
+      expect(runContext).not.toContain("Root message ID:");
+      expect(runContext).not.toContain("Message thread ID:");
     },
   );
 
@@ -1158,7 +1158,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
           event.eventType === "input.prompt" && event.runId === execution.runId
         );
       });
-      const systemPrompt = execution.appendSystemPrompt ?? "";
+      const runContext = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       const integrationBlock = [
         "# Current Integration",
         "You are currently running inside: Telegram",
@@ -1170,7 +1170,9 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         "Root message ID: direct-message:main",
       ].join("\n");
 
-      expect(execution.prompt).toBe("run through official bot");
+      expect(
+        execution.prompt.endsWith("run through official bot"),
+      ).toBeTruthy();
       if (promptEvent?.eventType !== "input.prompt") {
         throw new Error("Expected input.prompt event");
       }
@@ -1179,11 +1181,11 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         kind: "telegram",
         href: "https://t.me/official_okou_bot",
       });
-      expect(systemPrompt).toContain(integrationBlock);
-      expect(systemPrompt).toContain("Telegram display name: Bob");
-      expect(systemPrompt).toContain("Telegram username: @bob");
-      expect(systemPrompt).toContain(`Telegram user ID: ${envActor.senderId}`);
-      expect(systemPrompt).toContain("Telegram language: en");
+      expect(runContext).toContain(integrationBlock);
+      expect(runContext).toContain("Telegram display name: Bob");
+      expect(runContext).toContain("Telegram username: @bob");
+      expect(runContext).toContain(`Telegram user ID: ${envActor.senderId}`);
+      expect(runContext).toContain("Telegram language: en");
 
       await expect(
         runsApi.readThreadRunOutcome(envActor.actor, threadId, execution.runId),
@@ -1209,8 +1211,8 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       );
       const execution = await envActor.nextExecution();
 
-      expect(execution.prompt).toBe(promptText);
-      expect(execution.appendSystemPrompt ?? "").toContain(
+      expect(execution.prompt.endsWith(promptText)).toBeTruthy();
+      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "").toContain(
         "Bot username: @official_okou_bot",
       );
     },
@@ -1357,17 +1359,18 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
       });
       await postOfficialTelegramWebhook(replyUpdate);
       const secondExecution = await envActor.nextExecution();
-      const secondSystemPrompt = secondExecution.appendSystemPrompt ?? "";
+      const secondRunContext =
+        secondExecution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
 
       expect(secondExecution.prompt).toContain(
         "[Replying to @provider_renamed_bot]",
       );
       expect(secondExecution.prompt).toContain("First bot reply");
       expect(secondExecution.prompt).toContain("follow up on the reply chain");
-      expect(secondSystemPrompt).toContain("Message ID: 2202");
-      expect(secondSystemPrompt).toContain("Root message ID: 700");
-      expect(secondSystemPrompt).toContain("Message thread ID: 9201");
-      expect(secondSystemPrompt).toContain("start canonical chain");
+      expect(secondRunContext).toContain("Message ID: 2202");
+      expect(secondRunContext).toContain("Root message ID: 700");
+      expect(secondRunContext).toContain("Message thread ID: 9201");
+      expect(secondExecution.prompt).toContain("start canonical chain");
       expect(threadIdFromExecution(secondExecution)).toBe(firstThreadId);
       expect(secondExecution.nativeContinuation.sessionId).toBe(firstSessionId);
 
@@ -1443,7 +1446,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         envActor.nextExecution(),
         envActor.nextExecution(),
       ]);
-      const freshExecution = runA.prompt.includes("start another chain")
+      const freshExecution = runA.prompt.endsWith("start another chain")
         ? runA
         : runB;
       const continuedExecution = freshExecution === runA ? runB : runA;

@@ -282,7 +282,7 @@ test(
     const execution = await inbox.receive(
       inbox.message("Revise the release deck using the previous chart"),
     );
-    const history = execution.appendSystemPrompt ?? "";
+    const history = execution.prompt ?? "";
     for (const visible of [
       "The earlier report is ready.",
       "[Release deck](https://example.com/deck)",
@@ -331,7 +331,7 @@ test(
     const execution = await inbox.receive(
       inbox.message("Explain the changes to our chat membership"),
     );
-    const history = execution.appendSystemPrompt ?? "";
+    const history = execution.prompt ?? "";
     expect(history).toContain("Ada invited Sam, John, Mary to this chat.");
     expect(history).toContain("Ada updated {missing_field}.");
     expect(history).toContain("小明邀请小红, 小李加入了群聊。");

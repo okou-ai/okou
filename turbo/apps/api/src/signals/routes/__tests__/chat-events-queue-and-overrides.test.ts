@@ -611,8 +611,10 @@ describe("chat-events-model-overrides", () => {
         generationRunId: run1.runId,
       });
       expect(execution2.prompt).not.toContain(priorAnswer);
-      expect(execution2.appendSystemPrompt).toContain(run1.threadId);
-      expect(execution2.appendSystemPrompt).toContain(
+      expect(execution2.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        run1.threadId,
+      );
+      expect(execution2.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `okou chat messages --thread-id ${run1.threadId} --output-dir /tmp/okou-chat-history`,
       );
 

@@ -150,7 +150,7 @@ test(
       const execution = await scene.owner.executionInput(run.runId);
       expect(execution.prompt).toContain(pptx);
       expect(execution.appendSystemPrompt).toContain(
-        "the current message's explicit format (including its selected template format) wins",
+        "Honor explicit format and templates",
       );
       await finish(execution);
     }
@@ -363,7 +363,7 @@ test(
         OKOU_FREE_PRESENTATION_SLIDE_LIMIT: "12",
       });
       expect(free.execution.appendSystemPrompt).toContain(
-        "A presentation may have at most 12 slides",
+        "above 12 slides stop before planning",
       );
       expect(free.execution.appendSystemPrompt).toContain(
         "okou upgrade pro --presentation-limit",

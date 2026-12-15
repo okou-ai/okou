@@ -2503,14 +2503,16 @@ describe("AgentPhone linked Run outcomes", () => {
       const first = await phone.sendPrompt("start session");
       await phone.complete(first.execution);
       const second = await phone.sendPrompt("follow up");
-      expect(second.execution.appendSystemPrompt).toContain(
-        "# Phone Message Context",
+      expect(second.execution.appendSystemPrompt).toBe(
+        first.execution.appendSystemPrompt,
       );
-      expect(second.execution.appendSystemPrompt).toContain("RELATIVE_INDEX");
-      expect(second.execution.appendSystemPrompt).toContain(first.messageId);
-      expect(second.execution.appendSystemPrompt).toContain(
-        "SENDER: {id: BOT}",
-      );
+      expect(
+        second.execution.platformEnvironment.OKOU_RUN_CONTEXT,
+      ).not.toContain("RELATIVE_INDEX");
+      expect(second.execution.prompt).toContain("# Phone Message Context");
+      expect(second.execution.prompt).toContain("RELATIVE_INDEX");
+      expect(second.execution.prompt).toContain(first.messageId);
+      expect(second.execution.prompt).toContain("SENDER: {id: BOT}");
       await phone.complete(second.execution);
       expect(second.execution.nativeContinuation.sessionId).toStrictEqual(
         expect.any(String),
@@ -2662,8 +2664,10 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       const phone = await setupLinkedPhoneRun();
       const first = await phone.sendPrompt("First iMessage thread");
       const threadId = requiredPiSession(first.execution);
-      expect(first.execution.prompt).toBe("First iMessage thread");
-      expect(first.execution.appendSystemPrompt).toContain(
+      expect(
+        first.execution.prompt.endsWith("First iMessage thread"),
+      ).toBeTruthy();
+      expect(first.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `Conversation ID: ${phone.conversationId}`,
       );
       await phone.complete(first.execution);
@@ -2673,8 +2677,10 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
         conversationId: changed,
       });
       const second = await phone.nextRun();
-      expect(second.prompt).toBe("Second iMessage thread");
-      expect(second.appendSystemPrompt).toContain(
+      expect(second.prompt.split("# Current message\n").at(-1)).toBe(
+        "Second iMessage thread",
+      );
+      expect(second.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         `Conversation ID: ${changed}`,
       );
       expect(second.nativeContinuation.sessionId).toBe(threadId);
@@ -2685,9 +2691,15 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
         conversationId: null,
       });
       const third = await phone.nextRun();
-      expect(third.prompt).toBe("Same sender by SMS");
-      expect(third.appendSystemPrompt).toContain("Channel: sms");
-      expect(third.appendSystemPrompt).not.toContain("Conversation ID:");
+      expect(third.prompt.split("# Current message\n").at(-1)).toBe(
+        "Same sender by SMS",
+      );
+      expect(third.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "Channel: sms",
+      );
+      expect(third.platformEnvironment.OKOU_RUN_CONTEXT).not.toContain(
+        "Conversation ID:",
+      );
       expect(third.nativeContinuation.sessionId).toBe(threadId);
       await phone.complete(third);
 
@@ -2703,7 +2715,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
     async () => {
       const phone = await setupLinkedPhoneRun();
       const { execution } = await phone.sendPrompt("/unrecognized_command");
-      expect(execution.prompt).toBe("/unrecognized_command");
+      expect(execution.prompt.endsWith("/unrecognized_command")).toBeTruthy();
       await phone.complete(execution);
     },
   );
@@ -2804,10 +2816,12 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       const phone = await setupLinkedPhoneRun({ channel: "sms" });
       const first = await phone.sendPrompt("start on my phone");
       const threadId = requiredPiSession(first.execution);
-      expect(first.execution.appendSystemPrompt).toContain(
+      expect(first.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         "# Current Integration\nYou are currently running inside: Phone text messaging (iMessage/SMS)",
       );
-      expect(first.execution.appendSystemPrompt).toContain("Channel: sms");
+      expect(first.execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
+        "Channel: sms",
+      );
       await phone.complete(first.execution);
       expect(phone.replies()).toMatchObject([{ body: completionReply }]);
 
@@ -2836,7 +2850,9 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
         ],
       });
       const last = await phone.nextRun();
-      expect(last.prompt).toBe("finish back on my phone");
+      expect(last.prompt.split("# Current message\n").at(-1)).toBe(
+        "finish back on my phone",
+      );
       expect(last.nativeContinuation.sessionId).toBe(threadId);
       await phone.complete(last);
       const rows = await phoneChat.listThreadEventRows(phone.actor, threadId);
@@ -2891,7 +2907,9 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
         );
       });
       const initialDispatches = phone.dispatches().map((dispatch) => {
-        return dispatch.executionContext.prompt;
+        return dispatch.executionContext.prompt
+          .split("# Current message\n")
+          .at(-1);
       });
       await phone.complete(first.execution);
 
@@ -2908,7 +2926,9 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
       expect(third.nativeContinuation.sessionId).toBe(threadId);
       expect(
         phone.dispatches().map((dispatch) => {
-          return dispatch.executionContext.prompt;
+          return dispatch.executionContext.prompt
+            .split("# Current message\n")
+            .at(-1);
         }),
       ).toStrictEqual([
         "first queued prompt",
@@ -2988,7 +3008,7 @@ describe("AgentPhone thread continuity, recovery, and attachments", () => {
         { channel: "mms", mediaUrl },
       );
       const second = await phone.nextRun();
-      expect(second.prompt).toMatch(
+      expect(second.prompt.split("# Current message\n").at(-1)).toMatch(
         /^inspect the same photo again\s+\[Web file\]/u,
       );
       expect(requirePhoneFile(second.prompt)).toBe(fileId);
@@ -3049,7 +3069,7 @@ async function reactWithRunToken(
 }
 
 function expectReactionGuidance(execution: PhoneExecution, messageId: string) {
-  const prompt = execution.appendSystemPrompt ?? "";
+  const prompt = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
   expect(prompt).toContain(`Message ID: ${messageId}`);
   expect(prompt).toContain("okou phone reaction <message-id>");
   expect(prompt).toContain("does not require a separate user request");
@@ -3074,7 +3094,7 @@ async function checkOpeningAddress(text: string, prompt: string) {
   const phone = await setupLinkedPhoneRun();
   const messageId = await groupMessage(phone, text);
   const execution = await phone.nextRun();
-  expect(execution.prompt).toBe(prompt);
+  expect(execution.prompt.endsWith(prompt)).toBeTruthy();
   await phone.complete(execution);
   expect(phone.replies()).toMatchObject([
     {
@@ -3237,16 +3257,18 @@ describe("AgentPhone run reactions and group addressing", () => {
         ],
       });
       const mention = await phone.nextRun();
-      expect(mention.prompt).toBe("@okou");
-      expect(mention.appendSystemPrompt).toContain(archived);
-      expect(mention.appendSystemPrompt).not.toContain(providerOnly);
+      expect(mention.prompt.endsWith("@okou")).toBeTruthy();
+      expect(mention.prompt).toContain(archived);
+      expect(mention.prompt).not.toContain(providerOnly);
       await phone.complete(mention);
 
       await groupMessage(phone, "and schedule it for Monday", {
         mentions: [{ username: "okou" }],
       });
       const scheduled = await phone.nextRun();
-      expect(scheduled.prompt).toBe("and schedule it for Monday");
+      expect(scheduled.prompt.split("# Current message\n").at(-1)).toBe(
+        "and schedule it for Monday",
+      );
       await phone.complete(scheduled);
       const dispatched = phone.dispatches().length;
       await groupMessage(phone, "I think okou would probably know");
@@ -3288,11 +3310,11 @@ describe("AgentPhone run reactions and group addressing", () => {
         }),
       });
       const execution = await phone.nextRun();
-      const prompt = execution.appendSystemPrompt ?? "";
+      const prompt = execution.platformEnvironment.OKOU_RUN_CONTEXT ?? "";
       expect(prompt).toContain(`Group ID: ${groupId}`);
       expect(prompt).toContain(`okou imessage message send --to ${groupId}`);
-      expect(prompt).toContain("okou <channel> --help");
-      expect(prompt).toContain("slack, imessage");
+      expect(execution.appendSystemPrompt).toContain("okou <channel> --help");
+      expect(execution.appendSystemPrompt).toContain("slack, imessage");
 
       // The sender's Clerk profile names them, and their membership answers
       // the Run token's workspace check after the peer signed in.
@@ -3609,10 +3631,10 @@ describe("AgentPhone recovery and changed links", () => {
         recipientRuns.rememberExecution(next.runId, next.sandboxToken);
         return next;
       });
-      expect(execution.appendSystemPrompt).toContain(
+      expect(execution.prompt).toContain(
         "[Phone file] pre-link-photo.jpg (image/jpeg)",
       );
-      expect(execution.appendSystemPrompt).toContain(photoId);
+      expect(execution.prompt).toContain(photoId);
       await accept(
         runPhoneDownloads.download({
           headers: runCliHeaders(execution),
@@ -3658,7 +3680,9 @@ describe("AgentPhone recovery and changed links", () => {
 
       await phone.complete(active);
       const started = await phone.nextRun();
-      expect(started.prompt).toBe("Okou wait for an org run slot");
+      expect(
+        started.prompt.endsWith("Okou wait for an org run slot"),
+      ).toBeTruthy();
       expect(noticesSent()).toHaveLength(1);
     },
   );
@@ -3818,8 +3842,10 @@ describe("AgentPhone iMessage group lifecycle", () => {
         },
       );
       const execution = await phone.nextRun();
-      expect(execution.prompt).toBe("@Okou summarize this thread");
-      expect(execution.appendSystemPrompt).not.toContain(providerOnly);
+      expect(
+        execution.prompt.endsWith("@Okou summarize this thread"),
+      ).toBeTruthy();
+      expect(execution.prompt).not.toContain(providerOnly);
       const heartbeat = await createWebhookCallbackApi(
         context,
       ).requestIntegrationHeartbeat(
@@ -3866,7 +3892,7 @@ describe("AgentPhone iMessage group lifecycle", () => {
       });
       const reply = await phone.nextRun();
       expect(reply.nativeContinuation.sessionId).toBeNull();
-      const stored = reply.appendSystemPrompt ?? "";
+      const stored = reply.prompt ?? "";
       expect(stored).toContain(`Reply to message ID: ${root.answerId}`);
       expect(stored).toContain(
         `- MSG_ID: ${root.messageId}\n- SENDER: {id: ${phone.handle}}\n- DIRECTION: inbound\n\n@Okou summarize this thread`,
@@ -3886,8 +3912,8 @@ describe("AgentPhone iMessage group lifecycle", () => {
       await groupMessage(phone, ambient);
       expect(phone.dispatches()).toHaveLength(0);
       const { execution } = await phone.sendPrompt("What should I prepare?");
-      expect(execution.prompt).toBe("What should I prepare?");
-      expect(execution.appendSystemPrompt).not.toContain(ambient);
+      expect(execution.prompt.endsWith("What should I prepare?")).toBeTruthy();
+      expect(execution.prompt).not.toContain(ambient);
     },
   );
 

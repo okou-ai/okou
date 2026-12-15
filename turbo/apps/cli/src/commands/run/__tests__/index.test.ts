@@ -284,3 +284,33 @@ describe("okou run usage", () => {
     );
   });
 });
+
+describe("okou run context", () => {
+  it("fails closed outside a chat even when inherited details exist", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", undefined);
+    vi.stubEnv("OKOU_RUN_CONTEXT", "Private launch details");
+    await expect(
+      runCommand.parseAsync(["context"], { from: "user" }),
+    ).rejects.toThrow("CLI exit");
+    expect(output).not.toHaveBeenCalled();
+  });
+
+  it("reports absent metadata on older launches without guessing a destination", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-id");
+    vi.stubEnv("OKOU_RUN_CONTEXT", undefined);
+    await runCommand.parseAsync(["context"], { from: "user" });
+    expect(output).toHaveBeenCalledWith(
+      expect.stringContaining("Verify the destination"),
+    );
+  });
+  it("shows only the assigned launch context without requesting another Run", async () => {
+    vi.stubEnv("OKOU_CHAT_THREAD_ID", "thread-id");
+    vi.stubEnv("OKOU_RUN_CONTEXT", "Channel ID: C123");
+    await runCommand.parseAsync(["context", "--json"], { from: "user" });
+    expect(jsonOutput()).toEqual({
+      threadId: "thread-id",
+      context: "Channel ID: C123",
+    });
+    expect(helper.requests).toEqual([]);
+  });
+});

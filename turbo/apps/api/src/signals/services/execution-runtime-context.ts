@@ -77,6 +77,7 @@ function executionPlatform({ run, facts }: ExecutionInput) {
     ...emptyEnvironment(),
     platformEnvironment: {
       OKOU_LIVE_AGENT_CONTEXT: "1",
+      ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),
       ...runPlatformEnvironment(run),
       ...(provider.type === "antigravity"
         ? { OKOU_ANTIGRAVITY_MODEL: provider.upstreamModel }
