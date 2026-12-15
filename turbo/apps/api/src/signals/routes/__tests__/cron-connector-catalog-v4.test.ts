@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
-import { HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import {
   builtinConnectorManualGrantContract,
@@ -40,16 +39,34 @@ import { createRouteMocks } from "./helpers/route-test";
 const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const RUN_SNAPSHOT_PREFIX = `connectors/v${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}/run-snapshots/v1/`;
+const RUN_SNAPSHOT_SUFFIX = ".json.gz";
 
-/** Route connector catalog S3 GET requests through the real SDK to MSW. */
+interface StoredRunSnapshot {
+  readonly bytes: Buffer;
+  readonly contentType: string | null;
+  readonly etag: string;
+}
+
+interface ObservedSnapshotUpload {
+  readonly hash: string;
+  readonly contentType: string | null;
+  readonly ifNoneMatch: string | null;
+}
+
+/** Route connector catalog S3 HEAD, PUT, and GET requests through the real SDK to MSW. */
 function useCatalogR2Http() {
   // Each release sequence has its own catalog source and warmup lifetime.
   const endpoint = `https://${randomUUID()}.r2.example.com`;
   mockEnv("S3_ENDPOINT", endpoint);
   mockEnv("S3_FORCE_PATH_STYLE", "true");
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-  const snapshots = new Map<string, Buffer>();
+  const bucketPathPrefix = `/${encodeURIComponent(bucket)}/`;
+  const snapshots = new Map<string, StoredRunSnapshot>();
+  const snapshotUploads: ObservedSnapshotUpload[] = [];
+  const snapshotReads: string[] = [];
   context.mocks.s3.useRealGetObject.mockReturnValue(true);
+  context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
+  context.mocks.s3.useRealUploads.mockReturnValue(true);
   function objectUrl(key: string): string {
     const encodedKey = key
       .split("/")
@@ -59,15 +76,95 @@ function useCatalogR2Http() {
       .join("/");
     return `${endpoint}/${encodeURIComponent(bucket)}/${encodedKey}`;
   }
+  function snapshotKey(hash: string): string {
+    return `${RUN_SNAPSHOT_PREFIX}${hash}${RUN_SNAPSHOT_SUFFIX}`;
+  }
+  function snapshotIdentity(requestUrl: string): {
+    readonly key: string;
+    readonly hash: string;
+  } {
+    const pathname = new URL(requestUrl).pathname;
+    if (!pathname.startsWith(bucketPathPrefix)) {
+      throw new Error(`Unexpected R2 bucket path: ${pathname}`);
+    }
+    const key = pathname
+      .slice(bucketPathPrefix.length)
+      .split("/")
+      .map((segment) => {
+        return decodeURIComponent(segment);
+      })
+      .join("/");
+    if (
+      !key.startsWith(RUN_SNAPSHOT_PREFIX) ||
+      !key.endsWith(RUN_SNAPSHOT_SUFFIX)
+    ) {
+      throw new Error(`Unexpected R2 snapshot key: ${key}`);
+    }
+    return {
+      key,
+      hash: key.slice(RUN_SNAPSHOT_PREFIX.length, -RUN_SNAPSHOT_SUFFIX.length),
+    };
+  }
   function missingObject() {
     return HttpResponse.xml(
       "<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>",
       { status: 404 },
     );
   }
+  const snapshotUrlPattern = `${objectUrl(RUN_SNAPSHOT_PREFIX)}:snapshot`;
   server.use(
     http.get(objectUrl(CONNECTOR_CATALOG_ACTIVE_KEY), missingObject),
-    http.get(`${objectUrl(RUN_SNAPSHOT_PREFIX)}:snapshot`, missingObject),
+    http.head(snapshotUrlPattern, ({ request }) => {
+      const { key } = snapshotIdentity(request.url);
+      const snapshot = snapshots.get(key);
+      if (snapshot === undefined) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      return new HttpResponse(null, {
+        headers: {
+          "Content-Length": String(snapshot.bytes.byteLength),
+          ...(snapshot.contentType === null
+            ? {}
+            : { "Content-Type": snapshot.contentType }),
+          ETag: snapshot.etag,
+        },
+      });
+    }),
+    http.put(snapshotUrlPattern, async ({ request }) => {
+      const { key, hash } = snapshotIdentity(request.url);
+      const ifNoneMatch = request.headers.get("if-none-match");
+      if (ifNoneMatch === "*" && snapshots.has(key)) {
+        return HttpResponse.xml(
+          "<Error><Code>PreconditionFailed</Code><Message>At least one of the pre-conditions you specified did not hold</Message></Error>",
+          { status: 412 },
+        );
+      }
+      const bytes = Buffer.from(await request.arrayBuffer());
+      const contentType = request.headers.get("content-type");
+      const etag = `"${createHash("md5").update(bytes).digest("hex")}"`;
+      snapshots.set(key, { bytes, contentType, etag });
+      snapshotUploads.push({ hash, contentType, ifNoneMatch });
+      return new HttpResponse(null, {
+        headers: { ETag: etag },
+      });
+    }),
+    http.get(snapshotUrlPattern, ({ request }) => {
+      const { key, hash } = snapshotIdentity(request.url);
+      const snapshot = snapshots.get(key);
+      if (snapshot === undefined) {
+        return missingObject();
+      }
+      snapshotReads.push(hash);
+      return new HttpResponse(new Uint8Array(snapshot.bytes), {
+        headers: {
+          "Content-Length": String(snapshot.bytes.byteLength),
+          ...(snapshot.contentType === null
+            ? {}
+            : { "Content-Type": snapshot.contentType }),
+          ETag: snapshot.etag,
+        },
+      });
+    }),
   );
   function registerObject(key: string, bytes: Buffer): void {
     server.use(
@@ -81,31 +178,9 @@ function useCatalogR2Http() {
       }),
     );
   }
-  const sendStorage = context.mocks.s3.send.getMockImplementation();
-  context.mocks.s3.send.mockImplementation(async (command, options) => {
-    if (
-      command instanceof HeadObjectCommand &&
-      command.input.Key?.startsWith(RUN_SNAPSHOT_PREFIX)
-    ) {
-      if (!snapshots.has(command.input.Key)) {
-        throw Object.assign(new Error("Missing runtime snapshot"), {
-          name: "NotFound",
-        });
-      }
-      return {};
-    }
-    if (
-      command instanceof PutObjectCommand &&
-      command.input.Key?.startsWith(RUN_SNAPSHOT_PREFIX) &&
-      Buffer.isBuffer(command.input.Body)
-    ) {
-      snapshots.set(command.input.Key, command.input.Body);
-      registerObject(command.input.Key, command.input.Body);
-      return {};
-    }
-    return await sendStorage?.(command, options);
-  });
   return {
+    snapshotUploads,
+    snapshotReads,
     registerObject,
     registerMissing(key: string): void {
       server.use(http.get(objectUrl(key), missingObject));
@@ -145,12 +220,14 @@ function useCatalogR2Http() {
       );
       return catalogDigest;
     },
-    readSnapshot(hash: string): unknown {
-      const snapshot = snapshots.get(`${RUN_SNAPSHOT_PREFIX}${hash}.json.gz`);
+    readUploadedSnapshot(hash: string): unknown {
+      const snapshot = snapshots.get(snapshotKey(hash));
       if (snapshot === undefined) {
-        throw new Error("Catalog sync did not publish its runtime snapshot");
+        throw new Error(
+          "Catalog sync did not upload its runtime snapshot over R2 HTTP",
+        );
       }
-      return JSON.parse(gunzipSync(snapshot).toString("utf8"));
+      return JSON.parse(gunzipSync(snapshot.bytes).toString("utf8"));
     },
   };
 }
@@ -212,6 +289,8 @@ describe("connector catalog v4 preparation", () => {
       failureCode: "source-unavailable",
     });
     expect(after.body).toStrictEqual(before.body);
+    expect(catalogStorage.snapshotUploads).toStrictEqual([]);
+    expect(catalogStorage.snapshotReads).toStrictEqual([]);
   });
 
   it("cron-connector-catalog-v4-010 does not expose an MCP transport as an executable HTTP permission bundle", async () => {
@@ -413,6 +492,8 @@ describe("connector catalog v4 preparation", () => {
       );
       const afterCatalog = await accept(catalog.list({ headers }), [200]);
       expect(afterCatalog.body).toStrictEqual(beforeCatalog.body);
+      expect(catalogStorage.snapshotUploads).toStrictEqual([]);
+      expect(catalogStorage.snapshotReads).toStrictEqual([]);
     },
   );
 
@@ -521,7 +602,14 @@ describe("connector catalog v4 preparation", () => {
       );
       expect(initialSync.body.outcome).toBe("accepted");
       await flushWaitUntilForTest();
-      expect(catalogStorage.readSnapshot(initialDigest)).toMatchObject({
+      expect(catalogStorage.snapshotUploads).toStrictEqual([
+        {
+          hash: initialDigest,
+          contentType: "application/gzip",
+          ifNoneMatch: "*",
+        },
+      ]);
+      expect(catalogStorage.readUploadedSnapshot(initialDigest)).toMatchObject({
         hash: initialDigest,
         absentSlugs: ["runtime"],
         entries: [
@@ -531,6 +619,7 @@ describe("connector catalog v4 preparation", () => {
           },
         ],
       });
+      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const firstExecution = await launchAndComplete(
         "Run 1 with Figma and a delisted Runtime connector",
@@ -603,6 +692,8 @@ describe("connector catalog v4 preparation", () => {
           return skill.name;
         }),
       ).not.toContain("figma");
+      await flushWaitUntilForTest();
+      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const rotatedVersion = `20261206-${randomUUID().slice(0, 8)}`;
       const rotatedFigmaSkillVersionId = createHash("sha256")
@@ -669,7 +760,19 @@ describe("connector catalog v4 preparation", () => {
         outcome: "accepted",
         failureCode: null,
       });
-      expect(catalogStorage.readSnapshot(rotatedDigest)).toMatchObject({
+      expect(catalogStorage.snapshotUploads).toStrictEqual([
+        {
+          hash: initialDigest,
+          contentType: "application/gzip",
+          ifNoneMatch: "*",
+        },
+        {
+          hash: rotatedDigest,
+          contentType: "application/gzip",
+          ifNoneMatch: "*",
+        },
+      ]);
+      expect(catalogStorage.readUploadedSnapshot(rotatedDigest)).toMatchObject({
         schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
         hash: rotatedDigest,
         entries: expect.arrayContaining([
@@ -692,6 +795,11 @@ describe("connector catalog v4 preparation", () => {
       const fourthExecution = await launchAndComplete(
         "Run 4 immediately after catalog generation rotation",
       );
+      await flushWaitUntilForTest();
+      expect(catalogStorage.snapshotReads).toStrictEqual([
+        initialDigest,
+        rotatedDigest,
+      ]);
       expect(fourthExecution.secretConnectorMap?.RUNTIME_API_KEY).toBe(
         "runtime",
       );
@@ -833,7 +941,14 @@ describe("connector catalog v4 preparation", () => {
       );
       expect(initialSync.body.outcome).toBe("accepted");
       await flushWaitUntilForTest();
-      expect(catalogStorage.readSnapshot(initialDigest)).toStrictEqual({
+      expect(catalogStorage.snapshotUploads).toStrictEqual([
+        {
+          hash: initialDigest,
+          contentType: "application/gzip",
+          ifNoneMatch: "*",
+        },
+      ]);
+      expect(catalogStorage.readUploadedSnapshot(initialDigest)).toStrictEqual({
         schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
         hash: initialDigest,
         entries: [
@@ -842,6 +957,7 @@ describe("connector catalog v4 preparation", () => {
           }),
         ],
       });
+      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       const firstExecution = await launchAndComplete(
         "Run 1 with custom Slack bundle dependency and builtin Reap",
@@ -871,6 +987,8 @@ describe("connector catalog v4 preparation", () => {
         firstExecution.networkPolicies?.[firstCustomFirewall.firewall.name]
           ?.deny,
       ).toContain("chat:write");
+      await flushWaitUntilForTest();
+      expect(catalogStorage.snapshotReads).toStrictEqual([initialDigest]);
 
       // Rotate catalog to delist Reap while retaining Slack metadata dependency.
       const rotatedVersion = `20261207-${randomUUID().slice(0, 8)}`;
@@ -893,7 +1011,19 @@ describe("connector catalog v4 preparation", () => {
         failureCode: null,
       });
 
-      expect(catalogStorage.readSnapshot(rotatedDigest)).toMatchObject({
+      expect(catalogStorage.snapshotUploads).toStrictEqual([
+        {
+          hash: initialDigest,
+          contentType: "application/gzip",
+          ifNoneMatch: "*",
+        },
+        {
+          hash: rotatedDigest,
+          contentType: "application/gzip",
+          ifNoneMatch: "*",
+        },
+      ]);
+      expect(catalogStorage.readUploadedSnapshot(rotatedDigest)).toMatchObject({
         hash: rotatedDigest,
         entries: [],
         absentSlugs: ["reap"],
@@ -902,6 +1032,11 @@ describe("connector catalog v4 preparation", () => {
       const secondExecution = await launchAndComplete(
         "Run 2 after delisting Reap on rotated generation",
       );
+      await flushWaitUntilForTest();
+      expect(catalogStorage.snapshotReads).toStrictEqual([
+        initialDigest,
+        rotatedDigest,
+      ]);
       expect(secondExecution.connectorRuntimeTargets).toStrictEqual([
         expect.objectContaining({
           kind: "custom",
@@ -916,6 +1051,11 @@ describe("connector catalog v4 preparation", () => {
       const thirdExecution = await launchAndComplete(
         "Run 3 warm reuse with delisted Reap cached as absent",
       );
+      await flushWaitUntilForTest();
+      expect(catalogStorage.snapshotReads).toStrictEqual([
+        initialDigest,
+        rotatedDigest,
+      ]);
       expect(thirdExecution.connectorRuntimeTargets).toStrictEqual(
         secondExecution.connectorRuntimeTargets,
       );
