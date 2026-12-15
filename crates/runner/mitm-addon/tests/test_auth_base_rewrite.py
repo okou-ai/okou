@@ -449,6 +449,17 @@ class TestBuildRewriteUrl:
         )
         assert url == "https://example.com/hook?region=us&q=test&api_key=trusted+key"
 
+    def test_auth_query_preserves_duplicate_base_aliases_and_escapes_delimiters(self):
+        url = auth_base_rewrite.build_rewrite_url(
+            "https://example.com/hook?api_key=old;reg%69on=us;;region=eu",
+            "/",
+            "region=client&cursor=2",
+            {"api_key": "a&b;c=d", "page": "1"},
+        )
+        assert url == (
+            "https://example.com/hook?reg%69on=us;;region=eu&cursor=2&api_key=a%26b%3Bc%3Dd&page=1"
+        )
+
     def test_auth_query_overrides_encoded_base_and_original_query_keys(self):
         url = auth_base_rewrite.build_rewrite_url(
             "https://example.com/hook?api%5Fkey=base&region=us",
