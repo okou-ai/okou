@@ -5,6 +5,7 @@ import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.previewBitmap
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListReadFailure
+import ai.okou.android.chat.ChatReadPhase
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
@@ -854,9 +855,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val events = api.events
         val servedSource = AtomicBoolean()
         val probe = System.getenv("GALLERY_STARTUP_PROBE")
+        val failures = if (probe == null || probe == "normal") 0 else 4
         val requests = AtomicInteger()
         api.events = { request ->
-            if (probe != null && requests.incrementAndGet() == 1) {
+            if (requests.incrementAndGet() <= failures) {
                 MockResponse().setResponseCode(503)
             } else {
                 events(request).also {
@@ -888,10 +890,12 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         }
         try {
             compose.waitUntil(10_000) {
-                // Compose's frame clock does not drive a delayed list retry on Android's paused
-                // looper.
+                // Drive backoff only while a retry is pending, independently of Compose frames.
                 val list = session.value.ready?.chats?.uiState?.value
-                if (list?.listReadFailure == ChatListReadFailure.Retrying) {
+                if (
+                    list?.listPhase == ChatReadPhase.Failed &&
+                        list.listReadFailure == ChatListReadFailure.Retrying
+                ) {
                     shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
                 }
                 compose.onAllNodesWithText(fixture.sourceTitle).fetchSemanticsNodes().isNotEmpty()
@@ -900,7 +904,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 println(
                     "gallery-probe $probe recovered after ${SystemClock.uptimeMillis() - start} virtual ms, reads=${requests.get()}, ${status()}",
                 )
-                assertTrue(requests.get() >= 2)
+                assertTrue(requests.get() > failures)
             }
         } catch (error: ComposeTimeoutException) {
             throw AssertionError("Gallery source title did not appear. ${status()}", error)
