@@ -13,8 +13,12 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { PiAgentControl } from "./pi-agent-control";
 import { streamPiSubagents } from "./pi-live-subagents";
+import {
+  createAntigravitySubagentStream,
+  type AntigravitySubagentOptions,
+} from "./antigravity-live-subagents";
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
-import { uuid } from "zod";
+import { object, uuid } from "zod";
 
 export interface ContextSource {
   readonly control?: PiAgentControl;
@@ -435,16 +439,41 @@ function snapshotService(
   }, progress);
 }
 
+const acpPlanFrameSchema = object({
+  plan: liveProgressSchema.shape.plan.unwrap(),
+}).strict();
+
 export function acpContextService(
   input: Readable,
   stop: () => void,
   signal: AbortSignal,
+  subagents?: AntigravitySubagentOptions,
 ) {
   let current: ContextSnapshot | undefined;
+  let currentPlan: LiveProgress["plan"];
+  let publishProgress: ((value: LiveProgress) => void) | undefined;
+  const subagentStream = subagents
+    ? createAntigravitySubagentStream(subagents)
+    : undefined;
+  const emitProgress = () => {
+    if (!publishProgress) return;
+    const list = subagentStream ? subagentStream.snapshot() : [];
+    if (list.length === 0 && !currentPlan) return;
+    publishProgress({
+      subagents: list,
+      ...(currentPlan ? { plan: currentPlan } : {}),
+    });
+  };
   const lines = createInterface({ input, signal });
   lines.on("line", (line) => {
     try {
-      const data = contextSnapshotSchema.parse(JSON.parse(line));
+      const parsed: unknown = JSON.parse(line);
+      if (record(parsed) && "plan" in parsed && !("runtime" in parsed)) {
+        currentPlan = acpPlanFrameSchema.parse(parsed).plan;
+        emitProgress();
+        return;
+      }
+      const data = contextSnapshotSchema.parse(parsed);
       if (data.runtime === "antigravity") current = data;
     } catch {
       stop();
@@ -453,9 +482,20 @@ export function acpContextService(
   lines.on("close", () => {
     return stop();
   });
+  const progress: ProgressSource = async (progressSignal, update) => {
+    publishProgress = update;
+    if (currentPlan) emitProgress();
+    if (!subagentStream) return;
+    await subagentStream.run(progressSignal, (list) => {
+      update({
+        subagents: list,
+        ...(currentPlan ? { plan: currentPlan } : {}),
+      });
+    });
+  };
   return snapshotService(() => {
     return current;
-  });
+  }, progress);
 }
 
 export function piContextService(
