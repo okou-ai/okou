@@ -11,6 +11,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import { mockNow } from "../../../lib/time.ts";
 import {
   setupPage,
   click,
@@ -742,6 +743,9 @@ test("projects-026 Deleting a Project closes the dialog optimistically and leave
 });
 
 test("After cursor expiry, deleting Research instead of Launch returns Research notes to the ordinary chat list", async () => {
+  const createdAt = "2026-08-21T11:00:00Z";
+  const start = Date.parse(createdAt);
+  mockNow(start, context.signal);
   const ws = await membershipPage(context);
   function deletion(projectId: string, seqId: number): ProjectEvent {
     return {
@@ -750,7 +754,7 @@ test("After cursor expiry, deleting Research instead of Launch returns Research 
       kind: "deleted",
       name: null,
       projectId,
-      createdAt: "2026-08-21T11:00:00Z",
+      createdAt,
     };
   }
   const first = deletion(ws.launch.id, 1);
@@ -779,6 +783,8 @@ test("After cursor expiry, deleting Research instead of Launch returns Research 
     });
   });
   expired = true;
+  // Let the second refresh start outside the thread-list throttle window.
+  mockNow(start + 1000, context.signal);
   context.mocks.ably.trigger("threadListChanged");
   await waitFor(() => {
     checkLocation(ws.review.title!, null);
