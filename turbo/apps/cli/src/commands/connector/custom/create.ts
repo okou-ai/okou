@@ -12,9 +12,7 @@ import { withErrorHandler } from "../../../lib/command/with-error-handler";
 import {
   CALLBACK_PROMPT_GUIDANCE,
   CALLBACK_PROMPT_MAX_LENGTH,
-  connectorActionUrl,
   finalizeActionUrl,
-  printCallbackActionUrlExample,
   printCallbackTurnInstruction,
 } from "../action-url";
 import { getPlatformOrigin } from "../../../lib/platform-url";
@@ -63,8 +61,6 @@ function printCreateResult(
   );
   if (options.callbackPrompt !== undefined) {
     printCallbackTurnInstruction();
-  } else {
-    printCallbackActionUrlExample(connectUrl);
   }
 }
 
@@ -79,7 +75,7 @@ export const createCustomConnectorCommand = new Command()
   .option("--json", "Print the created connector and connectUrl as JSON")
   .option(
     "--callback-prompt <prompt>",
-    `Start the next web chat round with this prompt after connection (max ${CALLBACK_PROMPT_MAX_LENGTH} characters)`,
+    `Required in Web Chat. Continue with this prompt after connection (max ${CALLBACK_PROMPT_MAX_LENGTH} characters)`,
   )
   .addHelpText(
     "after",
@@ -127,7 +123,7 @@ Connector setup
      card for this connector. Do not replace it with the Connectors list URL.
      The user finishes the separate account connection flow, including for
      none and automatic modes.
-  6. When this connection is the only access action needed, add --callback-prompt
+  6. In Web Chat, always add --callback-prompt
      with a brief task and next step. Share connectUrl and end the turn. Okou
      starts the next round after the user completes the connection.
 
@@ -259,12 +255,7 @@ Notes
         options.icon !== undefined
           ? await readCustomConnectorIcon(options.icon)
           : definition.iconDataUrl;
-      const actionUrl = new URL(
-        connectorActionUrl({
-          origin: await getPlatformOrigin(),
-          path: "/connectors",
-        }),
-      );
+      const actionUrl = new URL("/connectors", await getPlatformOrigin());
       // Validate the callback before creating a definition that needs connection.
       const connectUrl = new URL(
         finalizeActionUrl(actionUrl, options.callbackPrompt),

@@ -46,6 +46,28 @@ interface RegisteredRunner {
   readonly url: string;
 }
 
+interface IncomingEphemeralRequest {
+  readonly taskId: string;
+  readonly workload: { readonly argv: readonly string[] };
+  readonly egress?: {
+    readonly rules: readonly Record<string, unknown>[];
+  };
+}
+
+interface EphemeralEgressSummary {
+  readonly requests: readonly {
+    readonly host: string;
+    readonly method: string;
+    readonly path: string;
+    readonly status: number | null;
+    readonly retryAfterSeconds?: number;
+    readonly responseBody?: string;
+    readonly responseBodyTruncated?: boolean;
+  }[];
+  readonly requestsTruncated: boolean;
+  readonly deniedCount: number;
+}
+
 const context = testContext();
 const mocks = createRouteMocks(context);
 
@@ -111,76 +133,61 @@ function codexAuthJson(options: {
   });
 }
 
-function makeEphemeralResponse(
-  taskId: string,
+function makeChatgptUsageJson(
   options: {
     readonly usedPercent?: number;
     readonly planType?: string;
     readonly availableCount?: number | null;
-    readonly excludeDetails?: boolean;
-    readonly detailsStatus?: "fetched" | "excluded" | "unavailable";
-    readonly nextExpiresAt?: string | null;
-    readonly stdout?: string;
-    readonly stderr?: string;
-    readonly status?: "completed" | "timed_out" | "failed";
-    readonly exitCode?: number | null;
-    readonly stdoutTruncated?: boolean;
-    readonly stderrTruncated?: boolean;
-    readonly egress?: {
-      readonly requests: readonly {
-        readonly host: string;
-        readonly method: string;
-        readonly path: string;
-        readonly status: number | null;
-        readonly retryAfterSeconds?: number;
-      }[];
-      readonly requestsTruncated: boolean;
-      readonly deniedCount: number;
-    } | null;
   } = {},
-) {
+): string {
   const usedPercent = options.usedPercent ?? 25;
-  const excludeDetails = options.excludeDetails ?? false;
-  const nextExpiresAt =
-    options.nextExpiresAt === undefined
-      ? excludeDetails
-        ? null
-        : new Date(now() + 7_200_000).toISOString()
-      : options.nextExpiresAt;
-  const detailsStatus =
-    options.detailsStatus ?? (excludeDetails ? "excluded" : "fetched");
-
-  const defaultStdout = JSON.stringify({
-    provider: "codex",
-    status: "ok",
-    snapshot: {
-      planType: options.planType ?? "pro",
-      usage: {
-        fiveHour: {
-          usedPercent,
-          remainingPercent: 100 - usedPercent,
-          resetAt: new Date(now() + 3_600_000).toISOString(),
-          windowSeconds: FIVE_HOURS,
-        },
-        weekly: {
-          usedPercent: 40,
-          remainingPercent: 60,
-          resetAt: new Date(now() + 3 * 24 * 3_600_000).toISOString(),
-          windowSeconds: WEEK,
-        },
+  const availableCount =
+    options.availableCount === undefined ? 2 : options.availableCount;
+  return JSON.stringify({
+    plan_type: options.planType ?? "pro",
+    rate_limit: {
+      primary_window: {
+        used_percent: usedPercent,
+        limit_window_seconds: FIVE_HOURS,
+        reset_at: Math.floor((now() + 3_600_000) / 1000),
       },
-      credits: { balance: 15, unlimited: false },
-      resetCredits: {
-        availableCount:
-          options.availableCount === undefined ? 2 : options.availableCount,
-        nextExpiresAt,
-        detailsStatus,
+      secondary_window: {
+        used_percent: 40,
+        limit_window_seconds: WEEK,
+        reset_at: Math.floor((now() + 3 * 24 * 3_600_000) / 1000),
       },
     },
-    failure: null,
+    credits: { balance: "15", unlimited: false },
+    ...(availableCount === null
+      ? {}
+      : { rate_limit_reset_credits: { available_count: availableCount } }),
   });
+}
 
-  const defaultEgress = {
+function makeChatgptDetailsJson(nextExpiresAt: string | null): string {
+  return JSON.stringify({
+    credits: nextExpiresAt
+      ? [{ status: "available", expires_at: nextExpiresAt }]
+      : [],
+  });
+}
+
+function makeEphemeralResponse(
+  taskId: string,
+  options: {
+    readonly excludeDetails?: boolean;
+    readonly usageBody?: string;
+    readonly detailsBody?: string;
+    readonly stdout?: string;
+    readonly status?: "completed" | "timed_out" | "failed";
+    readonly exitCode?: number | null;
+    readonly egress?: EphemeralEgressSummary | null;
+  } = {},
+) {
+  const excludeDetails = options.excludeDetails ?? false;
+  const usageBody = options.usageBody ?? makeChatgptUsageJson();
+  const detailsBody = options.detailsBody ?? makeChatgptDetailsJson(null);
+  const defaultEgress: EphemeralEgressSummary = {
     requests: excludeDetails
       ? [
           {
@@ -188,6 +195,7 @@ function makeEphemeralResponse(
             method: "GET",
             path: "/backend-api/wham/usage",
             status: 200,
+            responseBody: usageBody,
           },
         ]
       : [
@@ -196,12 +204,14 @@ function makeEphemeralResponse(
             method: "GET",
             path: "/backend-api/wham/usage",
             status: 200,
+            responseBody: usageBody,
           },
           {
             host: "chatgpt.com",
             method: "GET",
             path: "/backend-api/wham/rate-limit-reset-credits",
             status: 200,
+            responseBody: detailsBody,
           },
         ],
     requestsTruncated: false,
@@ -212,13 +222,52 @@ function makeEphemeralResponse(
     taskId,
     status: options.status ?? "completed",
     exitCode: options.exitCode === undefined ? 0 : options.exitCode,
-    stdout: options.stdout ?? defaultStdout,
-    stderr: options.stderr ?? "",
-    stdoutTruncated: options.stdoutTruncated ?? false,
-    stderrTruncated: options.stderrTruncated ?? false,
+    stdout: options.stdout ?? "",
+    stderr: "",
+    stdoutTruncated: false,
+    stderrTruncated: false,
     files: [],
     egress: options.egress === undefined ? defaultEgress : options.egress,
   };
+}
+
+function simulateSuccessfulEphemeralTask(
+  req: IncomingEphemeralRequest,
+  options: {
+    readonly usedPercent?: number;
+    readonly planType?: string;
+    readonly availableCount?: number | null;
+    readonly excludeDetails?: boolean;
+    readonly nextExpiresAt?: string | null;
+    readonly egress?: EphemeralEgressSummary | null;
+  } = {},
+) {
+  const excludeDetails =
+    options.excludeDetails ??
+    req.workload.argv.includes("--exclude-reset-credit-details");
+  expect(req.egress).toBeDefined();
+  expect(req.egress).not.toHaveProperty("observationToken");
+  for (const rule of req.egress?.rules ?? []) {
+    expect(rule).toMatchObject({ captureResponseBody: true });
+  }
+
+  const nextExpiresAt =
+    options.nextExpiresAt === undefined
+      ? excludeDetails
+        ? null
+        : new Date(now() + 7_200_000).toISOString()
+      : options.nextExpiresAt;
+
+  return makeEphemeralResponse(req.taskId, {
+    excludeDetails,
+    usageBody: makeChatgptUsageJson({
+      usedPercent: options.usedPercent,
+      planType: options.planType,
+      availableCount: options.availableCount,
+    }),
+    detailsBody: makeChatgptDetailsJson(nextExpiresAt),
+    egress: options.egress,
+  });
 }
 
 function deferred<T = void>() {
@@ -349,7 +398,7 @@ describe("Codex ephemeral subscription usage routes", () => {
           headers,
           body: {
             switches: {
-              [FeatureSwitchKey.EphemeralSubscriptionUsage]: true,
+              [FeatureSwitchKey.SandboxSubscriptionUsage]: true,
             },
           },
         }),
@@ -431,9 +480,9 @@ describe("Codex ephemeral subscription usage routes", () => {
       registerExcluded(otherGroup, "otherGroup"),
       http.post(saturated.url, async ({ request }) => {
         saturatedCalls += 1;
-        const body = (await request.json()) as { taskId: string };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, { usedPercent: 18 }),
+          simulateSuccessfulEphemeralTask(body, { usedPercent: 18 }),
         );
       }),
     );
@@ -453,8 +502,6 @@ describe("Codex ephemeral subscription usage routes", () => {
       snapshotGeneration: 3,
     });
 
-    // Mark olderDup in the first group stale so only `saturated` is eligible in `group`.
-    // Wait: olderDup was only 5s old, so drain it instead to isolate `saturated` first.
     await registerRunner({
       group,
       runnerId: olderDup.runnerId,
@@ -484,24 +531,16 @@ describe("Codex ephemeral subscription usage routes", () => {
       18,
     );
 
-    // Now switch to dupGroup and verify duplicate hostname resolves strictly to newest runnerId.
+    // Switch to dupGroup and verify duplicate hostname resolves strictly to newest runnerId.
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", dupGroup);
     let newestCalls = 0;
     server.use(
       registerExcluded(olderInDupGroup, "olderDup"),
       http.post(newestInDupGroup.url, async ({ request }) => {
         newestCalls += 1;
-        const body = (await request.json()) as {
-          taskId: string;
-          workload: { argv: string[] };
-        };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, {
-            usedPercent: 27,
-            excludeDetails: body.workload.argv.includes(
-              "--exclude-reset-credit-details",
-            ),
-          }),
+          simulateSuccessfulEphemeralTask(body, { usedPercent: 27 }),
         );
       }),
     );
@@ -621,7 +660,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(direct.calls).toBe(0);
   });
 
-  it("sends exact-path egress rules, maps snapshot metadata, serves warm hits across routes, and excludes reset-credit details while expiry is warm", async () => {
+  it("sends exact-path egress rules with captureResponseBody, serves warm hits across routes, and excludes reset-credit details while expiry is warm", async () => {
     const start = Date.UTC(2030, 5, 2, 12, 0, 0);
     mockNow(start);
     const runner = await setupOfficialRunner();
@@ -633,22 +672,19 @@ describe("Codex ephemeral subscription usage routes", () => {
       exp: Math.floor(start / 1000) + 7200,
       jti: randomUUID(),
     });
-    const seenBodies: Record<string, unknown>[] = [];
+    const seenBodies: IncomingEphemeralRequest[] = [];
     let ephemeralCalls = 0;
 
     server.use(
       http.post(runner.url, async ({ request }) => {
         ephemeralCalls += 1;
-        const body = (await request.json()) as {
-          taskId: string;
-          workload: { argv: string[] };
-        };
-        seenBodies.push(body as unknown as Record<string, unknown>);
+        const body = (await request.json()) as IncomingEphemeralRequest;
+        seenBodies.push(body);
         const excluded = body.workload.argv.includes(
           "--exclude-reset-credit-details",
         );
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, {
+          simulateSuccessfulEphemeralTask(body, {
             usedPercent: ephemeralCalls * 10,
             excludeDetails: excluded,
             nextExpiresAt: excluded ? null : futureExpiry,
@@ -692,6 +728,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(created.body.provider.subscriptionUsage?.fiveHour?.usedPercent).toBe(
       10,
     );
+    expect(seenBodies[0]?.egress).not.toHaveProperty("observationToken");
     expect(seenBodies[0]).toMatchObject({
       limits: { timeoutMs: 18_000 },
       workload: {
@@ -717,6 +754,7 @@ describe("Codex ephemeral subscription usage routes", () => {
               "chatgpt-account-id": "acct-primary",
             },
             stripHeaders: ["cookie"],
+            captureResponseBody: true,
           },
           {
             scheme: "https",
@@ -728,12 +766,13 @@ describe("Codex ephemeral subscription usage routes", () => {
               "chatgpt-account-id": "acct-primary",
             },
             stripHeaders: ["cookie"],
+            captureResponseBody: true,
           },
         ],
       },
       capture: {
-        stdoutMaxBytes: 64 * 1024,
-        stderrMaxBytes: 4 * 1024,
+        stdoutMaxBytes: 0,
+        stderrMaxBytes: 0,
       },
     });
 
@@ -765,6 +804,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(
       forced.body.modelProviders[0]?.subscriptionResetCreditsNextExpiresAt,
     ).toBe(futureExpiry);
+    expect(seenBodies[1]?.egress).not.toHaveProperty("observationToken");
     expect(seenBodies[1]).toMatchObject({
       workload: {
         argv: [
@@ -785,6 +825,7 @@ describe("Codex ephemeral subscription usage routes", () => {
             host: "chatgpt.com",
             methods: ["GET"],
             exactPaths: ["/backend-api/wham/usage"],
+            captureResponseBody: true,
           },
         ],
       },
@@ -853,10 +894,7 @@ describe("Codex ephemeral subscription usage routes", () => {
       seenHosts.length = 0;
       seenTaskIds.length = 0;
       const handle = async (hostname: string, request: Request) => {
-        const body = (await request.json()) as {
-          taskId: string;
-          workload: { argv: string[] };
-        };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         seenHosts.push(hostname);
         seenTaskIds.push(body.taskId);
         const status = seenHosts.length === 1 ? firstStatus : secondStatus;
@@ -864,12 +902,7 @@ describe("Codex ephemeral subscription usage routes", () => {
           return HttpResponse.json({ error: "rejected" }, { status });
         }
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, {
-            usedPercent,
-            excludeDetails: body.workload.argv.includes(
-              "--exclude-reset-credit-details",
-            ),
-          }),
+          simulateSuccessfulEphemeralTask(body, { usedPercent }),
         );
       };
       server.use(
@@ -920,7 +953,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(direct.calls).toBe(0);
   });
 
-  it("rejects malformed, truncated, schemaVersion-polluted, or uncorroborated 200 OK task responses without caching or falling back", async () => {
+  it("rejects malformed, truncated, missing-body, empty-body, or disallowed-details observations without caching or falling back", async () => {
     const runner = await setupOfficialRunner();
     const member = await setupMember(true);
     const direct = blockDirectChatgpt();
@@ -946,24 +979,27 @@ describe("Codex ephemeral subscription usage routes", () => {
 
     const invalidCases: readonly {
       readonly name: string;
-      readonly build: (taskId: string) => Record<string, unknown>;
+      readonly run: (req: IncomingEphemeralRequest) => Record<string, unknown>;
     }[] = [
       {
         name: "mismatched taskId",
-        build: () => {
+        run: () => {
           return makeEphemeralResponse(randomUUID());
         },
       },
       {
-        name: "stdoutTruncated",
-        build: (taskId) => {
-          return makeEphemeralResponse(taskId, { stdoutTruncated: true });
+        name: "timed_out status",
+        run: (req) => {
+          return makeEphemeralResponse(req.taskId, {
+            status: "timed_out",
+            exitCode: null,
+          });
         },
       },
       {
         name: "requestsTruncated",
-        build: (taskId) => {
-          return makeEphemeralResponse(taskId, {
+        run: (req) => {
+          return makeEphemeralResponse(req.taskId, {
             egress: {
               requests: [
                 {
@@ -971,6 +1007,7 @@ describe("Codex ephemeral subscription usage routes", () => {
                   method: "GET",
                   path: "/backend-api/wham/usage",
                   status: 200,
+                  responseBody: makeChatgptUsageJson(),
                 },
               ],
               requestsTruncated: true,
@@ -980,42 +1017,97 @@ describe("Codex ephemeral subscription usage routes", () => {
         },
       },
       {
-        name: "unexpected schemaVersion field in guest stdout",
-        build: (taskId) => {
-          return makeEphemeralResponse(taskId, {
-            stdout: JSON.stringify({
-              schemaVersion: 1,
-              provider: "codex",
-              status: "ok",
-              snapshot: {
-                planType: "pro",
-                usage: null,
-                credits: null,
-                resetCredits: null,
-              },
-              failure: null,
-            }),
+        name: "200 usage response without responseBody",
+        run: (req) => {
+          return makeEphemeralResponse(req.taskId, {
+            egress: {
+              requests: [
+                {
+                  host: "chatgpt.com",
+                  method: "GET",
+                  path: "/backend-api/wham/usage",
+                  status: 200,
+                },
+              ],
+              requestsTruncated: false,
+              deniedCount: 0,
+            },
           });
         },
       },
       {
-        name: "exitCode 0 with error envelope",
-        build: (taskId) => {
-          return makeEphemeralResponse(taskId, {
-            exitCode: 0,
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "error",
-              snapshot: null,
-              failure: { code: "upstream_unavailable", upstreamStatus: 503 },
-            }),
+        name: "200 usage response marked responseBodyTruncated",
+        run: (req) => {
+          return makeEphemeralResponse(req.taskId, {
+            egress: {
+              requests: [
+                {
+                  host: "chatgpt.com",
+                  method: "GET",
+                  path: "/backend-api/wham/usage",
+                  status: 200,
+                  responseBodyTruncated: true,
+                },
+              ],
+              requestsTruncated: false,
+              deniedCount: 0,
+            },
           });
         },
       },
       {
-        name: "ok status without corroborated usage 200",
-        build: (taskId) => {
-          return makeEphemeralResponse(taskId, {
+        name: "empty JSON body in responseBody",
+        run: (req) => {
+          return makeEphemeralResponse(req.taskId, {
+            egress: {
+              requests: [
+                {
+                  host: "chatgpt.com",
+                  method: "GET",
+                  path: "/backend-api/wham/usage",
+                  status: 200,
+                  responseBody: "{}",
+                },
+              ],
+              requestsTruncated: false,
+              deniedCount: 0,
+            },
+          });
+        },
+      },
+      {
+        name: "malformed JSON in responseBody",
+        run: (req) => {
+          return makeEphemeralResponse(req.taskId, {
+            egress: {
+              requests: [
+                {
+                  host: "chatgpt.com",
+                  method: "GET",
+                  path: "/backend-api/wham/usage",
+                  status: 200,
+                  responseBody: "{not-json",
+                },
+              ],
+              requestsTruncated: false,
+              deniedCount: 0,
+            },
+          });
+        },
+      },
+      {
+        name: "exitCode 1 without upstream 4xx/5xx error",
+        run: (req) => {
+          return makeEphemeralResponse(req.taskId, {
+            exitCode: 1,
+          });
+        },
+      },
+      {
+        name: "completed task without host-observed usage 200 even if guest writes stdout",
+        run: (req) => {
+          return makeEphemeralResponse(req.taskId, {
+            stdout: "unexpected guest stdout",
             egress: {
               requests: [],
               requestsTruncated: false,
@@ -1029,8 +1121,8 @@ describe("Codex ephemeral subscription usage routes", () => {
     for (const testCase of invalidCases) {
       server.use(
         http.post(runner.url, async ({ request }) => {
-          const body = (await request.json()) as { taskId: string };
-          return HttpResponse.json(testCase.build(body.taskId));
+          const body = (await request.json()) as IncomingEphemeralRequest;
+          return HttpResponse.json(testCase.run(body));
         }),
       );
       const listed = await accept(
@@ -1043,15 +1135,17 @@ describe("Codex ephemeral subscription usage routes", () => {
       ).toBeNull();
     }
 
-    // Seed a warm reset-credit expiry so the next forced refresh passes --exclude-reset-credit-details,
-    // then return an egress summary that illegally contacted the details endpoint.
+    // Seed a warm reset-credit expiry so the next forced refresh sets excludeDetails=true,
+    // then verify task validation rejects unexpected details egress without corrupting warm expiry.
+    const warmExpiry = new Date(now() + 7_200_000).toISOString();
     server.use(
       http.post(runner.url, async ({ request }) => {
-        const body = (await request.json()) as { taskId: string };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, {
+          simulateSuccessfulEphemeralTask(body, {
             usedPercent: 33,
             excludeDetails: false,
+            nextExpiresAt: warmExpiry,
           }),
         );
       }),
@@ -1063,21 +1157,23 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(
       warmed.body.modelProviders[0]?.subscriptionUsage?.fiveHour?.usedPercent,
     ).toBe(33);
+    expect(
+      warmed.body.modelProviders[0]?.subscriptionResetCreditsNextExpiresAt,
+    ).toBe(warmExpiry);
 
     let sawExcludeFlag = false;
     server.use(
       http.post(runner.url, async ({ request }) => {
-        const body = (await request.json()) as {
-          taskId: string;
-          workload: { argv: string[] };
-        };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         sawExcludeFlag = body.workload.argv.includes(
           "--exclude-reset-credit-details",
         );
         return HttpResponse.json(
           makeEphemeralResponse(body.taskId, {
-            usedPercent: 77,
             excludeDetails: false,
+            detailsBody: makeChatgptDetailsJson(
+              new Date(now() + 1_000_000).toISOString(),
+            ),
           }),
         );
       }),
@@ -1090,6 +1186,15 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(
       rejectedExcluded.body.modelProviders[0]?.subscriptionUsage,
     ).toBeNull();
+    // Original warm expiry remains intact after rejected disallowed-details response.
+    const warmAfterRejected = await accept(
+      member.main().list({ headers }),
+      [200],
+    );
+    expect(
+      warmAfterRejected.body.modelProviders[0]
+        ?.subscriptionResetCreditsNextExpiresAt,
+    ).toBe(warmExpiry);
     expect(direct.calls).toBe(0);
   });
 
@@ -1100,20 +1205,20 @@ describe("Codex ephemeral subscription usage routes", () => {
     const member = await setupMember(true);
     const direct = blockDirectChatgpt();
 
-    let seenArgv: string[] = [];
+    let seenArgv: readonly string[] = [];
     const mountTaskHandler = (
-      respond: (taskId: string, excluded: boolean) => Record<string, unknown>,
+      respond: (
+        req: IncomingEphemeralRequest,
+        excluded: boolean,
+      ) => Record<string, unknown>,
     ) => {
       server.use(
         http.post(runner.url, async ({ request }) => {
-          const body = (await request.json()) as {
-            taskId: string;
-            workload: { argv: string[] };
-          };
+          const body = (await request.json()) as IncomingEphemeralRequest;
           seenArgv = body.workload.argv;
           return HttpResponse.json(
             respond(
-              body.taskId,
+              body,
               body.workload.argv.includes("--exclude-reset-credit-details"),
             ),
           );
@@ -1122,12 +1227,10 @@ describe("Codex ephemeral subscription usage routes", () => {
     };
 
     // 1) Details returns 429 Retry-After: 120 while usage succeeds -> usage cached, cooldown active.
-    mountTaskHandler((taskId, excluded) => {
-      return makeEphemeralResponse(taskId, {
+    mountTaskHandler((req, excluded) => {
+      return simulateSuccessfulEphemeralTask(req, {
         availableCount: 2,
         excludeDetails: excluded,
-        detailsStatus: excluded ? "excluded" : "unavailable",
-        nextExpiresAt: null,
         egress: {
           requests: excluded
             ? [
@@ -1136,6 +1239,7 @@ describe("Codex ephemeral subscription usage routes", () => {
                   method: "GET",
                   path: "/backend-api/wham/usage",
                   status: 200,
+                  responseBody: makeChatgptUsageJson({ availableCount: 2 }),
                 },
               ]
             : [
@@ -1144,6 +1248,7 @@ describe("Codex ephemeral subscription usage routes", () => {
                   method: "GET",
                   path: "/backend-api/wham/usage",
                   status: 200,
+                  responseBody: makeChatgptUsageJson({ availableCount: 2 }),
                 },
                 {
                   host: "chatgpt.com",
@@ -1188,15 +1293,9 @@ describe("Codex ephemeral subscription usage routes", () => {
 
     // 3) 121s later: cooldown expired -> paired 401 failure sets 60s details cooldown.
     mockNow(start + 121_000);
-    mountTaskHandler((taskId) => {
-      return makeEphemeralResponse(taskId, {
+    mountTaskHandler((req) => {
+      return makeEphemeralResponse(req.taskId, {
         exitCode: 1,
-        stdout: JSON.stringify({
-          provider: "codex",
-          status: "error",
-          snapshot: null,
-          failure: { code: "upstream_auth", upstreamStatus: 401 },
-        }),
         egress: {
           requests: [
             {
@@ -1226,8 +1325,8 @@ describe("Codex ephemeral subscription usage routes", () => {
     // 4) 10s after paired 401: details cooldown is active even though probe errored.
     mockNow(start + 131_000);
     const freshExpiry = new Date(start + 7_200_000).toISOString();
-    mountTaskHandler((taskId, excluded) => {
-      return makeEphemeralResponse(taskId, {
+    mountTaskHandler((req, excluded) => {
+      return simulateSuccessfulEphemeralTask(req, {
         availableCount: 2,
         excludeDetails: excluded,
         nextExpiresAt: excluded ? null : freshExpiry,
@@ -1270,8 +1369,8 @@ describe("Codex ephemeral subscription usage routes", () => {
       body: { idempotencyKey: randomUUID() },
     });
     const postConsumeExpiry = new Date(start + 10_800_000).toISOString();
-    mountTaskHandler((taskId, excluded) => {
-      return makeEphemeralResponse(taskId, {
+    mountTaskHandler((req, excluded) => {
+      return simulateSuccessfulEphemeralTask(req, {
         availableCount: 1,
         excludeDetails: excluded,
         nextExpiresAt: excluded ? null : postConsumeExpiry,
@@ -1288,8 +1387,8 @@ describe("Codex ephemeral subscription usage routes", () => {
     ).toBe(postConsumeExpiry);
 
     // 7) Usage returning availableCount === 0 revokes warm expiry -> subsequent probe re-fetches.
-    mountTaskHandler((taskId, excluded) => {
-      return makeEphemeralResponse(taskId, {
+    mountTaskHandler((req, excluded) => {
+      return simulateSuccessfulEphemeralTask(req, {
         availableCount: 0,
         excludeDetails: excluded,
         nextExpiresAt: null,
@@ -1304,8 +1403,8 @@ describe("Codex ephemeral subscription usage routes", () => {
       zeroCount.body.modelProviders[0]?.subscriptionResetCreditsNextExpiresAt,
     ).toBeNull();
 
-    mountTaskHandler((taskId, excluded) => {
-      return makeEphemeralResponse(taskId, {
+    mountTaskHandler((req, excluded) => {
+      return simulateSuccessfulEphemeralTask(req, {
         availableCount: 1,
         excludeDetails: excluded,
         nextExpiresAt: excluded ? null : postConsumeExpiry,
@@ -1330,16 +1429,10 @@ describe("Codex ephemeral subscription usage routes", () => {
     server.use(
       http.post(runner.url, async ({ request }) => {
         ephemeralCalls += 1;
-        const body = (await request.json()) as { taskId: string };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         return HttpResponse.json(
           makeEphemeralResponse(body.taskId, {
             exitCode: 1,
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "error",
-              snapshot: null,
-              failure: { code: "upstream_auth", upstreamStatus: 401 },
-            }),
             egress: {
               requests: [
                 {
@@ -1381,7 +1474,7 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(direct.calls).toBe(0);
   });
 
-  it("ignores uncorroborated guest 401 errors when host egress did not observe 401", async () => {
+  it("ignores guest exit failure when host egress did not observe 401", async () => {
     const start = Date.UTC(2030, 5, 4, 15, 0, 0);
     mockNow(start);
     const runner = await setupOfficialRunner();
@@ -1392,16 +1485,11 @@ describe("Codex ephemeral subscription usage routes", () => {
     server.use(
       http.post(runner.url, async ({ request }) => {
         ephemeralCalls += 1;
-        const body = (await request.json()) as { taskId: string };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         return HttpResponse.json(
           makeEphemeralResponse(body.taskId, {
             exitCode: 1,
-            stdout: JSON.stringify({
-              provider: "codex",
-              status: "error",
-              snapshot: null,
-              failure: { code: "upstream_auth", upstreamStatus: 401 },
-            }),
+            stdout: "unexpected guest error output",
             egress: {
               requests: [
                 {
@@ -1435,14 +1523,14 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(created.body.provider.subscriptionUsage).toBeNull();
     expect(ephemeralCalls).toBe(1);
 
-    // Without host-corroborated 401, usageRetryAfterMs must NOT be armed:
+    // Without a host-observed 401, usageRetryAfterMs must NOT be armed:
     // the very next automatic list immediately retries and caches the real snapshot.
     server.use(
       http.post(runner.url, async ({ request }) => {
         ephemeralCalls += 1;
-        const body = (await request.json()) as { taskId: string };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, { usedPercent: 22 }),
+          simulateSuccessfulEphemeralTask(body, { usedPercent: 22 }),
         );
       }),
     );
@@ -1493,11 +1581,11 @@ describe("Codex ephemeral subscription usage routes", () => {
     server.use(
       http.post(runner.url, async ({ request }) => {
         ephemeralCalls += 1;
-        const body = (await request.json()) as { taskId: string };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         started.resolve();
         await gate.promise;
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, { usedPercent: 55 }),
+          simulateSuccessfulEphemeralTask(body, { usedPercent: 55 }),
         );
       }),
     );
@@ -1519,6 +1607,96 @@ describe("Codex ephemeral subscription usage routes", () => {
     expect(
       res2.body.modelProviders[0]?.subscriptionUsage?.fiveHour?.usedPercent,
     ).toBe(55);
+  });
+
+  it("coalesces a concurrent forced list onto an in-flight ephemeral read and returns complete quota and details to both callers", async () => {
+    const start = Date.UTC(2030, 5, 5, 12, 0, 0);
+    mockNow(start);
+    const runner = await setupOfficialRunner();
+    const member = await setupMember(true);
+    const direct = blockDirectChatgpt();
+
+    // Seed two Codex accounts while runner is unavailable so both IDs exist.
+    server.use(
+      http.post(runner.url, () => {
+        return HttpResponse.json({ error: "busy" }, { status: 503 });
+      }),
+    );
+    const firstId = await connectCodexAccountViaDeviceAuth(
+      member.actor,
+      "acct-mid-join-1",
+    );
+    const secondId = await connectCodexAccountViaDeviceAuth(
+      member.actor,
+      "acct-mid-join-2",
+    );
+
+    const futureExpiry = new Date(start + 7_200_000).toISOString();
+    const firstDispatched = deferred<void>();
+    const releaseFirst = deferred<void>();
+    const dispatched: string[] = [];
+
+    server.use(
+      http.post(runner.url, async ({ request }) => {
+        const body = (await request.json()) as IncomingEphemeralRequest;
+        const externalId = readExternalAccountIdFromBody(body);
+        dispatched.push(externalId);
+        if (externalId === "acct-mid-join-1") {
+          firstDispatched.resolve();
+          await releaseFirst.promise;
+          return HttpResponse.json(
+            simulateSuccessfulEphemeralTask(body, {
+              usedPercent: 88,
+              availableCount: 2,
+              nextExpiresAt: futureExpiry,
+            }),
+          );
+        }
+        // Dispatching acct-mid-join-2 proves the concurrent forced list coalesced
+        // onto acct-mid-join-1's in-flight pendingRead rather than launching a duplicate task.
+        releaseFirst.resolve();
+        return HttpResponse.json(
+          simulateSuccessfulEphemeralTask(body, {
+            usedPercent: 12,
+            availableCount: 0,
+            nextExpiresAt: null,
+          }),
+        );
+      }),
+    );
+
+    const firstDetail = member.subscriptionById().get({
+      headers,
+      params: { id: firstId },
+    });
+    await firstDispatched.promise;
+
+    const forcedList = member.main().list({
+      headers,
+      query: { refresh: "true" },
+    });
+
+    const [detailRes, listRes] = await Promise.all([
+      accept(firstDetail, [200]),
+      accept(forcedList, [200]),
+    ]);
+    expect(dispatched).toStrictEqual(["acct-mid-join-1", "acct-mid-join-2"]);
+    expect(direct.calls).toBe(0);
+    expect(detailRes.body.subscriptionUsage?.fiveHour?.usedPercent).toBe(88);
+    expect(detailRes.body.subscriptionResetCreditsNextExpiresAt).toBe(
+      futureExpiry,
+    );
+    const listedFirst = listRes.body.modelProviders.find((provider) => {
+      return provider.id === firstId;
+    });
+    const listedSecond = listRes.body.modelProviders.find((provider) => {
+      return provider.id === secondId;
+    });
+    expect(listedFirst?.subscriptionUsage?.fiveHour?.usedPercent).toBe(88);
+    expect(listedFirst?.subscriptionResetCreditsNextExpiresAt).toBe(
+      futureExpiry,
+    );
+    expect(listedSecond?.subscriptionUsage?.fiveHour?.usedPercent).toBe(12);
   });
 
   it("bounds 3+ due Codex accounts to concurrency 2 active-first while preserving response order", async () => {
@@ -1559,10 +1737,7 @@ describe("Codex ephemeral subscription usage routes", () => {
 
     server.use(
       http.post(runner.url, async ({ request }) => {
-        const body = (await request.json()) as {
-          taskId: string;
-          workload: { argv: string[] };
-        };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         const externalId = readExternalAccountIdFromBody(body);
         dispatchedAccounts.push(externalId);
         inFlight += 1;
@@ -1577,7 +1752,7 @@ describe("Codex ephemeral subscription usage routes", () => {
         }
         inFlight -= 1;
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, {
+          simulateSuccessfulEphemeralTask(body, {
             usedPercent:
               externalId === "acct-three"
                 ? 30
@@ -1658,10 +1833,7 @@ describe("Codex ephemeral subscription usage routes", () => {
 
     server.use(
       http.post(runner.url, async ({ request }) => {
-        const body = (await request.json()) as {
-          taskId: string;
-          workload: { argv: string[] };
-        };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         const externalId = readExternalAccountIdFromBody(body);
         dispatchedAccounts.push(externalId);
         if (dispatchedAccounts.length === 2) {
@@ -1669,7 +1841,7 @@ describe("Codex ephemeral subscription usage routes", () => {
         }
         await release.promise;
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, { usedPercent: 44 }),
+          makeEphemeralResponse(body.taskId, { excludeDetails: false }),
         );
       }),
     );
@@ -1706,14 +1878,11 @@ describe("Codex ephemeral subscription usage routes", () => {
     const followUpDispatches: string[] = [];
     server.use(
       http.post(runner.url, async ({ request }) => {
-        const body = (await request.json()) as {
-          taskId: string;
-          workload: { argv: string[] };
-        };
+        const body = (await request.json()) as IncomingEphemeralRequest;
         const externalId = readExternalAccountIdFromBody(body);
         followUpDispatches.push(externalId);
         return HttpResponse.json(
-          makeEphemeralResponse(body.taskId, { usedPercent: 66 }),
+          simulateSuccessfulEphemeralTask(body, { usedPercent: 66 }),
         );
       }),
     );

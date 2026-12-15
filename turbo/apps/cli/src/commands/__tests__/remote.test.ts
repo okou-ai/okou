@@ -96,6 +96,40 @@ it("prints exact connection IDs and builds a Chat-scoped approval link from the 
   expect(url.searchParams.get("threadId")).toBe(chatThreadId);
 });
 
+it.each([[], ["--callback-prompt", "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"]])(
+  "rejects a device approval without a real next step (%s)",
+  async (...flags) => {
+    vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
+    vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+    vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+    server.use(
+      http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+        return HttpResponse.json({ chatThreadId, devices });
+      }),
+    );
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw new Error("process.exit called");
+    });
+    await expect(
+      createRemoteCommand().parseAsync(
+        [
+          "request-access",
+          desktopConnectionId,
+          "--reason",
+          "Deploy the test page",
+          ...flags,
+          "--json",
+        ],
+        { from: "user" },
+      ),
+    ).rejects.toThrow("process.exit called");
+    expect(error.mock.calls.flat().join(" ")).toContain("--callback-prompt");
+    expect(log).not.toHaveBeenCalled();
+  },
+);
+
 it("exposes unified exec, upload, download, and pipe subcommands without shell", () => {
   vi.stubEnv("OKOU_TOKEN", "personal-access-token");
   const visibleSubcommands = createRemoteCommand()
@@ -584,6 +618,8 @@ it.each([true, false])(
           ...args,
           "--reason",
           "Build",
+          "--callback-prompt",
+          "Build the app",
           "--json",
         ],
         { from: "user" },
@@ -592,6 +628,8 @@ it.each([true, false])(
         authorizationUrl: string;
       };
       const params = new URL(action.authorizationUrl).searchParams;
+      expect(params.get("callbackPrompt")).toBe("Build the app");
+      expect(params.get("threadId")).toBe(chatThreadId);
       expect(params.get("remoteConnectionApproval")).toBe(desktopConnectionId);
       expect(params.get("remoteService")).toBe(
         batchAccess && args.length ? "fs" : null,
@@ -630,6 +668,8 @@ it("binds a request to the exact service even when another service is allowed", 
       "forward",
       "--reason",
       "Preview",
+      "--callback-prompt",
+      "Check the preview",
       "--json",
     ],
     { from: "user" },

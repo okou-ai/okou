@@ -50,12 +50,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.ChannelAppDownloads]: {
-    maintainer: "yuma@okou.ai",
-    description: "Show the iOS and macOS app download entries in Channels.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.OrgReverification]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -320,10 +314,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
-  [FeatureSwitchKey.EphemeralSubscriptionUsage]: {
+  [FeatureSwitchKey.SandboxSubscriptionUsage]: {
     maintainer: "liangyou@okou.ai",
     description:
-      "Refresh personal subscription usage on demand through official Runner ephemeral tasks instead of direct API HTTP requests.",
+      "Collect personal subscription quota and plan metadata via sandboxes (running sandboxes and on-demand ephemeral sandboxes) instead of direct API HTTP requests.",
     enabled: false,
   },
   [FeatureSwitchKey.LarkIntegration]: {

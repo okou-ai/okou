@@ -894,5 +894,5 @@ the UI genuinely needs.
   module-state, and import boundaries.
 - [Platform testing](app/app-testing.md) defines page setup and user-visible
   assertions for behavior verification.
-- [ccstate patterns and best practices](../.claude/skills/ccstate/SKILL.md)
+- [Platform ccstate](app/platform-ccstate.md)
   documents the concrete ccstate APIs and implementation patterns.

@@ -38,7 +38,6 @@
     "now": "Ahora",
     "peak": "Pico {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Latencia del entorno",
     "secondsAgo": "Hace 30 s",
     "speedHistory": "Velocidad de salida",
     "title": "Contexto usado",
@@ -5107,6 +5106,7 @@
     "latency": "Ida y vuelta",
     "nativeUnavailable": "No se puede compartir la pantalla. Revisa la sesión de escritorio y los permisos de control en el equipo.",
     "offline": "Comprueba que el dispositivo esté en línea.",
+    "options": "Opciones del escritorio",
     "popout": "Abrir en otra pestaña",
     "received": "Recibido",
     "release": "Soltar control",
@@ -5114,8 +5114,9 @@
     "sent": "Enviado",
     "stats": "Estadísticas de conexión",
     "title": "Escritorio",
-    "unsupported": "Actualiza Okou Desktop para usar el escritorio remoto.",
+    "unsupported": "Actualiza Okou Node u Okou Desktop en este equipo para usar el escritorio remoto.",
     "upload": "Subida",
+    "visibility": "Cualquier persona con acceso a este equipo puede ver este escritorio.",
     "watching": "Solo ver"
   },
   "remoteDevices": {
@@ -6146,6 +6147,7 @@
     "take": "Tomar el control",
     "title": "Terminal",
     "unavailable": "Elige otro terminal o cierra una sesión sin usar.",
+    "visibility": "Cualquier persona con acceso a este equipo puede ver este terminal.",
     "watching": "Observando"
   },
   "workflows": {
@@ -6841,7 +6843,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Conecta con {{displayName}} a través de estos canales",
       "title": "Dónde trabaja {{displayName}}"
     },
     "slack": {

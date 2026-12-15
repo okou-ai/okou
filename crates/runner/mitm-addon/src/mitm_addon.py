@@ -52,11 +52,13 @@ import aws_sigv4_hash_executor
 import builtin_connector_diagnostics
 import builtin_host_policy
 import codex_model_catalog_cache
+import codex_subscription_usage
 import connection_endpoints
 import connector_diagnostics
 import connector_intent
 import custom_http
 import data_router
+import ephemeral_body_capture
 import ephemeral_registry
 import firewall_auth_config
 import flow_metadata
@@ -797,6 +799,8 @@ def _handle_ephemeral_request(
         *((name, value) for name, value in fields if name.lower() not in removed),
         *rule.inject_headers,
     )
+    if index is not None and rule.capture_response_body:
+        ephemeral_body_capture.prepare(flow)
 
 
 _EPHEMERAL_RETRY_AFTER_STATUS_CODES = frozenset({429, 503})
@@ -811,8 +815,11 @@ def _ephemeral_retry_after_seconds(response: http.Response) -> int | None:
     return ephemeral_registry.parse_retry_after_seconds(values[0])
 
 
-def _finish_ephemeral_http(flow: http.HTTPFlow) -> None:
+def _finish_ephemeral_http(flow: http.HTTPFlow, *, completed: bool) -> None:
     _ephemeral_body_budget.release_from_flow(flow)
+    response_body, response_body_truncated = ephemeral_body_capture.finish(
+        flow, completed=completed
+    )
     observation = flow.metadata.pop(_EPHEMERAL_OBSERVATION, None)
     if observation is not None and flow.response is not None:
         client_ip, registration, index = observation
@@ -822,6 +829,8 @@ def _finish_ephemeral_http(flow: http.HTTPFlow) -> None:
             index,
             flow.response.status_code,
             retry_after_seconds=_ephemeral_retry_after_seconds(flow.response),
+            response_body=response_body,
+            response_body_truncated=response_body_truncated,
         )
     header_auth_response.take(flow)
 
@@ -2059,6 +2068,7 @@ async def request(flow: http.HTTPFlow) -> None:
         aws_sigv4_body_admission.release_from_flow(flow)
         public_destination_body_admission.release_from_flow(flow)
         managed_openrouter.release_from_flow(flow)
+        codex_subscription_usage.release_flow(flow)
         terminal_usage.release_tracked_flow(flow)
         raise
     finally:
@@ -2075,9 +2085,11 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     if request_classification.EPHEMERAL_FLOW in flow.metadata:
         if flow.response is not None:
             if flow.response.status_code == _HTTP_SWITCHING_PROTOCOLS:
+                ephemeral_body_capture.release(flow)
                 flow.kill()
             else:
-                flow.response.stream = True
+                observer = ephemeral_body_capture.make_stream_observer(flow)
+                flow.response.stream = observer if observer is not None else True
         return
     codex_model_catalog_cache.observe_authenticated_models_etag(flow)
     if not codex_model_catalog_cache.handle_response_headers(flow):
@@ -2118,6 +2130,7 @@ def _release_terminal_flow_state(
     request_streaming.release_request_stream_state(flow)
     connector_diagnostics.release_flow_state(flow)
     codex_model_catalog_cache.release_flow_state(flow)
+    codex_subscription_usage.release_flow(flow)
     response_streaming.release_response_stream_state(flow)
     auth_base_forwarder.release_forward_request_admission_from_flow(flow)
     public_destination_body_admission.release_from_flow(flow)
@@ -2154,7 +2167,7 @@ async def responseinspection(flow: http.HTTPFlow) -> None:
 
 def response(flow: http.HTTPFlow) -> Awaitable[None] | None:
     if request_classification.EPHEMERAL_FLOW in flow.metadata:
-        _finish_ephemeral_http(flow)
+        _finish_ephemeral_http(flow, completed=True)
         return None
     return _run_http_terminal_hook(flow, response_hook=True)
 
@@ -2332,6 +2345,7 @@ def _finish_response_handling(
     if not model_websocket_usage.is_enabled(flow):
         run_usage.observe_terminal_http(flow)
         subscription_usage.report_http(flow, latency_ms=latency_ms)
+    codex_subscription_usage.finalize_response(flow)
 
     terminal_usage.report_model_provider_usage_once(flow, run_id)
 
@@ -2358,7 +2372,7 @@ def _finish_response_handling(
 
 def error(flow: http.HTTPFlow) -> Awaitable[None] | None:
     if request_classification.EPHEMERAL_FLOW in flow.metadata:
-        _finish_ephemeral_http(flow)
+        _finish_ephemeral_http(flow, completed=False)
         return None
     websocket_inspection.release(flow)
     return _run_http_terminal_hook(flow, response_hook=False)
@@ -2490,6 +2504,7 @@ def done():
 
 
 def _drain_addon_workers() -> None:
+    codex_subscription_usage.shutdown()
     platform_http_transport.close_transport()
     managed_upload.close_all()
     try:

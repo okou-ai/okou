@@ -589,6 +589,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let managed: Bool?
     public let ownerAccess: Bool?
     public let supportsResources: Bool?
+    public let desktopUpdateRequired: Bool?
     public let unifiedAccess: Bool?
     public let batchAccess: Bool?
     public let services: [ServicesElement]?
@@ -605,6 +606,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       managed: Bool? = nil,
       ownerAccess: Bool? = nil,
       supportsResources: Bool? = nil,
+      desktopUpdateRequired: Bool? = nil,
       unifiedAccess: Bool? = nil,
       batchAccess: Bool? = nil,
       services: [ServicesElement]? = nil,
@@ -620,6 +622,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.managed = managed
       self.ownerAccess = ownerAccess
       self.supportsResources = supportsResources
+      self.desktopUpdateRequired = desktopUpdateRequired
       self.unifiedAccess = unifiedAccess
       self.batchAccess = batchAccess
       self.services = services
@@ -637,6 +640,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case managed = "managed"
       case ownerAccess = "ownerAccess"
       case supportsResources = "supportsResources"
+      case desktopUpdateRequired = "desktopUpdateRequired"
       case unifiedAccess = "unifiedAccess"
       case batchAccess = "batchAccess"
       case services = "services"
@@ -662,6 +666,8 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
       ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
+      desktopUpdateRequired = try container.decodeIfPresent(
+        Bool.self, forKey: .desktopUpdateRequired)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
       batchAccess = try container.decodeIfPresent(Bool.self, forKey: .batchAccess)
       services = try container.decodeIfPresent([ServicesElement].self, forKey: .services)
@@ -680,6 +686,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(managed, forKey: .managed)
       try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
+      try container.encodeIfPresent(desktopUpdateRequired, forKey: .desktopUpdateRequired)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
       try container.encodeIfPresent(services, forKey: .services)

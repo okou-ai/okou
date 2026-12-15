@@ -6,7 +6,11 @@ import {
 } from "../../../lib/api/domains/connectors";
 import { getPlatformOrigin } from "../../../lib/platform-url";
 import { isPaidToolEnabled } from "../../../lib/command/paid-tools";
-import { connectorActionUrl } from "../../connector/action-url";
+import {
+  connectorSetupAction,
+  printConnectorSetup,
+  connectorActionCallbackAvailable,
+} from "../../connector/action-url";
 import {
   isRunBoundConnectorContext,
   resolveRunConnectorAccountLookups,
@@ -128,8 +132,7 @@ interface GenerationCandidate {
   reason: string;
   account?: string;
   authMethod?: string;
-  actionLabel?: string;
-  actionUrl?: string;
+  action?: { label: string; setup: ReturnType<typeof connectorSetupAction> };
 }
 
 function getBuiltInCommand(
@@ -172,12 +175,15 @@ function toCurrentCandidate(params: {
     reason: hasSavedAccounts
       ? `saved accounts; inspect with okou connector status ${connector.slug}`
       : "no saved accounts",
-    actionLabel: hasSavedAccounts
-      ? `Manage ${connector.label} accounts`
-      : `Connect ${connector.label}`,
-    actionUrl: hasSavedAccounts
-      ? `${platformOrigin}/connectors`
-      : `${platformOrigin}/connectors/${connector.slug}/connect`,
+    action: hasSavedAccounts
+      ? {
+          label: `Manage ${connector.label} accounts`,
+          setup: { url: `${platformOrigin}/connectors` },
+        }
+      : {
+          label: `Connect ${connector.label}`,
+          setup: connectorSetupAction(platformOrigin, connector.slug),
+        },
   };
 }
 
@@ -220,14 +226,14 @@ function toRunCandidate(params: {
     : "connected and selected for this Run";
   const action = needsReconnect
     ? {
-        actionLabel: `Reconnect ${connector.label}`,
-        actionUrl: connectorActionUrl({
-          origin: platformOrigin,
-          path: `/connectors/${connector.slug}/reconnect/${lookup.connectionId}`,
-        }),
+        label: `Reconnect ${connector.label}`,
+        setup: connectorSetupAction(
+          platformOrigin,
+          connector.slug,
+          lookup.connectionId,
+        ),
       }
-    : {};
-
+    : undefined;
   return {
     connectorSlug: connector.slug,
     label: connector.label,
@@ -235,7 +241,7 @@ function toRunCandidate(params: {
     reason,
     account: lookup.label,
     authMethod: lookup.metadata.authMethod,
-    ...action,
+    action,
   };
 }
 
@@ -272,17 +278,17 @@ function renderActions(
   candidates: GenerationCandidate[],
   runBound: boolean,
 ): void {
-  const actionable = candidates.filter((candidate) => {
-    return candidate.actionLabel && candidate.actionUrl;
+  const actions = candidates.flatMap((candidate) => {
+    return candidate.action ? [candidate.action] : [];
   });
-  if (actionable.length === 0) return;
+  if (actions.length === 0) return;
 
   console.log("");
   console.log("Next actions:");
-  for (const candidate of actionable) {
-    console.log(`  [${candidate.actionLabel}](${candidate.actionUrl})`);
+  for (const action of actions) {
+    printConnectorSetup(action.label, action.setup);
   }
-  if (runBound) {
+  if (runBound && !connectorActionCallbackAvailable()) {
     console.log("");
     console.log(
       "After completing connector or authorization changes, start a new run.",

@@ -1,3 +1,4 @@
+import { connectorSetupAction, printConnectorSetup } from "./action-url";
 import { Command } from "commander";
 import chalk from "chalk";
 import {
@@ -80,8 +81,10 @@ async function printMemberAction(
       `Review the ${connectorSlug} accounts: [Manage ${connectorSlug} accounts](${origin}/connectors)`,
     );
   } else {
-    const url = `${origin}/connectors/${connectorSlug}/connect`;
-    console.log(`Connect it at: [Connect ${connectorSlug}](${url})`);
+    printConnectorSetup(
+      `Connect ${connectorSlug}`,
+      connectorSetupAction(origin, connectorSlug),
+    );
   }
 }
 

@@ -1,5 +1,13 @@
 # Okou CLI Testing
 
+## Command Contract
+
+Give each command one operation that callers can compose. Support interactive
+and non-interactive use. A caller without a TTY must be able to supply required
+inputs without a prompt. Check that output makes the next action clear on
+success, explains how to fix invalid input, and gives a useful next step for
+empty results.
+
 ## Principle
 
 The private CLI package exposes only the canonical `okou` entry point. Command

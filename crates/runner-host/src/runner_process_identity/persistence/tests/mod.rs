@@ -73,23 +73,20 @@ async fn runner_id_rejects_empty_file() {
 }
 
 #[tokio::test]
-async fn heartbeat_generation_increments_across_starts() {
+async fn runner_id_stays_stable_as_heartbeat_generation_increments() {
     let dir = tempfile::tempdir().unwrap();
+    let id_path = dir.path().join("runner_id");
 
-    assert_eq!(
-        load_runner_process_identity(dir.path())
-            .await
-            .unwrap()
-            .heartbeat_generation(),
-        1
-    );
-    assert_eq!(
-        load_runner_process_identity(dir.path())
-            .await
-            .unwrap()
-            .heartbeat_generation(),
-        2
-    );
+    let first = load_runner_process_identity(dir.path()).await.unwrap();
+    let persisted = tokio::fs::read_to_string(&id_path).await.unwrap();
+    let runner_id = Uuid::parse_str(persisted.trim()).unwrap();
+    assert_eq!(first.runner_id(), runner_id);
+    assert_eq!(first.heartbeat_generation(), 1);
+
+    let second = load_runner_process_identity(dir.path()).await.unwrap();
+    assert_eq!(second.runner_id(), runner_id);
+    assert_eq!(second.heartbeat_generation(), 2);
+    assert_eq!(tokio::fs::read_to_string(id_path).await.unwrap(), persisted);
     assert_eq!(
         tokio::fs::read_to_string(dir.path().join("heartbeat_generation"))
             .await

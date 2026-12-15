@@ -3219,6 +3219,10 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.SandboxSubscriptionUsage]: isFeatureEnabled(
+        FeatureSwitchKey.SandboxSubscriptionUsage,
+        args.featureSwitchContext,
+      ),
     },
   };
   return {
@@ -3590,7 +3594,7 @@ function launchQueueEligibility({
     sql`(SELECT id FROM launch_queue_head)`,
     claimedInput.revokesEventId,
   );
-  const limit = claim.enqueueCapacityLimit;
+  const limit = claim.proactive ? undefined : claim.enqueueCapacityLimit;
   if (limit === undefined) {
     return {
       capacityCte: sql.empty(),
@@ -3686,6 +3690,7 @@ function pendingLaunchActivePublication(
       orgId: args.commit.createArgs.orgId,
       userId: args.commit.createArgs.userId,
       chatThreadId: args.commit.createArgs.chatThreadId,
+      countsTowardConcurrency: !args.claim.proactive,
       // Pending timeout starts at publication, after all admission waits.
       // Reuse the liveness clock used by Runner claim, not creation metadata.
       lastHeartbeatAt: sql`CASE WHEN ${barrier} >= 0 THEN ${nowDateSql()} ELSE NULL END`,

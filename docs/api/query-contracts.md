@@ -1,6 +1,6 @@
 # Drizzle query contracts
 
-[Database development](../SKILL.md)
+See the [database guide](database.md) for transaction ownership and query cost.
 
 ## Database Result Boundaries
 
@@ -26,21 +26,21 @@ applicable runtime boundary:
 
 ```typescript
 // Correct: LOWER(text) has the same driver representation as the text column.
-const normalizedEmail = sql`LOWER(${users.email})`
-  .mapWith(users.email)
+const normalizedEmail = sql`LOWER(${userCache.email})`
+  .mapWith(userCache.email)
   .as("normalized_email");
 
 // Correct: the explicit decoder owns the runtime number contract.
 const total = sql`COUNT(*)::int`.mapWith(pgIntegerDecoder).as("total");
 
 // Correct: nullable SQL result with the column's non-null decoder.
-const latestName = sql`MAX(${users.name})`
-  .mapWith(nullableDriverValueDecoder(users.name))
-  .as("latest_name");
+const maxName = sql`MAX(${userCache.name})`
+  .mapWith(nullableDriverValueDecoder(userCache.name))
+  .as("max_name");
 
 // Incorrect: these only restate a TypeScript type.
-const unsafeEmail = sql<string>`LOWER(${users.email})`;
-const unsafeAlias = sql`LOWER(${users.email})`.as<string>("email");
+const unsafeEmail = sql<string>`LOWER(${userCache.email})`;
+const unsafeAlias = sql`LOWER(${userCache.email})`.as<string>("email");
 ```
 
 Apply `.mapWith(...)` before `.as("alias")`; aliasing names a SQL field but does
@@ -193,10 +193,12 @@ owning unit and use the data-only `parseRawRows` decoder from
 `turbo/apps/api/src/lib/db-raw-rows.ts`:
 
 ```typescript
-const query = sql`SELECT id, size_bytes FROM artifacts`;
-const rowSchema = z.object({
-  id: z.string().uuid(),
-  size_bytes: pgInt8ToSafeIntegerSchema,
+import { object } from "zod";
+
+// The raw statement returns a PostgreSQL int8 column named total.
+const query = buildReportQuery(input);
+const rowSchema = object({
+  total: pgInt8ToSafeIntegerSchema,
 });
 const rows = parseRawRows(rowSchema, await db.execute(query));
 ```
@@ -209,27 +211,7 @@ and `pgTimestampWithoutTimezoneToDateSchema` when the driver representation
 differs from the application value. Never replace this boundary with
 `execute<Row>`, a typed wrapper around `db.execute`, or a downstream assertion.
 
-Preserve the caller's construction and Promise error boundaries when replacing
-an async executor helper. Capture the original receiver, query and schema in
-that order at the original lexical position, before invoking an immediate
-zero-argument async expression. Keep execution and full parsing inside that
-expression, and feed its Promise to the original await, settle or redaction
-consumer:
-
-```typescript
-const query = buildQuery(input);
-const rowSchema = resultRowSchema;
-const result = await settle(
-  (async () => {
-    return parseRawRows(rowSchema, await db.execute(query));
-  })(),
-);
-```
-
-Query/schema construction errors belong to the caller; synchronous execute
-method access/call and decoding errors reject the inner Promise. Moving
-construction inside that expression expands the consumer's error mapping;
-executing or parsing before the consumer bypasses it. Preserve the inner await
-layer and surrounding timing, cancellation and result handling. Immediately
-invoke the expression without handle arguments; never store, pass, return,
-register or detach it.
+Keep query construction, execution, and parsing on the same sides of the
+caller's error boundary as before. When a caller handles a rejected execution
+Promise, parsing belongs inside that Promise too. Moving query construction
+inside it may accidentally remap a synchronous input error.

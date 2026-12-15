@@ -42,7 +42,6 @@ describe("isFeatureEnabled", () => {
     },
   );
   it.each([
-    FeatureSwitchKey.ChannelAppDownloads,
     FeatureSwitchKey.ComposerProjectPicker,
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.HideEmptyForYou,
@@ -297,7 +296,7 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.ChannelAppDownloads].rolloutStage).toBe(
+    expect(metadata[FeatureSwitchKey.ComposerProjectPicker].rolloutStage).toBe(
       "beta",
     );
   });

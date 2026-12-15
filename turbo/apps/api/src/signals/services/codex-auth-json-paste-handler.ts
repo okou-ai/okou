@@ -65,7 +65,7 @@ const importCodexAccount$ = command(
   ) => {
     const { input, parsed, invalidateExpiry } = args;
     const useEphemeral = isFeatureEnabled(
-      FeatureSwitchKey.EphemeralSubscriptionUsage,
+      FeatureSwitchKey.SandboxSubscriptionUsage,
       input.featureSwitchContext,
     );
     let usageMetadata: Awaited<

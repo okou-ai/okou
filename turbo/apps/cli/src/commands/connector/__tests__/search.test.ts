@@ -636,7 +636,7 @@ describe("okou connector search command", () => {
             ]),
           );
 
-          const callback = customCard
+          const callback = supportsCallback
             ? ["--limit", "1", "--callback-prompt", "Resume the task"]
             : [];
           await searchCommand.parseAsync([
@@ -666,7 +666,7 @@ describe("okou connector search command", () => {
             ],
             actions: [
               {
-                url: `http://localhost:3000${actionPath}${customCard ? `?callbackPrompt=Resume+the+task&threadId=${THREAD_UUID}` : supportsCallback ? `?threadId=${THREAD_UUID}` : ""}`,
+                url: `http://localhost:3000${actionPath}${supportsCallback ? `?callbackPrompt=Resume+the+task&threadId=${THREAD_UUID}` : ""}`,
                 supportsCallback,
               },
             ],
@@ -678,7 +678,15 @@ describe("okou connector search command", () => {
           const text = mockConsoleLog.mock.calls.flat().join("\n");
           expect(text).toContain("no (reconnect needed)");
           expect(text).toContain("Run-selected account");
-          expect(text).toContain(`http://localhost:3000${actionPath}`);
+          if (supportsCallback) {
+            const selector = kind === "builtin" ? slug : `custom:${custom.id}`;
+            expect(text).toContain(
+              `okou connector search ${selector} --limit 1 --callback-prompt`,
+            );
+            expect(text).not.toContain("/reconnect/");
+          } else {
+            expect(text).toContain("http://localhost:3000/connectors");
+          }
         },
       );
     },
@@ -880,18 +888,42 @@ describe("okou connector search command", () => {
       );
     });
 
-    it("offers connection links for supported services that are not admitted to the run", async () => {
+    it("offers command templates for services that are not admitted to the run", async () => {
       await searchCommand.parseAsync(["node", "cli", "sheet"]);
 
       const output = mockConsoleLog.mock.calls.flat().join("\n");
       expect(output).toContain(
-        `[Connect Google Sheets](http://localhost:3000/connectors/google-sheets/connect?threadId=${THREAD_UUID})`,
+        "okou connector search google-sheets --limit 1 --callback-prompt",
       );
       expect(output).toContain(
-        `[Connect SheetDB](http://localhost:3000/connectors/sheetdb/connect?threadId=${THREAD_UUID})`,
+        "okou connector search sheetdb --limit 1 --callback-prompt",
       );
       expect(output).toContain("--callback-prompt");
-      expect(output).not.toContain("callbackPrompt=");
+      expect(output).not.toContain("/connectors/");
+    });
+
+    it("returns a command instead of a bare Chat link when a single match lacks a next step", async () => {
+      await searchCommand.parseAsync([
+        "node",
+        "cli",
+        "sheetdb",
+        "--limit",
+        "1",
+        "--json",
+      ]);
+      const result: unknown = JSON.parse(
+        mockConsoleLog.mock.calls.flat().join("\n"),
+      );
+      expect(result).toMatchObject({
+        actions: [
+          {
+            command: expect.stringContaining(
+              "okou connector search sheetdb --limit 1 --callback-prompt",
+            ),
+          },
+        ],
+      });
+      expect(result).not.toHaveProperty("actions.0.url");
     });
 
     it("preserves the task in a callback link scoped to the current chat and configured app origin", async () => {

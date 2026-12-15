@@ -1843,6 +1843,9 @@ function UsagePackPricingFlowContent({
   const openMigrationPage = useSet(openBillingMigrationSubPage$);
   const dismissPlans = useSet(dismissBillingPlans$);
   const modeLoadable = useLastLoadable(billingPricingMode$);
+  if (modeLoadable.state === "loading") {
+    return <UsagePackPricingContent eligibility={null} />;
+  }
   if (modeLoadable.state !== "hasData") {
     return (
       <PricingStepContent
@@ -1850,24 +1853,16 @@ function UsagePackPricingFlowContent({
           return $.settings.dialog.sections.billing.title;
         })}
       >
-        {modeLoadable.state === "loading" ? (
-          <div
-            role="status"
-            className="flex-1 animate-pulse rounded-xl bg-muted/40"
-          />
-        ) : (
-          <p role="status" className="text-sm text-muted-foreground">
-            {i18n.t(($) => {
-              return $.billing.plans.loadError;
-            })}
-          </p>
-        )}
+        <p role="status" className="text-sm text-muted-foreground">
+          {i18n.t(($) => {
+            return $.billing.plans.loadError;
+          })}
+        </p>
       </PricingStepContent>
     );
   }
 
   const mode = modeLoadable.data;
-  const currentTier = apiTierToBillingTier(mode.status.tier);
   if (mode.kind === "migration-progress") {
     return (
       <PricingStepContent
@@ -1895,12 +1890,13 @@ function UsagePackPricingFlowContent({
   }
   return (
     <UsagePackPricingContent
-      checkoutAllowed={!mode.status.hasSubscription}
-      currentTier={currentTier}
-      grantedPlanCheckoutAllowed={
-        mode.status.subscriptionStatus === "atom_grant" ||
-        mode.status.subscriptionStatus === "invoice_grant"
-      }
+      eligibility={{
+        currentTier: apiTierToBillingTier(mode.status.tier),
+        checkoutAllowed: !mode.status.hasSubscription,
+        grantedPlanCheckoutAllowed:
+          mode.status.subscriptionStatus === "atom_grant" ||
+          mode.status.subscriptionStatus === "invoice_grant",
+      }}
       onReplaceCancellationWithPro={onReplaceCancellationWithPro}
     />
   );

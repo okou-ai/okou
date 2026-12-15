@@ -76,7 +76,10 @@ impl PreparedRequest {
         decode_ephemeral_exec_inputs(&guest.files).map_err(|_| PreflightError::Invalid)?;
         let timeout_ms = guest.timeout_ms as u32;
 
-        let raw_rules = request.egress.map_or_else(Vec::new, |egress| egress.rules);
+        let raw_rules = request
+            .egress
+            .map(|egress| egress.rules)
+            .unwrap_or_default();
         if raw_rules.len() > 16 {
             return Err(PreflightError::Invalid);
         }
@@ -158,6 +161,7 @@ fn prepare_rule(rule: RequestEgressRule) -> Result<EphemeralEgressRule, Prefligh
         exact_paths,
         inject_headers,
         strip_headers,
+        capture_response_body: rule.capture_response_body.unwrap_or(false),
     })
 }
 

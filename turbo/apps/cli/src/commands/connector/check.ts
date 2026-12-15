@@ -47,8 +47,9 @@ import {
 } from "./computer-use-guidance";
 import {
   CALLBACK_PROMPT_PLACEHOLDER,
-  connectorActionUrl,
-  printCallbackActionUrlExample,
+  connectorActionCallbackAvailable,
+  connectorSetupAction,
+  printConnectorSetup,
 } from "./action-url";
 import {
   isRunBoundConnectorContext,
@@ -86,30 +87,23 @@ function printMemberConnectionStatus(
     console.log(`Default connection ID: ${account.id}`);
   }
   if (account?.connectionStatus === "reconnect-required") {
-    const url = connectorActionUrl({
-      origin: ctx.platformOrigin,
-      path: `/connectors/${ctx.connectorSlug}/reconnect/${account.id}`,
-    });
     console.log(
       `The ${ctx.label} connector has a saved account that needs to be reconnected.`,
     );
-    console.log(`Reconnect it at: [Reconnect ${ctx.label}](${url})`);
-    printCallbackActionUrlExample(url);
+    printConnectorSetup(
+      `Reconnect ${ctx.label}`,
+      connectorSetupAction(ctx.platformOrigin, ctx.connectorSlug, account.id),
+    );
   } else if (facts.memberStatus === "connected") {
     console.log(`The ${ctx.label} connector is connected and active.`);
   } else if (facts.memberStatus === "not-connected") {
     console.log(`The ${ctx.label} connector is not connected.`);
-    const url = connectorActionUrl({
-      origin: ctx.platformOrigin,
-      path: `/connectors/${ctx.connectorSlug}/connect`,
-    });
-    console.log(`Connect it at: [Connect ${ctx.label}](${url})`);
-    printCallbackActionUrlExample(url);
+    printConnectorSetup(
+      `Connect ${ctx.label}`,
+      connectorSetupAction(ctx.platformOrigin, ctx.connectorSlug),
+    );
   } else {
-    const url = connectorActionUrl({
-      origin: ctx.platformOrigin,
-      path: "/connectors",
-    });
+    const url = new URL("/connectors", ctx.platformOrigin).toString();
     console.log(
       `Review the ${ctx.label} accounts: [Manage ${ctx.label} accounts](${url})`,
     );
@@ -148,14 +142,17 @@ function printRunConnectionStatus(
     );
   }
   if (runAccount.metadata.connectionStatus === "reconnect-required") {
-    const url = connectorActionUrl({
-      origin: ctx.platformOrigin,
-      path: `/connectors/${ctx.connectorSlug}/reconnect/${runAccount.connectionId}`,
-    });
     console.log(`The ${ctx.label} connector needs to be reconnected.`);
-    console.log(`Reconnect it at: [Reconnect ${ctx.label}](${url})`);
-    printCallbackActionUrlExample(url);
-    console.log("After reconnecting, start a new run.");
+    printConnectorSetup(
+      `Reconnect ${ctx.label}`,
+      connectorSetupAction(
+        ctx.platformOrigin,
+        ctx.connectorSlug,
+        runAccount.connectionId,
+      ),
+    );
+    if (!connectorActionCallbackAvailable())
+      console.log("After reconnecting, start a new run.");
   } else {
     console.log(`The ${ctx.label} connector is connected and active.`);
   }

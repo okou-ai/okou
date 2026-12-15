@@ -10,6 +10,7 @@ import {
 import {
   runWebhookContract,
   webhookMemoryArchiveContract,
+  webhookSubscriptionUsageContract,
 } from "../contracts/webhooks";
 import { iosRouteBindings } from "./ios-routes";
 import { androidRouteBindings } from "./android-routes";
@@ -129,6 +130,11 @@ const runtimeServiceRouteBindings = [
     id: "webhooks.run.dataRequest",
     owner: "mitm-addon",
     route: runDataRouterRequestContract.register,
+  },
+  {
+    id: "webhooks.subscriptionUsage",
+    owner: "mitm-addon",
+    route: webhookSubscriptionUsageContract.publish,
   },
 ] as const satisfies readonly RuntimeApiRouteBinding[];
 

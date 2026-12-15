@@ -165,7 +165,7 @@ thread signal. Keep subscriptions and polling in that owner, including while a
 presentation dialog is closed. Do not move action ownership into a details
 viewer or let stale thread work update a replacement card.
 
-Follow [ccstate](../.claude/skills/ccstate/SKILL.md), [effects](react.md), and
+Follow [ccstate](app/platform-ccstate.md), [effects](react.md), and
 [cache/lifecycle](react.md#cache-and-resource-lifetimes) for graph construction, cancellation, and teardown.
 
 ### Fixed Height and Stable Layout

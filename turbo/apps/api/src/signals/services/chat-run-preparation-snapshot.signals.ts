@@ -1,3 +1,4 @@
+import { occupiesOrgSlot } from "./org-concurrency-entitlements.service";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -96,7 +97,7 @@ export function chatRunBelowCapacity(orgId: string, capacity: number) {
     new QueryBuilder()
       .select({ runId: activeAgentRuns.runId })
       .from(activeAgentRuns)
-      .where(eq(activeAgentRuns.orgId, orgId))
+      .where(occupiesOrgSlot(orgId))
       .offset(capacity - 1)
       .limit(1),
   );
@@ -115,9 +116,7 @@ function buildPreparationTables(
       .from(activeAgentRuns)
       // An unlimited context needs no active-table scan. The aggregate still
       // supplies the single envelope row when this predicate is constant false.
-      .where(
-        capacity === 0 ? sql`false` : eq(activeAgentRuns.orgId, claim.orgId),
-      ),
+      .where(capacity === 0 ? sql`false` : occupiesOrgSlot(claim.orgId)),
   );
   // This request already validated and committed its canonical input facts.
   // Other FIFO heads still read and strictly decode their stored payload.
@@ -375,7 +374,9 @@ function preparationSnapshotQuery(
     requestInput,
   );
   const hasCapacity =
-    capacity === 0 ? sql`true` : lt(occupancy.activeCount, capacity);
+    capacity === 0
+      ? sql`true`
+      : sql`(${lt(occupancy.activeCount, capacity)} OR COALESCE(${eq(head.contextType, "proactive")}, false))`;
   const { chatThreadId, ...headFields } = head._.selectedFields;
   const threadHasActiveRun = exists(
     new QueryBuilder()
@@ -553,7 +554,7 @@ export function enqueuedChatPreparationSql(
   const activeCount = query
     .select({ count: count() })
     .from(activeAgentRuns)
-    .where(eq(activeAgentRuns.orgId, input.orgId));
+    .where(occupiesOrgSlot(input.orgId));
   const activeRun = query
     .select({ runId: activeAgentRuns.runId })
     .from(activeAgentRuns)

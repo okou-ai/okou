@@ -22,6 +22,10 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ModelProviderResponse } from "@okouai/api-contracts/contracts/model-providers";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
+import { personalSubscriptionsContract } from "@okouai/api-contracts/contracts/personal-model-providers";
+import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
+import { accountModels } from "./chat-account-model-fixture.ts";
+import { connectedPersonalCodexProvider } from "./sidebar-account-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 
@@ -420,4 +424,455 @@ test("Claude Code text usage-limit does not attribute the active Google AI accou
   expect(recovery).toHaveTextContent("Resets 4pm");
   expect(recovery).not.toHaveTextContent("pilot@gmail.com");
   expect(recovery).not.toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+});
+
+function codexFiveHourProvider(options: {
+  readonly id: string;
+  readonly accountEmail: string;
+  readonly subscriptionResetCredits: number;
+  readonly usedPercent: number | null;
+  readonly resetAt?: string;
+  readonly needsReconnect?: boolean;
+  readonly updatedAt?: string;
+}) {
+  return connectedPersonalCodexProvider({
+    id: options.id,
+    isActive: true,
+    accountEmail: options.accountEmail,
+    subscriptionResetCredits: options.subscriptionResetCredits,
+    ...(options.needsReconnect !== undefined
+      ? { needsReconnect: options.needsReconnect }
+      : {}),
+    ...(options.updatedAt !== undefined
+      ? { updatedAt: options.updatedAt }
+      : {}),
+    subscriptionUsage:
+      options.usedPercent === null
+        ? null
+        : {
+            fiveHour: {
+              usedPercent: options.usedPercent,
+              remainingPercent: 100 - options.usedPercent,
+              windowSeconds: 18_000,
+              resetAt: options.resetAt ?? "2026-08-01T12:00:00.000Z",
+            },
+            weekly: null,
+          },
+  });
+}
+
+async function reloadViaUsagePanel(getListCalls: () => number) {
+  const before = getListCalls();
+  const subscriptionUsageButton = await findFastControl(
+    "button",
+    /^Subscription usage/,
+  );
+  click(subscriptionUsageButton);
+  const usagePanel = await screen.findByRole("dialog", {
+    name: /^Subscription usage/,
+  });
+  await waitFor(() => {
+    return expect(getListCalls()).toBeGreaterThan(before);
+  });
+  click(subscriptionUsageButton);
+  await waitFor(() => {
+    return expect(usagePanel).not.toBeInTheDocument();
+  });
+}
+
+test("healthy cached list snapshot triggers one targeted GET /api/me/subscriptions/:id without looping across account revision bumps", async () => {
+  const thread = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const healthyCached = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: "healthy-cached@example.com",
+    subscriptionResetCredits: 0,
+    usedPercent: 30,
+  });
+  const refreshedExhausted = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: "healthy-cached@example.com",
+    subscriptionResetCredits: 2,
+    usedPercent: 100,
+    resetAt: "2026-08-01T15:00:00.000Z",
+  });
+
+  let listCalls = 0;
+  let detailCalls = 0;
+  context.mocks.data.personalModelProviders([healthyCached]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    listCalls += 1;
+    return respond(200, { subscriptions: [healthyCached] });
+  });
+  context.mocks.api(
+    personalSubscriptionsContract.get,
+    ({ params, respond }) => {
+      detailCalls += 1;
+      expect(params.id).toBe(codex.id);
+      return respond(200, refreshedExhausted);
+    },
+  );
+
+  const lifecycle = mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+
+  await sendText("Trigger first limit");
+  await screen.findByText("Trigger first limit");
+  lifecycle.failRun("Current subscription limit reached", "usage_limit");
+
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("healthy-cached@example.com");
+  expect(recovery).toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+  await expect(
+    findFastControl("button", /Reset.*2 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(1);
+
+  // Account revision bumps from a real UI reload must not loop
+  // GET /api/me/subscriptions/:id or lose the refreshed snapshot even if
+  // list() still returns a healthy cached view.
+  await reloadViaUsagePanel(() => {
+    return listCalls;
+  });
+  await expect(
+    findFastControl("button", /Reset.*2 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(1);
+
+  // A distinct second usage_limit failure event triggers its own targeted GET.
+  await sendText("Trigger second limit");
+  await screen.findByText("Trigger second limit");
+  lifecycle.failRun("Second subscription limit reached", "usage_limit");
+  await waitFor(() => {
+    return expect(detailCalls).toBe(2);
+  });
+});
+
+test("retries targeted GET /api/me/subscriptions/:id after a transient 500 without losing recovery or poisoning the cache", async () => {
+  const thread = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const healthyCached = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: "transient-500@example.com",
+    subscriptionResetCredits: 0,
+    usedPercent: 15,
+  });
+  const refreshedExhausted = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: "transient-500@example.com",
+    subscriptionResetCredits: 2,
+    usedPercent: 100,
+    resetAt: "2026-08-01T15:00:00.000Z",
+  });
+
+  let listCalls = 0;
+  let detailCalls = 0;
+  context.mocks.data.personalModelProviders([healthyCached]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    listCalls += 1;
+    return respond(200, { subscriptions: [healthyCached] });
+  });
+  context.mocks.api(
+    personalSubscriptionsContract.get,
+    ({ params, respond }) => {
+      detailCalls += 1;
+      expect(params.id).toBe(codex.id);
+      if (detailCalls === 1) {
+        return respond(500, {
+          error: { code: "INTERNAL_ERROR", message: "Transient failure" },
+        });
+      }
+      return respond(200, refreshedExhausted);
+    },
+  );
+
+  const lifecycle = mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+
+  await sendText("Trigger transient limit");
+  await screen.findByText("Trigger transient limit");
+  lifecycle.failRun("Current subscription limit reached", "usage_limit");
+
+  // First targeted detail GET returns 500: recovery falls back to the known
+  // account instead of dropping the recovery card or poisoning the cache.
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("transient-500@example.com");
+  await expect(
+    findFastControl("button", /Try again/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(1);
+
+  // Triggering a subscription reload retries GET /api/me/subscriptions/:id and
+  // surfaces the refreshed reset window and reset-credit action.
+  await reloadViaUsagePanel(() => {
+    return listCalls;
+  });
+  await waitFor(() => {
+    return expect(recovery).toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+  });
+  await expect(
+    findFastControl("button", /Reset.*2 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(2);
+
+  // Once settled with 200, subsequent reloads stay cached and do not loop GET.
+  await reloadViaUsagePanel(() => {
+    return listCalls;
+  });
+  expect(detailCalls).toBe(2);
+});
+
+test("deduplicates concurrent in-flight targeted GET /api/me/subscriptions/:id calls for the same failure event", async () => {
+  const thread = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const healthyCached = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: "inflight-dedupe@example.com",
+    subscriptionResetCredits: 0,
+    usedPercent: 10,
+  });
+  const refreshedExhausted = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: "inflight-dedupe@example.com",
+    subscriptionResetCredits: 3,
+    usedPercent: 100,
+    resetAt: "2026-08-01T14:00:00.000Z",
+  });
+
+  const detailStarted = context.mocks.deferred<void>();
+  const releaseDetail = context.mocks.deferred<void>();
+  let listCalls = 0;
+  let detailCalls = 0;
+  context.mocks.data.personalModelProviders([healthyCached]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    listCalls += 1;
+    return respond(200, { subscriptions: [healthyCached] });
+  });
+  context.mocks.api(
+    personalSubscriptionsContract.get,
+    async ({ params, respond }) => {
+      detailCalls += 1;
+      expect(params.id).toBe(codex.id);
+      detailStarted.resolve();
+      await releaseDetail.promise;
+      return respond(200, refreshedExhausted);
+    },
+  );
+
+  const lifecycle = mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+
+  await sendText("Trigger concurrent limit");
+  await screen.findByText("Trigger concurrent limit");
+  lifecycle.failRun("Current subscription limit reached", "usage_limit");
+  await detailStarted.promise;
+  expect(detailCalls).toBe(1);
+
+  // Trigger a subscription reload while the targeted GET is still in-flight:
+  // list() re-runs, personalSubscriptionRecovery$ recomputes, and it must join
+  // the active promise instead of issuing a second GET /api/me/subscriptions/:id.
+  await reloadViaUsagePanel(() => {
+    return listCalls;
+  });
+  expect(detailCalls).toBe(1);
+
+  releaseDetail.resolve();
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("inflight-dedupe@example.com");
+  expect(recovery).toHaveTextContent(/Aug(?:ust)? 1,? 2026/i);
+  await expect(
+    findFastControl("button", /Reset.*3 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(1);
+});
+
+test("already-exhausted cached snapshot issues zero targeted GET /api/me/subscriptions/:id calls", async () => {
+  let detailCalls = 0;
+  context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {
+    detailCalls += 1;
+    return respond(500, {
+      error: { code: "INTERNAL_ERROR", message: "Should not be called" },
+    });
+  });
+
+  await recoveryPage(context);
+  const exhaustedCard = await card();
+  expect(exhaustedCard).toHaveTextContent("current@example.com");
+  expect(detailCalls).toBe(0);
+});
+
+test("model-window limit on healthy cached snapshot issues zero targeted GET /api/me/subscriptions/:id calls", async () => {
+  let detailCalls = 0;
+  context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {
+    detailCalls += 1;
+    return respond(500, {
+      error: { code: "INTERNAL_ERROR", message: "Should not be called" },
+    });
+  });
+
+  const thread = crypto.randomUUID();
+  const run = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const healthyCached = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: "model-window@example.com",
+    subscriptionResetCredits: 1,
+    usedPercent: 20,
+  });
+  context.mocks.data.personalModelProviders([healthyCached]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    return respond(200, { subscriptions: [healthyCached] });
+  });
+  mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [
+      promptEvent({
+        id: crypto.randomUUID(),
+        runId: run,
+        seqId: 1,
+        text: "Run model limit",
+        model: sol,
+      }),
+      {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        eventType: "output.error",
+        runId: run,
+        seqId: 2,
+        createdAt: "2026-08-01T10:00:02.000Z",
+        content: null,
+        error: "You've hit your usage limit for GPT-5.6-Sol. Try again at 4pm",
+      },
+    ],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+  const modelCard = await card();
+  expect(modelCard).toHaveTextContent(/4pm/i);
+  expect(detailCalls).toBe(0);
+});
+
+test("reconnecting or resetting an account refreshes the recovery card instead of sticking on a stale targeted GET cache", async () => {
+  const thread = crypto.randomUUID();
+  const { codex } = accountModels(context, [sol, luna], sol);
+  const email = "reconnect-reset@example.com";
+  const initialStale = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: email,
+    updatedAt: "2026-08-01T10:00:00.000Z",
+    subscriptionResetCredits: 2,
+    usedPercent: 25,
+  });
+  const detailNeedsReconnect = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: email,
+    needsReconnect: true,
+    updatedAt: "2026-08-01T10:01:00.000Z",
+    subscriptionResetCredits: 2,
+    usedPercent: null,
+  });
+  const reconnectedList = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: email,
+    needsReconnect: false,
+    updatedAt: "2026-08-01T10:02:00.000Z",
+    subscriptionResetCredits: 2,
+    usedPercent: null,
+  });
+  const detailReconnectedExhausted = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: email,
+    needsReconnect: false,
+    updatedAt: "2026-08-01T10:02:00.000Z",
+    subscriptionResetCredits: 2,
+    usedPercent: 100,
+    resetAt: "2026-08-01T15:00:00.000Z",
+  });
+  const postExternalResetList = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: email,
+    needsReconnect: false,
+    updatedAt: "2026-08-01T10:02:00.000Z",
+    subscriptionResetCredits: 1,
+    usedPercent: null,
+  });
+  const detailAfterReset = codexFiveHourProvider({
+    id: codex.id,
+    accountEmail: email,
+    needsReconnect: false,
+    updatedAt: "2026-08-01T10:02:00.000Z",
+    subscriptionResetCredits: 1,
+    usedPercent: 0,
+    resetAt: "2026-08-01T15:00:00.000Z",
+  });
+
+  let currentListProvider = initialStale;
+  let currentDetailProvider = detailNeedsReconnect;
+  let listCalls = 0;
+  let detailCalls = 0;
+  context.mocks.data.personalModelProviders([initialStale]);
+  context.mocks.api(thirdPartySubscriptionsMainContract.list, ({ respond }) => {
+    listCalls += 1;
+    return respond(200, { subscriptions: [currentListProvider] });
+  });
+  context.mocks.api(personalSubscriptionsContract.get, ({ respond }) => {
+    detailCalls += 1;
+    return respond(200, currentDetailProvider);
+  });
+
+  const lifecycle = mockChatLifecycle(context, {
+    threadId: thread,
+    selectedModel: sol,
+    chatEvents: [],
+  });
+  await setupPage({ context, path: "/chats/" + thread });
+
+  await sendText("Trigger reconnect flow");
+  await screen.findByText("Trigger reconnect flow");
+  lifecycle.failRun("Current subscription limit reached", "usage_limit");
+
+  const recovery = await card();
+  expect(recovery).toHaveTextContent("Personal subscription disconnected");
+  expect(detailCalls).toBe(1);
+
+  const reload = () => {
+    return reloadViaUsagePanel(() => {
+      return listCalls;
+    });
+  };
+
+  // Account is reconnected with newer updatedAt: must invalidate disconnected cache and re-fetch.
+  currentListProvider = reconnectedList;
+  currentDetailProvider = detailReconnectedExhausted;
+  await reload();
+  await expect(
+    findFastControl("button", /Reset.*2 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(2);
+
+  // External reset clears usage and decrements reset credits: must refresh instead of returning stale 2-left snapshot.
+  currentListProvider = postExternalResetList;
+  currentDetailProvider = detailAfterReset;
+  await reload();
+  await expect(
+    findFastControl("button", /Reset.*1 left/, recovery),
+  ).resolves.toBeEnabled();
+  expect(detailCalls).toBe(3);
+
+  // Subsequent reload returning the post-reset healthy snapshot stays cached without looping.
+  currentListProvider = detailAfterReset;
+  await reload();
+  expect(detailCalls).toBe(3);
 });

@@ -37,7 +37,6 @@
     "now": "Now",
     "peak": "Peak {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Sandbox round trip",
     "secondsAgo": "30s ago",
     "speedHistory": "Output speed",
     "title": "Context used",
@@ -5045,6 +5044,7 @@
     "latency": "Round trip",
     "nativeUnavailable": "Can’t share the screen. Check the desktop session and screen control permissions on the computer.",
     "offline": "Device unavailable. Check that it’s online.",
+    "options": "Desktop options",
     "popout": "Open in a new tab",
     "received": "Received",
     "release": "Stop control",
@@ -5052,8 +5052,9 @@
     "sent": "Sent",
     "stats": "Connection stats",
     "title": "Desktop",
-    "unsupported": "Update Okou Desktop to use remote desktop.",
+    "unsupported": "Update Okou Node or Okou Desktop on this computer to use remote desktop.",
     "upload": "Upload",
+    "visibility": "Anyone with access to this computer can see this desktop.",
     "watching": "View only"
   },
   "remoteDevices": {
@@ -6077,6 +6078,7 @@
     "take": "Take control",
     "title": "Terminal",
     "unavailable": "Cannot open this terminal. Choose another or end an unused session.",
+    "visibility": "Anyone with access to this computer can see this terminal.",
     "watching": "Watching"
   },
   "workflows": {
@@ -6769,7 +6771,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Connect with {{displayName}} through these channels",
       "title": "Where {{displayName}} works"
     },
     "slack": {

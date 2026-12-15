@@ -428,7 +428,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(connectionId: string) {
+function mockDevice(connectionId: string, desktopUpdateRequired?: true) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -436,13 +436,14 @@ function mockDevice(connectionId: string) {
           id: connectionId,
           displayName: "Build Mac",
           ownerAccess: true,
+          desktopUpdateRequired,
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [
             {
               id: connectionId,
               kind: "desktop",
-              supportsRemoteDesktop: true,
+              supportsRemoteDesktop: !desktopUpdateRequired,
               supportsTerminal: true,
               displayName: "Build Mac",
               lastSeenAt: null,
@@ -454,6 +455,22 @@ function mockDevice(connectionId: string) {
     });
   });
 }
+
+test("the dashboard explains how to restore desktop on an outdated host", async () => {
+  mockDevice(crypto.randomUUID(), true);
+  arrangeDesktop();
+  await setupPage({
+    context,
+    path: "/connectors?scope=remote-control",
+    featureSwitches: { [FeatureSwitchKey.RemoteNodeSidebar]: true },
+  });
+  click(await findFastControl("link", /Build Mac/));
+  await expect(
+    screen.findByText(
+      "Update Okou Node or Okou Desktop on this computer to use remote desktop.",
+    ),
+  ).resolves.toBeInTheDocument();
+});
 
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();
@@ -469,7 +486,21 @@ test("switching away from the desktop shortcut releases control without discardi
   });
   click(await findFastControl("link", "Desktop"));
   const input = await screen.findByLabelText("Remote input");
-  expect(input).toHaveAttribute("aria-pressed", "false");
+  expect(input).toHaveAttribute("aria-pressed", "true");
+  const notice = screen.getByText(
+    "Anyone with access to this computer can see this desktop.",
+  );
+  expect(screen.getByText("In control")).toBeVisible();
+  click(await findFastControl("button", "Desktop options"));
+  const remoteInput = await screen.findByText("Remote input");
+  expect(remoteInput).toBeChecked();
+  const stats = await findFastControl("menuitem", "Connection stats");
+  expect(stats).toHaveAttribute("aria-expanded", "false");
+  click(stats);
+  await expect(screen.findByText("Round trip")).resolves.toBeVisible();
+  click(remoteInput);
+  expect(screen.getByText("View only")).toBeVisible();
+  expect(notice).toBeVisible();
   click(input);
   expect(input).toHaveAttribute("aria-pressed", "true");
   click(await findFastControl("button", "Dashboard"));

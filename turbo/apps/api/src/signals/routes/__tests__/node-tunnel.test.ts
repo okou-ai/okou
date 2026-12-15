@@ -326,13 +326,15 @@ describe("node tunnel routes", () => {
     );
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
-    const connections = directory.body.devices.flatMap((device) => {
-      return device.connections;
-    });
-    expect(connections).toContainEqual(
+    expect(directory.body.devices).toContainEqual(
       expect.objectContaining({
-        id: host.hostId,
-        supportsRemoteDesktop: false,
+        desktopUpdateRequired: true,
+        connections: [
+          expect.objectContaining({
+            id: host.hostId,
+            supportsRemoteDesktop: false,
+          }),
+        ],
       }),
     );
     const desktop = await accept(

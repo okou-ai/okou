@@ -42,12 +42,9 @@ export function createComputerSuggestions(
     }
     const computers = (await get(remoteDeviceDirectory$))
       .filter((device) => {
-        return (
-          !device.sharedWithMe &&
-          device.connections.some((connection) => {
-            return connection.kind === "desktop";
-          })
-        );
+        return device.connections.some((connection) => {
+          return connection.kind === "desktop";
+        });
       })
       .map((device): ComposerChatThreadSuggestion => {
         return {

@@ -37,7 +37,6 @@
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Latensi sandbox",
     "secondsAgo": "30 dtk lalu",
     "speedHistory": "Kecepatan output",
     "title": "Konteks terpakai",
@@ -5016,6 +5015,7 @@
     "latency": "Waktu bolak-balik",
     "nativeUnavailable": "Layar tidak dapat dibagikan. Periksa sesi desktop dan izin kontrol layar di komputer.",
     "offline": "Pastikan perangkat online.",
+    "options": "Opsi desktop",
     "popout": "Buka di tab baru",
     "received": "Diterima",
     "release": "Lepas kontrol",
@@ -5023,8 +5023,9 @@
     "sent": "Dikirim",
     "stats": "Statistik koneksi",
     "title": "Desktop",
-    "unsupported": "Perbarui Okou Desktop untuk menggunakan desktop jarak jauh.",
+    "unsupported": "Perbarui Okou Node atau Okou Desktop di komputer ini untuk menggunakan desktop jarak jauh.",
     "upload": "Unggah",
+    "visibility": "Siapa pun yang memiliki akses ke komputer ini dapat melihat desktop ini.",
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
@@ -6046,6 +6047,7 @@
     "take": "Ambil alih",
     "title": "Terminal",
     "unavailable": "Pilih terminal lain atau akhiri sesi yang tidak digunakan.",
+    "visibility": "Siapa pun yang memiliki akses ke komputer ini dapat melihat terminal ini.",
     "watching": "Menonton"
   },
   "workflows": {
@@ -6738,7 +6740,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Hubungkan dengan {{displayName}} melalui saluran ini",
       "title": "Tempat {{displayName}} bekerja"
     },
     "slack": {

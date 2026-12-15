@@ -37,7 +37,6 @@
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "rate": "{{rate}} t/s",
-    "roundTrip": "Sandbox-Latenz",
     "secondsAgo": "Vor 30 s",
     "speedHistory": "Ausgabetempo",
     "title": "Genutzter Kontext",
@@ -5047,6 +5046,7 @@
     "latency": "Umlaufzeit",
     "nativeUnavailable": "Bildschirmfreigabe fehlgeschlagen. Prüfe die Desktopsitzung und die Berechtigungen für die Fernsteuerung am Computer.",
     "offline": "Prüfe, ob das Gerät online ist.",
+    "options": "Desktopoptionen",
     "popout": "In neuem Tab öffnen",
     "received": "Empfangen",
     "release": "Freigeben",
@@ -5054,8 +5054,9 @@
     "sent": "Gesendet",
     "stats": "Verbindungsstatistik",
     "title": "Desktop",
-    "unsupported": "Aktualisiere Okou Desktop für den Remotezugriff.",
+    "unsupported": "Aktualisiere Okou Node oder Okou Desktop auf diesem Computer für den Remotezugriff.",
     "upload": "Upload",
+    "visibility": "Alle mit Zugriff auf diesen Computer können diesen Desktop sehen.",
     "watching": "Nur Ansicht"
   },
   "remoteDevices": {
@@ -6079,6 +6080,7 @@
     "take": "Übernehmen",
     "title": "Terminal",
     "unavailable": "Wähle ein anderes Terminal oder beende eine ungenutzte Sitzung.",
+    "visibility": "Alle mit Zugriff auf diesen Computer können dieses Terminal sehen.",
     "watching": "Zuschauen"
   },
   "workflows": {
@@ -6771,7 +6773,6 @@
       "title": "GitHub"
     },
     "header": {
-      "description": "Verbinden Sie sich über diese Kanäle mit {{displayName}}",
       "title": "Wo {{displayName}} funktioniert"
     },
     "slack": {

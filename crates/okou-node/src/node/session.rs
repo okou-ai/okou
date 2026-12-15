@@ -408,7 +408,15 @@ async fn serve_stream(
             if scope != super::ticket::SCOPE_META
                 && let Some(worker) = ctx.worker()
             {
-                worker.serve(stream, &ctx, scope, kind).await?;
+                if scope == super::ticket::SCOPE_EXEC {
+                    let forward = ForwardStream {
+                        inner: stream,
+                        write_finished: false,
+                    };
+                    worker.serve(forward, &ctx, scope, kind).await?;
+                } else {
+                    worker.serve(stream, &ctx, scope, kind).await?;
+                }
             } else {
                 services::serve_tunnel(stream, ctx, scope, kind).await?;
             }
