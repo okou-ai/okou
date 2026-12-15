@@ -2026,6 +2026,7 @@ export function createThreadClaimRunObjects(
       const okouToken = set(prepareOkouToken$, tokenInput, signal);
       return prepareRunnerLaunch({
         args,
+        nodeAccess: tokenInput.options.nodeAccess,
         okouToken,
         disabledPaidTools,
         limitsPresentationSlides:
@@ -3199,6 +3200,7 @@ interface ThreadRunnerFacts {
 /** Capture selectors and request receipts; admitted preparation assembles runtime input. */
 function prepareRunnerLaunch(input: {
   readonly args: ThreadRunnerFacts;
+  readonly nodeAccess: boolean;
   readonly okouToken: string;
   readonly disabledPaidTools: readonly PaidToolId[];
   readonly limitsPresentationSlides: boolean;
@@ -3211,6 +3213,7 @@ function prepareRunnerLaunch(input: {
       args.featureSwitchContext,
     ),
     nativeContinuation: args.nativeContinuation,
+    nodeAccess: input.nodeAccess,
     okouToken: input.okouToken,
     disabledPaidTools: input.disabledPaidTools,
     ...(input.limitsPresentationSlides

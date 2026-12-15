@@ -1332,4 +1332,4 @@ fn digest_history_reader(
 mod tests;
 
 #[cfg(all(test, target_os = "linux"))]
-pub(crate) use tests::{test_sqlite_db_bytes, test_sqlite_wal_bytes};
+pub(crate) use tests::{test_sqlite_db_bytes, test_sqlite_wal_bytes, test_sqlite_wal_with_header};

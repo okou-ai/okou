@@ -67,6 +67,7 @@ const AGENT_EXCLUDED_CAPABILITIES = [
 interface OkouTokenOptions {
   readonly chatThreadId?: string;
   readonly personalExecution?: boolean;
+  readonly nodeAccess?: boolean;
   readonly dataSearchEnabled?: boolean;
   readonly customConnectorSourceIds?: Readonly<Record<string, string>>;
   readonly builtinConnectorSourceIds?: Readonly<Record<string, string>>;
@@ -229,6 +230,14 @@ function isCapabilityAvailableToAgent(
     AGENT_EXCLUDED_CAPABILITIES.some((excludedCapability) => {
       return excludedCapability === capability;
     })
+  ) {
+    return false;
+  }
+  if (
+    options?.nodeAccess === false &&
+    (capability === "sandbox-node:publish" ||
+      capability === "computer-use:shell:write" ||
+      capability === "computer-use:write")
   ) {
     return false;
   }

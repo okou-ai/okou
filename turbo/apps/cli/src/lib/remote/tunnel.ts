@@ -8,6 +8,7 @@ import type {
   NodeTunnelTicket,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
+  claimSandboxPort,
   createNodeTunnelPipe,
   createNodeTunnelTicket,
 } from "../api/domains/node-tunnel";
@@ -37,6 +38,33 @@ export interface CliTunnel {
     readonly threadTitle?: string;
   };
   close(reason: string): void;
+}
+
+// A Sandbox offer is already waiting. Never wake a device or retry a consumed grant.
+export async function openSandboxTunnel(
+  runId: string,
+  port: number,
+): Promise<CliTunnel> {
+  const source = uuid().safeParse(decodeSandboxTokenPayload()?.runId);
+  if (!source.success) throw new Error("Use --run-id from a running Sandbox.");
+  const { authorization, grant } = await claimSandboxPort(runId, port);
+  const session = await dialGuestRelay(source.data)({
+    grant,
+    ticket: authorization.ticket,
+    expectedNodeId: authorization.nodeId,
+    client: CLIENT,
+    signal: AbortSignal.timeout(15_000),
+  });
+  return {
+    session,
+    ticket: () => {
+      return authorization.ticket;
+    },
+    thread: {},
+    close(reason) {
+      session.close(reason);
+    },
+  };
 }
 
 export async function openCliTunnel(options: {

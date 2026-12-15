@@ -45,6 +45,7 @@ import { builtinConnectorsAutomaticRoutes } from "../connectors-automatic";
 import { builtinConnectorsOauthDeviceAuthRoutes } from "../connectors-oauth-device-auth";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
+import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { runnersRoutes } from "../runners";
@@ -1912,31 +1913,22 @@ describe("FW-9: Codex model provider firewall", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CRON_SECRET", "firewall-codex-cron-secret");
-      const cron = (
-        await setupApp({
-          context,
-          routes: cronRefreshCodexTokensRoutes,
-          isolatePg: true,
-        })
-      )(cronRefreshCodexTokensContract);
+      const cron = setupApp({ context, routes: cronRefreshCodexTokensRoutes })(
+        cronRefreshCodexTokensContract,
+      );
       const { actor, headers } = await codexRun();
-      const providerId = await connectExpiredCodex(actor, "owned");
+      const suffix = randomUUID();
+      const providerId = await connectExpiredCodex(actor, suffix);
       let refreshCalls = 0;
       server.use(
-        http.post(
-          "https://auth.openai.com/oauth/token",
-          async ({ request }) => {
-            const raw = await request.text();
-            if (raw.includes("chatgpt-refresh-owned")) {
-              refreshCalls += 1;
-            }
-            return HttpResponse.json({
-              access_token: "fresh-chatgpt-token",
-              refresh_token: "rotated-chatgpt-refresh",
-              expires_in: 3600,
-            });
-          },
-        ),
+        codexRefreshHandler([`chatgpt-refresh-${suffix}`], () => {
+          refreshCalls += 1;
+          return HttpResponse.json({
+            access_token: "fresh-chatgpt-token",
+            refresh_token: `rotated-chatgpt-refresh-${randomUUID()}`,
+            expires_in: 3600,
+          });
+        }),
       );
       const body = tokenBody("CHATGPT_ACCESS_TOKEN", actor.userId, providerId);
 
@@ -2014,13 +2006,9 @@ describe("FW-9: Codex model provider firewall", () => {
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CRON_SECRET", "firewall-codex-cron-secret");
-      const cron = (
-        await setupApp({
-          context,
-          routes: cronRefreshCodexTokensRoutes,
-          isolatePg: true,
-        })
-      )(cronRefreshCodexTokensContract);
+      const cron = setupApp({ context, routes: cronRefreshCodexTokensRoutes })(
+        cronRefreshCodexTokensContract,
+      );
       const fw = createFirewallApi(context);
       const authDevice = createAuthDeviceApiActions(context);
       const support = createAuthDeviceSupportApi(context);
@@ -2071,24 +2059,18 @@ describe("FW-9: Codex model provider firewall", () => {
       );
       let refreshCalls = 0;
       server.use(
-        http.post(
-          "https://auth.openai.com/oauth/token",
-          async ({ request }) => {
-            const raw = await request.text();
-            if (raw.includes(expiredRefreshToken)) {
-              refreshCalls += 1;
-            }
-            return HttpResponse.json(
-              {
-                error: {
-                  code: "refresh_token_reused",
-                  message: "reused token",
-                },
+        codexRefreshHandler([expiredRefreshToken], () => {
+          refreshCalls += 1;
+          return HttpResponse.json(
+            {
+              error: {
+                code: "refresh_token_reused",
+                message: "reused token",
               },
-              { status: 401 },
-            );
-          },
-        ),
+            },
+            { status: 401 },
+          );
+        }),
       );
 
       await accept(
@@ -2135,6 +2117,7 @@ describe("FW-9: Codex model provider firewall", () => {
       });
 
       const reconnected = mockCodexDeviceAuthProvider({
+        refreshToken: `rt_reconnected_${randomUUID()}`,
         accountId: "expired-account",
       });
       const started = await authDevice.requestCodexStart(

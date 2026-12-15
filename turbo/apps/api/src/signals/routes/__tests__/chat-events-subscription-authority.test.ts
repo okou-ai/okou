@@ -11,9 +11,11 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { settleIncludingAbort } from "../../utils";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
+import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   makeCodexAuthJson,
@@ -92,6 +94,7 @@ describe("chat-events-subscription-authority", () => {
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     fixture.chatCallbacks.disableVapid();
 
+    const refreshToken = `rt_${randomUUID()}`;
     const codexAccountId = options.codexAccountId ?? `acct_${randomUUID()}`;
     if (options.withClaude) {
       mockClaudeCodeTokenEndpoint();
@@ -103,7 +106,7 @@ describe("chat-events-subscription-authority", () => {
         secrets: {
           CODEX_AUTH_JSON: makeCodexAuthJson({
             accountId: codexAccountId,
-            refreshToken: `rt_${randomUUID()}`,
+            refreshToken,
           }),
         },
       }),
@@ -122,6 +125,7 @@ describe("chat-events-subscription-authority", () => {
     const tracker = createRunTracker(actor);
     return {
       actor,
+      refreshToken,
       codexProviderId: codexProvider.providerId,
       tracker,
     };
@@ -484,14 +488,12 @@ describe("chat-events-subscription-authority", () => {
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       mockEnv("CRON_SECRET", "subscription-authority-cron-secret");
-      const cron = (
-        await setupApp({
-          context,
-          routes: cronRefreshCodexTokensRoutes,
-          isolatePg: true,
-        })
-      )(cronRefreshCodexTokensContract);
-      const { actor, tracker } = await prepareSubscriptionMember({});
+      const cron = setupApp({ context, routes: cronRefreshCodexTokensRoutes })(
+        cronRefreshCodexTokensContract,
+      );
+      const { actor, tracker, refreshToken } = await prepareSubscriptionMember(
+        {},
+      );
 
       const run = await fixture.sendChatRun(actor, {
         model: LUNA_MODEL,
@@ -508,17 +510,19 @@ describe("chat-events-subscription-authority", () => {
         OKOU_CODEX_SERVICE_TIER: "fast",
       });
 
-      firewall.mockCodexTokenRefresh(() => {
-        return HttpResponse.json(
-          {
-            error: {
-              code: "refresh_token_invalidated",
-              message: "Refresh token has been invalidated",
+      server.use(
+        codexRefreshHandler([refreshToken], () => {
+          return HttpResponse.json(
+            {
+              error: {
+                code: "refresh_token_invalidated",
+                message: "Refresh token has been invalidated",
+              },
             },
-          },
-          { status: 401 },
-        );
-      });
+            { status: 401 },
+          );
+        }),
+      );
 
       await accept(
         cron.refresh({
