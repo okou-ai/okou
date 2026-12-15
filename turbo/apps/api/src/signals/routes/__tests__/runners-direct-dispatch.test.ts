@@ -38,7 +38,9 @@ import {
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createRunnerDispatchTransport } from "../../../runner-dispatch-transport.node";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { withRunnerDispatchTransport } from "../../external/runner-dispatch-transport";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { cliAuthRoutes } from "../cli-auth";
@@ -608,6 +610,59 @@ function acceptedResponse(dispatch: CapturedDispatch): Response {
 }
 
 describe("Direct Runner dispatch", () => {
+  it("uses capacity when a queued follow-up loses its preference before dispatch", async () => {
+    const setup = await setupDispatchWorkspace();
+    const previous = await setup.registry.registerRunner({ maxConcurrent: 1 });
+    const { threadId } = await setup.sendPrompt({ prompt: "Start a run" });
+    await flushWaitUntilForTest();
+    const first = setup.registry.latestAccepted(0).envelope.executionContext;
+    const tracked = setup.tracker.track(
+      setup.actor,
+      first.runId,
+      first.sandboxToken,
+    );
+    await setup.sendPrompt({ threadId, prompt: "Queue the next run" });
+    await flushWaitUntilForTest();
+    const available = await setup.registry.registerRunner({
+      maxConcurrent: 8,
+      totalVcpu: 32,
+      totalMemoryMb: 65_536,
+    });
+
+    const completedAt = now();
+    mockNow(completedAt);
+    const warmed = new Set<string>();
+    const transport = createRunnerDispatchTransport({
+      warmOrigin(origin) {
+        warmed.add(origin);
+        // The queued Run's context finishes after its routing window.
+        mockNow(completedAt + 2100);
+        return undefined;
+      },
+      observe() {},
+    });
+    await withRunnerDispatchTransport(transport, async () => {
+      await accept(
+        webhooksAgentCompleteApi.complete({
+          headers: { authorization: `Bearer ${first.sandboxToken}` },
+          body: { runId: first.runId, exitCode: 1, error: "Run failed" },
+        }),
+        [200],
+      );
+      tracked.done = true;
+      await flushWaitUntilForTest();
+    });
+
+    const next = setup.registry.latestAccepted(1);
+    const followUp = next.envelope.executionContext;
+    setup.tracker.track(setup.actor, followUp.runId, followUp.sandboxToken);
+    expect(warmed).toContain(`https://${previous.hostname}`);
+    expect(next.runnerId).toBe(available.runnerId);
+    expect((await setup.readRunOutcome(threadId, followUp.runId)).status).toBe(
+      "running",
+    );
+  });
+
   it.each(["HOME", "HOMEPATH"])(
     "runners-direct-dispatch-007 persists signing failure with a profile under %s and releases admission before another Run",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

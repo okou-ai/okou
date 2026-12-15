@@ -116,6 +116,7 @@ function warmDirectRunCandidateSnapshot(
   );
   return {
     ...snapshot,
+    hasCandidate: first !== undefined,
     warmCandidate: first ? warmRunnerDispatchOrigin(first.hostname) : undefined,
   };
 }
@@ -199,13 +200,8 @@ export const prepareDirectRunDispatch$ = command(
       }
       const [snapshot, context] = preparation.value;
       let placement = snapshot;
-      let firstCandidate = selectDirectRunCandidate(
-        placement.value,
-        input,
-        early ? nowDate() : placement.value.observedAt,
-      );
       // An empty early observation can miss a Runner becoming ready during commit.
-      if (early && !firstCandidate) {
+      if (early && !snapshot.hasCandidate) {
         placement = await set(
           prepareDirectRunCandidates$,
           input,
@@ -213,16 +209,10 @@ export const prepareDirectRunDispatch$ = command(
           signal,
         );
         signal.throwIfAborted();
-        firstCandidate = selectDirectRunCandidate(
-          placement.value,
-          input,
-          placement.value.observedAt,
-        );
       }
       return {
         input,
         ...completeDirectRunPreparation(input, context.value),
-        firstCandidate,
         candidateSnapshot: placement.value,
         warmCandidate: placement.warmCandidate,
         preparationTiming: {
@@ -556,7 +546,6 @@ const offerToProcess$ = command(
 interface PreparedRunDelivery {
   readonly input: AdmittedRunLaunch;
   readonly executionContext: ExecutionContext;
-  readonly firstCandidate: DirectRunCandidate | undefined;
   readonly candidateSnapshot: ReturnType<typeof observeDirectRunCandidates>;
   readonly warmCandidate: RunnerDispatchWarmOrigin | undefined;
   readonly preparationTiming: Omit<
@@ -605,17 +594,12 @@ function firstOwnerSnapshotScheduler({
 }
 
 function* dispatchCandidates({
-  firstCandidate,
   candidateSnapshot,
   input,
 }: PreparedRunDelivery) {
-  if (!firstCandidate) {
-    return;
-  }
-  yield firstCandidate;
-  // Only a definite non-acceptance advances the iterator. Keep the snapshot
-  // and original admission clock, but let preferences expire between owners.
-  const attempted = new Set([firstCandidate.runnerId]);
+  // Preferences can expire during preparation or a previous offer. Choose
+  // each owner at dispatch time from the same snapshot and admission clock.
+  const attempted = new Set<string>();
   while (attempted.size < candidateSnapshot.rows.length) {
     const target = selectDirectRunCandidate(
       candidateSnapshot,
