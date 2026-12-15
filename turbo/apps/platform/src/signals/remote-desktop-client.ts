@@ -138,13 +138,29 @@ export async function runDesktopClient(
     viewer.showDotCursor = true;
     viewer.viewOnly = true;
     viewer.focusOnClick = false;
+    let localCursor = false;
+    viewer.addEventListener("desktopname", ({ detail }) => {
+      localCursor =
+        detail.name === "Okou/local-cursor" &&
+        !window.matchMedia("(pointer: coarse)").matches;
+    });
+    function setControl(enabled: boolean) {
+      viewer.viewOnly = !enabled;
+      viewer.focusOnClick = enabled;
+      if (localCursor) {
+        // Private RFB SetEncodings hint OKC1/OKC0. The host still captures
+        // its pointer for observers and clients without this extension.
+        channel.send(Uint8Array.of(2, 0, 0, 1, 79, 75, 67, enabled ? 49 : 48));
+        viewer.showDotCursor = !enabled;
+        element.toggleAttribute("data-local-cursor", enabled);
+      }
+    }
     const client: DesktopClient = {
       monitor(owner, publish) {
         monitorDesktop(element, session, secure, owner, publish);
       },
       control(enabled) {
-        viewer.viewOnly = !enabled;
-        viewer.focusOnClick = enabled;
+        setControl(enabled);
         if (enabled) {
           viewer.focus();
         } else {
@@ -161,8 +177,7 @@ export async function runDesktopClient(
       }
       // Enable input after authentication. Focus stays in the chat until the
       // user clicks the desktop, so connecting cannot redirect ongoing typing.
-      viewer.viewOnly = false;
-      viewer.focusOnClick = true;
+      setControl(true);
       update("controlling", client);
     });
     viewer.addEventListener("disconnect", close);

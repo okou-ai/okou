@@ -68,20 +68,53 @@ async function pairStream(stream: TestStream, purpose: string) {
     return writer.write(record);
   }
   await send(Buffer.alloc(0));
-  return { reader, send, receiveKey: key.subarray(0, 32) };
+  // The pairing confirmation consumed record zero.
+  let incoming = 1;
+  async function receive() {
+    const { value } = await reader.read();
+    if (!value) {
+      return;
+    }
+    const iv = Buffer.alloc(12);
+    iv.writeUInt32BE(incoming++, 8);
+    const decipher = createDecipheriv("aes-256-gcm", key.subarray(0, 32), iv, {
+      authTagLength: 16,
+    });
+    decipher.setAuthTag(value.subarray(-16));
+    return Buffer.concat([
+      decipher.update(value.subarray(2, -16)),
+      decipher.final(),
+    ]);
+  }
+  return { receive, send };
 }
-async function openScreen(stream: TestStream) {
-  const { reader, send } = await pairStream(stream, "okou-screen-v1");
+async function openScreen(stream: TestStream, feedback?: Buffer[]) {
+  const { receive, send } = await pairStream(stream, "okou-screen-v1");
   // RFB 3.8, security type None, ServerInit, 8 x 8 true colour.
   await send(Buffer.from("RFB 003.008\n"));
-  await reader.read();
+  await receive();
   await send(Uint8Array.of(1, 1));
-  await reader.read();
+  await receive();
   await send(Buffer.alloc(4));
-  await reader.read();
+  await receive();
+  const name = Buffer.from(feedback ? "Okou/local-cursor" : "A");
   await send(
-    Buffer.from("000800082018000100ff00ff00ff1008000000000000000141", "hex"),
+    Buffer.concat([
+      Buffer.from("000800082018000100ff00ff00ff100800000000000000", "hex"),
+      Buffer.of(name.length),
+      name,
+    ]),
   );
+  if (feedback) {
+    await send(Buffer.of(150, 248, 0, 0, 0, 128, 0, 0, 0, 0));
+    for (;;) {
+      const message = await receive();
+      if (!message) {
+        return;
+      }
+      feedback.push(message);
+    }
+  }
   return () => {
     // A single solid RRE rectangle, 24 bytes including the update header.
     return send(
@@ -96,32 +129,18 @@ interface TerminalPeer {
   exitOnAttach?: boolean;
 }
 async function listTerminals(stream: TestStream, peer: TerminalPeer) {
-  const { reader, send, receiveKey } = await pairStream(
-    stream,
-    "okou-terminal-v1",
-  );
+  const { receive, send } = await pairStream(stream, "okou-terminal-v1");
   function publish(event: unknown) {
     const payload = Buffer.from(JSON.stringify(event));
     const size = Buffer.alloc(4);
     size.writeUInt32BE(payload.length);
     return send(Buffer.concat([size, payload]));
   }
-  // The pairing confirmation consumed record zero.
-  for (let sequence = 1; ; sequence++) {
-    const { value } = await reader.read();
-    if (!value) {
+  for (;;) {
+    const frame = await receive();
+    if (!frame) {
       return;
     }
-    const iv = Buffer.alloc(12);
-    iv.writeUInt32BE(sequence, 8);
-    const decipher = createDecipheriv("aes-256-gcm", receiveKey, iv, {
-      authTagLength: 16,
-    });
-    decipher.setAuthTag(value.subarray(-16));
-    const frame = Buffer.concat([
-      decipher.update(value.subarray(2, -16)),
-      decipher.final(),
-    ]);
     const request: unknown = JSON.parse(frame.subarray(4).toString());
     if (
       typeof request === "object" &&
@@ -267,6 +286,28 @@ test("a paired native desktop renders a frame and can switch to view only", asyn
   });
   click(control);
   expect(control).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a Mac receives frame acknowledgments and restores its pointer when control ends", async () => {
+  context.mocks.browser.secureContext();
+  context.mocks.browser.canvasRendering();
+  const feedback: Buffer[] = [];
+  arrangeDesktop(undefined, (stream) => {
+    return openScreen(stream, feedback);
+  });
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  const control = await screen.findByLabelText("Remote input");
+  await waitFor(() => {
+    expect(feedback).toContainEqual(Buffer.from("020000014f4b4331", "hex"));
+    expect(feedback).toContainEqual(Buffer.from("f80000000000000000", "hex"));
+  });
+  click(control);
+  await waitFor(() => {
+    expect(feedback).toContainEqual(Buffer.from("020000014f4b4330", "hex"));
+  });
 });
 
 test("a failed native session offers reconnection", async () => {

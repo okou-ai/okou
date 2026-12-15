@@ -38,7 +38,22 @@ enum ScreenHelper {
     try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: .init(label: "screen"))
     try await stream.startCapture()
     await Task.detached {
-      while let line = readLine() { input.apply(line) }
+      while let line = readLine() {
+        if line == "C 1" || line == "C 0" {
+          let show = line == "C 0"
+          guard config.showsCursor != show else { continue }
+          config.showsCursor = show
+          do {
+            try await stream.updateConfiguration(config)
+          } catch {
+            config.showsCursor = !show
+          }
+        } else if line.hasPrefix("B "), let target = Int(line.dropFirst(2)) {
+          capture.setBitRate(target)
+        } else {
+          input.apply(line)
+        }
+      }
       input.release()
     }.value
     try await stream.stopCapture()
@@ -52,6 +67,13 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   private let lock = NSLock()
   private var busy = false
   private var latest: CMSampleBuffer?
+  private var pendingBitRate: Int?
+
+  func setBitRate(_ target: Int) {
+    lock.lock()
+    pendingBitRate = target
+    lock.unlock()
+  }
 
   private let input: Input
 
@@ -114,9 +136,17 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
         return
       }
       latest = nil
+      let bitRate = pendingBitRate
+      pendingBitRate = nil
       lock.unlock()
       autoreleasepool {
         if let encoder {
+          // Apply changes between frames without blocking the input loop or
+          // queuing work behind a potentially long-running drain.
+          if let bitRate {
+            VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate,
+                                 value: NSNumber(value: bitRate))
+          }
           let status = VTCompressionSessionEncodeFrame(
             encoder, imageBuffer: image, presentationTimeStamp: sample.presentationTimeStamp,
             duration: .invalid, frameProperties: nil, infoFlagsOut: nil
