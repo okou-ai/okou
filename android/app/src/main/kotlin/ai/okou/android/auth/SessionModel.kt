@@ -1482,7 +1482,18 @@ class SessionModel(
         ticket: Long,
         snapshot: AuthenticationState,
     ): WorkspaceEntryModels {
-        var clearWorkspaceArtifacts: () -> Unit = {}
+        lateinit var evictCatalogs: () -> Unit
+        val onCatalogDenied = { evictCatalogs() }
+        val search = workspaceModel {
+            WorkspaceSearchModel(
+                owner,
+                identity,
+                searchRecents,
+                { current(ticket, snapshot) },
+                { workspaceFailure(ticket, snapshot, it) },
+                onCatalogDenied = onCatalogDenied,
+            )
+        }
         val chatArtifacts =
             workspaceModel("chat-artifacts") {
                 ArtifactCatalogModel(
@@ -1490,7 +1501,7 @@ class SessionModel(
                     cache = chats.cache,
                     catalogChanges = chats.artifactCatalogChanges,
                     unavailableThreads = chats.history.unavailableThreads,
-                    onCatalogDenied = { clearWorkspaceArtifacts() },
+                    onCatalogDenied = onCatalogDenied,
                 ) {
                     workspaceFailure(ticket, snapshot, it)
                 }
@@ -1498,14 +1509,19 @@ class SessionModel(
         val artifacts = workspaceModel {
             ArtifactCatalogModel(
                 owner.artifacts,
-                onCatalogDenied = chatArtifacts::evictDeniedCatalogs,
+                onCatalogDenied = onCatalogDenied,
+                onCatalogRefreshed = search::catalogRefreshed,
                 sharedInlineImages = chatArtifacts.inlineImages,
                 sharedLinkEditors = chatArtifacts.linkEditors,
             ) {
                 workspaceFailure(ticket, snapshot, it)
             }
         }
-        clearWorkspaceArtifacts = artifacts::evictDeniedCatalogs
+        evictCatalogs = {
+            search.evictDeniedArtifacts()
+            artifacts.evictDeniedCatalogs()
+            chatArtifacts.evictDeniedCatalogs()
+        }
         val instructions = workspaceModel {
             PersonalInstructionsModel(
                 owner,
@@ -1561,15 +1577,6 @@ class SessionModel(
                     )
                 }
             }
-        val search = workspaceModel {
-            WorkspaceSearchModel(
-                owner,
-                identity,
-                searchRecents,
-                { current(ticket, snapshot) },
-                { workspaceFailure(ticket, snapshot, it) },
-            )
-        }
         return WorkspaceEntryModels(
             artifacts,
             chatArtifacts,

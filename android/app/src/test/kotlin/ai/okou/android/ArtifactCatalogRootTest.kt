@@ -18,6 +18,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationHistorySync
+import ai.okou.android.chat.SearchRead
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
 import android.content.Intent
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -385,6 +387,98 @@ class ArtifactWorkflowResourcesApplication : ChatListApplication() {
     override fun onCreate() {
         super.onCreate()
         workflows = fixture.service
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp", application = ChatListApplication::class)
+internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() {
+    private val artifactsTab
+        get() = compose.onNodeWithTag("search_type_Artifacts")
+
+    private fun findSummary(): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture)
+        fixture.install()
+        app.responseGate.countDown()
+        awaitText(fixture.sourceTitle)
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose.onNodeWithTag("chat_search_query").performTextReplacement("summary")
+        awaitText(fixture.summary.title)
+        artifactsTab.assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 1"),
+        )
+        return fixture
+    }
+
+    private fun denyCatalog() {
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog")
+                MockResponse().setResponseCode(403)
+            else respond(request)
+        }
+    }
+
+    private fun assertNoArtifactCount() {
+        assertNull(
+            artifactsTab
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.StateDescription),
+        )
+    }
+
+    @Test
+    fun returningToAllAfterDirectoryRemovalRechecksTheSameKeyword() {
+        val fixture = findSummary()
+        fixture.removedCatalogIds = setOf(fixture.summary.id)
+        artifactsTab.performScrollTo().performClick()
+        awaitText("No matching artifacts")
+        assertNoArtifactCount()
+
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasTestTag("search_type_Artifacts") and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 0"),
+            10_000,
+        )
+        compose.onNodeWithText(fixture.summary.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun directoryDenialWithdrawsTheAllCountBeforeReturningAndAllowsRecovery() {
+        val fixture = findSummary()
+        val respond = app.fixture.commandResponse
+        denyCatalog()
+        artifactsTab.performScrollTo().performClick()
+        awaitText("You don’t have access to this artifact catalog")
+        assertNoArtifactCount()
+        assertEquals(SearchRead.AccessLost, ready.search.results.value.artifacts)
+        assertEquals(ArtifactCatalogFailure.Denied, ready.chatArtifacts.state.value.failedRead)
+
+        app.fixture.commandResponse = respond
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        awaitText(fixture.summary.title)
+    }
+
+    @Test
+    fun allDenialWithdrawsTheRetainedDirectoryAndChatCatalogs() {
+        val fixture = findSummary()
+        artifactsTab.performScrollTo().performClick()
+        compose.waitUntilExactlyOneExists(
+            hasText(fixture.summary.title) and hasTestTag("artifact_row"),
+            10_000,
+        )
+        denyCatalog()
+        compose.onNodeWithTag("search_type_All").performScrollTo().performClick()
+        val search = ready.search
+        waitUntilMainIdle("All receives the catalog denial", 10_000) {
+            search.results.value.artifacts == SearchRead.AccessLost
+        }
+        assertNoArtifactCount()
+        assertNull(artifactModel.state.value.page)
+        assertEquals(ArtifactCatalogFailure.Denied, artifactModel.state.value.failedRead)
+        assertEquals(ArtifactCatalogFailure.Denied, ready.chatArtifacts.state.value.failedRead)
     }
 }
 
