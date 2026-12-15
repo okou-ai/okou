@@ -133,9 +133,7 @@ class GitHub:
         )
         if not pages:
             raise RuntimeError(f"owner discovery returned no page for {status}")
-        records = {
-            record["id"]: record for page in pages for record in page["workflow_runs"]
-        }
+        records = [record for page in pages for record in page["workflow_runs"]]
         reported = max(page["total_count"] for page in pages)
         if reported >= RUN_SEARCH_LIMIT or len(records) >= RUN_SEARCH_LIMIT:
             raise RuntimeError(
@@ -149,18 +147,19 @@ class GitHub:
 
     def owners(self, pulls, previous=None):
         for sweep in range(4):
-            runs = {}
+            runs = []
             for status in ACTIVE_STATUSES:
-                for record in self.status_runs(status).values():
+                for record in self.status_runs(status):
                     if record["path"] in OWNER_PATHS and record["event"] in {
                         "pull_request",
                         "merge_group",
                     }:
-                        runs[record["id"]] = record
+                        runs.append(record)
             if previous is not None:
+                active = {record["id"] for record in runs}
                 missing = {
                     run_id for ids in previous.values() for run_id in ids
-                } - runs.keys()
+                } - active
                 for run_id in sorted(missing):
                     record = self.query(
                         "--method",
@@ -172,14 +171,12 @@ class GitHub:
                             "owner recheck returned a different run identity"
                         )
                     if record["status"] in ACTIVE_STATUSES:
-                        # Status movement or pagination may hide a known owner.
-                        # Keep it in identities so later sweeps recheck it too.
-                        runs[run_id] = record
+                        runs.append(record)
                     elif record["status"] != "completed":
                         raise RuntimeError(
                             f"owner recheck has unknown status for {run_id}"
                         )
-            owners = self.resolve_owners(pulls, runs)
+            owners = self.resolve_owners(pulls, runs, previous)
             # Stabilize both confirmed and possible owners. Both need exact-ID
             # rechecks if a status search loses them, including after a restart.
             if sweep and previous == owners:
@@ -245,10 +242,17 @@ class GitHub:
             self.associations[key] = associated, matched_head
         return associated, matched_head
 
-    def resolve_owners(self, pulls, runs):
-        # Per PR, map active run IDs to whether their association is confirmed.
+    def resolve_owners(self, pulls, runs, previous=None):
+        # Only confirmed completion releases an observed owner. Missing IDs
+        # have already been rechecked before this sweep.
         owners = {number: {} for number in pulls}
-        for record in runs.values():
+        if previous is not None:
+            active = {record["id"] for record in runs}
+            for number, known in previous.items():
+                owners[number] = {rid: known[rid] for rid in known.keys() & active}
+        # Merge observations by PR and run ID. A later page or status may
+        # confirm an association but must not erase earlier evidence.
+        for record in runs:
             if record["event"] == "merge_group":
                 match = re.search(r"(?:^|/)pr-([1-9][0-9]*)-", record["head_branch"])
                 if match is None:
@@ -274,7 +278,7 @@ class GitHub:
                         or record["created_at"] <= pull["closedAt"]
                     )
                     if during_lifetime or (same_branch and not associated):
-                        owners[number][record["id"]] = False
+                        owners[number].setdefault(record["id"], False)
             for number in associated & owners.keys():
                 owners[number][record["id"]] = True
         return owners

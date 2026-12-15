@@ -1316,13 +1316,40 @@ class CleanupTests(unittest.TestCase):
                     [{"total_count": 0, "workflow_runs": []}],
                 ]
             },
-            run_details={"10": {**owner, "status": "queued"}},
+            run_details={
+                "10": {**owner, "status": "queued", "pull_requests": [{"number": 99}]}
+            },
         )
         config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
         result = self.controller()
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertTrue(config.exists())
         self.assertIn("owner association unresolved for run 10, PR #42", result.stdout)
+
+    def test_active_run_cannot_drop_a_recovered_owner_when_pr_list_changes(self):
+        run = {**self.owner(associated=False), "created_at": "2026-10-01T12:00:00Z"}
+        first = {"total_count": 1, "workflow_runs": [run]}
+        later = {
+            "total_count": 1,
+            "workflow_runs": [{**run, "pull_requests": [{"number": 99}]}],
+        }
+        for source, scans in (
+            ("sweeps", [[first], [later]]),
+            ("pages", [[first, later]]),
+        ):
+            with self.subTest(source=source):
+                self.github(
+                    head_pages=[[self.closed_head()]],
+                    run_pages={"in_progress": scans},
+                )
+                config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")
+                result = self.controller()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue(config.exists())
+                self.assertEqual(
+                    json.loads(result.stdout.splitlines()[0]),
+                    {"pr": 42, "outcome": "deferred_owner", "runs": [10]},
+                )
 
     def test_historical_run_ambiguity_is_not_overridden_by_new_commit_association(self):
         config = self.resource("var/lib/vm0-runner/stripe/pr-42/config")

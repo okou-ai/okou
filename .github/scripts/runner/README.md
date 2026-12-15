@@ -308,15 +308,15 @@ Proven live owners are deferred and reopened PRs are retained. An unresolved
 association retains the affected namespace as `unverified` while verified
 siblings can proceed. Failed GitHub reads block the batch. Other batches
 continue after errors. Failed or unknown cleanup and lock outcomes fail the job.
-Owner discovery fails closed when a status search reports or returns GitHub's
-1,000-run limit. Below that cap, `total_count` is not a coverage predicate: counts
-can drift even within one page. Paginated results are deduplicated by run ID, and
-selected PR owner IDs and their confirmation status must agree across consecutive
-sweeps (at most four).
-Previously observed selected owners missing from a later sweep are refreshed by
-exact ID regardless of count equality. Still-active runs remain owners across
-status changes and repeated omissions; only confirmed completed runs leave the
-set. These observations are not an atomic GitHub snapshot. Lookup, identity,
+Owner discovery fails closed when a status search reports or returns 1,000
+results, including repeated entries. Below that cap, counts can drift even
+within one page. The controller combines associations across pages, statuses
+and sweeps by PR and run ID. Selected owner IDs and their confirmation status
+must agree across consecutive sweeps (at most four).
+Within the batch, a later observation can confirm a possible owner, but a
+changed PR list cannot erase an active owner. Missing owners are rechecked by
+exact run ID regardless of count equality. Only confirmed completion releases
+them. GitHub reads do not provide an atomic snapshot. Lookup, identity,
 association or stabilization failures remain unverified and retain resources.
 An unverified or failed result exits 1 because cleanup was not established;
 proven live-owner deferrals and reopened PR skips exit 0.
